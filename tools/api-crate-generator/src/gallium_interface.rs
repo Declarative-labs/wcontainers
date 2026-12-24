@@ -46,18 +46,18 @@ const COUNT_NAMES: [&str; 2] = ["count", "nboxes"];
 pub(crate) const GL_SHADER_STAGE: &str = "gl_shader_stage";
 /// A color: a union of four-byte values, and the words the trait carries it as.
 pub(crate) const COLOR_UNION: &str = "pipe_color_union";
-const COLOR_HANDLE: &str = "union pipe_color_union";
+pub(crate) const COLOR_HANDLE: &str = "union pipe_color_union";
 pub(crate) const COLOR_WORDS: &str = "[u32; 4]";
 /// The structures a method names in place of a handle.
-const RESOURCE_STRUCTURE: &str = "pipe_resource";
-const SAMPLER_VIEW_STRUCTURE: &str = "pipe_sampler_view";
+pub(crate) const RESOURCE_STRUCTURE: &str = "pipe_resource";
+pub(crate) const SAMPLER_VIEW_STRUCTURE: &str = "pipe_sampler_view";
 const BOX_STRUCTURE: &str = "pipe_box";
-const BOX_HANDLE: &str = "struct pipe_box";
+pub(crate) const BOX_HANDLE: &str = "struct pipe_box";
 /// The pointers whose `void *` is the frontend's own value, carried as a number (src/gallium.rs `EXCEPTIONS`).
 const CARRIED_AS_A_NUMBER: [&str; 2] = ["context_create", "flush_frontbuffer"];
 /// Client memory in plain data, and a text a method returns.
 const CLIENT_BYTES: &str = "Option<&'a [u8]>";
-const OWNED_BYTES: &str = "Vec<u8>";
+pub(crate) const OWNED_BYTES: &str = "Vec<u8>";
 /// What an owned structure derives: one of plain data alone, and one of references to objects.
 const DERIVED_BY_PLAIN_DATA: &str = "#[derive(Clone, Copy, Debug, PartialEq)]";
 const DERIVED_BY_REFERENCES: &str = "#[derive(Debug)]";
@@ -65,7 +65,7 @@ const DERIVED_BY_REFERENCES: &str = "#[derive(Debug)]";
 const UNION_NOTE: &str = " A union in C: the glue fills the one member the structure around it selects, the others zero.";
 const REFERENCES_NOTE: &str = ", each object it names a reference of its kind";
 /// The shader compiler among the screen's types.
-const COMPILER: &str = "Compiler";
+pub(crate) const COMPILER: &str = "Compiler";
 /// The parameter naming a shader's stage, and what a method taking it says of itself.
 const STAGE_PARAMETER: &str = "stage: values::MesaShaderStage";
 const STAGE_NOTE: &str = ", one by shader stage (MESA_SHADER_*, up to MESA_SHADER_MESH_STAGES)";
@@ -74,8 +74,8 @@ const SCREENS_KIND: &str = "<Self::Screen as Gallium>::";
 /// The bound tying a context to its screen.
 const CONTEXT_BOUND: &str = ": GalliumContext<Screen = Self>";
 /// The crate's folder and files.
-const GALLIUM_FOLDER: &str = "gallium";
-const VALUES_FILE: &str = "values.rs";
+pub(crate) const GALLIUM_FOLDER: &str = "gallium";
+pub(crate) const VALUES_FILE: &str = "values.rs";
 /// The interface's doc comment and imports.
 const INTERFACE_HEAD: &str = "//! Gallium, the driver interface Mesa's OpenGL calls in our driver, as safe traits: `Gallium` (the screen) and\n//! `GalliumContext` (a rendering context), limited to the function pointers our driver sets. Every object Mesa\n//! passes is a value of one of the implementation's kinds, made only by the methods that make it and given back only\n//! by those that take it by value; a shader of one stage is a type of its own, made from mesa-compiler's received\n//! program of that stage. Plain data is owned, each object it names a reference of its kind. A kind Mesa counts\n//! (Resource, Fence, SamplerView, StreamOutputTarget) is passed as an `Arc` of it: an implementation keeps one past\n//! the call by cloning the handle, and the object ends where its last handle is dropped. Declared values are\n//! `u32`, checked by the glue.\n\nuse std::sync::Arc;\n\npub mod values;\n\n";
 /// The type of a mapping made.
@@ -110,14 +110,14 @@ const SHADERS: &[(&str, &str)] = &[
 ///
 /// (READ in p_state.h and at the callers the plan names.)
 const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
-    ("pipe_resource", "screen", "the screen that made it: the glue's own, the implementation is the screen"),
-    ("pipe_resource", "reference", "Mesa's count: the glue's, as every count (Role::Counts)"),
-    ("pipe_resource", "__cl_space", "the padding of the EXCLUSIVE_CACHELINE macro around the count (util/u_memory.h:103): no value"),
-    ("pipe_resource", "clientptr_heap", "the frontend's heap of client pointers, which the driver never reads (the glue's, zero)"),
-    ("pipe_resource", "next", "a chain of planes the driver makes itself; resource_create's template has none (st_texture.c:106)"),
-    ("pipe_sampler_view", "reference", "Mesa's count: the glue's"),
-    ("pipe_sampler_view", "context", "the context the view is made on: the method's receiver"),
-    ("pipe_sampler_view", "texture", "the resource viewed: create_sampler_view's own parameter"),
+    (crate::gallium_interface::RESOURCE_STRUCTURE, "screen", "the screen that made it: the glue's own, the implementation is the screen"),
+    (crate::gallium_interface::RESOURCE_STRUCTURE, "reference", "Mesa's count: the glue's, as every count (Role::Counts)"),
+    (crate::gallium_interface::RESOURCE_STRUCTURE, "__cl_space", "the padding of the EXCLUSIVE_CACHELINE macro around the count (util/u_memory.h:103): no value"),
+    (crate::gallium_interface::RESOURCE_STRUCTURE, "clientptr_heap", "the frontend's heap of client pointers, which the driver never reads (the glue's, zero)"),
+    (crate::gallium_interface::RESOURCE_STRUCTURE, "next", "a chain of planes the driver makes itself; resource_create's template has none (st_texture.c:106)"),
+    (crate::gallium_interface::SAMPLER_VIEW_STRUCTURE, "reference", "Mesa's count: the glue's"),
+    (crate::gallium_interface::SAMPLER_VIEW_STRUCTURE, "context", "the context the view is made on: the method's receiver"),
+    (crate::gallium_interface::SAMPLER_VIEW_STRUCTURE, "texture", "the resource viewed: create_sampler_view's own parameter"),
     ("pipe_grid_info", "globals", "global buffers of OpenCL's frontend (none from st/mesa)"),
     ("pipe_grid_info", "num_globals", "the count of `globals`, left out with it"),
     ("pipe_shader_state", "ir", "the program: the method's received program of its stage"),
@@ -232,7 +232,7 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
         c_types::I64 => rust_types::I64,
         c_types::F32 => rust_types::F32,
         c_types::F64 => rust_types::F64,
-        c_types::BOOL => rust_types::BOOL,
+        crate::rust_types::BOOL => rust_types::BOOL,
         declared if declared.starts_with(ENUM_PREFIX) || declared == SHADER_STAGE || declared == GL_SHADER_STAGE => rust_types::U32,
         _ => return None,
     })
@@ -404,9 +404,6 @@ impl Structures<'_> {
         );
     }
 }
-
-/// Clippy's most arguments for a function (`too_many_arguments`).
-const MOST_ARGUMENTS: usize = 7;
 
 /// Returns whether a pointer's method goes on the screen's trait, not on the context's.
 fn on_screen(entry: &Entry) -> bool {
@@ -694,7 +691,7 @@ fn methods_of(plan: &[Entry], header: &Header, structures: &mut Structures<'_>) 
                     }) {
                         let _ = writeln!(target, "    ///\n    /// A failure hands back what it took: {why}.");
                     }
-                    if arguments > MOST_ARGUMENTS {
+                    if arguments > rust_types::MOST_ARGUMENTS {
                         let _ = writeln!(target, "    #[expect(clippy::too_many_arguments, reason = \"the pointer's parameters, as Mesa's header declares them\")]");
                     }
                     let _ = writeln!(target, "    fn {name}({receiver}){arrow};\n");
@@ -800,7 +797,7 @@ pub(crate) mod pinned_headers {
         let Some(mesa) = std::env::var_os("GAC_MESA") else {
             panic!("GAC_MESA (the pinned Mesa inputs) must be set");
         };
-        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join(crate::gallium_interface::GALLIUM_FOLDER).join("in-scope.txt")).expect("the scope");
         let mut texts: Vec<String> = HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
         let box_header = &mut texts[4];
         assert_eq!(box_header.matches("struct pipe_box\n{\n").count(), 1, "box.h declares pipe_box once");
@@ -825,11 +822,11 @@ mod written_crate {
     /// Returns the crate the generation writes over Mesa's pinned headers (`GAC_MESA`).
     fn written() -> Files {
         let mesa = std::env::var_os("GAC_MESA").expect("GAC_MESA (the pinned Mesa inputs) must be set");
-        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join(crate::gallium_interface::GALLIUM_FOLDER).join("in-scope.txt")).expect("the scope");
         let texts: Vec<String> = super::pinned_headers::HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
         let out = std::env::temp_dir().join(format!("gac-gallium-written-{}-{:?}", std::process::id(), std::thread::current().id()));
         super::generate(&in_scope, &texts, &out).expect("the generation succeeds");
-        let root = out.join("crates").join("gallium");
+        let root = out.join(crate::tree::CRATES_FOLDER).join(crate::gallium_interface::GALLIUM_FOLDER);
         let mut files = Files::new();
         let mut folders = vec![root.clone()];
         while let Some(folder) = folders.pop() {
@@ -865,9 +862,9 @@ mod written_crate {
     #[ignore = "needs GAC_MESA"]
     fn the_crates_files_are_these_and_no_marker_is_left() {
         let files = written();
-        let direct = ["Cargo.toml", "build.rs", "caller.c", "flat.c", "flat.h", "flat.rs", "held.rs", "implementation.rs", "registry.rs", "serve.c", "serve.rs", "tests/layouts.rs", "tests/served.rs"];
+        let direct = [crate::tree::MANIFEST_FILE, "build.rs", "caller.c", crate::gallium_glue::FLAT_C_FILE, crate::gallium_glue::FLAT_H_FILE, crate::gallium_glue::FLAT_RUST_FILE, "held.rs", crate::tree::SOURCE_FILE, "registry.rs", crate::gallium_glue::SERVE_C_FILE, crate::gallium_glue::SERVE_RUST_FILE, "tests/layouts.rs", "tests/served.rs"];
         let mut expected: Vec<String> = direct.map(|file| format!("implementation/direct/{file}")).to_vec();
-        expected.extend(["Cargo.toml", "implementation/recording/Cargo.toml", "implementation/recording/implementation.rs", "interface.rs", "values.rs"].map(str::to_string));
+        expected.extend([crate::tree::MANIFEST_FILE, "implementation/recording/Cargo.toml", "implementation/recording/implementation.rs", crate::tree::INTERFACE_FILE, crate::gallium_interface::VALUES_FILE].map(str::to_string));
         expected.sort();
         assert_eq!(files.keys().cloned().collect::<Vec<_>>(), expected);
         for (path, text) in &files {
@@ -885,17 +882,17 @@ mod written_crate {
         let files = written();
         let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
         assert_eq!(
-            block(direct("flat.h"), "/* Mesa's `pipe_constant_buffer`, flat. */", "};"),
+            block(direct(crate::gallium_glue::FLAT_H_FILE), "/* Mesa's `pipe_constant_buffer`, flat. */", "};"),
             "/* Mesa's `pipe_constant_buffer`, flat. */\nstruct wc_flat_pipe_constant_buffer {\n    uintptr_t buffer;\n    uint32_t buffer_offset;\n    uint32_t buffer_size;\n    uintptr_t user_buffer;\n};"
         );
         let copier = "void wc_flat_pipe_constant_buffer_from(const struct pipe_constant_buffer *in, struct wc_flat_pipe_constant_buffer *out)";
-        assert_eq!(block(direct("flat.h"), "struct pipe_constant_buffer;", &format!("{copier};")), format!("struct pipe_constant_buffer;\n{copier};"));
+        assert_eq!(block(direct(crate::gallium_glue::FLAT_H_FILE), "struct pipe_constant_buffer;", &format!("{copier};")), format!("struct pipe_constant_buffer;\n{copier};"));
         assert_eq!(
-            block(direct("flat.c"), copier, "}"),
+            block(direct(crate::gallium_glue::FLAT_C_FILE), copier, "}"),
             format!("{copier}\n{{\n    memset(out, 0, sizeof *out);\n    out->buffer = (uintptr_t)in->buffer;\n    out->buffer_offset = in->buffer_offset;\n    out->buffer_size = in->buffer_size;\n    out->user_buffer = (uintptr_t)in->user_buffer;\n}}")
         );
         let range = "usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX)";
-        let flat = block(direct("flat.rs"), "impl FlatConstantBuffer {", "}");
+        let flat = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatConstantBuffer {", "}");
         let code: Vec<&str> = flat.lines().map(str::trim).filter(|line| !line.starts_with("///")).collect();
         assert_eq!(
             code,
@@ -963,15 +960,15 @@ mod written_crate {
         assert_eq!([crate::gallium_glue::c_flat("pipe_draw_info.index"), crate::gallium_glue::rust_flat("pipe_draw_info.index")], ["wc_flat_pipe_draw_info__index", "FlatDrawInfoIndex"]);
         let files = written();
         let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
-        let copy = block(direct("flat.c"), "void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)", "}");
+        let copy = block(direct(crate::gallium_glue::FLAT_C_FILE), "void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)", "}");
         for line in ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        out->cbufs[i0].level = in->cbufs[i0].level;", "        out->cbufs[i0].texture = (uintptr_t)in->cbufs[i0].texture;", "    out->zsbuf.texture = (uintptr_t)in->zsbuf.texture;", "    out->viewmask = in->viewmask;"] {
             assert!(copy.lines().any(|copied| copied == line), "{line}\n{copy}");
         }
         // `pipe_clip_state` (p_state.h) holds `float ucp[PIPE_MAX_CLIP_PLANES][4]`, an array of arrays: a loop inside a loop.
-        let clip = block(direct("flat.c"), "void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out)", "}");
+        let clip = block(direct(crate::gallium_glue::FLAT_C_FILE), "void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out)", "}");
         let loops: Vec<&str> = clip.lines().skip(3).collect();
         assert_eq!(loops, ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        for (unsigned i1 = 0; i1 < 4; i1++) {", "            out->ucp[i0][i1] = in->ucp[i0][i1];", "        }", "    }", "}"]);
-        let flat = block(direct("flat.rs"), "impl FlatFramebufferState {", "}");
+        let flat = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatFramebufferState {", "}");
         for line in [
             "        for element0 in &self.cbufs {",
             "            element0.keys(keys);",
@@ -983,11 +980,11 @@ mod written_crate {
         ] {
             assert!(flat.lines().any(|written| written == line), "{line}\n{flat}");
         }
-        let color = block(direct("flat.rs"), "impl FlatBlendColor {", "}");
+        let color = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatBlendColor {", "}");
         for line in ["    pub fn keys(&self, _keys: &mut Keys) {", "    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::BlendColor> {", "            color: self.color,"] {
             assert!(color.lines().any(|written| written == line), "{line}\n{color}");
         }
-        let index = block(direct("flat.rs"), "impl FlatDrawInfoIndex {", "}");
+        let index = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatDrawInfoIndex {", "}");
         for line in ["        keys.memory(self.user, 0, keys.index_bytes);", "            user: held.memory(self.user, 0, held.index_bytes)?,"] {
             assert!(index.lines().any(|written| written == line), "{line}\n{index}");
         }
@@ -1001,24 +998,24 @@ mod written_crate {
     fn a_query_is_turned_or_given_back_and_a_map_may_give_none() {
         let files = written();
         let of = |kind: &str| format!("<Self::Screen as Gallium>::{kind}");
-        let (query, active) = (of("Query"), of("ActiveQuery"));
+        let (query, active) = (of(crate::gallium::QUERY), of("ActiveQuery"));
         let methods = [
             format!("fn begin_query(&self, q: {query}) -> Result<{active}, {query}>"),
             format!("fn end_query(&self, q: {active}) -> Result<{query}, {active}>"),
-            format!("fn buffer_map(&self, resource: &Arc<{}>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<{}>>", of("Resource"), of("Mapping")),
+            format!("fn buffer_map(&self, resource: &Arc<{}>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<{}>>", of(crate::gallium::RESOURCE), of(crate::gallium::MAPPING)),
             // A number whose values Mesa declares apart (p_defines.h `pipe_query_type`, `pipe_flush_flags`) is of their type.
             format!("fn create_query(&self, query_type: values::QueryType, index: u32) -> Option<{query}>"),
-            format!("fn flush(&self, flags: values::FlushFlags) -> Option<{}>", of("Fence")),
+            format!("fn flush(&self, flags: values::FlushFlags) -> Option<{}>", of(crate::gallium::FENCE)),
             // The screen's own: a resource is made from a template of its fields, and `nboxes` counts the boxes, one or none.
             "fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource>".to_string(),
             "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>)".to_string(),
         ];
         // Every kind of object but the screen and its context, whose types are its own, is one plain object of the recording.
         let recorded: Vec<&str> = files["implementation/recording/implementation.rs"].lines().filter_map(|line| line.strip_prefix("    type ")?.strip_suffix(" = Object;")).collect();
-        let kinds = ["Resource", "Fence", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "VertexShader", "FragmentShader", "GeometryShader", "TessControlShader", "TessEvaluationShader", "ComputeShader", "SamplerView", "StreamOutputTarget", "Query", "ActiveQuery", "EndOnlyQuery", "Mapping"];
+        let kinds = [crate::gallium::RESOURCE, crate::gallium::FENCE, "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "VertexShader", "FragmentShader", "GeometryShader", "TessControlShader", "TessEvaluationShader", "ComputeShader", crate::gallium::SAMPLER_VIEW, crate::gallium::STREAM_OUTPUT_TARGET, crate::gallium::QUERY, "ActiveQuery", "EndOnlyQuery", crate::gallium::MAPPING];
         assert_eq!(recorded, kinds);
         for method in &methods {
-            assert_eq!(files["interface.rs"].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
+            assert_eq!(files[crate::tree::INTERFACE_FILE].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
         }
     }
 
@@ -1031,28 +1028,28 @@ mod written_crate {
     #[ignore = "needs GAC_MESA"]
     fn a_method_of_each_form_is_mesas_pointer() {
         let files = written();
-        let interface = &files["interface.rs"];
+        let interface = &files[crate::tree::INTERFACE_FILE];
         let of = |kind: &str| format!("<Self::Screen as Gallium>::{kind}");
-        let received = |stage: &str| format!("<{} as wcontainers_mesa_compiler::MesaCompiler>::Received{stage}", of("Compiler"));
-        let (resource, query, end_only) = (of("Resource"), of("Query"), of("EndOnlyQuery"));
+        let received = |stage: &str| format!("<{} as wcontainers_mesa_compiler::MesaCompiler>::Received{stage}", of(crate::gallium_interface::COMPILER));
+        let (resource, query, end_only) = (of(crate::gallium::RESOURCE), of(crate::gallium::QUERY), of("EndOnlyQuery"));
         let methods = [
             format!("fn buffer_subdata(&self, arg1: &Arc<{resource}>, usage: values::MapFlags, offset: u32, size: u32, data: &[u8])"),
-            format!("fn buffer_unmap(&self, transfer: {}, written: &[u8])", of("Mapping")),
-            format!("fn helper_transfer_flush_region(&self, ptrans: &{}, written: &[u8], box_: &PipeBox)", of("Mapping")),
+            format!("fn buffer_unmap(&self, transfer: {}, written: &[u8])", of(crate::gallium::MAPPING)),
+            format!("fn helper_transfer_flush_region(&self, ptrans: &{}, written: &[u8], box_: &PipeBox)", of(crate::gallium::MAPPING)),
             format!("fn destroy_query(&self, q: {query})"),
             format!("fn destroy_query_end_only_query(&self, q: {end_only})"),
             format!("fn end_query_end_only_query(&self, q: &{end_only}) -> bool"),
             format!("fn get_query_result(&self, q: &{query}, wait: bool, result: &mut [u8]) -> bool"),
             format!("fn render_condition(&self, query: Option<&{query}>, condition: bool, mode: values::RenderCondFlag)"),
             format!("fn render_condition_end_only_query(&self, query: &{end_only}, condition: bool, mode: values::RenderCondFlag)"),
-            format!("fn create_sampler_view(&self, texture: &Arc<{resource}>, templat: &SamplerViewTemplate) -> Option<{}>", of("SamplerView")),
+            format!("fn create_sampler_view(&self, texture: &Arc<{resource}>, templat: &SamplerViewTemplate) -> Option<{}>", of(crate::gallium::SAMPLER_VIEW)),
             format!("fn create_vs_state(&self, program: {}, arg1: &ShaderState) -> Option<{}>", received("Vertex"), of("VertexShader")),
             format!("fn create_compute_state(&self, program: {}, arg1: &ComputeState) -> Option<{}>", received("Compute"), of("ComputeShader")),
             format!("fn delete_blend_state(&self, arg1: {})", of("Blend")),
             format!("fn bind_blend_state(&self, arg1: Option<&{}>)", of("Blend")),
             format!("fn clear_render_target(&self, dst: &Surface<'_, {resource}>, color: &[u32; 4], dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: bool)"),
             // Its count, `num_draws`, comes after its list.
-            format!("fn draw_vbo(&self, info: &DrawInfo<'_, {resource}>, drawid_offset: u32, indirect: Option<&DrawIndirectInfo<'_, {resource}, {}>>, draws: &[DrawStartCountBias])", of("StreamOutputTarget")),
+            format!("fn draw_vbo(&self, info: &DrawInfo<'_, {resource}>, drawid_offset: u32, indirect: Option<&DrawIndirectInfo<'_, {resource}, {}>>, draws: &[DrawStartCountBias])", of(crate::gallium::STREAM_OUTPUT_TARGET)),
             "fn create_vertex_elements_state(&self, arg2: &[VertexElement]) -> Option<<Self::Screen as Gallium>::VertexElements>".to_string(),
             "fn set_scissor_states(&self, start_slot: u32, arg3: &[ScissorState])".to_string(),
             "fn set_blend_color(&self, arg1: &BlendColor)".to_string(),
@@ -1267,7 +1264,7 @@ mod made_up_structures {
     fn each_scalar_has_its_number() {
         let scalars = [
             crate::c_types::UNSIGNED, crate::c_types::U32, crate::c_types::UINT, crate::c_types::UNSIGNED_INT, crate::c_types::INT, crate::c_types::I32, crate::c_types::U8, crate::c_types::UNSIGNED_CHAR, crate::c_types::I8, crate::c_types::U16, crate::c_types::UNSIGNED_SHORT, crate::c_types::I16, crate::c_types::SHORT, crate::c_types::U64, crate::c_types::USIZE, crate::c_types::SIZE,
-            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, "bool", "enum pipe_format", crate::gallium::SHADER_STAGE, super::GL_SHADER_STAGE, crate::c_types::CHAR, "struct pipe_box", "pipe_format",
+            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, crate::rust_types::BOOL, "enum pipe_format", crate::gallium::SHADER_STAGE, super::GL_SHADER_STAGE, crate::c_types::CHAR, crate::gallium_interface::BOX_HANDLE, "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [
@@ -1312,7 +1309,7 @@ mod made_up_structures {
         let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
         structures.write("pipe_holder");
         assert!(structures.unmapped.is_empty(), "{:?}", structures.unmapped);
-        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with("pub struct ")).collect();
+        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with(crate::rust_types::PUBLIC_STRUCT)).collect();
         assert_eq!(
             fields,
             [
@@ -1381,7 +1378,7 @@ mod made_up_structures {
                 "pipe_odd.value: wc_mystery",
             ]
         );
-        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with("pub struct ")).collect();
+        let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with(crate::rust_types::PUBLIC_STRUCT)).collect();
         assert_eq!(
             fields,
             [

@@ -583,6 +583,18 @@ mod tests {
         assert!(found[0].starts_with("ASKED TWICE"), "{found:?}");
     }
 
+    /// Checks that each function modeled is counted once, with each ask it makes.
+    #[test]
+    fn each_function_modeled_is_counted_with_its_asks() {
+        let ledger = RefCell::new(Ledger::default());
+        for function in ["one", "two", "three"] {
+            let _ = Model::new(&ledger, function).ask("parameter 1 (pData)", "caller-bytes", "len", "data.len()");
+        }
+        let ledger = ledger.into_inner();
+        assert_eq!((ledger.functions, ledger.volatile_bytes_asks()), (3, 3));
+        assert_eq!(ledger.counts.into_iter().collect::<Vec<_>>(), [(("caller-bytes".to_string(), "len".to_string()), 3)]);
+    }
+
     #[test]
     fn two_values_asked_once_each_pass() {
         let found = failures(&[("parameter 2 (pData)", "caller-bytes", "len", "a.len()"), ("parameter 3 (pOther)", "caller-bytes", "len", "a.len()"), ("parameter 2 (pData)", "caller-bytes", "write", "a.write(&b);")]);
@@ -667,14 +679,14 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("api-crate-generator-trust-{}", std::process::id()));
         let direct = folder.join("crates/planted/implementation/direct");
         std::fs::create_dir_all(&direct).expect("a folder");
-        std::fs::write(direct.join("serve.rs"), "fn f(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
+        std::fs::write(direct.join(crate::gallium_glue::SERVE_RUST_FILE), "fn f(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
         let report = super::check(&folder, None).expect("one ask of one value");
         assert!(report.contains("ASKED ONCE (text, cross-check): 1 files of the direct crates, 1 calls of VolatileBytes found (0 in the templates), 0 asked twice by name"), "{report}");
         let failed = super::check(&folder, Some(&Ledger::default())).expect_err("the models recorded none of the call the text holds");
         assert!(failed.contains("template objects.rs fn serve: identity.hash 1, read from the template's text"), "{failed}");
         assert!(failed.contains("template objects.rs fn equal_of: identity.eq 1, read from the template's text"), "{failed}");
         assert!(failed.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 0"), "{failed}");
-        std::fs::write(direct.join("serve.rs"), "fn f(&self, data: &impl VolatileBytes) { let a = data.len(); let b = data.len(); }").expect("a file");
+        std::fs::write(direct.join(crate::gallium_glue::SERVE_RUST_FILE), "fn f(&self, data: &impl VolatileBytes) { let a = data.len(); let b = data.len(); }").expect("a file");
         let twice = super::check(&folder, None).expect_err("a value asked twice");
         assert!(twice.contains("ASKED TWICE"), "{twice}");
         std::fs::remove_dir_all(&folder).expect("removed");
@@ -865,7 +877,7 @@ mod tests {
         std::fs::create_dir_all(&com).expect("a folder");
         std::fs::create_dir_all(&planted).expect("a folder");
         std::fs::write(com.join("lent.rs"), "fn f(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
-        std::fs::write(planted.join("serve.rs"), "fn g(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
+        std::fs::write(planted.join(crate::gallium_glue::SERVE_RUST_FILE), "fn g(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
         let more_in_text = super::check(&folder, Some(&Ledger::default())).expect_err("one call the models did not record");
         assert!(more_in_text.contains("2 calls of VolatileBytes found (1 in the templates)"), "{more_in_text}");
         assert!(more_in_text.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 0: an emission went around `Model::ask`"), "{more_in_text}");

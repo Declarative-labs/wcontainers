@@ -1875,23 +1875,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter for HostileAdapter<A> 
                 "interface_name.data3",
                 number(&interface_name.data3.to_string()),
             );
-            if unlike(
-                interface_name
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(interface_name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
                     "interface_name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in interface_name.data4.iter() {
+            for item in interface_name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
                     "interface_name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -1933,18 +1928,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -1952,18 +1947,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -2000,18 +1995,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -2019,11 +2014,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -2131,18 +2126,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -2353,18 +2348,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Debug for HostileDebug<A> {
                 "apiid.data3",
                 number(&apiid.data3.to_string()),
             );
-            if unlike(apiid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(apiid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
                     "apiid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in apiid.data4.iter() {
+            for item in apiid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
                     "apiid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -2833,11 +2828,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &shared_resource {
+            if let Some(item) = &shared_resource {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
                     "shared_resource.handle",
-                    number(&given.handle.0.to_string()),
+                    number(&item.handle.0.to_string()),
                 );
             }
         }
@@ -2931,18 +2926,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -2950,18 +2945,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -2998,18 +2993,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -3017,11 +3012,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -3129,18 +3124,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -3387,11 +3382,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory6 for HostileFactory<A>
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data1", number(&riid.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data2", number(&riid.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data3", number(&riid.data3.to_string()));
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in riid.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data4[]", number(&element.to_string()));
+            for item in riid.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "riid.data4[]", number(&item.to_string()));
             }
         }
         Ok(
@@ -3626,18 +3621,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory4 for HostileFactory<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -3983,12 +3978,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
                     NONE
                 },
             );
-            if let Some(given) = &fullscreen_desc {
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.numerator", number(&given.refresh_rate.numerator.to_string()));
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.denominator", number(&given.refresh_rate.denominator.to_string()));
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.scanline_ordering", number(&given.scanline_ordering.0.to_string()));
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.scaling", number(&given.scaling.0.to_string()));
-                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.windowed", if given.windowed.to_string() == TRUE { TRUE } else { FALSE });
+            if let Some(item) = &fullscreen_desc {
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.numerator", number(&item.refresh_rate.numerator.to_string()));
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.denominator", number(&item.refresh_rate.denominator.to_string()));
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.scanline_ordering", number(&item.scanline_ordering.0.to_string()));
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.scaling", number(&item.scaling.0.to_string()));
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.windowed", if item.windowed.to_string() == TRUE { TRUE } else { FALSE });
             }
             chose(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
@@ -4593,18 +4588,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4612,18 +4607,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -4660,18 +4655,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4679,11 +4674,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -4791,18 +4786,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5081,11 +5076,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&item.to_string()));
             }
             chose(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
@@ -5123,18 +5118,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5172,11 +5167,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5209,11 +5204,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5229,11 +5224,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5266,11 +5261,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5286,11 +5281,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5306,11 +5301,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5375,18 +5370,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5422,11 +5417,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5446,11 +5441,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5470,11 +5465,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5519,18 +5514,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5550,11 +5545,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5619,18 +5614,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5650,11 +5645,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5674,11 +5669,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5698,11 +5693,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, "producer.data4[]", number(&item.to_string()));
             }
         }
         Ok(())
@@ -5747,18 +5742,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5774,11 +5769,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data1", number(&producer.data1.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data2", number(&producer.data2.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data3", number(&producer.data3.to_string()));
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in producer.data4.iter() {
-                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data4[]", number(&element.to_string()));
+            for item in producer.data4.iter() {
+                chose(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, "producer.data4[]", number(&item.to_string()));
             }
         }
         Default::default()
@@ -5825,18 +5820,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -5930,18 +5925,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -5998,18 +5993,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6066,18 +6061,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6131,18 +6126,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6187,18 +6182,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6239,18 +6234,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6295,18 +6290,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6348,18 +6343,18 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
                 "producer.data3",
                 number(&producer.data3.to_string()),
             );
-            if unlike(producer.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(producer.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
                     "producer.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in producer.data4.iter() {
+            for item in producer.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
                     "producer.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -6456,18 +6451,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileKey
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -6651,18 +6646,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6670,18 +6665,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -6718,18 +6713,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6737,11 +6732,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -6849,18 +6844,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -7122,22 +7117,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Output5 for HostileOutput<A> {
                 "supported_formats.len()",
                 length(supported_formats.len()),
             );
-            if unlike(
-                supported_formats
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(supported_formats.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
                     "supported_formats[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in supported_formats.iter() {
+            for item in supported_formats.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
                     "supported_formats[]",
-                    number(&element.0.to_string()),
+                    number(&item.0.to_string()),
                 );
             }
         }
@@ -7412,8 +7403,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
                     NONE
                 },
             );
-            if let Some(given) = &concerned_device {
-                chose(directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", match &given {
+            if let Some(item) = &concerned_device {
+                chose(directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", match &item {
 directx_graphics_infrastructure::UnknownRef::Adapter(_) => directx_graphics_infrastructure::names::ADAPTER_KIND,
 directx_graphics_infrastructure::UnknownRef::Debug(_) => directx_graphics_infrastructure::names::DEBUG_KIND,
 directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
@@ -7657,11 +7648,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
                     NONE
                 },
             );
-            if let Some(given) = &concerned_device {
+            if let Some(item) = &concerned_device {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
                     "concerned_device",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -7891,33 +7882,28 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
                 "array.offset.blue",
                 number(&array.offset.blue.to_string()),
             );
-            if unlike(
-                array
-                    .gamma_curve
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(array.gamma_curve.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
                     "array.gamma_curve[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in array.gamma_curve.iter() {
+            for item in array.gamma_curve.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
                     "array.gamma_curve[].red",
-                    number(&element.red.to_string()),
+                    number(&item.red.to_string()),
                 );
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
                     "array.gamma_curve[].green",
-                    number(&element.green.to_string()),
+                    number(&item.green.to_string()),
                 );
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
                     "array.gamma_curve[].blue",
-                    number(&element.blue.to_string()),
+                    number(&item.blue.to_string()),
                 );
             }
         }
@@ -8031,18 +8017,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8050,18 +8036,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -8098,18 +8084,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8117,11 +8103,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -8229,18 +8215,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -8578,18 +8564,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8597,18 +8583,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -8645,18 +8631,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8664,11 +8650,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -8776,18 +8762,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9098,18 +9084,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileRes
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9293,18 +9279,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -9312,18 +9298,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9360,18 +9346,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -9379,11 +9365,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -9491,18 +9477,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9688,18 +9674,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface2 for HostileSurface<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9950,18 +9936,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileSur
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -10145,18 +10131,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -10164,18 +10150,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -10212,18 +10198,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -10231,11 +10217,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -10343,18 +10329,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -10533,24 +10519,24 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain4 for HostileSwapChai
                 "meta_data",
                 if meta_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &meta_data {
+            if let Some(item) = &meta_data {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
                     "meta_data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
                         "meta_data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
                         "meta_data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -10886,18 +10872,18 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain1 for HostileSwapChai
                 "refiid.data3",
                 number(&refiid.data3.to_string()),
             );
-            if unlike(refiid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(refiid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
                     "refiid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in refiid.data4.iter() {
+            for item in refiid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
                     "refiid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -11519,18 +11505,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileSwa
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -11714,18 +11700,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -11733,18 +11719,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -11781,18 +11767,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -11800,11 +11786,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -11912,18 +11898,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -12207,18 +12193,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -12398,18 +12384,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -12598,18 +12584,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -12828,18 +12814,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }

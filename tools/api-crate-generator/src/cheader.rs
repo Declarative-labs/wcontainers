@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::names::NAME_LIST_SEPARATOR;
+use crate::names::{LINE_END, NAME_LIST_SEPARATOR};
 use crate::rust_types::STATEMENT_END;
 
 /// One parameter (or a function's return, named `return`) as C writes it.
@@ -112,15 +112,12 @@ impl Header {
 /// What a block comment becomes, as the C preprocessor makes it (C11 5.1.1.2 phase 3).
 const COMMENT_SPACE: char = ' ';
 
-/// The end of a line, which ends a line comment and a preprocessor line.
-const LINE_END: char = '\n';
-
 /// The keyword that declares a structure (C11 6.7.2.1).
 pub(crate) const STRUCT: &str = "struct";
 /// The keyword that declares a union (C11 6.7.2.1).
 pub(crate) const UNION: &str = "union";
 /// The keyword that declares an enumeration (C11 6.7.2.2).
-const ENUM: &str = "enum";
+pub(crate) const ENUM: &str = "enum";
 /// The keyword that names a type (C11 6.7.8).
 const TYPEDEF: &str = "typedef";
 /// The directive whose branch holds when its condition does (C11 6.10.1).
@@ -171,7 +168,7 @@ pub(crate) const UNION_PREFIX: &str = "union ";
 const POINTER_CONST_SUFFIX: &str = " const";
 /// The name a function's return carries among its parameters.
 pub(crate) const RETURN: &str = "return";
-const BASIC_TYPES: &[&str] = &[c_types::VOID, c_types::INT, c_types::UNSIGNED, c_types::CHAR, "bool", c_types::F32, c_types::F64, "long", c_types::SHORT];
+const BASIC_TYPES: &[&str] = &[c_types::VOID, c_types::INT, c_types::UNSIGNED, c_types::CHAR, crate::rust_types::BOOL, c_types::F32, c_types::F64, "long", c_types::SHORT];
 const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
 const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
 /// The bridge's handle prefix and free suffix, Gallium's value prefix, and Mesa's cache line macro and its member.
@@ -608,28 +605,28 @@ const ONE_POINTER: usize = 1;
 /// The names and types of the Mesa compiler's mapping rule (bridge.h, nir.h, C11 6.2.5 and 7.20.1.1).
 pub(crate) const TAKEN: &str = "taken";
 pub(crate) const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
-const NUMBER_TYPES: &[&str] = &["bool", c_types::U32, c_types::U64, c_types::I32, c_types::UNSIGNED, c_types::F32, c_types::SIZE, c_types::U8];
+const NUMBER_TYPES: &[&str] = &[crate::rust_types::BOOL, c_types::U32, c_types::U64, c_types::I32, c_types::UNSIGNED, c_types::F32, c_types::SIZE, c_types::U8];
 
 /// The rows of the Mesa compiler's mapping rule: each its head, a colon and its Rust form.
-const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
-const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
-const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
-const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
-const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
+pub(crate) const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
+pub(crate) const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
+pub(crate) const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
+pub(crate) const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
+pub(crate) const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
 pub(crate) const ROW_NOTHING: &str = "nothing";
-const ROW_NUMBER: &str = "number or bool by value";
-const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
-const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";
-const ROW_PLAIN_DATA: &str = "plain data by value: a #[repr(C)] mirror";
-const ROW_TEXT: &str = "zero-ended text read during the call: &CStr";
-const ROW_TEXTS_BY_STAGE: &str = "texts by stage, each zero-ended or none: [Option<&CStr>; N]";
-const ROW_WORDS_READ: &str = "words read during the call, with the count beside them: &[u32]";
-const ROW_WORDS_WRITTEN: &str = "words written during the call, as many as the count beside them: &mut [u32]";
-const ROW_PLAIN_DATA_READ: &str = "plain data read during the call, with the count beside it: &[Mirror]";
-const ROW_PLAIN_DATA_ARRAY_READ: &str = "plain data read during the call: [Mirror; N]";
-const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the copy that reads it";
-const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
-const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
+pub(crate) const ROW_NUMBER: &str = "number or bool by value";
+pub(crate) const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
+pub(crate) const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";
+pub(crate) const ROW_PLAIN_DATA: &str = "plain data by value: a #[repr(C)] mirror";
+pub(crate) const ROW_TEXT: &str = "zero-ended text read during the call: &CStr";
+pub(crate) const ROW_TEXTS_BY_STAGE: &str = "texts by stage, each zero-ended or none: [Option<&CStr>; N]";
+pub(crate) const ROW_WORDS_READ: &str = "words read during the call, with the count beside them: &[u32]";
+pub(crate) const ROW_WORDS_WRITTEN: &str = "words written during the call, as many as the count beside them: &mut [u32]";
+pub(crate) const ROW_PLAIN_DATA_READ: &str = "plain data read during the call, with the count beside it: &[Mirror]";
+pub(crate) const ROW_PLAIN_DATA_ARRAY_READ: &str = "plain data read during the call: [Mirror; N]";
+pub(crate) const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the copy that reads it";
+pub(crate) const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
+pub(crate) const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
 
 /// Returns one row of the Mesa compiler's mapping rule.
 fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
@@ -814,7 +811,7 @@ mod tests {
             ("n", "const int", 0, Some("4"), None),
             ("x", "struct inner", 0, None, None),
             ("y", "struct inner", 1, None, None),
-            ("last", "bool", 0, None, None),
+            ("last", crate::rust_types::BOOL, 0, None, None),
         ]
         .iter()
         .map(|(name, base, pointers, array, bits)| (name.to_string(), base.to_string(), *pointers, array.map(str::to_string), bits.map(str::to_string)))
@@ -1136,15 +1133,15 @@ mod made_up_headers {
             params,
             expected(&[
                 ("", "const void", 1, None, None),
-                ("", "unsigned int", 0, None, None),
+                ("", crate::c_types::UNSIGNED_INT, 0, None, None),
                 ("", "const unsigned", 0, None, None),
                 ("", "const char", 1, None, None),
                 ("", "const bool", 0, None, None),
                 ("", "const float", 0, None, None),
                 ("", "long double", 0, None, None),
                 ("", "unsigned long", 0, None, None),
-                ("", "unsigned short", 0, None, None),
-                ("box", "struct pipe_box", 1, None, None),
+                ("", crate::c_types::UNSIGNED_SHORT, 0, None, None),
+                ("box", crate::gallium_interface::BOX_HANDLE, 1, None, None),
             ])
         );
     }
@@ -1173,10 +1170,10 @@ mod made_up_headers {
         let header = read(&[text.to_string()]);
         let function = &header.functions[0];
         let rows: Vec<Option<&str>> = std::iter::once(&function.ret).chain(&function.params).map(|param| super::row_of(function, param, &header)).collect();
-        let number = Some("number or bool by value");
-        let wanted = vec![Some("a declared value returned: read as a number and checked"), number, number, number, number, number, number, number, number, Some("a declared value: a Rust enumeration")];
+        let number = Some(crate::cheader::ROW_NUMBER);
+        let wanted = vec![Some(crate::cheader::ROW_DECLARED_VALUE_RETURNED), number, number, number, number, number, number, number, number, Some(crate::cheader::ROW_DECLARED_VALUE)];
         assert_eq!(rows, wanted);
-        assert_eq!(header.function_types["colored"].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "union pipe_color_union", 1, None, None)]));
+        assert_eq!(header.function_types["colored"].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", crate::gallium_interface::COLOR_HANDLE, 1, None, None)]));
     }
 
     /// Checks that Mesa's `EXCLUSIVE_CACHELINE(decl)` gives the structure its cache line space and the member it names.
@@ -1201,7 +1198,7 @@ mod made_up_headers {
             .iter()
             .map(|function| (function.name.clone(), std::iter::once(&function.ret).chain(&function.params).map(|param| super::row_of(function, param, &header)).collect()))
             .collect();
-        let expected = vec![("wc_none".to_string(), vec![Some("number or bool by value"), Some("nothing")]), ("wc_void".to_string(), vec![Some("nothing")])];
+        let expected = vec![("wc_none".to_string(), vec![Some(crate::cheader::ROW_NUMBER), Some(crate::cheader::ROW_NOTHING)]), ("wc_void".to_string(), vec![Some(crate::cheader::ROW_NOTHING)])];
         assert_eq!(rows, expected);
     }
 
@@ -1319,24 +1316,24 @@ mod made_up_headers {
             void pipe_blob_free(struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list *other);\n\
             void wc_fill(struct wc_list *list, struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list **lists, struct wc_list *many[2]);\n\
             void wc_fill_constants(struct wc_constants *filled);\n";
-        let nothing = Some("nothing");
-        let made = Some("shader made: an owned shader of its place, given back by its free on drop, or None");
-        let shader_read = Some("shader read: &Shader of its place");
-        let shader_given_back = Some("shader given back: the shader type's drop");
-        let taken = Some("shader taken: the shader of its place by value, given back by the bridge");
-        let options = Some("the compiler's options for a Gallium screen: AC8's Gallium trait");
-        let number = Some("number or bool by value");
-        let declared_value = Some("a declared value: a Rust enumeration");
-        let plain_data = Some("plain data by value: a #[repr(C)] mirror");
-        let array_read = Some("plain data read during the call: [Mirror; N]");
-        let text_read = Some("zero-ended text read during the call: &CStr");
-        let texts_by_stage = Some("texts by stage, each zero-ended or none: [Option<&CStr>; N]");
-        let words_read = Some("words read during the call, with the count beside them: &[u32]");
-        let words_written = Some("words written during the call, as many as the count beside them: &mut [u32]");
-        let plain_read = Some("plain data read during the call, with the count beside it: &[Mirror]");
-        let plain_written = Some("plain data written during the call, as many as the capacity beside it: &mut [Mirror]");
-        let memory_given_back = Some("the bridge's memory given back: inside the copy that reads it");
-        let copied_out = Some("the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure");
+        let nothing = Some(crate::cheader::ROW_NOTHING);
+        let made = Some(crate::cheader::ROW_SHADER_MADE);
+        let shader_read = Some(crate::cheader::ROW_SHADER_READ);
+        let shader_given_back = Some(crate::cheader::ROW_SHADER_GIVEN_BACK);
+        let taken = Some(crate::cheader::ROW_SHADER_TAKEN);
+        let options = Some(crate::cheader::ROW_COMPILER_OPTIONS);
+        let number = Some(crate::cheader::ROW_NUMBER);
+        let declared_value = Some(crate::cheader::ROW_DECLARED_VALUE);
+        let plain_data = Some(crate::cheader::ROW_PLAIN_DATA);
+        let array_read = Some(crate::cheader::ROW_PLAIN_DATA_ARRAY_READ);
+        let text_read = Some(crate::cheader::ROW_TEXT);
+        let texts_by_stage = Some(crate::cheader::ROW_TEXTS_BY_STAGE);
+        let words_read = Some(crate::cheader::ROW_WORDS_READ);
+        let words_written = Some(crate::cheader::ROW_WORDS_WRITTEN);
+        let plain_read = Some(crate::cheader::ROW_PLAIN_DATA_READ);
+        let plain_written = Some(crate::cheader::ROW_PLAIN_DATA_WRITTEN);
+        let memory_given_back = Some(crate::cheader::ROW_MEMORY_GIVEN_BACK);
+        let copied_out = Some(crate::cheader::ROW_MEMORY_COPIED_OUT);
         let row = |name: &str, rows: &[Option<&'static str>]| (name.to_string(), rows.to_vec());
         let expected = vec![
             row("wc_h_make", &[made]),

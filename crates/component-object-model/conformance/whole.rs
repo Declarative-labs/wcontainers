@@ -7,11 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::arguments::{KEPT, LEFT_OUT};
+use super::arguments::{KEPT, LEFT_OUT, NO_BREAK, NO_MODULE};
 use super::interfaces::{
     ADDRESS_PARAMETER, BOOL, DESCRIPTOR, FOREIGN, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST,
     Method, NUMBERS, OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of,
-    interface_of, key, key_of,
+    interface_of, key, key_of, part_of,
 };
 use super::{RECEIVED, of_place, place_of};
 
@@ -37,6 +37,7 @@ const ANOTHER_KIND: &str = "is an object of another kind";
 const NEVER_LONG: &str = "is never as long as a limit";
 const MADE_ONCE: &str = "is made once";
 const NEVER_MADE: &str = "is never made";
+const MADE_BY_ID: &str = "is made again only by its interface id, though a method creates one";
 
 /// The suites a shortage is found in, by the name their API's code gives the interface.
 const GRAPHICS: &[&str] = &["directx_graphics_infrastructure"];
@@ -47,8 +48,6 @@ const OF_COMMON: &[&str] = &["direct3d_11", "direct3d_12"];
 
 const NO_MAKER: &str = "no method of these APIs hands one out: the shader compiler and the root signature's serializer do";
 const RECORDED: &str = "the serving glue answers what it recorded when it made the object, and never asks the implementation";
-const NO_BREAK: &str = "the calling glue refuses true, which would stop the process in a debugger";
-const NO_MODULE: &str = "the calling glue passes no module, whose code the system would run";
 const BY_DESCRIPTION: &str = "its length follows from a description, not from a count: the glue takes that length and no other";
 const WIDE_TEXT: &str =
     "it is a text: the C caller's limit sweep holds the serving glue's limit on its length";
@@ -335,6 +334,14 @@ const AT_BYTE: &str = " at byte ";
 const AT_INDEX: &str = " at ";
 const BYTES: &str = " bytes";
 const SEPARATOR: &str = ", ";
+/// What a parameter's name ends with before its value, and an object's kind before its number.
+const GIVEN: &str = "=";
+const AFTER_A_KIND: char = '@';
+/// The characters after a value, and those of a number that are no letter and no digit.
+const AFTER_A_VALUE: [char; 4] = [',', ')', ']', ' '];
+const IN_A_NUMBER: [char; 3] = ['.', '-', '+'];
+/// What the name of a list's elements ends with.
+const ELEMENTS_OF: &str = "[]";
 const FIELD: &str = ": ";
 const FIELDS: [&str; 2] = [" { ", " }"];
 const VALUES: [&str; 2] = ["(", ")"];
@@ -391,6 +398,8 @@ fn calls(lines: &[String]) -> Vec<Call<'_>> {
 struct Shown<'a> {
     interfaces: &'a Interfaces,
     rest: &'a str,
+    /// Whether each object is named, as the log of arguments names it; an answer says only that it is one.
+    named: bool,
     /// Each part that is short of a value, with what is said of it.
     short: Vec<(String, &'static str)>,
     /// Each object, as it is named, with the part it is.
@@ -404,6 +413,7 @@ impl<'a> Shown<'a> {
         Shown {
             interfaces,
             rest,
+            named: false,
             short: Vec::new(),
             objects: Vec::new(),
             lists: Vec::new(),
@@ -433,7 +443,7 @@ impl<'a> Shown<'a> {
     fn read_number(&mut self, part: &str) -> Option<()> {
         let number: f64 = self
             .pass_until(|character| {
-                !(character.is_ascii_alphanumeric() || ['.', '-', '+'].contains(&character))
+                !(character.is_ascii_alphanumeric() || IN_A_NUMBER.contains(&character))
             })
             .parse()
             .ok()?;
@@ -445,18 +455,16 @@ impl<'a> Shown<'a> {
 
     /// Reads an object of one of `kinds`: its name in the log, or that it is one in an answer.
     fn read_object(&mut self, part: &str, kinds: &[&str]) -> Option<()> {
-        if self.pass(AN_OBJECT).is_some() {
+        if !self.named && self.pass(AN_OBJECT).is_some() {
             return Some(());
         }
         if !self.rest.starts_with(IDENTITY) {
             return None;
         }
-        let name = self.pass_until(|character| {
-            character.is_whitespace() || [',', ')', ']'].contains(&character)
-        });
+        let name = self.pass_until(|character| AFTER_A_VALUE.contains(&character));
         let kind = name
             .trim_start_matches(IDENTITY)
-            .split('@')
+            .split(AFTER_A_KIND)
             .next()
             .unwrap_or_default();
         if !kinds.contains(&kind) {
@@ -469,13 +477,15 @@ impl<'a> Shown<'a> {
     /// Reads the elements of a list at `part`, to the list's end; none where one is not shown whole.
     fn read_elements(&mut self, part: &str, element: &Type, address: Option<&Type>) -> Option<()> {
         self.pass(ELEMENTS[0])?;
-        let mut count = 0;
+        let mut count = usize::default();
         let read = loop {
             if self.pass(ELEMENTS[1]).is_some() {
                 break Some(());
             }
             if count > 0 && self.pass(SEPARATOR).is_none()
-                || self.read(&format!("{part}[]"), element, address).is_none()
+                || self
+                    .read(&format!("{part}{ELEMENTS_OF}"), element, address)
+                    .is_none()
             {
                 break None;
             }
@@ -498,7 +508,7 @@ impl<'a> Shown<'a> {
         self.pass_until(|character| !character.is_alphanumeric());
         self.pass(FIELDS[0])?;
         for (field, ty) in fields {
-            let part = format!("{part}.{field}");
+            let part = part_of(part, field);
             if self.pass(&format!("{field}{FIELD}")).is_none() {
                 self.say(&part, NOT_SHOWN);
                 continue;
@@ -527,7 +537,7 @@ impl<'a> Shown<'a> {
         let name = self.pass_until(|character| !character.is_alphanumeric());
         let (member, ty) = members.iter().find(|(member, _)| member == name)?;
         self.pass(VALUES[0])?;
-        self.read(&format!("{part}.{member}"), ty, None)?;
+        self.read(&part_of(part, member), ty, None)?;
         self.pass(VALUES[1])
     }
 
@@ -543,7 +553,7 @@ impl<'a> Shown<'a> {
             Type::Tuple(parts) => {
                 self.pass(VALUES[0])?;
                 for (at, ty) in parts.iter().enumerate() {
-                    self.read(&format!("{part}.{at}"), ty, address)?;
+                    self.read(&part_of(part, at), ty, address)?;
                     let _ = self.pass(SEPARATOR);
                 }
                 return self.pass(VALUES[1]);
@@ -602,11 +612,11 @@ impl<'a> Shown<'a> {
                 } else {
                     AT_INDEX
                 })?;
-                self.read_number(&format!("{part}.{of}"))
+                self.read_number(&part_of(part, of))
             }
             _ if TEXTS.contains(&name) => {
                 if self
-                    .pass_until(|character| [',', ')', ']', ' '].contains(&character))
+                    .pass_until(|character| AFTER_A_VALUE.contains(&character))
                     .is_empty()
                 {
                     self.say(part, EMPTY);
@@ -682,9 +692,12 @@ fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Type) -> Show
 
 /// Reads the arguments a line of the implementation's log shows, `text` from after the place's bracket.
 fn read_arguments<'a>(interfaces: &'a Interfaces, text: &'a str, method: &Method) -> Shown<'a> {
-    let mut shown = Shown::new(interfaces, text);
+    let mut shown = Shown {
+        named: true,
+        ..Shown::new(interfaces, text)
+    };
     for (parameter, ty) in &method.parameters {
-        if shown.pass(&format!("{parameter}=")).is_none()
+        if shown.pass(&[parameter, GIVEN].concat()).is_none()
             || shown.read(parameter, ty, None).is_none()
         {
             shown.say(parameter, NOT_SHOWN);
@@ -694,7 +707,7 @@ fn read_arguments<'a>(interfaces: &'a Interfaces, text: &'a str, method: &Method
                 .iter()
                 .skip_while(|(name, _)| name != parameter)
                 .nth(1)
-                .map(|(name, _)| format!("{SEPARATOR}{name}="));
+                .map(|(name, _)| [SEPARATOR, name, GIVEN].concat());
             shown.rest = next
                 .and_then(|next| shown.rest.find(&next))
                 .map_or("", |at| &shown.rest[at..]);
@@ -753,7 +766,7 @@ fn hold(interfaces: &Interfaces, call: &Call<'_>, method: &Method, found: &mut F
     if call.nulled {
         for (parameter, _) in method.parameters.iter().filter(|(_, ty)| may_be_nulled(ty)) {
             let nulled = shown.short.iter().any(|(part, what)| {
-                part.trim_end_matches(&ELEMENTS.concat()) == parameter && *what == NONE
+                part.trim_end_matches(ELEMENTS_OF) == parameter && *what == NONE
             });
             if !nulled {
                 found.say(place, parameter, NEVER_NONE);
@@ -833,13 +846,15 @@ pub fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<
     match ty {
         Type::List(element) => {
             lists.push(part.to_string());
-            lists_of(interfaces, &format!("{part}[]"), element, lists);
+            lists_of(interfaces, &format!("{part}{ELEMENTS_OF}"), element, lists);
         }
-        Type::Array(element) => lists_of(interfaces, &format!("{part}[]"), element, lists),
+        Type::Array(element) => {
+            lists_of(interfaces, &format!("{part}{ELEMENTS_OF}"), element, lists)
+        }
         Type::Tuple(parts) => parts
             .iter()
             .enumerate()
-            .for_each(|(at, ty)| lists_of(interfaces, &format!("{part}.{at}"), ty, lists)),
+            .for_each(|(at, ty)| lists_of(interfaces, &part_of(part, at), ty, lists)),
         Type::Object(_) => {}
         Type::Named(name, given) => match (name.as_str(), interfaces.shapes.get(name)) {
             (LIST, _) => given.iter().for_each(|element| {
@@ -858,12 +873,12 @@ pub fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<
                 .take(1)
                 .for_each(|ty| lists_of(interfaces, part, ty, lists)),
             (HELD_BYTES | FOREIGN, _) => {}
-            (_, Some(Shape::Fields(fields))) => fields.iter().for_each(|(field, ty)| {
-                lists_of(interfaces, &format!("{part}.{field}"), ty, lists)
-            }),
-            (_, Some(Shape::Members(members))) => members.iter().for_each(|(member, ty)| {
-                lists_of(interfaces, &format!("{part}.{member}"), ty, lists)
-            }),
+            (_, Some(Shape::Fields(fields))) => fields
+                .iter()
+                .for_each(|(field, ty)| lists_of(interfaces, &part_of(part, field), ty, lists)),
+            (_, Some(Shape::Members(members))) => members
+                .iter()
+                .for_each(|(member, ty)| lists_of(interfaces, &part_of(part, member), ty, lists)),
             _ => {}
         },
     }
@@ -965,12 +980,12 @@ pub fn not_compared(alias: &str) -> BTreeSet<String> {
 /// Returns how the drive of the API `alias`'s suite differs from one whose every call is whole but for what `SHORT` names.
 ///
 /// `lines` is what the drive noted of a recorder called directly, `limits` what the limit drive noted, and `made` how many
-/// objects of each kind the suite made. A shortage `SHORT` does not name is told, and one it names that is not found.
+/// objects of each kind the suite made, with the method that made the second. A shortage `SHORT` does not name is told, and one it names that is not found.
 pub fn differences(
     alias: &str,
     lines: &[String],
     limits: &[String],
-    made: &[(&str, usize)],
+    made: &[(&str, usize, &str)],
 ) -> Vec<String> {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
@@ -980,8 +995,8 @@ pub fn differences(
     let mut called: BTreeSet<(String, Option<String>, bool)> = BTreeSet::new();
     let count = |kind: &str| {
         made.iter()
-            .filter(|(of, _)| *of == kind)
-            .map(|(_, count)| count)
+            .filter(|(of, ..)| *of == kind)
+            .map(|(_, count, _)| count)
             .sum::<usize>()
     };
     for call in calls
@@ -1044,7 +1059,18 @@ pub fn differences(
         match count(&kind) {
             0 => found.say(&kind, "", NEVER_MADE),
             1 => found.say(&kind, "", MADE_ONCE),
-            _ => {}
+            _ => {
+                let by_id = made
+                    .iter()
+                    .any(|(of, _, method)| *of == kind && method.contains(BY_ID));
+                if by_id
+                    && methods.iter().any(|(place, (method, _))| {
+                        !left_out.contains(place) && creates(method, &kind)
+                    })
+                {
+                    found.say(&kind, "", MADE_BY_ID);
+                }
+            }
         }
     }
     differences_from(
@@ -1055,6 +1081,23 @@ pub fn differences(
             .map(|(_, shortage, _)| *shortage)
             .collect::<Vec<_>>(),
     )
+}
+
+/// The mark between the method that made an object and the kind its interface id asked for.
+const BY_ID: &str = " for ";
+/// What the name of a method that creates an object starts with.
+const CREATIONS: [&str; 2] = ["create", "enum"];
+
+/// Returns whether `method` creates an object of `kind` and hands out that alone.
+fn creates(method: &Method, kind: &str) -> bool {
+    let handed_out = |ty: &Type| matches!(ty, Type::Object(of) if of == kind);
+    let answers = match &method.answer {
+        Type::Named(name, given) if name == RESULT || name == OPTION => {
+            given.first().is_some_and(handed_out)
+        }
+        ty => handed_out(ty),
+    };
+    answers && CREATIONS.iter().any(|start| method.name.starts_with(start))
 }
 
 /// Returns each shortage found that `named` does not name, and each it names that is not found.
@@ -1080,3 +1123,7 @@ fn differences_from(found: Found, named: &[Shortage<'_>]) -> Vec<String> {
         )
         .collect()
 }
+
+#[cfg(test)]
+#[path = "whole_tests.rs"]
+mod whole_tests;

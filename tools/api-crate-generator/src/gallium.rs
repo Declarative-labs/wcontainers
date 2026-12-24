@@ -240,7 +240,7 @@ pub const FILLED: &[Filled] = &[
 ];
 
 /// The problem of a pointer planned twice, and what the report writes after a union's name.
-const PLANNED_TWICE: &str = "a pointer is planned twice";
+pub(crate) const PLANNED_TWICE: &str = "a pointer is planned twice";
 const UNION_MARK: &str = " (a union)";
 /// The mark between a field's path and the handle it holds, in the report.
 const HANDLE_MARK: char = ':';
@@ -476,7 +476,7 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
         // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
         (RESOURCE_HANDLE | SAMPLER_VIEW_HANDLE, 1) if is_const => ROW_TEMPLATE,
         (handle, 1) if HANDLES.contains(&handle) && !returned => ROW_OBJECT,
-        (c_types::UNSIGNED | c_types::BOOL | c_types::U64 | c_types::U32 | c_types::U8 | c_types::F64 | c_types::UINT | c_types::USIZE, 0) => ROW_NUMBER,
+        (c_types::UNSIGNED | crate::rust_types::BOOL | c_types::U64 | c_types::U32 | c_types::U8 | c_types::F64 | c_types::UINT | c_types::USIZE, 0) => ROW_NUMBER,
         (c_types::UNSIGNED, 1) if is_const => ROW_NUMBERS_READ,
         (declared, 0) if declared.starts_with(ENUM_PREFIX) || declared == SHADER_STAGE => ROW_DECLARED_VALUE,
         (SHADER_STATE | COMPUTE_STATE, 1) if is_const => ROW_PROGRAM,
@@ -628,7 +628,7 @@ mod made_up_plans {
         ];
         let in_scope = "context end_context\ncontext copy_box\n";
         let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
-        let twice = "a pointer is planned twice";
+        let twice = crate::gallium::PLANNED_TWICE;
         assert!(!problems(ONCE, in_scope, header).iter().any(|problem| problem == twice));
         assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
     }
@@ -644,7 +644,7 @@ mod made_up_plans {
         let Some(mesa) = std::env::var_os("GAC_MESA") else {
             panic!("GAC_MESA (the pinned Mesa inputs) must be set");
         };
-        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join(crate::gallium_interface::GALLIUM_FOLDER).join("in-scope.txt")).expect("the scope");
         let texts: Vec<String> = crate::gallium_interface::pinned_headers::HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
         let header = cheader::read(&texts);
         assert!(check(super::PLAN, &in_scope, &header).is_ok(), "the generator's plan holds");
@@ -802,7 +802,7 @@ mod made_up_plans {
         assert_eq!(at(plain, "values", crate::c_types::UNSIGNED, 1, false), None);
         assert_eq!(at(plain, "state", "const struct pipe_shader_state", 1, false), Some(super::ROW_PROGRAM));
         assert_eq!(at(plain, "state", super::SHADER_STATE, 1, false), None);
-        assert_eq!(at(plain, "state", "struct pipe_box", 0, false), Some(super::ROW_DATA_BY_VALUE));
+        assert_eq!(at(plain, "state", crate::gallium_interface::BOX_HANDLE, 0, false), Some(super::ROW_DATA_BY_VALUE));
         assert_eq!(at(plain, "state", "struct wc_box", 0, false), None);
         assert_eq!(at(plain, crate::cheader::RETURN, "const char", 1, false), Some(super::ROW_TEXT_OUT));
         assert_eq!(at(plain, "name", "const char", 1, false), None);

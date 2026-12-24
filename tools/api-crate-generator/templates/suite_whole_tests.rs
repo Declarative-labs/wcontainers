@@ -38,7 +38,7 @@ fn each_form_of_value_is_read_by_its_type() {
         ("&core::ffi::CStr", "", &[("a", EMPTY)]),
         ("&[u32]", "[1, 2]", &[]),
         ("&[u32]", "[]", &[("a", EMPTY)]),
-        ("&[u32]", "[1, x]", &[("x]", NOT_SHOWN)]),
+        ("&[u32]", "[1, x]", &[("]", NOT_SHOWN)]),
         ("&[u32]", "[1 2]", &[(" 2]", NOT_SHOWN)]),
         ("[u32; 2]", "[1, 0]", &[("a[]", ZERO)]),
         ("Vec<bool>", "[true]", &[]),
@@ -242,11 +242,26 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
 /// What a suite's test asks: a drive that notes nothing leaves out each method and kind, but for what is named.
 #[test]
 fn a_drive_of_no_call_leaves_out_everything() {
-    let told = differences("direct3d_12", &[], &[], &[("direct3d_12::Fence", 1), ("direct3d_12::Device", 2)]);
+    let told = differences("direct3d_12", &[], &[], &[("direct3d_12::Fence", 1, ""), ("direct3d_12::Device", 2, "D3D12CreateDevice for Device")]);
     for line in ["id3d12fence::getcompletedvalue  is not compared, and nothing says why", "d3d12createdevice  is not compared, and nothing says why", "direct3d12::fence  is made once, and nothing says why", "direct3d12::queryheap  is never made, and nothing says why", "id3d12graphicscommandlist::sosettargets views[].buffer_filled_size_location is the object of another part, as SHORT says, and it is not so"] {
         assert!(told.iter().any(|told| told == line), "{line}: {told:?}");
     }
     assert!(!told.iter().any(|told| told.contains("direct3d12::device ") || told.contains("id3d12resource::map")), "made twice, and left out by name: {told:?}");
+}
+
+/// A kind some method creates has its second object from such a method; one no method creates, by its interface id.
+#[test]
+fn a_second_object_is_of_a_methods_own_making_where_there_is_one() {
+    let made = [("direct3d_11::VideoDecoder", 2, "ID3D11Device5::CreateFence for VideoDecoder"), ("direct3d_11::Debug", 2, "ID3D11Device5::CreateFence for Debug"), ("direct3d_11::Buffer", 2, "ID3D11Device::CreateBuffer")];
+    let told: Vec<String> = differences("direct3d_11", &[], &[], &made).into_iter().filter(|told| told.contains(MADE_BY_ID)).collect();
+    assert_eq!(told, ["direct3d11::videodecoder  is made again only by its interface id, though a method creates one, and nothing says why"]);
+    let interfaces = Interfaces::of_every_api();
+    let creating = |place: &str, kind: &str| methods_of(&interfaces, "direct3d_11").get(place).is_some_and(|(method, _)| creates(method, kind));
+    assert!(creating("id3d11device::createbuffer", "direct3d_11::Buffer") && creating("idxgifactory1::enumadapters1", "directx_graphics_infrastructure::Adapter"));
+    // Another kind's creation, one that hands out several objects, and one that hands out what is there already.
+    for (place, kind) in [("id3d11device::createbuffer", "direct3d_11::Texture2D"), ("d3d11createdeviceandswapchain", "direct3d_11::Device"), ("id3d11devicechild::getdevice", "direct3d_11::Device")] {
+        assert!(!creating(place, kind), "{place} {kind}");
+    }
 }
 
 /// Each shortage is named once a suite, with a reason.

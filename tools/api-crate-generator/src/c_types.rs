@@ -40,8 +40,6 @@ pub(crate) const UINT: &str = "uint";
 pub(crate) const UNSIGNED_INT: &str = "unsigned int";
 pub(crate) const UNSIGNED_CHAR: &str = "unsigned char";
 pub(crate) const UNSIGNED_SHORT: &str = "unsigned short";
-/// The Boolean, spelled as Rust's is.
-pub(crate) const BOOL: &str = rust_types::BOOL;
 /// The character.
 pub(crate) const CHAR: &str = "char";
 /// No value.
@@ -93,6 +91,6 @@ mod tests {
     /// Checks each unsigned integer's spelling by its size's name: `unsigned`, then the size (C11 6.7.2).
     #[test]
     fn an_unsigned_integer_is_spelled_by_its_size() {
-        assert_eq!([super::UNSIGNED_INT, super::UNSIGNED_CHAR, super::UNSIGNED_SHORT], ["int", "char", "short"].map(|size| format!("unsigned {size}")));
+        assert_eq!([super::UNSIGNED_INT, super::UNSIGNED_CHAR, super::UNSIGNED_SHORT], [crate::c_types::INT, crate::c_types::CHAR, crate::c_types::SHORT].map(|size| format!("unsigned {size}")));
     }
 }

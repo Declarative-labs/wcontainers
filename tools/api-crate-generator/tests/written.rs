@@ -116,21 +116,26 @@ fn written_equals_the_tree() {
     if std::fs::read(out.join("MAPPING.md")).ok() != std::fs::read(&kept_mapping).ok() {
         differing.push("MAPPING.md".to_string());
     }
-    // `once-check` on the written crates prints the report's section it shares with `generate`.
-    let once = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("once-check").arg(&winmd).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
-    let report = String::from_utf8_lossy(&run.stdout);
-    let section: String = report
-        .lines()
-        .skip_while(|line| !line.starts_with(ONCE_CHECK_SECTION.0))
-        .take_while(|line| !line.starts_with(ONCE_CHECK_SECTION.1))
-        .chain(report.lines().filter(|line| line.starts_with(ONCE_CHECK_SECTION.1)))
-        .map(|line| format!("{line}\n"))
-        .collect();
-    if !once.status.success() || String::from_utf8_lossy(&once.stdout) != section + "\n" {
-        differing.push(format!("once-check ({})", once.status));
-    }
     let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
+
+/// Checks that `once-check` on the crates written prints the report's section it shares with `generate`.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn once_check_prints_the_reports_own_section() {
+    let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+    let out = std::env::temp_dir().join(format!("gac-once-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg("direct3d-glue").arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let once = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("once-check").arg(&winmd).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success() && once.status.success(), "the generator fails: {} {}", run.status, once.status);
+    let report = String::from_utf8(run.stdout).expect("text");
+    let section = report.lines().skip_while(|line| !line.starts_with(ONCE_CHECK_SECTION.0)).take_while(|line| !line.starts_with(ONCE_CHECK_SECTION.1));
+    let section: String = section.chain(report.lines().filter(|line| line.starts_with(ONCE_CHECK_SECTION.1))).map(|line| format!("{line}\n")).collect();
+    assert!(section.lines().count() > 1);
+    assert_eq!(String::from_utf8(once.stdout).expect("text"), section + "\n");
 }
 
 /// Checks that `layout-check` writes, for the Direct3D set less the records MinGW's headers lack, the kept file.
@@ -250,6 +255,66 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
         section(&report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
     assert_eq!((glued.len(), refused.len()), (number_after(&report, "GLUED "), number_after(&report, "NOT GLUED ")), "each list holds as many as its count");
     assert_eq!(glued.intersection(&refused).count(), 0, "none is glued and not");
+    // Each crate's traits but its library's, their methods, and the kinds of object its library declares.
+    for (folder, library) in [("direct3d-common", "Direct3DCommon"), ("directx-graphics-infrastructure", "DirectXGraphicsInfrastructure"), ("direct3d-11", "Direct3D11"), ("direct3d-12", "Direct3D12")] {
+        let interface = &texts[&format!("{folder}/interface.rs")];
+        let (libraries, interfaces): (Vec<&str>, Vec<&str>) = interface.split("\npub trait ").skip(1).partition(|text| text.starts_with(&format!("{library}:")));
+        let library = libraries.first().and_then(|text| text.split("\n}\n").next()).unwrap_or_else(|| panic!("{folder}: its library"));
+        let methods: usize = interfaces.iter().map(|text| text.matches("\n    fn ").count()).sum();
+        // (A kind answers one of the crate's traits, memory lent none.)
+        let first_word = |text: &str| text.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default().to_string();
+        let answered: BTreeSet<String> = interfaces.iter().map(|text| first_word(text)).collect();
+        // DXGI's `Buffer` is the kind of buffer an API built on it binds: its table is that API's.
+        let bound = (folder == "directx-graphics-infrastructure").then_some("    type Buffer: ");
+        let kinds = library.lines().filter(|line| line.starts_with("    type ") && bound.is_none_or(|bound| !line.starts_with(bound))).filter_map(|line| line.split_once(": ")).filter(|(_, bound)| answered.contains(&first_word(bound))).count();
+        assert!(report.lines().any(|line| line == format!("CRATE {folder}: interfaces {} methods {methods} object kinds {kinds}", interfaces.len())), "{folder}: {} {methods} {kinds}", interfaces.len());
+    }
+    // Each method's treatment and the kind of each of its parts, counted from the lines that say them.
+    let mut treatments: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut parts: BTreeMap<&str, usize> = BTreeMap::new();
+    let methods = report.lines().filter_map(|line| line.strip_prefix("  METHOD "));
+    let word = |text: &'_ str| text.find(|c: char| !(c.is_ascii_lowercase() || c == '-')).unwrap_or(text.len());
+    for line in methods.clone() {
+        let (_, rest) = line.split_once("): ").expect("a treatment");
+        *treatments.entry(&rest[..word(rest)]).or_default() += 1;
+        let (_, rest) = line.split_once("; params: ").expect("the parameters");
+        let (taken, returned) = rest.rsplit_once("; returns ").expect("the return");
+        for of in taken.split('=').skip(1).chain((returned != "nothing").then_some(returned)) {
+            // (A kind the system writes into is one it is lent.)
+            *parts.entry(of[..word(of)].trim_end_matches("-out")).or_default() += 1;
+        }
+    }
+    // A method with a part the system trusts, or memory lent until later that no line holds, never reaches the system with it.
+    for line in methods.clone() {
+        let (treated, parts) = line.split_once("; params: ").expect("the parameters");
+        let trusted = parts.contains("=trusted(") || parts.contains("(trusted(");
+        let until = parts.split("lent-until(").skip(1).any(|lent| !lent.split(')').take(2).any(|text| text.ends_with("; held by its exception line")));
+        let kept = ["refused [", "never-called", "answered"].iter().any(|treatment| treated.contains(&format!("): {treatment}"))) || treated.contains(": null only");
+        assert!(kept || !(trusted || until), "{line}");
+    }
+    // What the calling glue checks of the values Microsoft documents as undoing a fact it relies on, and what it answers itself.
+    let checked = [
+        ("D3D11CreateDevice", "checked [Flags: D3D11_CREATE_DEVICE_FLAG declared values only, clears [1], refuses [2]; Software: null only]"),
+        ("CreateDXGIFactory2", "checked [Flags: DXGI_CREATE_FACTORY_FLAGS declared values only, refuses [1]]"),
+        ("ID3D11DeviceContext::Map", "checked [MapType: D3D11_MAP declared values only]"),
+        ("ID3D11Multithread::SetMultithreadProtected", "answered"),
+        ("ID3D11DeviceContext::Unmap", "passed"),
+    ];
+    for (place, treated) in checked {
+        assert!(methods.clone().any(|line| line.starts_with(&format!("{place} (")) && line.contains(&format!("): {treated}; params: "))), "{place}: {treated}");
+    }
+    let judged = |name: &str| report.lines().find(|line| line.starts_with(&format!("  {name} ("))).unwrap_or_else(|| panic!("{name} is judged"));
+    let named = |line: &str| ["D3D11_CREATE_DEVICE_SINGLETHREADED", "D3D11_CREATE_DEVICE_DEBUG", "DXGI_CREATE_FACTORY_DEBUG"].map(|value| line.contains(value));
+    assert_eq!(["D3D11_CREATE_DEVICE_FLAG", "DXGI_CREATE_FACTORY_FLAGS", "D3D11_MAP"].map(|name| named(judged(name))), [[true, true, false], [false, false, true], [false; 3]]);
+    let owed = section(&report, "TESTS OWED ", "\u{0}");
+    let owed_by = |place: &str| -> Vec<&str> { owed.iter().filter_map(|line| line.trim_start().split_once(": hostile test ")).filter(|(what, _)| what.ends_with(&format!(" on {place}")) || what.starts_with(&format!("the row of {place} ("))).map(|(_, test)| test).collect() };
+    assert_eq!(owed_by("D3D11CreateDevice"), ["a_single_threaded_device_is_asked_free_threaded", "the_debug_layer_is_refused", "a_module_is_never_handed_to_the_system"]);
+    assert_eq!(owed_by("CreateDXGIFactory2"), ["the_debug_layer_is_refused"]);
+    let listed = |counts: &BTreeMap<&str, usize>| counts.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(", ");
+    assert_eq!(report.lines().find(|line| line.starts_with("  TREATMENTS of ")), Some(format!("  TREATMENTS of {} methods: {}", methods.count(), listed(&treatments)).as_str()));
+    assert_eq!(report.lines().find_map(|line| line.strip_prefix("  PARTS by kind: ")), Some(listed(&parts).as_str()));
+    let ruled: Vec<&str> = report.lines().filter_map(|line| line.strip_prefix("  RULE ")?.split(": ").next()).collect();
+    assert!(parts.keys().all(|kind| ruled.contains(kind)), "each kind has its rule: {ruled:?}");
     let entries = report.lines().find(|line| line.starts_with("C CALLER: ")).and_then(|line| line.split_once("written (")).map(|(_, rest)| number_after(rest, ""));
     assert_eq!(entries, Some(glued.len() + refused.len()), "the C caller calls each entry and export, glued or not");
     let counted = |lines: Vec<&str>| -> usize { lines.iter().filter_map(|line| line.split_whitespace().next()?.parse::<usize>().ok()).sum() };
@@ -331,6 +396,79 @@ fn each_crate_is_held_to_the_interfaces_by_its_own_tests() {
         }
         assert!(asked > 0, "{folder}: no kind is asked for its interfaces");
     }
+}
+
+/// The arguments the calling glue passes the system as zero whatever its caller passed, by entry and place among the commas of its call.
+///
+/// Microsoft documents what each other value does: a break into a debugger, an exception raised through our frames, and the
+/// code of a module run.
+const PASSED_AS_ZERO: [(&str, &str, usize); 9] = [
+    ("direct3d-11", "info_queue_set_break_on_category", 2),
+    ("direct3d-11", "info_queue_set_break_on_severity", 2),
+    ("direct3d-11", "info_queue_set_break_on_id", 2),
+    ("direct3d-11", "device_set_exception_mode", 1),
+    ("direct3d-11", "d_3d11_create_device", 3),
+    ("direct3d-11", "d_3d11_create_device_and_swap_chain", 3),
+    ("directx-graphics-infrastructure", "info_queue_set_break_on_category", 3),
+    ("directx-graphics-infrastructure", "info_queue_set_break_on_severity", 3),
+    ("directx-graphics-infrastructure", "info_queue_set_break_on_id", 3),
+];
+
+/// Checks that a value the calling glue refuses is no expression of the call after the refusal either, but zero.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn what_the_calling_glue_refuses_is_passed_as_zero() {
+    let (_, texts) = direct3d_set("zero");
+    for (folder, entry, at) in PASSED_AS_ZERO {
+        let text = &texts[&format!("{folder}/implementation/direct/call.rs")];
+        let calls: Vec<&str> = text.split(&format!(".{entry})(")).skip(1).collect();
+        assert!(!calls.is_empty(), "{folder}: {entry} is called");
+        for call in calls {
+            assert_eq!(call.split(',').nth(at).and_then(|argument| argument.trim().split(')').next()), Some("0"), "{folder}: {entry}");
+        }
+    }
+}
+
+/// Checks that each interface method of more arguments than Clippy's most, seven with its receiver, says why, and no other.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn a_method_of_many_arguments_says_why() {
+    let (_, texts) = direct3d_set("many");
+    let (mut many, mut few) = (0, 0);
+    for (file, text) in texts.iter().filter(|(file, _)| file.ends_with("/interface.rs")) {
+        // The lines between the method before and each method are its own: its doc and its attributes.
+        let before = text.split("\n    fn ").map(|before| before.rsplit(";\n").next().unwrap_or_default().contains("clippy::too_many_arguments"));
+        for (method, says) in declared(text).iter().zip(before) {
+            let of_many = method.parameters.len() + 1 > 7;
+            assert_eq!(says, of_many, "{file}: {} of {} parameters", method.name, method.parameters.len());
+            if of_many { many += 1 } else { few += 1 }
+        }
+    }
+    assert!(many > 0 && few > 0, "{many} methods of many arguments, {few} of few");
+}
+
+/// Checks that every Rust file written is compiled: its crate's manifest names it, or a file beside it or above it declares it.
+///
+/// A file of tests no module declares would hold nothing, and no compiler says so.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn every_file_written_is_part_of_a_crate() {
+    let (_, texts) = direct3d_set("part");
+    let mut held = 0;
+    for file in texts.keys().filter(|file| file.ends_with(".rs") && !file.contains("/harness/")) {
+        let (folder, name) = file.rsplit_once('/').expect("a file in a folder");
+        let module = name.trim_end_matches(".rs");
+        // Cargo itself finds a crate's `tests` files and its build script.
+        let found = folder.ends_with("/tests") || name == "build.rs" || {
+            let folders = std::iter::successors(Some(folder), |folder| folder.rsplit_once('/').map(|(above, _)| above));
+            let manifest = folders.clone().find_map(|folder| texts.get(&format!("{folder}/Cargo.toml"))).expect("a manifest");
+            let declared = |text: &String| text.lines().any(|line| line.trim_start_matches("pub ").trim_start_matches("pub(crate) ") == format!("mod {module};") || line == format!("#[path = \"{name}\"]"));
+            manifest.contains(&format!("{name}\"")) || texts.iter().any(|(other, text)| other.starts_with(folder) && other.ends_with(".rs") && declared(text))
+        };
+        assert!(found, "no crate compiles {file}");
+        held += 1;
+    }
+    assert!(held > 100, "{held} files");
 }
 
 /// Checks what the compiler does not of the Direct3D crates written: that nothing is left empty, dropped from a log or needless.
@@ -849,6 +987,36 @@ fn mesa_compiler_written_equals_the_tree() {
     }
     let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
+}
+
+/// Checks the last line of the Mesa compiler's report, counted here from the bridge's headers and the files written.
+///
+/// It needs `GAC_TREE` for the bridge's headers alone.
+#[test]
+#[ignore = "needs GAC_TREE"]
+fn the_mesa_compilers_report_counts_what_is_written() {
+    let tree = std::env::var_os("GAC_TREE").expect("GAC_TREE (the repository's root) must be set");
+    let bridge = Path::new(&tree).join("crates").join("mesa-compiler").join("implementation").join("direct").join("bridge");
+    let headers = ["flat.h", "bridge.h"].map(|header| bridge.join(header));
+    let out = std::env::temp_dir().join(format!("gac-mesa-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("mesa-compiler").args(&headers).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let read = |file: &str| std::fs::read_to_string(out.join("crates").join("mesa-compiler").join(file)).unwrap_or_default();
+    let (interface, glue) = (read("interface.rs"), read("implementation/direct/implementation.rs"));
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    // A function of the bridge is declared from the start of a line.
+    let called = |rest: &str| rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_').starts_with('(');
+    let declares = |line: &&str| !line.starts_with([' ', '/', '*', '#']) && line.split("wc_").skip(1).any(called);
+    let functions: usize = headers.iter().map(|header| std::fs::read_to_string(header).expect("the header").lines().filter(declares).count()).sum();
+    let report = String::from_utf8(run.stdout).expect("text");
+    let left_out = report.lines().filter(|line| line.starts_with("  NOT OFFERED ")).count();
+    let methods: Vec<Declared> = declared(&interface).into_iter().filter(|method| method.name != "new").collect();
+    let calls: BTreeSet<&str> = interface.split("/// Calls the bridge's `").skip(1).filter_map(|rest| rest.split('`').next()).collect();
+    assert_eq!(calls.len() + left_out, functions, "each function of the bridge is offered or left out by name");
+    let marks = glue.matches("unsafe_code").count();
+    assert!(marks > 0);
+    assert_eq!(report.lines().last(), Some(format!("MESA COMPILER: functions {functions}, offered {}, marks {marks}", methods.len()).as_str()));
 }
 
 /// Checks Gallium's written crate and its three reports against the tree.

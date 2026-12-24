@@ -166,6 +166,8 @@ fn reliances_of(reason: &str) -> Option<&'static [Reliance]> {
 
 /// The lint a mark names before its reason (`#[expect(unsafe_code, reason = "...")]`).
 const MARK_LINT: &str = "unsafe_code,";
+/// The start of a mark in the text written, before it is formatted.
+pub(crate) const MARK: &str = "expect(unsafe_code";
 /// The text that opens a mark's reason.
 const REASON_START: &str = "reason = \"";
 /// The quote that closes a mark's reason.
@@ -225,6 +227,14 @@ pub fn check(out: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that each fact a mark may rely on is stated, and no two alike.
+    #[test]
+    fn each_reliance_states_a_fact_of_its_own() {
+        let stated: std::collections::BTreeSet<&str> = Reliance::ALL.iter().map(|reliance| reliance.statement()).collect();
+        assert_eq!(stated.len(), Reliance::ALL.len());
+        assert!(stated.iter().all(|fact| fact.contains(' ')), "{stated:?}");
+    }
 
     /// Checks that each mark whose reason no line matches fails the check, named with its file, after the report.
     ///

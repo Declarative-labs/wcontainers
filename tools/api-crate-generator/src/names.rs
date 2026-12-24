@@ -24,9 +24,9 @@ const KIND_SUFFIX: &str = "_KIND";
 
 /// Rust's keywords that a C name may turn into.
 const KEYWORDS: &[&str] = &[
-    "as", "async", "await", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum", "extern",
+    "as", "async", "await", "box", "break", "const", "continue", "crate", "do", "dyn", "else", crate::cheader::ENUM, "extern",
     "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut",
-    "override", "priv", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type",
+    "override", "priv", "pub", "ref", crate::cheader::RETURN, "self", "static", crate::cheader::STRUCT, "super", "trait", "true", "try", "type",
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
@@ -180,6 +180,8 @@ mod tests {
         assert_eq!(snake_case("GetDesc1"), "get_desc1");
         assert_eq!(snake_case("ByteWidth"), "byte_width");
         assert_eq!(snake_case("Texture2DArray"), "texture_2d_array");
+        // After a digit only a `D` that no small letter follows belongs to the number.
+        assert_eq!(snake_case("Get1AB"), "get1_ab");
         // A separator already there gets no second one.
         assert_eq!(snake_case("Max_Anisotropy"), "max_anisotropy");
         assert_eq!(snake_case("TEXTURE_2D"), "texture_2d");

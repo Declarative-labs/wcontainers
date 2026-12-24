@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn a_null_entry_fails() {
         let table = "impl<V: Device> Tables<V> {\n    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        unknown: unknown_table::<V>(),\n        device_get_private_data: None,\n    };\n}\n";
-        assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:4: device_get_private_data: None,"]);
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, table), ["NULL ENTRY serve.rs:4: device_get_private_data: None,"]);
         assert_eq!(findings_in("abi.rs", "pub struct DeviceTable {\n    pub device_get_private_data: Absent,\n}\n"), ["NULL ENTRY abi.rs:2: pub device_get_private_data: Absent,"]);
     }
 
@@ -130,12 +130,12 @@ mod tests {
     #[test]
     fn a_fields_own_value_decides() {
         let table = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        a: Some(a_refused), b: None,\n        c: None, d: Some(d_refused),\n        e: NoneLeft,\n        j: IsNone,\n        f: Option::None,\n        g: None ,\n        h:None,\n        i: None\n    };\n";
-        assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:2: a: Some(a_refused), b: None,"]);
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, table), ["NULL ENTRY serve.rs:2: a: Some(a_refused), b: None,"]);
         let absent = "pub struct T {\n    pub a: AbsentLike,\n    pub z: NotAbsent,\n    pub b: u8, c: Absent,\n    pub d: Absent\n    pub e: Absent;\n}\n";
         assert_eq!(findings_in("abi.rs", absent), ["NULL ENTRY abi.rs:4: pub b: u8, c: Absent,"]);
         // An absent field inside a table is a null entry too, found once.
         let absent_in_table = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        x: Absent,\n    };\n";
-        assert_eq!(findings_in("serve.rs", absent_in_table), ["NULL ENTRY serve.rs:2: x: Absent,"]);
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, absent_in_table), ["NULL ENTRY serve.rs:2: x: Absent,"]);
     }
 
     #[test]
@@ -154,11 +154,11 @@ mod tests {
     #[test]
     fn refused_entries_and_none_outside_a_table_pass() {
         let text = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        device_get_private_data: device_get_private_data_refused,\n    };\n    let x = Foo { a: None, };\n    // unimplemented!( in a comment\n    Foo {\n        b: None,\n    }\n";
-        assert_eq!(findings_in("serve.rs", text), Vec::<String>::new());
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, text), Vec::<String>::new());
         let other_constant = "    pub const COUNT: usize = 1;\n    let y = Foo {\n        c: None,\n    };\n";
-        assert_eq!(findings_in("serve.rs", other_constant), Vec::<String>::new());
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, other_constant), Vec::<String>::new());
         let no_constant = "    let table: &'static DeviceTable = &DeviceTable {\n        d: None,\n    };\n";
-        assert_eq!(findings_in("serve.rs", no_constant), Vec::<String>::new());
+        assert_eq!(findings_in(crate::gallium_glue::SERVE_RUST_FILE, no_constant), Vec::<String>::new());
     }
 
     /// Checks that the check names each finding of a written file by its path, after the generator's own failures.
@@ -169,7 +169,7 @@ mod tests {
     fn a_written_files_finding_fails_named_by_its_path() {
         let out = std::env::temp_dir().join(format!("gac-complete-{}-{:?}", std::process::id(), std::thread::current().id()));
         let implementations = out.join("crates/made/implementation");
-        for folder in ["direct/inner", "direct/tests", "recorder", "hostile"] {
+        for folder in ["direct/inner", "direct/tests", crate::tree::RECORDER_FOLDER, crate::tree::HOSTILE_FOLDER] {
             std::fs::create_dir_all(implementations.join(folder)).expect("a made-up crate");
         }
         let panics = "fn f() {\n    todo!()\n}\n";

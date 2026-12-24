@@ -2267,12 +2267,12 @@ mod tests {
     fn each_rust_type_of_the_c_side_is_the_c_type_of_its_width() {
         let pairs = [
             ("Raw", "void *"),
-            ("*const u8", "const uint8_t *"),
-            ("*mut u8", "uint8_t *"),
+            (crate::rust_types::READ_BYTES, "const uint8_t *"),
+            (crate::rust_types::WRITTEN_BYTES, "uint8_t *"),
             ("*const Raw", "void *const *"),
             ("*mut Raw", "void **"),
             (crate::rust_types::I16, crate::c_types::I16),
-            ("()", crate::c_types::VOID),
+            (crate::rust_types::UNIT, crate::c_types::VOID),
             (super::super::GUID_ABI, "GuidAbi"),
             ("u128", ""),
         ];

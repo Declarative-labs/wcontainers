@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::interfaces::{
     ADDRESS_PARAMETER, BOOL, DESCRIPTOR, FOREIGN, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST,
-    NUMBERS, OPTION, PATH, Shape, TEXTS, Type, alias_of, export_key, interface_of, key, key_of,
-    letters,
+    NUMBERS, OPTION, PATH, Shape, TEXTS, Type, alias_of, ends_a_word, export_key, interface_of,
+    key, key_of, letters, part_of,
 };
 
 /// A choice of an argument, by its method's place and the part of the arguments chosen.
@@ -181,8 +181,9 @@ pub const LEFT_OUT: &[(&str, &str)] = &[
 /// The one method of `LEFT_OUT` the calling glue calls of its own.
 pub const CALLED_BY_THE_GLUE: &str = "ID3D11Multithread::SetMultithreadProtected";
 
-const NO_BREAK: &str = "the calling glue refuses true, which would stop the process in a debugger";
-const NO_MODULE: &str = "the calling glue passes no module, whose code the system would run";
+pub const NO_BREAK: &str =
+    "the calling glue refuses true, which would stop the process in a debugger";
+pub const NO_MODULE: &str = "the calling glue passes no module, whose code the system would run";
 const ENDS_AT_ZERO: &str = "a text ends at its first zero, which it does not hold";
 /// Why the calling glue refuses a description that names no element or byte.
 pub const NOT_OF_NOTHING: &str =
@@ -431,7 +432,7 @@ impl Interfaces {
                 (Some(Shape::Fields(fields)), _) => {
                     fields.iter().for_each(|(field, field_type)| {
                         self.allow(
-                            &format!("{part}.{field}"),
+                            &part_of(part, field),
                             field_type,
                             given.or(address),
                             allowed,
@@ -473,7 +474,7 @@ impl Interfaces {
             Type::Named(name, _) if name == FOREIGN => {}
             _ => {
                 allowed.add(part, &[member]);
-                self.allow(&format!("{part}.{member}"), member_type, None, allowed);
+                self.allow(&part_of(part, member), member_type, None, allowed);
             }
         }
     }
@@ -597,6 +598,7 @@ const FOREIGN_ARM: (&str, &str) = ("Unknown", "FOREIGN");
 
 /// What stands between what an arm of a hostile crate's notes matches and what it notes: of an object, and of a member.
 const OBJECT_ARM: &str = "(_) =>";
+const ARM_BLOCK: char = '{';
 const MEMBER_ARM: &str = "(member) =>";
 /// The start of a member's note (`chose(place, "part", "member")`), what holds its texts, and which of them the member is.
 const CHOSE: &str = "chose(";
@@ -628,7 +630,7 @@ pub fn arms_misnamed(notes: &str) -> (usize, Vec<(&str, &str)>) {
 fn arms_noted(notes: &str) -> Vec<(&str, &str)> {
     // (rustfmt puts a long arm in braces of its own.)
     let begun = |text: &'_ str| -> usize {
-        text.find(|character: char| !character.is_whitespace() && character != '{')
+        text.find(|character: char| !character.is_whitespace() && character != ARM_BLOCK)
             .unwrap_or(text.len())
     };
     let matched = |before: &'static str| {
@@ -644,9 +646,7 @@ fn arms_noted(notes: &str) -> Vec<(&str, &str)> {
         // A kind is noted by its text's constant, `alias::names::KIND_KIND`.
         let noted = &after[begun(after)..];
         let path = &noted[..noted
-            .find(|character: char| {
-                !character.is_alphanumeric() && character != '_' && character != ':'
-            })
+            .find(|character: char| ends_a_word(character) && !PATH.contains(character))
             .unwrap_or(noted.len())];
         let constant = path.rsplit(PATH).next().unwrap_or_default();
         // (An arm that notes nothing of its own ends in no constant: a `Result`'s of the driver.)

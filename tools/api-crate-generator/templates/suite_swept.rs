@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
-use super::interfaces::{BOOL, Interfaces, Method, NUMBERS, Shape, TEXTS, Type, key_of};
+use super::interfaces::{BOOL, IN_PART, Interfaces, Method, NUMBERS, Shape, TEXTS, Type, key_of};
 use super::whole::{holds_bytes, is_long_elsewhere, lists_of, methods_of};
 
 /// The APIs the C caller calls, each by the name its code gives the interface.
@@ -49,7 +49,7 @@ fn limited(interfaces: &Interfaces, place: &str, method: &Method) -> Limited {
         lists_of(interfaces, name, ty, &mut lists);
     }
     lists.retain(|part| !is_long_elsewhere(place, part));
-    let fields = lists.iter().filter(|part| part.contains('.')).count();
+    let fields = lists.iter().filter(|part| part.contains(IN_PART)).count();
     let mut answered = Vec::new();
     lists_of(interfaces, "", &method.answer, &mut answered);
     (lists.len() > fields || !answered.is_empty(), fields, method.parameters.iter().filter(|(_, ty)| is_a_text(ty)).count())
@@ -59,7 +59,7 @@ fn limited(interfaces: &Interfaces, place: &str, method: &Method) -> Limited {
 pub fn limits_differing(limits: &[(&str, &str)]) -> Vec<String> {
     let interfaces = Interfaces::of_every_api();
     let of = |place: &str| -> Limited {
-        let mut drawn = (false, 0, 0);
+        let mut drawn = Limited::default();
         for (_, what) in limits.iter().filter(|(of, _)| key_of(of) == place) {
             drawn.0 |= what.starts_with(COUNT);
             drawn.1 += usize::from(what.contains(FIELD));

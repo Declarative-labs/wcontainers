@@ -122,8 +122,6 @@ const NOT_ASKED: i32 = 1;
 ///
 /// One minor feature level (11_0 0xb000 to 11_1 0xb100), so that it names a value the defaults leave out.
 const PAST_DEFAULTS: i32 = 0x100;
-/// What a known answer's salt moves by from one part of an answer to the next.
-const KNOWN_STEP: usize = 7;
 /// Stands in the recorder's answer list for a known value of the answer's type, until the types are split.
 const KNOWN_MARK: &str = "@KNOWN@";
 /// Stands in the recorder's answer list for a known list of `LIST_LENGTH` elements, until the types are split.
@@ -1053,8 +1051,8 @@ impl Writer<'_, '_> {
                 Part::ValueOut { element, .. } => match (one_of, element.as_ref()) {
                     (Some((value, list, default)), Part::Value { rust, .. }) if param.name == value => {
                         let list = crate::names::value_name(list);
-                        // A level by the header's constant of that value (D3D_FEATURE_LEVEL_11_0), its number where none.
-                        let level = |number: i32| self.g.pointed_enum_constant(place, value, number).unwrap_or_else(|| format!("{rust}({number:#x})"));
+                        // A level by the header's constant of that value (D3D_FEATURE_LEVEL_11_0).
+                        let level = |number: i32| self.value_constant(place, value, number);
                         let first = format!("{list}.first().copied().unwrap_or({})", level(default.first().copied().unwrap_or(0)));
                         // The hostile implementation answers a value none of a list of two or more names (1 is no
                         // feature level), so that the serving glue's check of it is reached; one value asked, it answers
@@ -1195,7 +1193,7 @@ impl Writer<'_, '_> {
                 continue;
             }
             let ty = types.get(at).cloned().unwrap_or_default();
-            let part_salt = salt + KNOWN_STEP * (at + 1);
+            let part_salt = salt + super::hostile::KNOWN_STEP * (at + 1);
             // Drawn in order, as the answer's parts are: a list's elements each.
             let made = if listed {
                 let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default();
@@ -1515,8 +1513,8 @@ mod answer_tests {
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
-        assert_eq!(Answer::of("()", None), Answer::Logged);
-        assert_eq!(Answer::of("()", Some("()".to_string())), Answer::Logged);
+        assert_eq!(Answer::of(crate::rust_types::UNIT, None), Answer::Logged);
+        assert_eq!(Answer::of(crate::rust_types::UNIT, Some(crate::rust_types::UNIT.to_string())), Answer::Logged);
         assert_eq!(Answer::of("Result<Hdc, HResult>", Some("Ok(Hdc(1))".to_string())), Answer::Shown("Ok(Hdc(1))".to_string()));
         assert_eq!(Answer::of(crate::rust_types::U32, None), Answer::Unknown);
     }
@@ -1538,7 +1536,7 @@ mod answer_tests {
     fn an_answer_shows_its_one_part_a_tuple_of_its_parts_or_its_literal() {
         let shown = |texts: &[Option<&str>], value: &str| shown_answer(texts.iter().map(|text| text.map(String::from)).collect(), value);
         assert_eq!(shown(&[], "true").as_deref(), Some("true"));
-        assert_eq!(shown(&[], "()").as_deref(), Some("()"));
+        assert_eq!(shown(&[], crate::rust_types::UNIT).as_deref(), Some(crate::rust_types::UNIT));
         assert_eq!(shown(&[Some("1")], "drawn.draw::<u32>()").as_deref(), Some("1"));
         assert_eq!(shown(&[None], "x").as_deref(), None);
         assert_eq!(shown(&[Some("1"), Some("[]")], "(a, b)").as_deref(), Some("(1, [])"));
@@ -1709,7 +1707,7 @@ mod made_value_failure_tests {
     #[ignore = "needs GAC_WINMD"]
     fn an_element_of_no_value_fails_generation() {
         with_writer_of_no_api(|writer| {
-            assert_eq!(writer.element_value(&Part::StructIn { optional: false, coded: unknown_structure() }), "Default::default()");
+            assert_eq!(writer.element_value(&Part::StructIn { optional: false, coded: unknown_structure() }), crate::rust_types::DEFAULT_VALUE);
             assert_eq!(*writer.failures.borrow(), vec![format!("PANIC BODY recorder: no value of {UNKNOWN}")]);
         });
     }
@@ -1749,7 +1747,7 @@ mod made_value_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn the_recorder_makes_no_value_of_a_structure_or_an_associated_type_it_does_not_know() {
         with_writer_of_no_api(|writer| {
-            assert_eq!(writer.made_value(crate::rust_types::U32).as_deref(), Some("Default::default()"));
+            assert_eq!(writer.made_value(crate::rust_types::U32).as_deref(), Some(crate::rust_types::DEFAULT_VALUE));
             assert_eq!(writer.made_value("a::structures::Unknown"), None);
             assert_eq!(writer.made_value("Self::Api as A"), None);
             assert_eq!(writer.made_value("<T>::Buffer"), None);

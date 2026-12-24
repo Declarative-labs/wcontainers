@@ -328,7 +328,7 @@ FIELDS AGREE 8
         );
         let read = super::clang_structures(&again);
         let names: Vec<(&str, Vec<&str>)> = read.iter().map(|(structure, fields)| (structure.as_str(), fields.iter().map(|field| field.name.as_str()).collect())).collect();
-        assert_eq!(names, [("pipe_color_union", vec!["f", "ui"]), ("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
+        assert_eq!(names, [(crate::gallium_interface::COLOR_UNION, vec!["f", "ui"]), ("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
     }
 
     /// Checks the whole report of rows that agree with the dump.

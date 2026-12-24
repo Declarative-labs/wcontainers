@@ -48,7 +48,7 @@ fn rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
 }
 
 /// The keywords an item's line has after `pub `, and the name after them.
-const ITEMS: [&str; 10] = ["unsafe extern \"system\" fn ", "extern \"system\" fn ", "unsafe fn ", "const fn ", "fn ", "struct ", "enum ", "const ", "static ", "type "];
+const ITEMS: [&str; 10] = ["unsafe extern \"system\" fn ", "extern \"system\" fn ", "unsafe fn ", "const fn ", "fn ", crate::cheader::STRUCT_PREFIX, crate::cheader::ENUM_PREFIX, crate::cheader::CONST_PREFIX, "static ", "type "];
 
 /// Returns the item a line declares `pub`: its name, or a field's.
 fn declared(line: &str) -> Option<String> {
@@ -325,7 +325,72 @@ mod made_up_lines {
 
 #[cfg(test)]
 mod made_up_crates {
-    use super::narrow;
+    use super::{in_dead_code_impl, narrow};
+
+    /// A crate whose files or blocks allow dead code, by file, and each as it is narrowed.
+    const DEAD: [(&str, &str, &str); 3] = [
+        ("a.rs", "#![allow(dead_code, reason = \"made up\")]\npub fn in_a_file() {}\n", "#![allow(dead_code, reason = \"made up\")]\npub(crate) fn in_a_file() {}\n"),
+        ("b.rs", "#![allow(\n    dead_code,\n    reason = \"made up\"\n)]\npub fn in_another() {}\n", "#![allow(\n    dead_code,\n    reason = \"made up\"\n)]\npub(crate) fn in_another() {}\n"),
+        (
+            "lib.rs",
+            "pub struct Kept;
+
+#[allow(dead_code, reason = \"made up\")]
+impl Kept {
+    pub const UNUSED: u8 = 1;
+
+    pub fn called(&self) {}
+    pub fn own(&self) {}
+}
+
+impl Kept {
+    pub const PLAIN: u8 = 1;
+}
+",
+            "pub struct Kept;
+
+#[allow(dead_code, reason = \"made up\")]
+impl Kept {
+    pub(crate) const UNUSED: u8 = 1;
+
+    pub fn called(&self) {}
+    pub(crate) fn own(&self) {}
+}
+
+impl Kept {
+    pub const PLAIN: u8 = 1;
+}
+",
+        ),
+    ];
+
+    /// Checks that what a file or a block allows to be dead is narrowed though its crate does not use it.
+    ///
+    /// Another crate calls the method `called`, which stays; it holds a name of its own, `UNUSED`, which keeps no constant of
+    /// this crate. `PLAIN`, unused where nothing allows it, stays too: narrowed, it would be dead code.
+    #[test]
+    fn what_may_be_dead_is_narrowed_unless_another_crate_reaches_it() {
+        let out = std::env::temp_dir().join(format!("gac-narrow-dead-{}", std::process::id()));
+        let direct = out.join(crate::tree::CRATES_FOLDER).join("x").join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::DIRECT_FOLDER);
+        let user = out.join(crate::tree::CRATES_FOLDER).join("user");
+        std::fs::create_dir_all(&direct).expect("a made-up direct crate");
+        std::fs::create_dir_all(&user).expect("a made-up user crate");
+        DEAD.iter().for_each(|(file, text, _)| std::fs::write(direct.join(file), text).expect("the direct crate's file"));
+        std::fs::write(user.join("lib.rs"), "use wcontainers_x_direct::Kept;\nconst UNUSED: u8 = 2;\nfn call(kept: &Kept) {\n    kept.called();\n}\n").expect("the user crate's file");
+        let report = narrow(&out, &["x"]);
+        let written = DEAD.map(|(file, ..)| std::fs::read_to_string(direct.join(file)).expect("the narrowed file"));
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(written, DEAD.map(|(.., narrowed)| narrowed.to_string()));
+        assert_eq!(report, Ok("VISIBILITY: 4 items and fields of the direct crates narrowed to the crate, 3 kept public (named by another crate or by a public item's declaration)\n".to_string()));
+    }
+
+    /// Checks that a line is in the block whose header is the nearest line above at no indent, and only one that allows dead code.
+    #[test]
+    fn a_line_is_of_the_block_whose_header_is_above_it() {
+        let lines: Vec<&str> = DEAD[2].1.lines().collect();
+        let of = |text: &str| in_dead_code_impl(&lines, lines.iter().position(|line| line.contains(text)).expect("the line"));
+        assert_eq!(["UNUSED", "called", "own", "PLAIN", "struct Kept"].map(of), [true, true, true, false, false]);
+    }
 
     /// A direct crate's file: what keeps each item public is said beside it.
     const DIRECT: &str = "pub struct Bottom {

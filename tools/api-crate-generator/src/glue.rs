@@ -1778,6 +1778,18 @@ fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>))
     test(&Writer::new(&generator));
 }
 
+impl Writer<'_, '_> {
+    /// Returns the header's constant of `value` in the enumeration the parameter `param` of `place` points at.
+    ///
+    /// A value the header has no constant for fails the generation.
+    fn value_constant(&self, place: &str, param: &str, value: i32) -> String {
+        self.g.pointed_enum_constant(place, param, value).unwrap_or_else(|| {
+            self.failures.borrow_mut().push(format!("NO CONSTANT: {place}'s {param}: the header names none of value {value:#x}"));
+            String::new()
+        })
+    }
+}
+
 /// Returns what generation answers for the failures `failures` alone (src/complete.rs `check`), over an empty tree.
 #[cfg(test)]
 fn generation_with(failures: &[String]) -> Result<String, String> {
@@ -1905,7 +1917,7 @@ mod uint64_tests {
     #[test]
     fn addresses_refuse_the_method_by_their_kind() {
         assert_eq!(
-            uint64_refusals(found(&[("ID3D12Resource::GetGPUVirtualAddress", "return"), ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr"), ("D3D12_RANGE", "End")]), UINT64_JUDGED),
+            uint64_refusals(found(&[("ID3D12Resource::GetGPUVirtualAddress", crate::cheader::RETURN), ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr"), ("D3D12_RANGE", "End")]), UINT64_JUDGED),
             vec![
                 "ID3D12Resource::GetGPUVirtualAddress.return: a GPU virtual address, carried only as (resource, offset) checked against the resource's recorded size, a line not yet written".to_string(),
                 "D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an address of a descriptor heap's memory, carried only as (heap, index) checked against the heap's recorded description, a line not yet written".to_string(),
@@ -2177,7 +2189,7 @@ mod by_value_tests {
             record("Made", "NUMBER", RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()),
             record("Made", "HOLDING_NUMBER", RecordKind::Struct, vec![("a", made("NUMBER")), ("b", Type::U32)], Vec::new()),
             record(FOUNDATION, "PSTR", RecordKind::Typedef, vec![("Value", Type::PtrMut(Box::new(Type::U8), 1))], Vec::new()),
-            record(FOUNDATION, "HRESULT", RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()),
+            record(FOUNDATION, crate::metadata::STATUS_TYPE, RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()),
         ];
         for made_record in records {
             read.records.insert((made_record.namespace.clone(), made_record.name.clone()), made_record);
@@ -2202,8 +2214,8 @@ mod by_value_tests {
         for (name, answer) in cases {
             assert_eq!(writer.by_value_c(&made(name)), answer, "{name}");
         }
-        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "PSTR")), Ok("*const u8".to_string()));
-        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "HRESULT")), Err("a HRESULT by value".to_string()));
+        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, "PSTR")), Ok(crate::rust_types::READ_BYTES.to_string()));
+        assert_eq!(writer.by_value_c(&named_type(&template, FOUNDATION, crate::metadata::STATUS_TYPE)), Err("a HRESULT by value".to_string()));
     }
 }
 
@@ -2306,7 +2318,7 @@ mod pointed_tests {
         with_writer_of_no_api(|writer| {
             let counted = |element: Type| {
                 let mut made = record("Made", "COUNTED", RecordKind::Struct, vec![("values", Type::PtrConst(Box::new(element), 1)), ("count", Type::U32)], Vec::new());
-                made.fields[0].attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountFieldName".to_string(), Literal::Text("count".to_string()))] }];
+                made.fields[0].attributes = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_FIELD.to_string(), Literal::Text("count".to_string()))] }];
                 made
             };
             let words = counted(Type::U32);
@@ -2409,7 +2421,7 @@ mod made_up_tests {
         let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
         with_changed_writer(&apis, |_| {}, |writer| {
             let int = std::any::type_name::<i32>();
-            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let counted = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
             let array = |count: Type| method("M", vec![param("count", count, true, false, Vec::new()), param("pIn", Type::PtrConst(Box::new(Type::U32), 1), true, false, counted.clone())]);
             let signed = writer.glue_of(&array(Type::I32), "IMade::M").expect("glued");
             assert!(matches!(&signed.parts[0].1, Part::Count { c } if c == int));
@@ -2449,7 +2461,7 @@ mod made_up_tests {
             for (at, (count, _)) in counts.iter().enumerate() {
                 let name = format!("COUNTED_{at}");
                 let mut counted = record("Made", &name, RecordKind::Struct, vec![("values", Type::PtrConst(Box::new(Type::U32), 1)), ("count", count.clone())], Vec::new());
-                counted.fields[0].attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountFieldName".to_string(), Literal::Text("count".to_string()))] }];
+                counted.fields[0].attributes = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_FIELD.to_string(), Literal::Text("count".to_string()))] }];
                 read.records.insert(("Made".to_string(), name), counted);
             }
         };
@@ -2501,8 +2513,8 @@ mod made_up_tests {
             assert!(writer.codec_of(&key("Made", "TEXTS")).is_none());
             // An array of TEXTED crosses in only.
             let texted = Type::PtrMut(Box::new(named_type(&template(&writer.g.read), "Made", "TEXTED")), 1);
-            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
-            let fixed = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountConst".to_string(), Literal::Integer(2))] }];
+            let counted = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
+            let fixed = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_CONSTANT.to_string(), Literal::Integer(2))] }];
             let arrays = method(
                 "M",
                 vec![
@@ -2595,7 +2607,7 @@ mod made_up_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_fixed_array_is_out_when_the_callee_writes_it() {
         with_changed_writer(&[&COMPONENT_OBJECT_MODEL], |_| {}, |writer| {
-            let fixed = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountConst".to_string(), Literal::Integer(4))] }];
+            let fixed = || vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_CONSTANT.to_string(), Literal::Integer(4))] }];
             let mutable = || Type::PtrMut(Box::new(Type::U32), 1);
             let constant = || Type::PtrConst(Box::new(Type::U32), 1);
             let arrays = method(
@@ -2645,7 +2657,7 @@ mod made_up_tests {
         with_changed_writer(&[&COMPONENT_OBJECT_MODEL], |_| {}, |writer| {
             let com = |name: &str| named_type(&template(&writer.g.read), "Windows.Win32.System.Com", name);
             let to = |ty: Type| Type::PtrMut(Box::new(ty), 1);
-            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let counted = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
             let refused = method(
                 "M",
                 vec![
@@ -2706,7 +2718,7 @@ mod made_up_tests {
             read.records.insert((made.namespace.clone(), made.name.clone()), made);
         };
         with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
-            let counted = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let counted = || vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
             let mutable = Type::PtrMut(Box::new(Type::U32), 1);
             let constant = Type::PtrConst(Box::new(Type::U32), 1);
             let arrays = method(
@@ -2747,7 +2759,7 @@ mod made_up_tests {
         };
         let apis: [&Api; 4] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11];
         with_changed_writer(&apis, made, |writer| {
-            let counted = || vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let counted = || vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
             let template = template(&writer.g.read);
             let structure = Type::PtrConst(Box::new(named_type(&template, "Made", "P")), 1);
             let guid = Type::PtrConst(Box::new(named_type(&template, GUID.0, GUID.1)), 1);
@@ -2759,7 +2771,7 @@ mod made_up_tests {
             let wide = glued(vec![param("pCount", Type::PtrMut(Box::new(Type::U64), 1), true, true, Vec::new()), param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted())]);
             assert_eq!(wide.err(), Some("pCount: a count by pointer that is not a UINT".to_string()));
             // The nearest GUID before the interface out, past a structure in.
-            let com_out = vec![Attribute { name: "ComOutPtr".to_string(), arguments: Vec::new() }];
+            let com_out = vec![Attribute { name: crate::metadata::COM_OUT_POINTER.to_string(), arguments: Vec::new() }];
             let asked = glued(vec![param("riid", guid, true, false, Vec::new()), param("pDesc", structure, true, false, Vec::new()), param("ppv", Type::PtrMut(Box::new(Type::Void), 2), false, true, com_out)]).expect("glued");
             assert!(matches!(asked.parts[2].1, Part::InterfaceOut { riid: 0 }));
             // An array out counted by pointer beside another out.
@@ -2774,7 +2786,7 @@ mod made_up_tests {
             // A not-yet line on a method with no status, or with a status and an out; with a status alone it is carried.
             let not_yet = |return_type: Type, params: Vec<Param>| writer.glue_of(&Method { return_type, ..method("GetData", params) }, "ID3D11DeviceContext::GetData");
             let refused = Some("a not-yet exception line on a method with no status, or with an out-parameter but bytes".to_string());
-            let status = || named_type(&template, FOUNDATION, "HRESULT");
+            let status = || named_type(&template, FOUNDATION, crate::metadata::STATUS_TYPE);
             assert_eq!(not_yet(Type::Void, Vec::new()).err(), refused);
             assert_eq!(not_yet(status(), vec![param("pOut", Type::PtrMut(Box::new(Type::U32), 1), false, true, Vec::new())]).err(), refused);
             assert!(not_yet(status(), Vec::new()).is_ok_and(|glued| glued.status && glued.not_yet.is_some()));
@@ -2803,8 +2815,8 @@ mod made_up_tests {
         generator.kind_of.insert(asynchronous.clone(), counter);
         let writer = Writer::new(&generator);
         let interface = Type::PtrMut(Box::new(named_type(&template(&writer.g.read), &asynchronous.0, &asynchronous.1)), 1);
-        let made = vec![Attribute { name: "ComOutPtr".to_string(), arguments: Vec::new() }];
-        let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+        let made = vec![Attribute { name: crate::metadata::COM_OUT_POINTER.to_string(), arguments: Vec::new() }];
+        let counted = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(0))] }];
         let handing = method("M", vec![param("count", Type::U32, true, false, Vec::new()), param("ppOne", interface.clone(), false, true, made), param("ppMany", interface, false, true, counted)]);
         let Ok(Part::ObjectOut { kinds, made: true }) = writer.part(&handing, &handing.params[1]) else { panic!("an object made") };
         let roots: Vec<&str> = kinds.iter().map(|&kind| generator.kinds[kind].root.1.as_str()).collect();

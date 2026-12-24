@@ -103,30 +103,36 @@ const EXPORTS: [(&str, &str); 9] = [
 
 /// The marks of Rust the reader looks for.
 pub const PATH: &str = "::";
-const ARROW: &str = "->";
 const COMMENT: &str = "//";
 const LIFETIME: &str = "'";
 const QUOTE: &str = "\"";
 const COMMA: &str = ",";
 const COLON: &str = ":";
 const SEMICOLON: &str = ";";
-const PLUS: &str = "+";
 const REFERENCE: &str = "&";
 const ATTRIBUTE: &str = "#";
 const ROUND_CLOSE: &str = ")";
 const CURLY_CLOSE: &str = "}";
 
-/// The marks that open a group, each with the one that closes it.
-const ROUND: [&str; 2] = ["(", ROUND_CLOSE];
-const SQUARE: [&str; 2] = ["[", "]"];
-const CURLY: [&str; 2] = ["{", CURLY_CLOSE];
-const ANGLE: [&str; 2] = ["<", ">"];
-const GROUPS: [[&str; 2]; 3] = [ROUND, SQUARE, CURLY];
+/// The marks of two characters: between the parts of a path, and before what a method answers.
+const LONG_MARKS: [&str; 2] = [PATH, "->"];
+/// The mark between two bounds of a type.
+const BETWEEN_BOUNDS: &[&str] = &["+"];
+
+/// The mark between two words of a name, and between a value and a part of it as the lists name one.
+const WORD_SEPARATOR: char = '_';
+pub const IN_PART: char = '.';
+
+/// The mark that opens a group, with the one that closes it.
+type Group = [&'static str; 2];
+const ROUND: Group = ["(", ROUND_CLOSE];
+const SQUARE: Group = ["[", "]"];
+const CURLY: Group = ["{", CURLY_CLOSE];
+const ANGLE: Group = ["<", ">"];
+pub const GROUPS: [Group; 3] = [ROUND, SQUARE, CURLY];
 
 /// The words of Rust the reader looks for.
-const STRUCT: &str = "struct";
-const ENUM: &str = "enum";
-const TRAIT: &str = "trait";
+const DECLARED: [&str; 3] = ["struct", "enum", "trait"];
 const TYPE: &str = "type";
 const FUNCTION: &str = "fn";
 const PUBLIC: &str = "pub";
@@ -135,8 +141,8 @@ const AS: &str = "as";
 /// The words before a type that say nothing of what it holds.
 const BEFORE_A_TYPE: [&str; 3] = ["mut", "dyn", "impl"];
 
-/// An interface's own associated type, the API its objects are of.
-const OWN_API: &str = "Api";
+/// The associated types of an interface that are no kind of object: the API its objects are of.
+const NO_KIND: &[&str] = &["Api"];
 
 /// The numbers of Rust an argument may be.
 pub const NUMBERS: [&str; 12] = [
@@ -225,7 +231,7 @@ fn words(text: &str) -> Vec<String> {
     for line in text.lines() {
         let mut rest = line.trim_start();
         while let Some(first) = rest.chars().next().filter(|_| !rest.starts_with(COMMENT)) {
-            let mark = [PATH, ARROW]
+            let mark = LONG_MARKS
                 .iter()
                 .find(|mark| rest.starts_with(**mark))
                 .map_or(first.len_utf8(), |mark| mark.len());
@@ -244,10 +250,19 @@ fn words(text: &str) -> Vec<String> {
     words
 }
 
+/// Returns whether `character` is no letter, digit or `_`, so that no word of Rust holds it.
+pub fn ends_a_word(character: char) -> bool {
+    !character.is_alphanumeric() && character != WORD_SEPARATOR
+}
+
+/// Returns the name of the part `of` of the value at `part`: a field, a member, or a place among several values.
+pub fn part_of(part: &str, of: impl std::fmt::Display) -> String {
+    format!("{part}{IN_PART}{of}")
+}
+
 /// Returns the length of the word `text` starts with: none where it starts with a mark.
 fn word_length(text: &str) -> usize {
-    text.find(|character: char| !character.is_alphanumeric() && character != '_')
-        .unwrap_or(text.len())
+    text.find(ends_a_word).unwrap_or(text.len())
 }
 
 /// A reader of one file's declarations, which passes at least one word at each step.
@@ -279,13 +294,16 @@ impl Reader<'_> {
     }
 
     /// Passes the rest of a group whose opening mark, the first of `marks`, was passed, to the second that closes it.
-    fn pass_group(&mut self, marks: [&str; 2]) {
-        let [opening, closing] = marks;
-        let mut open = 1;
-        while open > 0 {
+    fn pass_group(&mut self, [opening, closing]: Group) {
+        // How many more were opened inside than closed.
+        let mut inside = usize::default();
+        loop {
             let word = self.next();
-            open += usize::from(word == opening);
-            open -= usize::from(word == closing);
+            if word == closing && inside == 0 {
+                return;
+            }
+            inside += usize::from(word == opening);
+            inside -= usize::from(word == closing);
         }
     }
 
@@ -375,7 +393,7 @@ impl Reader<'_> {
             if word == end {
                 return bounds;
             }
-            if word != PLUS {
+            if !BETWEEN_BOUNDS.contains(&word.as_str()) {
                 bounds.push(self.read_path(word));
                 if self.passed(ANGLE[0]) {
                     self.pass_group(ANGLE);
@@ -419,7 +437,7 @@ impl Reader<'_> {
                     self.passed(COLON);
                     let bounds = self.read_bounds(SEMICOLON);
                     // An interface's own `Api` is the API its objects are of, no kind of object.
-                    if name != OWN_API {
+                    if !NO_KIND.contains(&name.as_str()) {
                         read.kinds.push((name, bounds));
                     }
                 }
@@ -427,7 +445,7 @@ impl Reader<'_> {
                     let name = self.next();
                     self.passed(ROUND[0]);
                     let parameters = self.read_named_types(ROUND_CLOSE);
-                    let answer = if self.passed(ARROW) {
+                    let answer = if self.passed(LONG_MARKS[1]) {
                         self.read_type()
                     } else {
                         Type::Tuple(Vec::new())
@@ -445,26 +463,27 @@ impl Reader<'_> {
 
     /// Reads every trait and type the file declares into `interfaces`.
     fn read_into(mut self, interfaces: &mut Interfaces) {
+        let [structure, _, interface] = DECLARED;
         while let Some(what) = self.words.next() {
             if let Some(marks) = GROUPS.into_iter().find(|[opening, _]| *opening == what) {
                 self.pass_group(marks);
                 continue;
             }
-            if ![STRUCT, ENUM, TRAIT].contains(&what.as_str()) {
+            if !DECLARED.contains(&what.as_str()) {
                 continue;
             }
             let name = [self.alias.to_string(), self.next()].join(PATH);
             if self.passed(ANGLE[0]) {
                 self.pass_group(ANGLE);
             }
-            if what == TRAIT {
+            if what == interface {
                 let read = self.read_trait();
                 interfaces.traits.insert(name, read);
                 continue;
             }
             let shape = if !self.passed(CURLY[0]) {
                 Shape::Number
-            } else if what == STRUCT {
+            } else if what == structure {
                 Shape::Fields(self.read_named_types(CURLY_CLOSE))
             } else {
                 Shape::Members(self.read_named_types(CURLY_CLOSE))
@@ -556,7 +575,7 @@ pub fn export_key(alias: &str, method: &str) -> String {
 
 /// Returns `name` with its letters and digits alone, in lower case, as a Rust name and a header's share them.
 pub fn letters(name: &str) -> String {
-    name.replace('_', "").to_lowercase()
+    name.replace(WORD_SEPARATOR, "").to_lowercase()
 }
 
 /// Returns the key of a method, which its Rust name and the headers' share (`letters`).

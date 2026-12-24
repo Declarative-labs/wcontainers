@@ -904,7 +904,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     let mut calls = String::new();
     let mut externs = String::new();
     let mut offered = 0;
-    let mut marks = 0;
     // Constants: the defines and the enumerations' values, as numbers.
     let mut constants = String::from(HEADER);
     constants.push_str("//! The bridge's numbers: its defines and every enumeration's values.\n\n");
@@ -959,7 +958,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 glue_types,
                 "/// A `struct {handle}` the bridge made, of the stage `S` names, given back by `{handle}_free` when dropped. Not `Send`:\n/// no fact of the bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty}<S> {{\n    nir: NonNull<c_void>,\n    _stage: PhantomData<fn() -> S>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl<S> {ty}<S> {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}<S>> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _stage: PhantomData, _thread: PhantomData }})\n    }}{into_raw}}}\n\nimpl<S> Drop for {ty}<S> {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made, of any stage\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
             );
-            marks += 1;
             for (alias, said, of_stage) in kinds {
                 let stage = alias.trim_start_matches(&ty);
                 let _ = write!(interface, "{}", doc(&BTreeMap::new(), "", &said, INDENT));
@@ -977,7 +975,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 glue_types,
                 "/// A `struct {handle}`{of_stage} the bridge made, given back by `{handle}_free` when dropped. Not `Send`: no fact of the\n/// bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty} {{\n    nir: NonNull<c_void>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl {ty} {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _thread: PhantomData }})\n    }}{into_raw}}}\n\nimpl Drop for {ty} {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
             );
-            marks += 1;
         }
     }
     let _ = writeln!(interface, "    /// The compiler, ready (Mesa's type tables taken for the process).\n    fn new() -> Self;\n");
@@ -1010,7 +1007,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             let _ = writeln!(report, "  NOT OFFERED {}: {reason}", function.name);
             continue;
         }
-        let marks_before = marks;
         let mut method_text = String::new();
         let mut glue_text = String::new();
         let signature_params: Vec<String> = params.iter().filter_map(|p| p.signature.clone()).collect();
@@ -1056,7 +1052,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let _ = writeln!(glue_text, "        // SAFETY: the bridge's own function, declared as bridge.h declares it; every pointer passed is to our memory or the caller's, as long as the call reads or writes, and lives for the call.");
         let end = if tail_only { "" } else { ";" };
         let _ = writeln!(glue_text, "        {binding}unsafe {{ {}({}) }}{end}", function.name, arguments.join(NAME_LIST_SEPARATOR));
-        marks += 1;
         if c_ret == " -> u8" && plain_return {
             let _ = writeln!(glue_text, "        result != 0");
         } else if c_ret == " -> u8" {
@@ -1082,7 +1077,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 let _ = writeln!(glue_text, "        #[expect(unsafe_code, reason = \"bridge.h: {free} gives back what the bridge allocated into {mirror_name} (null pointers are given back as none: free(NULL))\")]");
                 let _ = writeln!(glue_text, "        // SAFETY: {mirror_name} is the struct the bridge filled, its shaders taken and set to null by `copied`; given back once.");
                 let _ = writeln!(glue_text, "        unsafe {{ {free}(&raw mut {mirror_name}) }};");
-                marks += 1;
                 let tail = match ret.as_deref() {
                     _ if function.name == "wc_glsl_to_nir" => "if result { Ok(copied) } else { Err(copied.log.unwrap_or_default()) }".to_string(),
                     Some(rust_types::U32) => "if result == 0 { Ok(copied) } else { Err(result) }".to_string(),
@@ -1111,7 +1105,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         if instances.is_empty() {
             return Err(format!("{}: offered for no stage", function.name));
         }
-        let _ = marks_before;
         if staged {
             // One glue function generic over the stage, its marks once; each stage's method calls it.
             let bound = if STAGES_TAKEN.iter().any(|(name, _)| *name == function.name) { format!(": stage::{}", taken_marker(&function.name)) } else { String::new() };
@@ -1150,7 +1143,6 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         }
     }
     let _ = writeln!(interface, "}}");
-    let _ = writeln!(report, "MESA COMPILER: functions {}, offered {offered}, marks {marks}", header.functions.len());
     let crate_folder = out.join(CRATES_FOLDER).join("mesa-compiler");
     let direct = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
@@ -1165,6 +1157,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     let direct_text = format!(
         "{HEADER}{template}\n// ----- The bridge's structures as it lays them out. -----\n\n{mirrors}// ----- The bridge's functions. -----\n\n#[expect(unsafe_code, reason = \"bridge.h declares these functions; each is reached only through the method that marks its call\")]\nunsafe extern \"C\" {{\n{externs}}}\n\n{glue_types}\n{generic_glue}impl wcontainers_mesa_compiler::MesaCompiler for Bridge {{\n{type_bindings}\n    fn new() -> Bridge {{\n        Bridge::started()\n    }}\n\n{calls}}}\n"
     );
+    let _ = writeln!(report, "MESA COMPILER: functions {}, offered {offered}, marks {}", header.functions.len(), direct_text.matches(crate::undo::MARK).count());
     write(direct.join(SOURCE_FILE), &direct_text)?;
     write(direct.join(MANIFEST_FILE), include_str!("../templates/mesa-compiler/direct.toml"))?;
     Ok(report)
@@ -1200,7 +1193,7 @@ mod made_up_bridges {
         let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
             let crate_folder = out.join(crate::tree::CRATES_FOLDER).join("mesa-compiler");
             let file = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join("implementation").join("direct").join("implementation.rs")))
+            (file(crate_folder.join(crate::tree::INTERFACE_FILE)), file(crate_folder.join("constants.rs")), file(crate_folder.join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::DIRECT_FOLDER).join(crate::tree::SOURCE_FILE)))
         });
         let _ = std::fs::remove_dir_all(&out);
         result
@@ -1459,7 +1452,7 @@ mod field_kind_tests {
             FieldKind::Handle("wc_prepared".to_string()),
             FieldKind::Fixed { element: word(), length: 4 },
         ];
-        assert_eq!(kinds.each_ref().map(super::mirror_type), ["usize", "u8", "FlatTypeMirror", "*mut u8", "*mut u32", "*mut c_void", "[u32; 4]"]);
+        assert_eq!(kinds.each_ref().map(super::mirror_type), [crate::rust_types::USIZE, crate::rust_types::U8, "FlatTypeMirror", crate::rust_types::WRITTEN_BYTES, "*mut u32", crate::rust_types::ANY_POINTER, crate::gallium_interface::COLOR_WORDS]);
     }
 
     /// Checks the name of the parameter that makes a shader by stage, and that only a free and the functions listed are not offered.

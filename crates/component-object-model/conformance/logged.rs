@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
 use super::interfaces::{
-    BOOL, FOREIGN, HELD_BYTES, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of,
-    export_key, interface_of, key, key_of,
+    BOOL, FOREIGN, GROUPS, HELD_BYTES, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type,
+    alias_of, ends_a_word, export_key, interface_of, key, key_of,
 };
 
 /// The logs an implementation writes to, each by the function that writes it.
@@ -27,6 +27,15 @@ const BLOCK_START: &str = "{";
 /// An object's identity, by which the log names it, and the function that does.
 const IDENTITY: &str = ".identity()";
 const NAMED: &str = "named(";
+/// The marks of a text, and those before a parameter's name in a log line's text and between two values.
+const QUOTE: char = '"';
+const ESCAPE: char = '\\';
+const BETWEEN: char = ',';
+const BEFORE_A_NAME: [char; 2] = ['(', BETWEEN];
+/// How bytes a call lends are logged and used, those always given first, then those that may be none; `@` is the parameter.
+const LENT: [&str; 2] = ["lent(&@)", "@.as_ref().map(|held|lent(held))"];
+const TOUCHED: [&str; 2] = ["touch(@);", "ifletSome(bytes)=@{touch(bytes);}"];
+const PARAMETER: &str = "@";
 
 /// Each method an implementation's text writes: its trait's name, its own, and its body with no white space in it.
 struct Written<'a> {
@@ -37,9 +46,7 @@ struct Written<'a> {
 
 /// Returns the word `text` starts with.
 fn word(text: &str) -> &str {
-    &text[..text
-        .find(|character: char| !character.is_alphanumeric() && character != '_')
-        .unwrap_or(text.len())]
+    &text[..text.find(ends_a_word).unwrap_or(text.len())]
 }
 
 /// Returns each method the implementation's `text` writes.
@@ -68,16 +75,23 @@ fn written(text: &str) -> Vec<Written<'_>> {
 
 /// Returns `text`'s characters outside every text in it, each with its place and how many brackets are open after it.
 fn bracketed(text: &str) -> impl Iterator<Item = (usize, char, i32)> {
-    let (mut open, mut quoted, mut escaped) = (0, false, false);
+    let (mut open, mut quoted, mut escaped) = (i32::default(), false, false);
     text.char_indices().filter_map(move |(at, character)| {
-        let quote = character == '"' && !escaped;
-        escaped = quoted && character == '\\' && !escaped;
+        let quote = character == QUOTE && !escaped;
+        escaped = quoted && character == ESCAPE && !escaped;
         quoted ^= quote;
         if quoted || quote {
             return None;
         }
-        open += i32::from(['(', '[', '{'].contains(&character))
-            - i32::from([')', ']', '}'].contains(&character));
+        open += i32::from(
+            GROUPS
+                .iter()
+                .any(|[opening, _]| opening.contains(character)),
+        ) - i32::from(
+            GROUPS
+                .iter()
+                .any(|[_, closing]| closing.contains(character)),
+        );
         Some((at, character, open))
     })
 }
@@ -93,10 +107,10 @@ fn inside<'a>(text: &'a str, opened: &str) -> Option<&'a str> {
 /// Splits `text` at each comma outside every bracket and text.
 fn split(text: &str) -> Vec<&str> {
     let ends = bracketed(text)
-        .filter(|(_, character, open)| *character == ',' && *open == 0)
+        .filter(|(_, character, open)| *character == BETWEEN && *open == 0)
         .map(|(at, ..)| at)
         .chain([text.len()]);
-    let mut start = 0;
+    let mut start = usize::default();
     ends.map(|end| std::mem::replace(&mut start, end + 1)..end)
         .map(|part| &text[part])
         .collect()
@@ -115,7 +129,7 @@ fn logged<'a>(body: &'a str, log: &str) -> BTreeMap<&'a str, &'a str> {
         .next()
         .unwrap_or_default()
         .split(SHOWN)
-        .map(|before| before.rsplit(['(', ',']).next().unwrap_or_default());
+        .map(|before| before.rsplit(BEFORE_A_NAME).next().unwrap_or_default());
     names.zip(given.skip(1)).collect()
 }
 
@@ -162,8 +176,8 @@ fn lent(ty: &Type) -> Option<bool> {
 /// Returns how a log shows the parameter `name` of type `ty`, or none where it names each object the parameter holds.
 fn shown_whole(interfaces: &Interfaces, name: &str, ty: &Type) -> Option<String> {
     match lent(ty) {
-        Some(false) => Some(format!("lent(&{name})")),
-        Some(true) => Some(format!("{name}.as_ref().map(|held|lent(held))")),
+        Some(false) => Some(LENT[0].replace(PARAMETER, name)),
+        Some(true) => Some(LENT[1].replace(PARAMETER, name)),
         None if holds_an_object(interfaces, ty) => None,
         None => Some(name.to_string()),
     }
@@ -171,8 +185,7 @@ fn shown_whole(interfaces: &Interfaces, name: &str, ty: &Type) -> Option<String>
 
 /// Returns whether `expression` names `parameter`, and by its identity every object it names.
 fn names_its_objects(expression: &str, parameter: &str) -> bool {
-    let words =
-        expression.split(|character: char| !character.is_alphanumeric() && character != '_');
+    let words = expression.split(ends_a_word);
     words.into_iter().any(|word| word == parameter)
         && expression.contains(IDENTITY)
         && expression.matches(NAMED).count() == expression.matches(IDENTITY).count()
@@ -261,8 +274,8 @@ pub fn unused(alias: &str, text: &str) -> Vec<String> {
         let calls = logged(body, LOG_OF_CALLS);
         for (name, ty) in &method.parameters {
             let used = match lent(ty) {
-                Some(false) => body.contains(&format!("touch({name});")),
-                Some(true) => body.contains(&format!("ifletSome(bytes)={name}{{touch(bytes);}}")),
+                Some(false) => body.contains(&TOUCHED[0].replace(PARAMETER, name)),
+                Some(true) => body.contains(&TOUCHED[1].replace(PARAMETER, name)),
                 None => {
                     !is_a_number(&interfaces, ty)
                         || calls.get(name.as_str()) == Some(&name.as_str())

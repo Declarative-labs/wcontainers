@@ -32,7 +32,7 @@ const HIDDEN_FIELD_PREFIX: char = '_';
 /// The header that declares `offsetof`, after the API headers.
 const OFFSET_HEADER: &str = "#include <stddef.h>\n\n";
 /// The metadata's namespace and name of guiddef.h's `GUID`.
-const GUID_NAME: (&str, &str) = ("System", "Guid");
+const GUID_NAME: (&str, &str) = ("System", crate::metadata::GUID_ATTRIBUTE);
 
 /// The headers the assertions are compiled against, each only where the compiler has it.
 const HEADERS: &[&str] = &[
@@ -411,7 +411,7 @@ mod against_the_headers {
         let read = read();
         let layouts = Layouts { read: &read };
         let decoder = record(&read, "Windows.Win32.Graphics.Direct3D11", "D3D11_VIDEO_DECODER_DESC");
-        let guid = &decoder.fields.iter().find(|field| field.name == "Guid").expect("the field Guid").ty;
+        let guid = &decoder.fields.iter().find(|field| field.name == crate::metadata::GUID_ATTRIBUTE).expect("the field Guid").ty;
         let renamed = |namespace: &str, name: &str| {
             let mut ty = guid.clone();
             if let windows_metadata::Type::Name(type_name) = &mut ty {
@@ -421,7 +421,7 @@ mod against_the_headers {
             ty
         };
         assert_eq!(layouts.of_type(guid, decoder), Some((16, 4)));
-        assert_eq!(layouts.of_type(&renamed("Made", "Guid"), decoder), None);
+        assert_eq!(layouts.of_type(&renamed("Made", crate::metadata::GUID_ATTRIBUTE), decoder), None);
         assert_eq!(layouts.of_type(&renamed("System", "Made"), decoder), None);
         // unknwn.h: an `IUnknown` is met only through a pointer, from whatever namespace the metadata reads.
         assert_eq!(layouts.of_type(&renamed("Windows.Win32.System.Com", "IUnknown"), decoder), Some((8, 8)));

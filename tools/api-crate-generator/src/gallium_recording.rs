@@ -33,7 +33,7 @@ const PARAM_TYPE_SEPARATOR: &str = ": ";
 /// The return type of a yes or no answer, and the recording's answer.
 const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
 /// The return type of bytes, and the recording's bytes.
-const BYTES_RETURN: (&str, &str) = ("Vec<u8>", "b\"recording\".to_vec()");
+const BYTES_RETURN: (&str, &str) = (crate::gallium_interface::OWNED_BYTES, "b\"recording\".to_vec()");
 /// The return type of a count, and the recording's count.
 const COUNT_RETURN: (&str, &str) = (rust_types::U64, "0");
 /// The screen's return of a new context, and the recording's context; only the screen's trait has `Self::Context`.
@@ -139,7 +139,7 @@ mod tests {
     /// A turn hands on the one parameter taken by value whose type is a path: not a reference, not an Option.
     #[test]
     fn each_return_has_its_value() {
-        let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", crate::rust_types::U32), ("taken", "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", crate::rust_types::U32), (crate::cheader::TAKEN, "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
         let value = |ret: &str| returned(ret, &params);
         assert_eq!(value(""), Some(String::new()));
         assert_eq!(value(crate::rust_types::BOOL), Some("true".to_string()));
@@ -160,9 +160,9 @@ mod tests {
     #[test]
     fn a_method_logs_what_it_received_then_answers() {
         let written = |name: &str, params: &[&str], ret: &str| method(name, &params.iter().map(|param| param.to_string()).collect::<Vec<_>>(), ret);
-        assert_eq!(written("destroy", &[], ""), Ok("    fn destroy(&self) {\n        self.log.record(\"destroy\".to_string());\n    }\n\n".to_string()));
+        assert_eq!(written(crate::gallium::DESTROY, &[], ""), Ok("    fn destroy(&self) {\n        self.log.record(\"destroy\".to_string());\n    }\n\n".to_string()));
         assert_eq!(
-            written("finish", &["fence: &F", "timeout: u64"], "bool"),
+            written("finish", &["fence: &F", "timeout: u64"], crate::rust_types::BOOL),
             Ok("    fn finish(&self, fence: &F, timeout: u64) -> bool {\n        self.log.record(format!(\"finish fence {fence:?} timeout {timeout:?}\"));\n        true\n    }\n\n".to_string())
         );
         assert_eq!(

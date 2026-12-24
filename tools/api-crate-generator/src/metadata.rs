@@ -91,7 +91,7 @@ const ATTRIBUTE_SUFFIX: &str = "Attribute";
 /// The attribute class marking a structure as a C typedef.
 const NATIVE_TYPEDEF_ATTRIBUTE: &str = "NativeTypedefAttribute";
 /// The attribute giving an interface's or a constant's GUID, its name without the suffix.
-const GUID_ATTRIBUTE: &str = "Guid";
+pub(crate) const GUID_ATTRIBUTE: &str = "Guid";
 /// The class holding a namespace's constants and functions.
 const APIS_CLASS: &str = "Apis";
 

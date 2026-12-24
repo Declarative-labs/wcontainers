@@ -1119,6 +1119,26 @@ mod failure_tests {
         assert_eq!(refused("S", true, &["S"]), Vec::<String>::new());
     }
 
+    /// Checks that memory lent until later is refused where no exception line holds it, and memory lent for what it holds.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn memory_lent_until_later_is_refused_unless_a_line_holds_it() {
+        use super::Kind;
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let refused = |kind: &Kind| {
+            let mut found = Vec::new();
+            classifier.refusals(kind, false, &mut BTreeSet::new(), &mut found);
+            found
+        };
+        let until = |line: bool| Kind::LentUntil { what: "until Unmap".to_string(), line };
+        let lent = |what: Kind, out: bool| Kind::Lends { what: Box::new(what), out };
+        assert_eq!(refused(&until(false)), ["until Unmap"]);
+        assert_eq!(refused(&lent(until(false), true)), ["until Unmap"]);
+        assert_eq!(refused(&lent(Kind::Trusted("t".to_string()), false)), ["t"]);
+        assert!(refused(&until(true)).is_empty() && refused(&lent(Kind::Number, false)).is_empty());
+    }
+
     /// A made-up d3dcommon with stale judgments and effects.
     ///
     /// Its judgments name a type and a method the metadata does not hold, beside a real enumeration and a real export of
@@ -1215,6 +1235,21 @@ mod failure_tests {
         for (pointer, out, in_field, written) in cases {
             assert_eq!(classifier.of_pointer(pointer, &[], out, None, "A::M(p)", &Override::None, in_field), Kind::Lends { what: Box::new(Kind::Number), out: written }, "{pointer:?} out {out} in a field {in_field}");
         }
+    }
+
+    /// Checks that a pointer to an object is the object handed out, and one of a stated length memory lent that holds objects.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_pointer_to_an_object_is_one_object_unless_a_length_says_a_list() {
+        use super::{Kind, Override};
+        let g = direct3d_11();
+        let classifier = classifier(&g);
+        let object = renamed(&field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName"), "Windows.Win32.Graphics.Direct3D11", "ID3D11Buffer");
+        let counted = [crate::metadata::Attribute { name: crate::metadata::ARRAY.to_string(), arguments: Vec::new() }];
+        let of = |attributes: &[crate::metadata::Attribute]| classifier.of_pointer((&object, 1, false), attributes, true, None, "A::M(p)", &Override::None, false);
+        let one = Kind::Object("ID3D11Buffer".to_string());
+        assert_eq!(of(&[]), one);
+        assert_eq!(of(&counted), Kind::Lends { what: Box::new(one), out: true });
     }
 
     /// Checks that a pointer to a text pointer is trusted passed in, and memory lent until a later call where the system writes it.
@@ -1340,7 +1375,7 @@ mod failure_tests {
         let g = direct3d_11();
         let classifier = classifier(&g);
         let text = field_type(&g, "D3D11_INPUT_ELEMENT_DESC", "SemanticName");
-        let sized = vec![Attribute { name: "MemorySize".to_string(), arguments: Vec::new() }];
+        let sized = vec![Attribute { name: crate::metadata::MEMORY_SIZE.to_string(), arguments: Vec::new() }];
         let bytes = Type::PtrConst(Box::new(Type::Void), 1);
         let to_inner = Type::PtrConst(Box::new(renamed(&text, "", "INNER")), 1);
         let to_no_kind = Type::PtrConst(Box::new(Type::ArrayFixed(Box::new(Type::Void), 2)), 1);
@@ -1355,7 +1390,7 @@ mod failure_tests {
             packing: None,
         };
         let inner = record("INNER", vec![("a", Type::U32, Vec::new())], Vec::new());
-        let s = record("S", vec![("sized", bytes.clone(), sized.clone()), ("inner", to_inner.clone(), Vec::new()), ("bad", to_no_kind.clone(), Vec::new()), ("nothing", Type::Void, Vec::new())], vec![inner]);
+        let s = record("S", vec![("sized", bytes.clone(), sized.clone()), ("inner", to_inner.clone(), Vec::new()), ("bad", to_no_kind.clone(), Vec::new()), (crate::cheader::ROW_NOTHING, Type::Void, Vec::new())], vec![inner]);
         let number = |out: bool| Kind::Lends { what: Box::new(Kind::Number), out };
         let no_kind = Kind::Trusted("a type of no kind".to_string());
         let inner_kind = Kind::Lends { what: Box::new(Kind::Structure("S.INNER".to_string())), out: false };

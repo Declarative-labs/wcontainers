@@ -297,7 +297,7 @@ mod made_up_plans {
         const FILLS: &[Role] = &[Role::MesaFills("u_default_it")];
         // The decoys, then the slice's own entries, the first with `first` roles or none.
         let plan = |first: Option<&'static [Role]>| -> Vec<Entry> {
-            let decoys = SLICE.iter().map(|&(_, pointer, _)| entry("u_transfer_vtbl", pointer, SAME)).chain([entry(PIPE_SCREEN, "other", SAME), entry(PIPE_CONTEXT, "other", SAME)]);
+            let decoys = SLICE.iter().map(|&(_, pointer, _)| entry(crate::gallium::TRANSFER_TABLE, pointer, SAME)).chain([entry(PIPE_SCREEN, "other", SAME), entry(PIPE_CONTEXT, "other", SAME)]);
             let own = SLICE.iter().enumerate().filter_map(|(at, &(structure, pointer, _))| if at == 0 { first.map(|roles| entry(structure, pointer, roles)) } else { Some(entry(structure, pointer, READS)) });
             decoys.chain(own).collect()
         };

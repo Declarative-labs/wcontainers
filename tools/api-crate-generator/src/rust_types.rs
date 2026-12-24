@@ -2,6 +2,8 @@
 
 use crate::names::NAME_LIST_SEPARATOR;
 
+/// Clippy's most arguments of a function (`too_many_arguments`).
+pub(crate) const MOST_ARGUMENTS: usize = 7;
 /// The 8-bit unsigned integer.
 pub(crate) const U8: &str = "u8";
 /// The 16-bit unsigned integer.
@@ -211,9 +213,9 @@ mod tests {
     #[test]
     fn a_value_holding_nothing_is_empty_at_every_level() {
         let of_one = |ty: &str| (ty != "X").then(|| format!("no {ty}"));
-        let made = ["Vec<X>", " Option<X> ", "()", "(A, Vec<(X, X)>)", "[[A; 2]; 3]", "A", "(A, X)", "[X; 2]", "X"].map(|ty| holding_nothing(ty, &of_one));
+        let made = ["Vec<X>", " Option<X> ", crate::rust_types::UNIT, "(A, Vec<(X, X)>)", "[[A; 2]; 3]", "A", "(A, X)", "[X; 2]", "X"].map(|ty| holding_nothing(ty, &of_one));
         let nested = "core::array::from_fn(|_| core::array::from_fn(|_| no A))";
-        let expected = [Some("Vec::new()"), Some("None"), Some("()"), Some("(no A, Vec::new())"), Some(nested), Some("no A"), None, None, None];
+        let expected = [Some(crate::rust_types::EMPTY_LIST), Some(crate::rust_types::NONE_TEXT), Some(crate::rust_types::UNIT), Some("(no A, Vec::new())"), Some(nested), Some("no A"), None, None, None];
         assert_eq!(made.each_ref().map(Option::as_deref), expected);
     }
 }

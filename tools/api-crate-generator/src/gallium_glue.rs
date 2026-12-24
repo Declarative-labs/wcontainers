@@ -45,11 +45,11 @@ const FIELDS_LINE: &str = "    // @FIELDS@\n";
 const LEFT_OUT_LINE: &str = "    // @LEFT_OUT@\n";
 const VALUES_LINE: &str = "        // @VALUES@\n";
 /// The files written from what the headers declare.
-const FLAT_H_FILE: &str = "flat.h";
-const FLAT_C_FILE: &str = "flat.c";
-const FLAT_RUST_FILE: &str = "flat.rs";
-const SERVE_C_FILE: &str = "serve.c";
-const SERVE_RUST_FILE: &str = "serve.rs";
+pub(crate) const FLAT_H_FILE: &str = "flat.h";
+pub(crate) const FLAT_C_FILE: &str = "flat.c";
+pub(crate) const FLAT_RUST_FILE: &str = "flat.rs";
+pub(crate) const SERVE_C_FILE: &str = "serve.c";
+pub(crate) const SERVE_RUST_FILE: &str = "serve.rs";
 /// The files written as the templates hold them: each one's path in the crate, its first line and its text.
 const UNCHANGED_FILES: [(&str, &str, &str); 8] = [
     (SOURCE_FILE, HEADER_RUST, include_str!("../templates/gallium/implementation.rs")),
@@ -685,7 +685,7 @@ mod made_up_lengths {
     /// Checks that a field's declared type drops its `const`, and only that.
     #[test]
     fn a_declared_type_drops_its_const() {
-        assert_eq!([declared_type("const struct pipe_box"), declared_type(crate::c_types::UNSIGNED)], ["struct pipe_box", crate::c_types::UNSIGNED]);
+        assert_eq!([declared_type("const struct pipe_box"), declared_type(crate::c_types::UNSIGNED)], [crate::gallium_interface::BOX_HANDLE, crate::c_types::UNSIGNED]);
     }
 }
 

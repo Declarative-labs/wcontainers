@@ -459,6 +459,8 @@ struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure
     s76: Option<
         <A as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::GraphicsAnalysis,
     >,
+    /// The method each second object was made by, by its kind's name.
+    seconds: Vec<(&'static str, &'static str)>,
     /// No other drive runs in the process while these objects live (`checks::alone`).
     alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -499,6 +501,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
             s75: None,
             k76: None,
             s76: None,
+            seconds: Vec::new(),
             alone: checks::alone(),
         }
     }
@@ -7842,6 +7845,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                "IDXGIFactory2::CreateSwapChainForHwnd",
+            ));
         }
     }
     // IDXGIFactory2::CreateSwapChainForCoreWindow, a second time
@@ -7941,6 +7948,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                "IDXGIFactory2::CreateSwapChainForCoreWindow",
+            ));
         }
     }
     // IDXGIFactory2::CreateSwapChainForComposition, a second time
@@ -7999,6 +8010,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                "IDXGIFactory2::CreateSwapChainForComposition",
+            ));
         }
     }
     // IDXGIFactory::CreateSwapChain, a second time
@@ -8057,6 +8072,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                "IDXGIFactory::CreateSwapChain",
+            ));
         }
     }
     // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle, a second time
@@ -8115,6 +8134,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle",
+            ));
         }
     }
     // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle, a second time
@@ -8176,6 +8199,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle",
+            ));
         }
     }
     // IDXGIResource1::CreateSubresourceSurface, a second time
@@ -8196,6 +8223,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s73 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SURFACE_KIND,
+                "IDXGIResource1::CreateSubresourceSurface",
+            ));
         }
     }
     // IDXGIAdapter::EnumOutputs, a second time
@@ -8216,6 +8247,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_KIND,
+                "IDXGIAdapter::EnumOutputs",
+            ));
         }
     }
     // IDXGIFactory1::EnumAdapters1, a second time
@@ -8236,6 +8271,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::ADAPTER_KIND,
+                "IDXGIFactory1::EnumAdapters1",
+            ));
         }
     }
     // IDXGIFactory::EnumAdapters, a second time
@@ -8256,23 +8295,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(p0) = answer {
             o.s61 = Some(p0);
-        }
-    }
-    // IDXGIFactory6::EnumAdapterByGpuPreference for Adapter, a second time
-    if o.s61.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let mut drawn = KnownValues::new();
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
-            o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::ADAPTER_KIND,
+                "IDXGIFactory::EnumAdapters",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for Debug, a second time
@@ -8290,23 +8316,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
             o.s62 = Some(p0);
-        }
-    }
-    // IDXGIFactory6::EnumAdapterByGpuPreference for DecodeSwapChain, a second time
-    if o.s63.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let mut drawn = KnownValues::new();
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
-            o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEBUG_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for Debug",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for Device, a second time
@@ -8324,6 +8337,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
             o.s64 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEVICE_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for Device",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for DisplayControl, a second time
@@ -8341,6 +8358,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
             o.s65 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for DisplayControl",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for Factory, a second time
@@ -8358,6 +8379,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
             o.s66 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for Factory",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for FactoryMedia, a second time
@@ -8375,6 +8400,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
             o.s67 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for FactoryMedia",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for InfoQueue, a second time
@@ -8392,6 +8421,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
             o.s68 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for InfoQueue",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for KeyedMutex, a second time
@@ -8409,23 +8442,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
             o.s69 = Some(p0);
-        }
-    }
-    // IDXGIFactory6::EnumAdapterByGpuPreference for Output, a second time
-    if o.s70.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let mut drawn = KnownValues::new();
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
-            o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for KeyedMutex",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for OutputDuplication, a second time
@@ -8444,6 +8464,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
         {
             o.s71 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for OutputDuplication",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for Resource, a second time
@@ -8461,40 +8485,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
             o.s72 = Some(p0);
-        }
-    }
-    // IDXGIFactory6::EnumAdapterByGpuPreference for Surface, a second time
-    if o.s73.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let mut drawn = KnownValues::new();
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
-            o.s73 = Some(p0);
-        }
-    }
-    // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChain, a second time
-    if o.s74.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let mut drawn = KnownValues::new();
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
-            o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for Resource",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChainMedia, a second time
@@ -8512,6 +8506,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
             o.s75 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for SwapChainMedia",
+            ));
         }
     }
     // IDXGIFactory6::EnumAdapterByGpuPreference for GraphicsAnalysis, a second time
@@ -8529,25 +8527,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
             o.s76 = Some(p0);
-        }
-    }
-    // IDXGIFactory4::EnumWarpAdapter for Adapter, a second time
-    if o.s61.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
-                    this,
-                    &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
-                );
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
-            o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                "IDXGIFactory6::EnumAdapterByGpuPreference for GraphicsAnalysis",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for Debug, a second time
@@ -8567,25 +8550,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
             o.s62 = Some(p0);
-        }
-    }
-    // IDXGIFactory4::EnumWarpAdapter for DecodeSwapChain, a second time
-    if o.s63.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
-                    this,
-                    &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
-                );
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
-            o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEBUG_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for Debug",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for Device, a second time
@@ -8605,6 +8573,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
             o.s64 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEVICE_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for Device",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for DisplayControl, a second time
@@ -8624,6 +8596,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
             o.s65 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for DisplayControl",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for Factory, a second time
@@ -8643,6 +8619,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
             o.s66 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for Factory",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for FactoryMedia, a second time
@@ -8662,6 +8642,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
             o.s67 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for FactoryMedia",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for InfoQueue, a second time
@@ -8681,6 +8665,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
             o.s68 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for InfoQueue",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for KeyedMutex, a second time
@@ -8700,25 +8688,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
             o.s69 = Some(p0);
-        }
-    }
-    // IDXGIFactory4::EnumWarpAdapter for Output, a second time
-    if o.s70.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
-                    this,
-                    &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
-                );
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
-            o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for KeyedMutex",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for OutputDuplication, a second time
@@ -8739,6 +8712,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
         {
             o.s71 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for OutputDuplication",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for Resource, a second time
@@ -8758,44 +8735,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
             o.s72 = Some(p0);
-        }
-    }
-    // IDXGIFactory4::EnumWarpAdapter for Surface, a second time
-    if o.s73.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
-                    this,
-                    &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
-                );
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
-            o.s73 = Some(p0);
-        }
-    }
-    // IDXGIFactory4::EnumWarpAdapter for SwapChain, a second time
-    if o.s74.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let Some(this) = o.k66.as_ref() else {
-                    return Default::default();
-                };
-                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
-                    this,
-                    &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
-                );
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
-            o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for Resource",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for SwapChainMedia, a second time
@@ -8815,6 +8758,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
             o.s75 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for SwapChainMedia",
+            ));
         }
     }
     // IDXGIFactory4::EnumWarpAdapter for GraphicsAnalysis, a second time
@@ -8834,19 +8781,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
             o.s76 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory for Adapter, a second time
-    if o.s61.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
-            o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                "IDXGIFactory4::EnumWarpAdapter for GraphicsAnalysis",
+            ));
         }
     }
     // CreateDXGIFactory for Debug, a second time
@@ -8860,19 +8798,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
             o.s62 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory for DecodeSwapChain, a second time
-    if o.s63.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
-            o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEBUG_KIND,
+                "CreateDXGIFactory for Debug",
+            ));
         }
     }
     // CreateDXGIFactory for Device, a second time
@@ -8886,6 +8815,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
             o.s64 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEVICE_KIND,
+                "CreateDXGIFactory for Device",
+            ));
         }
     }
     // CreateDXGIFactory for DisplayControl, a second time
@@ -8899,6 +8832,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
             o.s65 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                "CreateDXGIFactory for DisplayControl",
+            ));
         }
     }
     // CreateDXGIFactory for Factory, a second time
@@ -8912,6 +8849,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
             o.s66 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_KIND,
+                "CreateDXGIFactory for Factory",
+            ));
         }
     }
     // CreateDXGIFactory for FactoryMedia, a second time
@@ -8925,6 +8866,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
             o.s67 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                "CreateDXGIFactory for FactoryMedia",
+            ));
         }
     }
     // CreateDXGIFactory for InfoQueue, a second time
@@ -8938,6 +8883,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
             o.s68 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                "CreateDXGIFactory for InfoQueue",
+            ));
         }
     }
     // CreateDXGIFactory for KeyedMutex, a second time
@@ -8951,19 +8900,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
             o.s69 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory for Output, a second time
-    if o.s70.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
-            o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                "CreateDXGIFactory for KeyedMutex",
+            ));
         }
     }
     // CreateDXGIFactory for OutputDuplication, a second time
@@ -8978,6 +8918,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
         {
             o.s71 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                "CreateDXGIFactory for OutputDuplication",
+            ));
         }
     }
     // CreateDXGIFactory for Resource, a second time
@@ -8991,32 +8935,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
             o.s72 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory for Surface, a second time
-    if o.s73.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
-            o.s73 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory for SwapChain, a second time
-    if o.s74.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
-            o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                "CreateDXGIFactory for Resource",
+            ));
         }
     }
     // CreateDXGIFactory for SwapChainMedia, a second time
@@ -9030,6 +8952,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
             o.s75 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                "CreateDXGIFactory for SwapChainMedia",
+            ));
         }
     }
     // CreateDXGIFactory for GraphicsAnalysis, a second time
@@ -9043,19 +8969,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
             o.s76 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory1 for Adapter, a second time
-    if o.s61.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
-            o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                "CreateDXGIFactory for GraphicsAnalysis",
+            ));
         }
     }
     // CreateDXGIFactory1 for Debug, a second time
@@ -9069,19 +8986,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
             o.s62 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory1 for DecodeSwapChain, a second time
-    if o.s63.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
-            o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEBUG_KIND,
+                "CreateDXGIFactory1 for Debug",
+            ));
         }
     }
     // CreateDXGIFactory1 for Device, a second time
@@ -9095,6 +9003,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
             o.s64 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEVICE_KIND,
+                "CreateDXGIFactory1 for Device",
+            ));
         }
     }
     // CreateDXGIFactory1 for DisplayControl, a second time
@@ -9108,6 +9020,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
             o.s65 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                "CreateDXGIFactory1 for DisplayControl",
+            ));
         }
     }
     // CreateDXGIFactory1 for Factory, a second time
@@ -9121,6 +9037,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
             o.s66 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_KIND,
+                "CreateDXGIFactory1 for Factory",
+            ));
         }
     }
     // CreateDXGIFactory1 for FactoryMedia, a second time
@@ -9134,6 +9054,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
             o.s67 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                "CreateDXGIFactory1 for FactoryMedia",
+            ));
         }
     }
     // CreateDXGIFactory1 for InfoQueue, a second time
@@ -9147,6 +9071,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
             o.s68 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                "CreateDXGIFactory1 for InfoQueue",
+            ));
         }
     }
     // CreateDXGIFactory1 for KeyedMutex, a second time
@@ -9160,19 +9088,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
             o.s69 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory1 for Output, a second time
-    if o.s70.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
-            o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                "CreateDXGIFactory1 for KeyedMutex",
+            ));
         }
     }
     // CreateDXGIFactory1 for OutputDuplication, a second time
@@ -9187,6 +9106,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
         {
             o.s71 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                "CreateDXGIFactory1 for OutputDuplication",
+            ));
         }
     }
     // CreateDXGIFactory1 for Resource, a second time
@@ -9200,32 +9123,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
             o.s72 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory1 for Surface, a second time
-    if o.s73.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
-            o.s73 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory1 for SwapChain, a second time
-    if o.s74.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
-            o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                "CreateDXGIFactory1 for Resource",
+            ));
         }
     }
     // CreateDXGIFactory1 for SwapChainMedia, a second time
@@ -9239,6 +9140,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
             o.s75 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                "CreateDXGIFactory1 for SwapChainMedia",
+            ));
         }
     }
     // CreateDXGIFactory1 for GraphicsAnalysis, a second time
@@ -9252,19 +9157,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
             o.s76 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory2 for Adapter, a second time
-    if o.s61.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
-            o.s61 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                "CreateDXGIFactory1 for GraphicsAnalysis",
+            ));
         }
     }
     // CreateDXGIFactory2 for Debug, a second time
@@ -9278,19 +9174,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
             o.s62 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory2 for DecodeSwapChain, a second time
-    if o.s63.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
-            o.s63 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEBUG_KIND,
+                "CreateDXGIFactory2 for Debug",
+            ));
         }
     }
     // CreateDXGIFactory2 for Device, a second time
@@ -9304,6 +9191,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
             o.s64 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DEVICE_KIND,
+                "CreateDXGIFactory2 for Device",
+            ));
         }
     }
     // CreateDXGIFactory2 for DisplayControl, a second time
@@ -9317,6 +9208,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
             o.s65 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                "CreateDXGIFactory2 for DisplayControl",
+            ));
         }
     }
     // CreateDXGIFactory2 for Factory, a second time
@@ -9330,6 +9225,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
             o.s66 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_KIND,
+                "CreateDXGIFactory2 for Factory",
+            ));
         }
     }
     // CreateDXGIFactory2 for FactoryMedia, a second time
@@ -9343,6 +9242,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
             o.s67 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                "CreateDXGIFactory2 for FactoryMedia",
+            ));
         }
     }
     // CreateDXGIFactory2 for InfoQueue, a second time
@@ -9356,6 +9259,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
             o.s68 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                "CreateDXGIFactory2 for InfoQueue",
+            ));
         }
     }
     // CreateDXGIFactory2 for KeyedMutex, a second time
@@ -9369,19 +9276,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
             o.s69 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory2 for Output, a second time
-    if o.s70.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
-            o.s70 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                "CreateDXGIFactory2 for KeyedMutex",
+            ));
         }
     }
     // CreateDXGIFactory2 for OutputDuplication, a second time
@@ -9396,6 +9294,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
         {
             o.s71 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                "CreateDXGIFactory2 for OutputDuplication",
+            ));
         }
     }
     // CreateDXGIFactory2 for Resource, a second time
@@ -9409,32 +9311,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
             o.s72 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory2 for Surface, a second time
-    if o.s73.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
-            o.s73 = Some(p0);
-        }
-    }
-    // CreateDXGIFactory2 for SwapChain, a second time
-    if o.s74.is_none() {
-        let answer = {
-            let o = &*o;
-            made(|| {
-                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
-                answer.ok()
-            })
-        };
-        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
-            o.s74 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                "CreateDXGIFactory2 for Resource",
+            ));
         }
     }
     // CreateDXGIFactory2 for SwapChainMedia, a second time
@@ -9448,6 +9328,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
             o.s75 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                "CreateDXGIFactory2 for SwapChainMedia",
+            ));
         }
     }
     // CreateDXGIFactory2 for GraphicsAnalysis, a second time
@@ -9461,6 +9345,10 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         };
         if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
             o.s76 = Some(p0);
+            o.seconds.push((
+                directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                "CreateDXGIFactory2 for GraphicsAnalysis",
+            ));
         }
     }
     o.kinds_held()
@@ -18039,77 +17927,99 @@ pub fn every_answer_of<A: directx_graphics_infrastructure::DirectXGraphicsInfras
     answers.every_lines()
 }
 
-/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name: a second is passed where a call
-/// names two of one kind.
+/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the
+/// second (empty where there is none), which is passed where a call names two of one kind.
 pub fn objects_made_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     api: A,
-) -> Vec<(&'static str, usize)> {
+) -> Vec<(&'static str, usize, &'static str)> {
     let mut o = Objects::new(api);
     make_all(&mut o);
+    let made_by = |kind: &str| {
+        o.seconds
+            .iter()
+            .find(|(of, _)| *of == kind)
+            .map_or("", |(_, method)| *method)
+    };
     vec![
         (
             directx_graphics_infrastructure::names::ADAPTER_KIND,
             usize::from(o.k61.is_some()) + usize::from(o.s61.is_some()),
+            made_by(directx_graphics_infrastructure::names::ADAPTER_KIND),
         ),
         (
             directx_graphics_infrastructure::names::DEBUG_KIND,
             usize::from(o.k62.is_some()) + usize::from(o.s62.is_some()),
+            made_by(directx_graphics_infrastructure::names::DEBUG_KIND),
         ),
         (
             directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
             usize::from(o.k63.is_some()) + usize::from(o.s63.is_some()),
+            made_by(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND),
         ),
         (
             directx_graphics_infrastructure::names::DEVICE_KIND,
             usize::from(o.k64.is_some()) + usize::from(o.s64.is_some()),
+            made_by(directx_graphics_infrastructure::names::DEVICE_KIND),
         ),
         (
             directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
             usize::from(o.k65.is_some()) + usize::from(o.s65.is_some()),
+            made_by(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND),
         ),
         (
             directx_graphics_infrastructure::names::FACTORY_KIND,
             usize::from(o.k66.is_some()) + usize::from(o.s66.is_some()),
+            made_by(directx_graphics_infrastructure::names::FACTORY_KIND),
         ),
         (
             directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
             usize::from(o.k67.is_some()) + usize::from(o.s67.is_some()),
+            made_by(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND),
         ),
         (
             directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
             usize::from(o.k68.is_some()) + usize::from(o.s68.is_some()),
+            made_by(directx_graphics_infrastructure::names::INFO_QUEUE_KIND),
         ),
         (
             directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
             usize::from(o.k69.is_some()) + usize::from(o.s69.is_some()),
+            made_by(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND),
         ),
         (
             directx_graphics_infrastructure::names::OUTPUT_KIND,
             usize::from(o.k70.is_some()) + usize::from(o.s70.is_some()),
+            made_by(directx_graphics_infrastructure::names::OUTPUT_KIND),
         ),
         (
             directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
             usize::from(o.k71.is_some()) + usize::from(o.s71.is_some()),
+            made_by(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND),
         ),
         (
             directx_graphics_infrastructure::names::RESOURCE_KIND,
             usize::from(o.k72.is_some()) + usize::from(o.s72.is_some()),
+            made_by(directx_graphics_infrastructure::names::RESOURCE_KIND),
         ),
         (
             directx_graphics_infrastructure::names::SURFACE_KIND,
             usize::from(o.k73.is_some()) + usize::from(o.s73.is_some()),
+            made_by(directx_graphics_infrastructure::names::SURFACE_KIND),
         ),
         (
             directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
             usize::from(o.k74.is_some()) + usize::from(o.s74.is_some()),
+            made_by(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND),
         ),
         (
             directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
             usize::from(o.k75.is_some()) + usize::from(o.s75.is_some()),
+            made_by(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND),
         ),
         (
             directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
             usize::from(o.k76.is_some()) + usize::from(o.s76.is_some()),
+            made_by(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND),
         ),
     ]
 }

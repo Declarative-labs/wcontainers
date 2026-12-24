@@ -1032,12 +1032,11 @@ impl Writer<'_, '_> {
     /// Returns a descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes, bound in `prelude` (`bind_held`).
     ///
     /// One, an optional one or a list of one, by `ty`.
-    fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize) -> Option<String> {
+    fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, numbers: &mut Numbers) -> Option<String> {
         let (heap_type, visible) = self.descriptor_argument_type(place, name)?;
         let field = heap_field(heap_type, visible);
         let path = format!("{}::Descriptor", alias(self.g.apis[self.g.descriptor_api()?]));
-        *counter += 1;
-        let var = format!("v{counter}");
+        let var = numbers.draw("v");
         bind_held(prelude, &var, &format!("o.{field}.as_ref()"));
         let one = format!("{path} {{ heap: {var}, index: 1 }}");
         Some(if ty.starts_with(SLICE_START) { format!("&[{one}]") } else if ty.starts_with(OPTION_START) { format!("Some({one})") } else { one })
@@ -1046,7 +1045,7 @@ impl Writer<'_, '_> {
     /// Returns a random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`).
     ///
     /// A heap of any type held and a random index; none for a type that is no descriptor.
-    fn descriptor_random(&self, ty: &str, scope: &[usize], prelude: &mut String, counter: &mut usize) -> Option<String> {
+    fn descriptor_random(&self, ty: &str, scope: &[usize], prelude: &mut String, numbers: &mut Numbers) -> Option<String> {
         let api = self.g.descriptor_api()?;
         let path = format!("{}::Descriptor", alias(self.g.apis[api]));
         if !ty.contains(&format!("{path}<")) {
@@ -1054,8 +1053,7 @@ impl Writer<'_, '_> {
         }
         let types = self.descriptor_heap_types(api);
         let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap)?;
-        *counter += 1;
-        let var = format!("v{counter}");
+        let var = numbers.draw("v");
         let mut pushes: String = types.iter().map(|&(t, visible)| format!(" if let Some(x) = o.{}.as_ref() {{ choices.push(x); }}", heap_field(t, visible))).collect();
         if scope.contains(&heap_kind) {
             pushes.push_str(&format!(" if let Some(x) = o.k{heap_kind}.as_ref() {{ choices.push(x); }}"));
@@ -1063,19 +1061,16 @@ impl Writer<'_, '_> {
         let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
         let one = format!("{path} {{ heap: {var}, index: r.value::<u32>() }}");
         if ty.starts_with(SLICE_START) {
-            *counter += 1;
-            let list = format!("s{counter}");
+            let list = numbers.draw("s");
             let _ = writeln!(prelude, "        let {list}: Vec<_> = (0..count).map(|_| {one}).collect();");
             return Some(format!("{list}.as_slice()"));
         }
         if ty.starts_with(OPTION_START) {
-            *counter += 1;
-            let optional = format!("v{counter}");
+            let optional = numbers.draw("v");
             let _ = writeln!(prelude, "        let {optional} = if r.coin() {{ Some({one}) }} else {{ None }};");
             return Some(optional);
         }
-        *counter += 1;
-        let single = format!("v{counter}");
+        let single = numbers.draw("v");
         let _ = writeln!(prelude, "        let {single} = {one};");
         Some(single)
     }
@@ -1208,7 +1203,7 @@ impl Writer<'_, '_> {
     ///
     /// Each object it needs is bound by `bind_held`.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
+    fn argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, numbers: &mut Numbers) -> Option<String> {
         // The limit drive (`suite`): an argument at a glue's limit. A count is `at_u32`; an array is the one element the
         // suite passes, `at` times (none when the suite passes no element); a structure's field pointing at elements is the
         // elements the suite puts there, repeated to `at`.
@@ -1223,7 +1218,7 @@ impl Writer<'_, '_> {
         if let Some(super::Limited::Value(value)) = limited {
             return Some(value);
         }
-        let value = self.plain_argument(place, name, ty, scope, codecs, prelude, counter)?;
+        let value = self.plain_argument(place, name, ty, scope, codecs, prelude, numbers)?;
         if let Some(how) = limited {
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
             if let super::Limited::Field(path) = how {
@@ -1241,7 +1236,7 @@ impl Writer<'_, '_> {
 
     /// Returns the expression of one argument as the suite passes it with no limit, and the lines that bind what it needs.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
-    fn plain_argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
+    fn plain_argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, numbers: &mut Numbers) -> Option<String> {
         // A value src/api.rs `SUITE_ARGUMENTS` gives for this argument of this method: valid by the method's documented
         // rules, so that the call reaches the implementation through both glues and is compared.
         let makers = crate::api::MAKER_ARGUMENTS.iter().filter(|_| self.making.get());
@@ -1249,23 +1244,21 @@ impl Writer<'_, '_> {
             return Some((*value).to_string());
         }
         let t = ty.trim();
-        if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, counter) {
+        if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, numbers) {
             return Some(descriptor);
         }
         // GPU addresses (the GPU address line): of the buffer held, each address of a structure 64 bytes past the one before
         // (from 16), each size a structure states 32 bytes, all within the buffer's 256 (src/api.rs `SUITE_BUFFER`); every
         // other field of bytes 7, never its default.
         if self.g.address_api().is_some_and(|api| t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))) {
-            *counter += 1;
-            let var = format!("v{counter}");
+            let var = numbers.draw("v");
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known_argument_without_union(&ty).unwrap_or_else(|why| self.fail_argument(place, name, &why)));
             let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
             bind_held(prelude, &var, "o.b0.as_ref()");
             return Some(value);
         }
         if t.contains(VOLATILE_BYTES) {
-            *counter += 1;
-            let var = format!("{LENT}{counter}");
+            let var = numbers.draw(LENT);
             let _ = writeln!(prelude, "        let mut {var} = bytes();\n        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             return Some(if t.starts_with(OPTION_START) { format!("Some({held})") } else { held });
@@ -1278,8 +1271,7 @@ impl Writer<'_, '_> {
                 // One of the objects a reference of several kinds may name: the first held, or none.
                 Shape::Ref { path, kinds } => {
                     let Some(first) = first_held(&self.ref_arms(&path, &kinds)) else { return Some(NONE_TEXT.to_string()) };
-                    *counter += 1;
-                    let var = format!("v{counter}");
+                    let var = numbers.draw("v");
                     let _ = writeln!(prelude, "        let {var} = {first};");
                     return Some(var);
                 }
@@ -1307,16 +1299,14 @@ impl Writer<'_, '_> {
         }
         match self.shape(t, scope) {
             Shape::Object { kind, by_ref } => {
-                *counter += 1;
-                let var = format!("v{counter}");
+                let var = numbers.draw("v");
                 let object = self.object_of(kind);
                 bind_held(prelude, &var, &object);
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
                 let first = first_held(&self.ref_arms(&path, &kinds))?;
-                *counter += 1;
-                let var = format!("v{counter}");
+                let var = numbers.draw("v");
                 bind_held(prelude, &var, &format!("({first})"));
                 return Some(var);
             }
@@ -1386,8 +1376,8 @@ impl Writer<'_, '_> {
     /// None when the fuzzer cannot make it.
     ///
     /// Slices of one call share the length `count`.
-    fn argument_random(&self, t: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
-        if let Some(descriptor) = self.descriptor_random(t, scope, prelude, counter) {
+    fn argument_random(&self, t: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, numbers: &mut Numbers) -> Option<String> {
+        if let Some(descriptor) = self.descriptor_random(t, scope, prelude, numbers) {
             return Some(descriptor);
         }
         // GPU addresses (the GPU address line): of one of the buffers held, at random offsets up to past
@@ -1395,15 +1385,14 @@ impl Writer<'_, '_> {
         if let Some(api) = self.g.address_api()
             && t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))
         {
-            *counter += 1;
-            let var = format!("v{counter}");
+            let var = numbers.draw("v");
             let _ = writeln!(prelude, "        let {var} = {};", chosen_held(&DRIVER_BUFFERS.map(|buffer| format!("o.{buffer}.as_ref()")))?);
             let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
             let optional = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE));
             let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE));
             let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
-            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
+            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, numbers));
             let value = self.address_value(one, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut || format!("r.below({beyond}).try_into().unwrap_or_default()"), &mut other);
             prelude.push_str(&fields_prelude);
             let value = value?;
@@ -1418,8 +1407,7 @@ impl Writer<'_, '_> {
             return Some(value);
         }
         if t.contains(VOLATILE_BYTES) {
-            *counter += 1;
-            let var = format!("b{counter}");
+            let var = numbers.draw("b");
             let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);\n        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             return Some(if t.starts_with(OPTION_START) { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
@@ -1431,15 +1419,14 @@ impl Writer<'_, '_> {
             if let Shape::Ref { path, kinds } = self.shape(inner, scope) {
                 return random_held(&self.held_references(&path, &kinds));
             }
-            let expr = self.argument_random(inner, scope, codecs, prelude, counter)?;
-            *counter += 1;
-            let var = format!("v{counter}");
+            let expr = self.argument_random(inner, scope, codecs, prelude, numbers)?;
+            let var = numbers.draw("v");
             let _ = writeln!(prelude, "        let {var} = if r.coin() {{ Some({expr}) }} else {{ None }};");
             return Some(var);
         }
         // A fixed array: C passes one only through a pointer, so it is only ever by reference here.
         if let Some(element) = t.strip_prefix(REFERENCE).and_then(rust_types::array_element) {
-            return self.argument_random(element, scope, codecs, prelude, counter).map(|value| format!("&core::array::from_fn(|_| {value})"));
+            return self.argument_random(element, scope, codecs, prelude, numbers).map(|value| format!("&core::array::from_fn(|_| {value})"));
         }
         if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE)) {
             let value = if let Some(object) = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
@@ -1451,14 +1438,13 @@ impl Writer<'_, '_> {
                 }
             } else {
                 let mut element_prelude = String::new();
-                let expr = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
+                let expr = self.argument_random(element, scope, codecs, &mut element_prelude, numbers)?;
                 if !element_prelude.is_empty() || expr.starts_with(REFERENCE) {
                     return None;
                 }
                 expr
             };
-            *counter += 1;
-            let var = format!("s{counter}");
+            let var = numbers.draw("s");
             let _ = writeln!(prelude, "        let {var}: Vec<_> = (0..count).map(|_| {value}).collect();");
             return Some(format!("{var}.as_slice()"));
         }
@@ -1467,15 +1453,13 @@ impl Writer<'_, '_> {
         }
         match self.shape(t, scope) {
             Shape::Object { kind, by_ref } => {
-                *counter += 1;
-                let var = format!("v{counter}");
+                let var = numbers.draw("v");
                 let _ = writeln!(prelude, "        let Some({var}) = o.k{kind}.as_ref() else {{ return false; }};");
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
                 let chosen = chosen_held(&self.held_references(&path, &kinds))?;
-                *counter += 1;
-                let var = format!("v{counter}");
+                let var = numbers.draw("v");
                 let _ = writeln!(prelude, "        let {var} = {chosen};");
                 return Some(var);
             }
@@ -1491,7 +1475,7 @@ impl Writer<'_, '_> {
             let path = bare.split_once(GENERIC_OPEN).map_or(bare, |(path, _)| path);
             let mut arms = Vec::new();
             for (at, (variant, member)) in variants.iter().enumerate() {
-                let member = self.argument_random(member, scope, codecs, prelude, counter)?;
+                let member = self.argument_random(member, scope, codecs, prelude, numbers)?;
                 let pattern = if at + 1 == variants.len() { "_".to_string() } else { at.to_string() };
                 arms.push(format!("{pattern} => {path}::{variant}({member})"));
             }
@@ -1502,7 +1486,7 @@ impl Writer<'_, '_> {
             return Some(format!("{reference}{bare}(r.value())"));
         }
         if let Some(fields) = codecs.shapes.fields_of(bare) {
-            return self.structure_random(bare, &fields, scope, codecs, counter).map(|made| format!("{reference}{made}"));
+            return self.structure_random(bare, &fields, scope, codecs, numbers).map(|made| format!("{reference}{made}"));
         }
         if rust_types::INTEGERS.contains(&bare) || rust_types::FLOATS.contains(&bare) || bare == rust_types::BOOL {
             return Some(format!("{reference}r.value::<{bare}>()"));
@@ -1516,11 +1500,11 @@ impl Writer<'_, '_> {
     ///
     /// Each list a few random elements, each text one of two, each object the one held or none; none where a field
     /// cannot be made in place.
-    fn structure_random(&self, bare: &str, fields: &[(String, String)], scope: &[usize], codecs: &Codecs, counter: &mut usize) -> Option<String> {
+    fn structure_random(&self, bare: &str, fields: &[(String, String)], scope: &[usize], codecs: &Codecs, numbers: &mut Numbers) -> Option<String> {
         // One value made in place: none where it needs a line bound before the call.
         let mut in_place = |ty: &str| {
             let mut prelude = String::new();
-            self.argument_random(ty, scope, codecs, &mut prelude, counter).filter(|_| prelude.is_empty())
+            self.argument_random(ty, scope, codecs, &mut prelude, numbers).filter(|_| prelude.is_empty())
         };
         let mut parts = Vec::new();
         for (field, field_type) in fields {
@@ -1604,13 +1588,13 @@ impl Writer<'_, '_> {
             }
             None => "&o.api",
         };
-        let mut counter = 0;
+        let mut numbers = Numbers::default();
         let mut args = Vec::new();
         for (name, ty) in inputs {
             // The argument the interface id names is that id.
             match riid {
                 Some((riid_name, iid)) if riid_name == name => args.push(format!("&{iid}")),
-                _ => args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut counter)?),
+                _ => args.push(self.argument(place, name, ty, scope, codecs, &mut prelude, &mut numbers)?),
             }
         }
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
@@ -1634,7 +1618,7 @@ impl Writer<'_, '_> {
         };
         // Every slice of one call has this length, so that the arrays a count covers agree.
         prelude.push_str("        let count = r.below(SLICE_LENGTHS);\n");
-        let mut counter = 0;
+        let mut numbers = Numbers::default();
         let mut args = Vec::new();
         for (name, ty) in inputs {
             let valid = if suited { valid_arguments(place, name) } else { Vec::new() };
@@ -1645,8 +1629,8 @@ impl Writer<'_, '_> {
                 args.push((*made).to_string());
                 continue;
             }
-            let random = self.argument_random(ty, scope, codecs, &mut prelude, &mut counter)?;
-            args.push(if valid.is_empty() { random } else { suited_argument(&valid, &random, &mut prelude, &mut counter) });
+            let random = self.argument_random(ty, scope, codecs, &mut prelude, &mut numbers)?;
+            args.push(if valid.is_empty() { random } else { suited_argument(&valid, &random, &mut prelude, &mut numbers) });
         }
         let call = format!("<{receiver_type} as {trait_path}>::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         Some((with_known(prelude, &call), call))
@@ -1903,6 +1887,13 @@ struct Maker {
     stores: Vec<(usize, String)>,
 }
 
+impl Maker {
+    /// Returns the maker's method, and whether it hands its object out by an interface id (`.. for Kind`).
+    fn method(&self) -> (&str, bool) {
+        self.place.split_once(" for ").map_or((self.place.as_str(), false), |(method, _)| (method, true))
+    }
+}
+
 /// Returns the lines of a `make_all` that call each of `makers` whose object is not held, in rounds until none is new.
 ///
 /// The rounds are made once for each `by_id` of `stages`: those asked by an interface id (`.. for Kind`) only where it is true.
@@ -1911,7 +1902,7 @@ fn made_in_rounds(makers: &[Maker], stages: &str) -> String {
     for maker in makers {
         let missing: Vec<String> = maker.stores.iter().map(|(k, _)| format!("o.k{k}.is_none()")).collect();
         let missing = missing.join(" || ");
-        let wanted = if maker.place.contains(" for ") { format!("by_id && ({missing})") } else { missing };
+        let wanted = if maker.method().1 { format!("by_id && ({missing})") } else { missing };
         let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
         let kept: String = maker.stores.iter().map(|(kind, var)| format!("                if o.k{kind}.is_none() {{\n                    o.k{kind} = Some({var});\n                }}\n")).collect();
         let _ = writeln!(text, "        // {}\n        if {wanted} {{\n            let answer = {{\n                let o = &*o;\n                made(|| {{\n{}        let answer = {};\n        {answer}\n                }})\n            }};\n            if let Some({}) = answer {{\n{kept}            }}\n        }}", maker.place, maker.prelude, maker.call, maker.pattern);
@@ -1933,10 +1924,21 @@ fn valid_arguments(place: &str, name: &str) -> Vec<&'static str> {
     suite.chain(crate::api::MAKER_ARGUMENTS.iter().chain(crate::api::FUZZED_ARGUMENTS).filter(|(at, argument, _)| *at == place && *argument == name).map(|(_, _, value)| *value)).collect()
 }
 
+/// The numbers of the variables a call's lines bind, each drawn once.
+#[derive(Default)]
+struct Numbers(Vec<String>);
+
+impl Numbers {
+    /// Returns a variable no line of the call binds yet, its name `kind` and a number.
+    fn draw(&mut self, kind: &str) -> String {
+        self.0.push(kind.to_string());
+        format!("{kind}{}", self.0.len())
+    }
+}
+
 /// Binds in `prelude` an argument that is one of `valid`, each as likely, half the time, and else `random`; returns its variable.
-fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: &mut usize) -> String {
-    *counter += 1;
-    let var = format!("v{counter}");
+fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, numbers: &mut Numbers) -> String {
+    let var = numbers.draw("v");
     // (A list of its own length is passed as any list is, so that each choice is of one type.)
     let whole = |value: &str| if value.starts_with(SLICE_START) { format!("{value}[..]") } else { value.to_string() };
     let arms: String = valid.iter().enumerate().map(|(at, value)| format!("{at} => {}, ", whole(value))).collect();
@@ -2107,8 +2109,8 @@ pub(super) fn with_known(lines: String, then: &str) -> String {
 
 /// A known integer is one of `KNOWN_SPAN` values from 1: never zero, and within every integer type.
 const KNOWN_SPAN: usize = 126;
-/// What a known value's salt moves by from one field to the next.
-const KNOWN_STEP: usize = 7;
+/// What a known value's salt moves by from one part of an answer to the next, and from one field to the next.
+pub(super) const KNOWN_STEP: usize = 7;
 
 /// A made-up structure of a test: its path, its fields (name, type), and whether it is a C union.
 #[cfg(test)]
@@ -3342,6 +3344,7 @@ impl Writer<'_, '_> {
         text.push_str(&heap_fields.replace("    pub d", "    d"));
         let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &SUITE_BUFFERS, &generic);
         text.push_str(&buffer_fields.replace("    pub b", "    b"));
+        text.push_str("    /// The method each second object was made by, by its kind's name.\n    seconds: Vec<(&'static str, &'static str)>,\n");
         // Last, so that it is dropped after every object: the implementation's logs are the drive's alone while any lives.
         text.push_str("    /// No other drive runs in the process while these objects live (`checks::alone`).\n    alone: std::sync::MutexGuard<'static, ()>,\n");
         let _ = writeln!(text, "}}\n\nimpl<A: {top}> Objects<A> {{\n    fn new(api: A) -> Objects<A> {{\n        Objects {{\n            api,");
@@ -3350,7 +3353,7 @@ impl Writer<'_, '_> {
         }
         text.push_str(&heap_empty);
         text.push_str(&buffer_empty);
-        text.push_str("            alone: checks::alone(),\n");
+        text.push_str("            seconds: Vec::new(),\n            alone: checks::alone(),\n");
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(NAME_LIST_SEPARATOR) });
         let mut calls: Vec<(String, String, String, String)> = Vec::new();
@@ -3477,14 +3480,15 @@ impl Writer<'_, '_> {
         // A second object of each kind a creation both glues carry to the implementation makes, by the same creation (one a
         // glue refuses would make a second object directly and none through both glues).
         let carried = |place: &str| self.outcomes.borrow().get(place).is_some_and(|outcome| outcome.serving.iter().any(|what| what.starts_with(GLUED)) && outcome.calling.iter().any(|what| what.starts_with(GLUED)));
-        // (A creation that hands out its object by an interface id, `... for ID`, makes a second one the same way.) A
+        // (One that hands out its object by an interface id makes a second one the same way, of a kind no other makes.) A
         // creation is a method named Create or Enum (an adapter, an output: asked again, a second object of the same one,
         // which the glue must hand out as the implementation does) or an export named Create (a factory).
         let creates = |place: &str| place.contains("::Create") || place.contains("::Enum") || place.starts_with("Create");
-        for maker in makers.iter().filter(|maker| creates(&maker.place) && carried(maker.place.split(" for ").next().unwrap_or_default())) {
-            let [(kind, var)] = maker.stores.as_slice() else { continue };
+        let creations: Vec<(&Maker, usize, &String)> = makers.iter().filter(|maker| creates(&maker.place) && carried(maker.method().0)).filter_map(|maker| if let [(kind, var)] = maker.stores.as_slice() { Some((maker, *kind, var)) } else { None }).collect();
+        let own: BTreeSet<usize> = creations.iter().filter(|(maker, ..)| !maker.method().1).map(|(_, kind, _)| *kind).collect();
+        for (maker, kind, var) in creations.into_iter().filter(|(maker, kind, _)| !maker.method().1 || !own.contains(kind)) {
             let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
-            let _ = writeln!(text, "    // {}, a second time\n    if o.s{kind}.is_none() {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.s{kind} = Some({var});\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern);
+            let _ = writeln!(text, "    // {}, a second time\n    if o.s{kind}.is_none() {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.s{kind} = Some({var});\n            o.seconds.push(({}, \"{}\"));\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern, g.kind_path(kind), maker.place);
         }
         text.push_str(&self.descriptor_users_made(api, &makers));
         text.push_str(&self.descriptor_heaps_made(api));
@@ -3535,8 +3539,8 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = make_all(&mut o);\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS, \"a call was neither made nor skipped\");\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
         let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
-        let made: Vec<String> = scope.iter().map(|&k| format!("        ({}, usize::from(o.k{k}.is_some()) + usize::from(o.s{k}.is_some())),", g.kind_path(k))).collect();
-        let _ = writeln!(text, "/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name: a second is passed where a call\n/// names two of one kind.\npub fn objects_made_of<A: {top}>(api: A) -> Vec<(&'static str, usize)> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    vec![\n{}\n    ]\n}}\n", made.join(LINE_BREAK));
+        let made: Vec<String> = scope.iter().map(|&k| format!("        ({0}, usize::from(o.k{k}.is_some()) + usize::from(o.s{k}.is_some()), made_by({0})),", g.kind_path(k))).collect();
+        let _ = writeln!(text, "/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the\n/// second (empty where there is none), which is passed where a call names two of one kind.\npub fn objects_made_of<A: {top}>(api: A) -> Vec<(&'static str, usize, &'static str)> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let made_by = |kind: &str| o.seconds.iter().find(|(of, _)| *of == kind).map_or(\"\", |(_, method)| *method);\n    vec![\n{}\n    ]\n}}\n", made.join(LINE_BREAK));
         let _ = writeln!(text, "/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).\n///\n/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each\n/// call the check held, and each call it found misplaced.\npub fn every_answer_and_call_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, Some(calls)));\n    drive(&o, &answers);\n    let held = answers.held();\n    let misplaced = answers.misplaced();\n    (answers.every_lines(), held, misplaced)\n}}\n");
         let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every\n/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_answers_hold(&differing, got.len(), wanted.len());\n    assert_eq!(needless(&got, &wanted, &accepted, refused, extra), Vec::<String>::new(), \"src/api.rs names a difference there is not\");\n    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n}}\n", spec.folder);
         let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the\n/// implementation's logs, also compares every answer and argument of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists, $extra);\n        }}\n    }};\n}}");
@@ -4081,7 +4085,7 @@ mod answer_parts_tests {
     #[test]
     fn an_answers_parts_are_a_tuples_own_or_the_one_value() {
         let parts = |parts: &[&str]| parts.iter().map(|part| (*part).to_string()).collect::<Vec<String>>();
-        assert_eq!(answer_parts("Result<(Option<Pair<A, B>>, u32), HResult>"), (true, parts(&["Option<Pair<A, B>>", "u32"])));
+        assert_eq!(answer_parts("Result<(Option<Pair<A, B>>, u32), HResult>"), (true, parts(&["Option<Pair<A, B>>", crate::rust_types::U32])));
         assert_eq!(answer_parts("(A, B)"), (false, parts(&["A", "B"])));
         assert_eq!(answer_parts("Result<A, HResult>"), (true, parts(&["A"])));
         assert_eq!(answer_parts(" Pair<A, B> "), (false, parts(&["Pair<A, B>"])));
@@ -4118,14 +4122,14 @@ mod limit_drive_tests {
 
     #[test]
     fn a_refused_call_answers_as_the_answer_line_shows_a_refusal() {
-        assert_eq!(refused_answer("()").as_deref(), Some("nothing"));
+        assert_eq!(refused_answer(crate::rust_types::UNIT).as_deref(), Some(crate::cheader::ROW_NOTHING));
         assert_eq!(refused_answer("Vec<Option<<Self::Api as A>::Buffer>>").as_deref(), Some("[]"));
         assert_eq!(refused_answer("Result<<Self::Api as A>::Surface, HResult>").as_deref(), Some("Err(0x80070057)"));
-        assert_eq!(refused_answer("Option<<Self::Api as A>::Buffer>").as_deref(), Some("None"));
+        assert_eq!(refused_answer("Option<<Self::Api as A>::Buffer>").as_deref(), Some(crate::rust_types::NONE_TEXT));
         assert_eq!(refused_answer("Result<Vec<u32>, HResult>").as_deref(), Some("Err(HResult(-2147024809))"));
         assert_eq!(refused_answer("(Vec<Footprint>, Vec<u32>, Vec<u64>, u64)").as_deref(), Some("([], [], [], 0)"));
         assert_eq!(refused_answer("(Vec<<Self::Api as A>::Buffer>, u32)").as_deref(), Some("([], 0)"));
-        assert_eq!(refused_answer("Option<u32>").as_deref(), Some("None"));
+        assert_eq!(refused_answer("Option<u32>").as_deref(), Some(crate::rust_types::NONE_TEXT));
         assert_eq!(refused_answer("Vec<u32>").as_deref(), Some("[]"));
         assert_eq!(refused_answer("Footprint"), None);
         assert_eq!(refused_answer("(<Self::Api as A>::Buffer, u32)"), None);
@@ -4373,7 +4377,7 @@ mod write_failure_tests {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
         let out = std::env::temp_dir().join(format!("gac-hostile-write-{}", std::process::id()));
         let crate_folder = out.join(crate::tree::CRATES_FOLDER).join("direct3d-11");
-        let tests = crate_folder.join("implementation").join("hostile").join("tests");
+        let tests = crate_folder.join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::HOSTILE_FOLDER).join(crate::tree::TESTS_FOLDER);
         std::fs::create_dir_all(tests.join("planned.rs")).expect("a folder in the way");
         let mut answer = Ok(String::new());
         super::super::with_writer_of(apis, |writer| answer = super::write_hostile(writer, 3, &crate_folder));
@@ -4417,7 +4421,7 @@ mod answer_text_tests {
         let mut shapes = Shapes::default();
         shapes.newtypes.insert("a::enumerations::Format".to_string());
         shapes.values.insert("a::enumerations::Mode".to_string(), vec![("a::enumerations::MODE_NONE".to_string(), 0), ("a::enumerations::MODE_ONE".to_string(), 1)]);
-        let desc = [("width", crate::rust_types::U32), ("format", "a::enumerations::Format"), ("wide", crate::rust_types::BOOL), ("scale", crate::rust_types::F32), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", "Vec<u8>")];
+        let desc = [("width", crate::rust_types::U32), ("format", "a::enumerations::Format"), ("wide", crate::rust_types::BOOL), ("scale", crate::rust_types::F32), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", crate::gallium_interface::OWNED_BYTES)];
         shapes.structs.insert("a::structures::Desc".to_string(), shape(&desc, false));
         shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
         shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", crate::rust_types::U32)], false));
@@ -4634,9 +4638,9 @@ mod number_tests {
         super::super::with_writer_of_no_api(|writer| {
             let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: Shapes::default() };
             for ty in integers().into_iter().chain(floats()).chain([type_name::<bool>()]) {
-                let (mut prelude, mut counter) = (String::new(), 0);
-                assert_eq!(writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter), Some(format!("r.value::<{ty}>()")), "{ty}");
-                assert_eq!((prelude.as_str(), counter), ("", 0), "{ty}");
+                let (mut prelude, mut numbers) = (String::new(), super::Numbers::default());
+                assert_eq!(writer.argument_random(ty, &[], &codecs, &mut prelude, &mut numbers), Some(format!("r.value::<{ty}>()")), "{ty}");
+                assert_eq!((prelude.as_str(), numbers.draw("v").as_str()), ("", "v1"), "{ty}");
             }
         });
     }
@@ -4693,12 +4697,12 @@ mod union_failure_tests {
         let cases = [
             ("A::Fixed", "pair", "&[a::structures::Either; 2]", None),
             ("A::Listed", "list", "&[a::structures::Either]", None),
-            ("A::Optional", "maybe", "Option<&[a::structures::Either]>", Some("None".to_string())),
+            ("A::Optional", "maybe", "Option<&[a::structures::Either]>", Some(crate::rust_types::NONE_TEXT.to_string())),
         ];
         for (place, name, ty, made) in cases {
             with_writer_of_no_api(|writer| {
-                let (mut prelude, mut counter) = (String::new(), 0);
-                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut counter), made, "{place}");
+                let (mut prelude, mut numbers) = (String::new(), super::Numbers::default());
+                assert_eq!(writer.argument(place, name, ty, &[], &codecs(), &mut prelude, &mut numbers), made, "{place}");
                 let message = argument_union_failure(place, name, WHY);
                 assert_eq!(*writer.failures.borrow(), vec![message.clone()], "{place}");
                 assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 1 findings\n{message}\n")));
@@ -4740,8 +4744,8 @@ mod argument_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn each_further_bytes_argument_is_bound_to_its_own_name() {
         with_writer_of_no_api(|writer| {
-            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
-            let mut bytes = |name: &str, ty: &str| writer.argument("A::Copy", name, ty, &[], &codecs, &mut prelude, &mut counter);
+            let (mut prelude, mut numbers, codecs) = (String::new(), super::Numbers::default(), codecs(&[]));
+            let mut bytes = |name: &str, ty: &str| writer.argument("A::Copy", name, ty, &[], &codecs, &mut prelude, &mut numbers);
             let (into, from) = (bytes("into", "&mut dyn VolatileBytesMut"), bytes("from", "Option<&mut dyn VolatileBytesMut>"));
             let held = |var: &str| format!("component_object_model::structures::HeldBytesMut {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             assert_eq!((into, from), (Some(held("lent1")), Some(format!("Some({})", held("lent2")))));
@@ -4778,15 +4782,15 @@ mod argument_guard_tests {
     fn a_suite_argument_is_its_default_none_or_never_made_by_its_type() {
         with_writer_of_no_api(|writer| {
             let codecs = codecs(&["a::structures::Plain"]);
-            let (mut prelude, mut counter) = (String::new(), 0);
-            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut counter);
+            let (mut prelude, mut numbers) = (String::new(), super::Numbers::default());
+            let mut argument = |ty: &str| writer.argument("A::Set", "value", ty, &[], &codecs, &mut prelude, &mut numbers);
             assert_eq!(argument("&a::structures::Guid").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Plain").as_deref(), Some("&Default::default()"));
             assert_eq!(argument("&a::structures::Undecoded"), None);
             assert_eq!(argument("a::Foreign"), None);
             assert_eq!(argument("impl Sized"), None);
             assert_eq!(argument("&dyn Sized"), None);
-            assert_eq!(argument("a::Other").as_deref(), Some("Default::default()"));
+            assert_eq!(argument("a::Other").as_deref(), Some(crate::rust_types::DEFAULT_VALUE));
             assert!(writer.failures.borrow().is_empty());
         });
     }
@@ -4799,9 +4803,9 @@ mod argument_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_random_argument_of_another_implementation_impl_or_dyn_is_never_made() {
         with_writer_of_no_api(|writer| {
-            let structures = Shapes::of_structures(&[("a::structures::Listing", &[("list", "&[u32]")], false), ("a::structures::Counting", &[("count", "u32")], false)]);
-            let (mut prelude, mut counter, codecs) = (String::new(), 0, Codecs { shapes: structures, ..codecs(&[]) });
-            let mut random = |ty: &str| writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter);
+            let structures = Shapes::of_structures(&[("a::structures::Listing", &[("list", "&[u32]")], false), ("a::structures::Counting", &[("count", crate::rust_types::U32)], false)]);
+            let (mut prelude, mut numbers, codecs) = (String::new(), super::Numbers::default(), Codecs { shapes: structures, ..codecs(&[]) });
+            let mut random = |ty: &str| writer.argument_random(ty, &[], &codecs, &mut prelude, &mut numbers);
             assert_eq!(random("a::Foreign"), None);
             assert_eq!(random("impl Sized"), None);
             assert_eq!(random("&dyn Sized"), None);
@@ -4828,7 +4832,7 @@ mod codecs_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_decoder_is_read_only_with_a_stated_size_and_of_no_generic_structure() {
         let out = std::env::temp_dir().join(format!("gac-codecs-{}", std::process::id()));
-        let direct = out.join("component-object-model").join("implementation").join("direct");
+        let direct = out.join("component-object-model").join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::DIRECT_FOLDER);
         std::fs::create_dir_all(&direct).expect("a made-up crate");
         let data = "pub fn decode_first(bytes: &[u8]) -> a::structures::First {\n\
                     /// Reads `Generic` from the 8 bytes C lays out.\n\

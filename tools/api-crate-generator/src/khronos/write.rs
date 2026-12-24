@@ -301,7 +301,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
     }
     for method in &classified.methods {
         text.push_str(&doc(set, method));
-        if trait_arguments(method) > MOST_ARGUMENTS {
+        if trait_arguments(method) > rust_types::MOST_ARGUMENTS {
             let _ = writeln!(text, "    #[expect(clippy::too_many_arguments, reason = \"the command's parameters, as the registry declares them\")]");
         }
         let _ = writeln!(text, "    {};\n", signature(set, method, true));
@@ -374,9 +374,6 @@ struct Body {
     outs: Vec<String>,
     facts: Vec<String>,
 }
-
-/// Clippy's limit of a function's arguments, past which a command's signature is kept as the registry declares it.
-const MOST_ARGUMENTS: usize = 7;
 
 /// The value a refused call returns: every return type of the traits has one.
 const REFUSED: &str = "return Default::default()";
@@ -951,7 +948,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
         }
         let marks: usize = [direct.join(SOURCE_FILE), direct.join("calls.rs")]
             .iter()
-            .map(|p| std::fs::read_to_string(p).map(|t| t.matches("expect(unsafe_code").count()).unwrap_or(0))
+            .map(|p| std::fs::read_to_string(p).map(|t| t.matches(crate::undo::MARK).count()).unwrap_or(0))
             .sum();
         let _ = writeln!(report, "CRATE {}: methods {} (+{} composed), inside {}, marks {marks}", set.folder, classified.methods.len(), set.composed.len(), set.inside.len());
         for composed in set.composed {
@@ -1179,7 +1176,7 @@ mod value_tests {
         let cases = [
             (crate::rust_types::U32, crate::c_types::U32),
             (crate::rust_types::BOOL, crate::c_types::VOID),
-            ("*mut c_void", "void *"),
+            (crate::rust_types::ANY_POINTER, "void *"),
             ("*const c_void", "const void *"),
             ("*const *const u8", "const uint8_t *const *"),
             ("*mut *mut c_void", "void **"),
@@ -1252,8 +1249,8 @@ mod body_tests {
     fn a_count_crosses_and_is_counted_in_its_own_type() {
         let unsigned = Scalar { rust: crate::rust_types::U32, c: crate::rust_types::U32 };
         let wide = Scalar { rust: crate::rust_types::I64, c: crate::rust_types::I64 };
-        assert_eq!(super::c_param_type(&Part::CountOf { slice: 1, multiplier: 1, scalar: unsigned }), "u32");
-        assert_eq!(super::c_param_type(&Part::SizeOf { data: 1, scalar: wide }), "i64");
+        assert_eq!(super::c_param_type(&Part::CountOf { slice: 1, multiplier: 1, scalar: unsigned }), crate::rust_types::U32);
+        assert_eq!(super::c_param_type(&Part::SizeOf { data: 1, scalar: wide }), crate::rust_types::I64);
         let parts = || vec![Part::CountOf { slice: 1, multiplier: 1, scalar: unsigned }, Part::Value(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 })];
         let gl = super::gl_body(&OPENGL_ES, &method("glMadeUp", parts(), "GLuint", Return::Unit));
         assert!(gl.before.iter().any(|line| line.starts_with("let Some(p0) = runtime::counted::<u32>(p1.len(), 1) else ")), "{:?}", gl.before);
@@ -1277,7 +1274,7 @@ mod body_tests {
     #[test]
     fn only_the_handle_a_destroy_command_destroys_ends() {
         let ends = "if result != 0 { handle.held.end(); }";
-        let cases = [("eglDestroyMadeUp", "Surface", vec![ends]), ("eglDestroyMadeUp", "Context", vec![ends]), ("eglDestroyMadeUp", "Display", Vec::new()), ("eglDestroyMadeUp", "Config", Vec::new()), ("eglMadeUp", "Surface", Vec::new())];
+        let cases = [("eglDestroyMadeUp", "Surface", vec![ends]), ("eglDestroyMadeUp", crate::gallium::CONTEXT, vec![ends]), ("eglDestroyMadeUp", "Display", Vec::new()), ("eglDestroyMadeUp", "Config", Vec::new()), ("eglMadeUp", "Surface", Vec::new())];
         for (name, kind, after) in cases {
             let body = super::egl_body(&method(name, vec![Part::Handle { kind, optional: false }], "EGLSurface", Return::Success));
             assert_eq!(body.after, after, "{name} of a {kind}");

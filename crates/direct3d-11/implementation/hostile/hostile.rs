@@ -3531,18 +3531,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -3550,24 +3550,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -3605,18 +3605,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -3624,11 +3624,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -3935,18 +3935,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -3954,24 +3954,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -4009,18 +4009,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4028,11 +4028,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -4343,18 +4343,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4362,24 +4362,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -4417,18 +4417,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4436,11 +4436,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -4617,18 +4617,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4636,18 +4636,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -4684,18 +4684,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -4703,11 +4703,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -4815,18 +4815,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5029,18 +5029,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileBuf
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -5494,18 +5494,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -5513,24 +5513,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -5568,18 +5568,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -5587,11 +5587,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -5945,18 +5945,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -5964,24 +5964,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -6019,18 +6019,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6038,11 +6038,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -6309,18 +6309,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6328,24 +6328,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -6383,18 +6383,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6402,11 +6402,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -6659,18 +6659,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6678,24 +6678,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -6733,18 +6733,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -6752,11 +6752,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -7036,18 +7036,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -7055,24 +7055,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -7110,18 +7110,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -7129,11 +7129,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -7465,18 +7465,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -7484,24 +7484,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -7539,18 +7539,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -7558,11 +7558,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -8049,18 +8049,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8068,24 +8068,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -8123,18 +8123,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8142,11 +8142,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -8422,18 +8422,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8441,24 +8441,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -8496,18 +8496,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -8515,11 +8515,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -8749,7 +8749,7 @@ impl<A: Hostile> direct3d_11::Device5 for HostileDevice<A> {
                 returned_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE5_OPEN_SHARED_FENCE,
@@ -8757,11 +8757,11 @@ impl<A: Hostile> direct3d_11::Device5 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in returned_interface.data4.iter() {
+            for item in returned_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE5_OPEN_SHARED_FENCE,
                     "returned_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9174,7 +9174,7 @@ impl<A: Hostile> direct3d_11::Device5 for HostileDevice<A> {
                 returned_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE5_CREATE_FENCE,
@@ -9182,11 +9182,11 @@ impl<A: Hostile> direct3d_11::Device5 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in returned_interface.data4.iter() {
+            for item in returned_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE5_CREATE_FENCE,
                     "returned_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -9766,52 +9766,52 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 "desc1",
                 if desc1.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc1 {
+            if let Some(item) = &desc1 {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer.anonymous1.first_element",
-                    number(&given.anonymous.buffer.anonymous1.first_element.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer.anonymous1.element_offset",
-                    number(&given.anonymous.buffer.anonymous1.element_offset.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.element_offset.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer.anonymous2.num_elements",
-                    number(&given.anonymous.buffer.anonymous2.num_elements.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer.anonymous2.element_width",
-                    number(&given.anonymous.buffer.anonymous2.element_width.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.element_width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d.most_detailed_mip",
-                    number(&given.anonymous.texture_1d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_1d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d.mip_levels",
-                    number(&given.anonymous.texture_1d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_1d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .most_detailed_mip
@@ -9821,13 +9821,13 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d_array.mip_levels",
-                    number(&given.anonymous.texture_1d_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -9837,28 +9837,28 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d.most_detailed_mip",
-                    number(&given.anonymous.texture_2d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_2d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d.mip_levels",
-                    number(&given.anonymous.texture_2d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_2d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d.plane_slice",
-                    number(&given.anonymous.texture_2d.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .most_detailed_mip
@@ -9868,13 +9868,13 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d_array.mip_levels",
-                    number(&given.anonymous.texture_2d_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -9884,18 +9884,18 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2d_array.plane_slice",
-                    number(&given.anonymous.texture_2d_array.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2dms.unused_field_nothing_to_define",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms
                             .unused_field_nothing_to_define
@@ -9906,7 +9906,7 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2dms_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms_array
                             .first_array_slice
@@ -9916,33 +9916,33 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_2dms_array.array_size",
-                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2dms_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_3d.most_detailed_mip",
-                    number(&given.anonymous.texture_3d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_3d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_3d.mip_levels",
-                    number(&given.anonymous.texture_3d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_3d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube.most_detailed_mip",
-                    number(&given.anonymous.texture_cube.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_cube.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube.mip_levels",
-                    number(&given.anonymous.texture_cube.mip_levels.to_string()),
+                    number(&item.anonymous.texture_cube.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_cube_array
                             .most_detailed_mip
@@ -9952,13 +9952,13 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube_array.mip_levels",
-                    number(&given.anonymous.texture_cube_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_cube_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube_array.first_2d_array_face",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_cube_array
                             .first_2d_array_face
@@ -9968,22 +9968,22 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.texture_cube_array.num_cubes",
-                    number(&given.anonymous.texture_cube_array.num_cubes.to_string()),
+                    number(&item.anonymous.texture_cube_array.num_cubes.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer_ex.first_element",
-                    number(&given.anonymous.buffer_ex.first_element.to_string()),
+                    number(&item.anonymous.buffer_ex.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer_ex.num_elements",
-                    number(&given.anonymous.buffer_ex.num_elements.to_string()),
+                    number(&item.anonymous.buffer_ex.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                     "desc1.anonymous.buffer_ex.flags",
-                    number(&given.anonymous.buffer_ex.flags.to_string()),
+                    number(&item.anonymous.buffer_ex.flags.to_string()),
                 );
             }
         }
@@ -10023,47 +10023,47 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 "desc1",
                 if desc1.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc1 {
+            if let Some(item) = &desc1 {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.buffer.first_element",
-                    number(&given.anonymous.buffer.first_element.to_string()),
+                    number(&item.anonymous.buffer.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.buffer.num_elements",
-                    number(&given.anonymous.buffer.num_elements.to_string()),
+                    number(&item.anonymous.buffer.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.buffer.flags",
-                    number(&given.anonymous.buffer.flags.to_string()),
+                    number(&item.anonymous.buffer.flags.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_1d.mip_slice",
-                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_1d_array.mip_slice",
-                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -10073,28 +10073,28 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d.mip_slice",
-                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d.plane_slice",
-                    number(&given.anonymous.texture_2d.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d_array.mip_slice",
-                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -10104,27 +10104,27 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_2d_array.plane_slice",
-                    number(&given.anonymous.texture_2d_array.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_3d.mip_slice",
-                    number(&given.anonymous.texture_3d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_3d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_3d.first_w_slice",
-                    number(&given.anonymous.texture_3d.first_w_slice.to_string()),
+                    number(&item.anonymous.texture_3d.first_w_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                     "desc1.anonymous.texture_3d.w_size",
-                    number(&given.anonymous.texture_3d.w_size.to_string()),
+                    number(&item.anonymous.texture_3d.w_size.to_string()),
                 );
             }
         }
@@ -10164,52 +10164,52 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 "desc1",
                 if desc1.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc1 {
+            if let Some(item) = &desc1 {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.buffer.anonymous1.first_element",
-                    number(&given.anonymous.buffer.anonymous1.first_element.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.buffer.anonymous1.element_offset",
-                    number(&given.anonymous.buffer.anonymous1.element_offset.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.element_offset.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.buffer.anonymous2.num_elements",
-                    number(&given.anonymous.buffer.anonymous2.num_elements.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.buffer.anonymous2.element_width",
-                    number(&given.anonymous.buffer.anonymous2.element_width.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.element_width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_1d.mip_slice",
-                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_1d_array.mip_slice",
-                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -10219,28 +10219,28 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d.mip_slice",
-                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d.plane_slice",
-                    number(&given.anonymous.texture_2d.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d_array.mip_slice",
-                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -10250,18 +10250,18 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2d_array.plane_slice",
-                    number(&given.anonymous.texture_2d_array.plane_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.plane_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2dms.unused_field_nothing_to_define",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms
                             .unused_field_nothing_to_define
@@ -10272,7 +10272,7 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2dms_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms_array
                             .first_array_slice
@@ -10282,22 +10282,22 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_2dms_array.array_size",
-                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2dms_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_3d.mip_slice",
-                    number(&given.anonymous.texture_3d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_3d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_3d.first_w_slice",
-                    number(&given.anonymous.texture_3d.first_w_slice.to_string()),
+                    number(&item.anonymous.texture_3d.first_w_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                     "desc1.anonymous.texture_3d.w_size",
-                    number(&given.anonymous.texture_3d.w_size.to_string()),
+                    number(&item.anonymous.texture_3d.w_size.to_string()),
                 );
             }
         }
@@ -10563,7 +10563,7 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 blend_state_desc
                     .render_target
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
@@ -10571,11 +10571,11 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in blend_state_desc.render_target.iter() {
+            for item in blend_state_desc.render_target.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].blend_enable",
-                    if element.blend_enable.to_string() == TRUE {
+                    if item.blend_enable.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -10584,7 +10584,7 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].logic_op_enable",
-                    if element.logic_op_enable.to_string() == TRUE {
+                    if item.logic_op_enable.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -10593,42 +10593,42 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].src_blend",
-                    number(&element.src_blend.0.to_string()),
+                    number(&item.src_blend.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].dest_blend",
-                    number(&element.dest_blend.0.to_string()),
+                    number(&item.dest_blend.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].blend_op",
-                    number(&element.blend_op.0.to_string()),
+                    number(&item.blend_op.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].src_blend_alpha",
-                    number(&element.src_blend_alpha.0.to_string()),
+                    number(&item.src_blend_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].dest_blend_alpha",
-                    number(&element.dest_blend_alpha.0.to_string()),
+                    number(&item.dest_blend_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].blend_op_alpha",
-                    number(&element.blend_op_alpha.0.to_string()),
+                    number(&item.blend_op_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].logic_op",
-                    number(&element.logic_op.0.to_string()),
+                    number(&item.logic_op.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
                     "blend_state_desc.render_target[].render_target_write_mask",
-                    number(&element.render_target_write_mask.to_string()),
+                    number(&item.render_target_write_mask.to_string()),
                 );
             }
         }
@@ -10768,18 +10768,18 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 "feature_levels.len()",
                 length(feature_levels.len()),
             );
-            if unlike(feature_levels.iter().map(|element| format!("{element:?}"))) {
+            if unlike(feature_levels.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
                     "feature_levels[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in feature_levels.iter() {
+            for item in feature_levels.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
                     "feature_levels[]",
-                    number(&element.0.to_string()),
+                    number(&item.0.to_string()),
                 );
             }
             chose(
@@ -10806,7 +10806,7 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 emulated_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
@@ -10814,11 +10814,11 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in emulated_interface.data4.iter() {
+            for item in emulated_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
                     "emulated_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -10867,7 +10867,7 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 returned_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE1,
@@ -10875,11 +10875,11 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in returned_interface.data4.iter() {
+            for item in returned_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE1,
                     "returned_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -11271,18 +11271,18 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 "lp_name.len()",
                 length(lp_name.len()),
             );
-            if unlike(lp_name.iter().map(|element| format!("{element:?}"))) {
+            if unlike(lp_name.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
                     "lp_name[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in lp_name.iter() {
+            for item in lp_name.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
                     "lp_name[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -11309,7 +11309,7 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                 returned_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
@@ -11317,11 +11317,11 @@ impl<A: Hostile> direct3d_11::Device1 for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in returned_interface.data4.iter() {
+            for item in returned_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
                     "returned_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -11740,35 +11740,35 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "initial_data",
                 if initial_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &initial_data {
+            if let Some(item) = &initial_data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
                     "initial_data.sys_mem.len()",
-                    length(given.sys_mem.len()),
+                    length(item.sys_mem.len()),
                 );
-                if unlike(given.sys_mem.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.sys_mem.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
                         "initial_data.sys_mem[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.sys_mem.iter() {
+                for item in item.sys_mem.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
                         "initial_data.sys_mem[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
                     "initial_data.sys_mem_pitch",
-                    number(&given.sys_mem_pitch.to_string()),
+                    number(&item.sys_mem_pitch.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
                     "initial_data.sys_mem_slice_pitch",
-                    number(&given.sys_mem_slice_pitch.to_string()),
+                    number(&item.sys_mem_slice_pitch.to_string()),
                 );
             }
         }
@@ -11836,42 +11836,42 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "initial_data.len()",
                 length(initial_data.len()),
             );
-            if unlike(initial_data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(initial_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                     "initial_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in initial_data.iter() {
+            for item in initial_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                     "initial_data[].sys_mem.len()",
-                    length(element.sys_mem.len()),
+                    length(item.sys_mem.len()),
                 );
-                if unlike(element.sys_mem.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.sys_mem.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                         "initial_data[].sys_mem[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in element.sys_mem.iter() {
+                for item in item.sys_mem.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                         "initial_data[].sys_mem[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                     "initial_data[].sys_mem_pitch",
-                    number(&element.sys_mem_pitch.to_string()),
+                    number(&item.sys_mem_pitch.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
                     "initial_data[].sys_mem_slice_pitch",
-                    number(&element.sys_mem_slice_pitch.to_string()),
+                    number(&item.sys_mem_slice_pitch.to_string()),
                 );
             }
         }
@@ -11954,42 +11954,42 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "initial_data.len()",
                 length(initial_data.len()),
             );
-            if unlike(initial_data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(initial_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                     "initial_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in initial_data.iter() {
+            for item in initial_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                     "initial_data[].sys_mem.len()",
-                    length(element.sys_mem.len()),
+                    length(item.sys_mem.len()),
                 );
-                if unlike(element.sys_mem.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.sys_mem.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                         "initial_data[].sys_mem[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in element.sys_mem.iter() {
+                for item in item.sys_mem.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                         "initial_data[].sys_mem[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                     "initial_data[].sys_mem_pitch",
-                    number(&element.sys_mem_pitch.to_string()),
+                    number(&item.sys_mem_pitch.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
                     "initial_data[].sys_mem_slice_pitch",
-                    number(&element.sys_mem_slice_pitch.to_string()),
+                    number(&item.sys_mem_slice_pitch.to_string()),
                 );
             }
         }
@@ -12062,42 +12062,42 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "initial_data.len()",
                 length(initial_data.len()),
             );
-            if unlike(initial_data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(initial_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                     "initial_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in initial_data.iter() {
+            for item in initial_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                     "initial_data[].sys_mem.len()",
-                    length(element.sys_mem.len()),
+                    length(item.sys_mem.len()),
                 );
-                if unlike(element.sys_mem.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.sys_mem.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                         "initial_data[].sys_mem[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in element.sys_mem.iter() {
+                for item in item.sys_mem.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                         "initial_data[].sys_mem[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                     "initial_data[].sys_mem_pitch",
-                    number(&element.sys_mem_pitch.to_string()),
+                    number(&item.sys_mem_pitch.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
                     "initial_data[].sys_mem_slice_pitch",
-                    number(&element.sys_mem_slice_pitch.to_string()),
+                    number(&item.sys_mem_slice_pitch.to_string()),
                 );
             }
         }
@@ -12137,52 +12137,52 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "desc",
                 if desc.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc {
+            if let Some(item) = &desc {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer.anonymous1.first_element",
-                    number(&given.anonymous.buffer.anonymous1.first_element.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer.anonymous1.element_offset",
-                    number(&given.anonymous.buffer.anonymous1.element_offset.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.element_offset.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer.anonymous2.num_elements",
-                    number(&given.anonymous.buffer.anonymous2.num_elements.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer.anonymous2.element_width",
-                    number(&given.anonymous.buffer.anonymous2.element_width.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.element_width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d.most_detailed_mip",
-                    number(&given.anonymous.texture_1d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_1d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d.mip_levels",
-                    number(&given.anonymous.texture_1d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_1d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .most_detailed_mip
@@ -12192,13 +12192,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d_array.mip_levels",
-                    number(&given.anonymous.texture_1d_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -12208,23 +12208,23 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d.most_detailed_mip",
-                    number(&given.anonymous.texture_2d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_2d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d.mip_levels",
-                    number(&given.anonymous.texture_2d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_2d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .most_detailed_mip
@@ -12234,13 +12234,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d_array.mip_levels",
-                    number(&given.anonymous.texture_2d_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -12250,13 +12250,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms
                             .unused_field_nothing_to_define
@@ -12267,7 +12267,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2dms_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms_array
                             .first_array_slice
@@ -12277,33 +12277,33 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_2dms_array.array_size",
-                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2dms_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_3d.most_detailed_mip",
-                    number(&given.anonymous.texture_3d.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_3d.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_3d.mip_levels",
-                    number(&given.anonymous.texture_3d.mip_levels.to_string()),
+                    number(&item.anonymous.texture_3d.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube.most_detailed_mip",
-                    number(&given.anonymous.texture_cube.most_detailed_mip.to_string()),
+                    number(&item.anonymous.texture_cube.most_detailed_mip.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube.mip_levels",
-                    number(&given.anonymous.texture_cube.mip_levels.to_string()),
+                    number(&item.anonymous.texture_cube.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube_array.most_detailed_mip",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_cube_array
                             .most_detailed_mip
@@ -12313,13 +12313,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube_array.mip_levels",
-                    number(&given.anonymous.texture_cube_array.mip_levels.to_string()),
+                    number(&item.anonymous.texture_cube_array.mip_levels.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube_array.first_2d_array_face",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_cube_array
                             .first_2d_array_face
@@ -12329,22 +12329,22 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.texture_cube_array.num_cubes",
-                    number(&given.anonymous.texture_cube_array.num_cubes.to_string()),
+                    number(&item.anonymous.texture_cube_array.num_cubes.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer_ex.first_element",
-                    number(&given.anonymous.buffer_ex.first_element.to_string()),
+                    number(&item.anonymous.buffer_ex.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer_ex.num_elements",
-                    number(&given.anonymous.buffer_ex.num_elements.to_string()),
+                    number(&item.anonymous.buffer_ex.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.anonymous.buffer_ex.flags",
-                    number(&given.anonymous.buffer_ex.flags.to_string()),
+                    number(&item.anonymous.buffer_ex.flags.to_string()),
                 );
             }
         }
@@ -12384,47 +12384,47 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "desc",
                 if desc.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc {
+            if let Some(item) = &desc {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.buffer.first_element",
-                    number(&given.anonymous.buffer.first_element.to_string()),
+                    number(&item.anonymous.buffer.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.buffer.num_elements",
-                    number(&given.anonymous.buffer.num_elements.to_string()),
+                    number(&item.anonymous.buffer.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.buffer.flags",
-                    number(&given.anonymous.buffer.flags.to_string()),
+                    number(&item.anonymous.buffer.flags.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_1d.mip_slice",
-                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_1d_array.mip_slice",
-                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -12434,23 +12434,23 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_2d.mip_slice",
-                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_2d_array.mip_slice",
-                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -12460,22 +12460,22 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_3d.mip_slice",
-                    number(&given.anonymous.texture_3d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_3d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_3d.first_w_slice",
-                    number(&given.anonymous.texture_3d.first_w_slice.to_string()),
+                    number(&item.anonymous.texture_3d.first_w_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                     "desc.anonymous.texture_3d.w_size",
-                    number(&given.anonymous.texture_3d.w_size.to_string()),
+                    number(&item.anonymous.texture_3d.w_size.to_string()),
                 );
             }
         }
@@ -12515,52 +12515,52 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "desc",
                 if desc.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc {
+            if let Some(item) = &desc {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.buffer.anonymous1.first_element",
-                    number(&given.anonymous.buffer.anonymous1.first_element.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.first_element.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.buffer.anonymous1.element_offset",
-                    number(&given.anonymous.buffer.anonymous1.element_offset.to_string()),
+                    number(&item.anonymous.buffer.anonymous1.element_offset.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.buffer.anonymous2.num_elements",
-                    number(&given.anonymous.buffer.anonymous2.num_elements.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.num_elements.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.buffer.anonymous2.element_width",
-                    number(&given.anonymous.buffer.anonymous2.element_width.to_string()),
+                    number(&item.anonymous.buffer.anonymous2.element_width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_1d.mip_slice",
-                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_1d_array.mip_slice",
-                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -12570,23 +12570,23 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2d.mip_slice",
-                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2d_array.mip_slice",
-                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -12596,13 +12596,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms
                             .unused_field_nothing_to_define
@@ -12613,7 +12613,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2dms_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms_array
                             .first_array_slice
@@ -12623,22 +12623,22 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_2dms_array.array_size",
-                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2dms_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_3d.mip_slice",
-                    number(&given.anonymous.texture_3d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_3d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_3d.first_w_slice",
-                    number(&given.anonymous.texture_3d.first_w_slice.to_string()),
+                    number(&item.anonymous.texture_3d.first_w_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                     "desc.anonymous.texture_3d.w_size",
-                    number(&given.anonymous.texture_3d.w_size.to_string()),
+                    number(&item.anonymous.texture_3d.w_size.to_string()),
                 );
             }
         }
@@ -12678,37 +12678,37 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "desc",
                 if desc.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &desc {
+            if let Some(item) = &desc {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.format",
-                    number(&given.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.view_dimension",
-                    number(&given.view_dimension.0.to_string()),
+                    number(&item.view_dimension.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.flags",
-                    number(&given.flags.to_string()),
+                    number(&item.flags.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_1d.mip_slice",
-                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_1d_array.mip_slice",
-                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_1d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_1d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_1d_array
                             .first_array_slice
@@ -12718,23 +12718,23 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_1d_array.array_size",
-                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_1d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2d.mip_slice",
-                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2d_array.mip_slice",
-                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                    number(&item.anonymous.texture_2d_array.mip_slice.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2d_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2d_array
                             .first_array_slice
@@ -12744,13 +12744,13 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2d_array.array_size",
-                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2d_array.array_size.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms
                             .unused_field_nothing_to_define
@@ -12761,7 +12761,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2dms_array.first_array_slice",
                     number(
-                        &given
+                        &item
                             .anonymous
                             .texture_2dms_array
                             .first_array_slice
@@ -12771,7 +12771,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                     "desc.anonymous.texture_2dms_array.array_size",
-                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                    number(&item.anonymous.texture_2dms_array.array_size.to_string()),
                 );
             }
         }
@@ -12801,22 +12801,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "input_element_descs.len()",
                 length(input_element_descs.len()),
             );
-            if unlike(
-                input_element_descs
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(input_element_descs.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input_element_descs.iter() {
+            for item in input_element_descs.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].semantic_name",
-                    if element.semantic_name.is_empty() {
+                    if item.semantic_name.is_empty() {
                         EMPTY
                     } else {
                         TEXT
@@ -12825,32 +12821,32 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].semantic_index",
-                    number(&element.semantic_index.to_string()),
+                    number(&item.semantic_index.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].format",
-                    number(&element.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].input_slot",
-                    number(&element.input_slot.to_string()),
+                    number(&item.input_slot.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].aligned_byte_offset",
-                    number(&element.aligned_byte_offset.to_string()),
+                    number(&item.aligned_byte_offset.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].input_slot_class",
-                    number(&element.input_slot_class.0.to_string()),
+                    number(&item.input_slot_class.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "input_element_descs[].instance_data_step_rate",
-                    number(&element.instance_data_step_rate.to_string()),
+                    number(&item.instance_data_step_rate.to_string()),
                 );
             }
             chose(
@@ -12861,7 +12857,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
             if unlike(
                 shader_bytecode_with_input_signature
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
@@ -12869,11 +12865,11 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode_with_input_signature.iter() {
+            for item in shader_bytecode_with_input_signature.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
                     "shader_bytecode_with_input_signature[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -12903,18 +12899,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_VERTEX_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_VERTEX_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -12949,18 +12945,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13003,18 +12999,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13022,46 +13018,45 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "so_declaration.len()",
                 length(so_declaration.len()),
             );
-            if unlike(so_declaration.iter().map(|element| format!("{element:?}"))) {
+            if unlike(so_declaration.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in so_declaration.iter() {
+            for item in so_declaration.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].stream",
-                    number(&element.stream.to_string()),
+                    number(&item.stream.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].semantic_name",
-                    element
-                        .semantic_name
+                    item.semantic_name
                         .as_ref()
-                        .map_or(NONE, |given| if given.is_empty() { EMPTY } else { TEXT }),
+                        .map_or(NONE, |item| if item.is_empty() { EMPTY } else { TEXT }),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].semantic_index",
-                    number(&element.semantic_index.to_string()),
+                    number(&item.semantic_index.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].start_component",
-                    number(&element.start_component.to_string()),
+                    number(&item.start_component.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].component_count",
-                    number(&element.component_count.to_string()),
+                    number(&item.component_count.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "so_declaration[].output_slot",
-                    number(&element.output_slot.to_string()),
+                    number(&item.output_slot.to_string()),
                 );
             }
             chose(
@@ -13069,18 +13064,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "buffer_strides.len()",
                 length(buffer_strides.len()),
             );
-            if unlike(buffer_strides.iter().map(|element| format!("{element:?}"))) {
+            if unlike(buffer_strides.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "buffer_strides[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in buffer_strides.iter() {
+            for item in buffer_strides.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
                     "buffer_strides[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13120,18 +13115,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_PIXEL_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_PIXEL_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13164,18 +13159,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_HULL_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_HULL_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13210,18 +13205,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DOMAIN_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_DOMAIN_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13256,18 +13251,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "shader_bytecode.len()",
                 length(shader_bytecode.len()),
             );
-            if unlike(shader_bytecode.iter().map(|element| format!("{element:?}"))) {
+            if unlike(shader_bytecode.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_COMPUTE_SHADER,
                     "shader_bytecode[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_bytecode.iter() {
+            for item in shader_bytecode.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_COMPUTE_SHADER,
                     "shader_bytecode[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13333,7 +13328,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 blend_state_desc
                     .render_target
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
@@ -13341,11 +13336,11 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in blend_state_desc.render_target.iter() {
+            for item in blend_state_desc.render_target.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].blend_enable",
-                    if element.blend_enable.to_string() == TRUE {
+                    if item.blend_enable.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -13354,37 +13349,37 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].src_blend",
-                    number(&element.src_blend.0.to_string()),
+                    number(&item.src_blend.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].dest_blend",
-                    number(&element.dest_blend.0.to_string()),
+                    number(&item.dest_blend.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].blend_op",
-                    number(&element.blend_op.0.to_string()),
+                    number(&item.blend_op.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].src_blend_alpha",
-                    number(&element.src_blend_alpha.0.to_string()),
+                    number(&item.src_blend_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].dest_blend_alpha",
-                    number(&element.dest_blend_alpha.0.to_string()),
+                    number(&item.dest_blend_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].blend_op_alpha",
-                    number(&element.blend_op_alpha.0.to_string()),
+                    number(&item.blend_op_alpha.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
                     "blend_state_desc.render_target[].render_target_write_mask",
-                    number(&element.render_target_write_mask.to_string()),
+                    number(&item.render_target_write_mask.to_string()),
                 );
             }
         }
@@ -13646,7 +13641,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 sampler_desc
                     .border_color
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SAMPLER_STATE,
@@ -13654,11 +13649,11 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in sampler_desc.border_color.iter() {
+            for item in sampler_desc.border_color.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CREATE_SAMPLER_STATE,
                     "sampler_desc.border_color[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -13806,7 +13801,7 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 returned_interface
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_OPEN_SHARED_RESOURCE,
@@ -13814,11 +13809,11 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in returned_interface.data4.iter() {
+            for item in returned_interface.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_OPEN_SHARED_RESOURCE,
                     "returned_interface.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -14354,18 +14349,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -14373,24 +14368,24 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -14428,18 +14423,18 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -14447,11 +14442,11 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -14706,18 +14701,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -14725,18 +14720,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -14773,18 +14768,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -14792,11 +14787,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -14904,18 +14899,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -15165,11 +15160,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &shared_resource {
+            if let Some(item) = &shared_resource {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
                     "shared_resource.handle",
-                    number(&given.handle.0.to_string()),
+                    number(&item.handle.0.to_string()),
                 );
             }
         }
@@ -15615,7 +15610,7 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             if unlike(
                 tiled_resource_region_start_coordinates
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
@@ -15623,26 +15618,26 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in tiled_resource_region_start_coordinates.iter() {
+            for item in tiled_resource_region_start_coordinates.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_start_coordinates[].x",
-                    number(&element.x.to_string()),
+                    number(&item.x.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_start_coordinates[].y",
-                    number(&element.y.to_string()),
+                    number(&item.y.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_start_coordinates[].z",
-                    number(&element.z.to_string()),
+                    number(&item.z.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_start_coordinates[].subresource",
-                    number(&element.subresource.to_string()),
+                    number(&item.subresource.to_string()),
                 );
             }
             chose(
@@ -15653,7 +15648,7 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             if unlike(
                 tiled_resource_region_sizes
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
@@ -15661,16 +15656,16 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in tiled_resource_region_sizes.iter() {
+            for item in tiled_resource_region_sizes.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_sizes[].num_tiles",
-                    number(&element.num_tiles.to_string()),
+                    number(&item.num_tiles.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_sizes[].b_use_box",
-                    if element.b_use_box.to_string() == TRUE {
+                    if item.b_use_box.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -15679,17 +15674,17 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_sizes[].width",
-                    number(&element.width.to_string()),
+                    number(&item.width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_sizes[].height",
-                    number(&element.height.to_string()),
+                    number(&item.height.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tiled_resource_region_sizes[].depth",
-                    number(&element.depth.to_string()),
+                    number(&item.depth.to_string()),
                 );
             }
             chose(
@@ -15702,18 +15697,18 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 "range_flags.len()",
                 length(range_flags.len()),
             );
-            if unlike(range_flags.iter().map(|element| format!("{element:?}"))) {
+            if unlike(range_flags.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "range_flags[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in range_flags.iter() {
+            for item in range_flags.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "range_flags[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -15724,7 +15719,7 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
             if unlike(
                 tile_pool_start_offsets
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
@@ -15732,11 +15727,11 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in tile_pool_start_offsets.iter() {
+            for item in tile_pool_start_offsets.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "tile_pool_start_offsets[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -15744,22 +15739,18 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 "range_tile_counts.len()",
                 length(range_tile_counts.len()),
             );
-            if unlike(
-                range_tile_counts
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(range_tile_counts.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "range_tile_counts[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in range_tile_counts.iter() {
+            for item in range_tile_counts.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                     "range_tile_counts[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16067,11 +16058,11 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     NONE
                 },
             );
-            if let Some(given) = &tiled_resource_or_view_access_before_barrier {
+            if let Some(item) = &tiled_resource_or_view_access_before_barrier {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
                     "tiled_resource_or_view_access_before_barrier",
-                    match &given {
+                    match &item {
                         direct3d_11::DeviceChildRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -16187,11 +16178,11 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     NONE
                 },
             );
-            if let Some(given) = &tiled_resource_or_view_access_after_barrier {
+            if let Some(item) = &tiled_resource_or_view_access_after_barrier {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
                     "tiled_resource_or_view_access_after_barrier",
-                    match &given {
+                    match &item {
                         direct3d_11::DeviceChildRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -16332,18 +16323,18 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 "label.len()",
                 length(label.len()),
             );
-            if unlike(label.iter().map(|element| format!("{element:?}"))) {
+            if unlike(label.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_SET_MARKER_INT,
                     "label[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in label.iter() {
+            for item in label.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_SET_MARKER_INT,
                     "label[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16372,18 +16363,18 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 "label.len()",
                 length(label.len()),
             );
-            if unlike(label.iter().map(|element| format!("{element:?}"))) {
+            if unlike(label.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_BEGIN_EVENT_INT,
                     "label[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in label.iter() {
+            for item in label.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT2_BEGIN_EVENT_INT,
                     "label[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16493,36 +16484,36 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "src_box",
                 if src_box.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &src_box {
+            if let Some(item) = &src_box {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.front",
-                    number(&given.front.to_string()),
+                    number(&item.front.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                     "src_box.back",
-                    number(&given.back.to_string()),
+                    number(&item.back.to_string()),
                 );
             }
             chose(
@@ -16583,36 +16574,36 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "dst_box",
                 if dst_box.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &dst_box {
+            if let Some(item) = &dst_box {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.front",
-                    number(&given.front.to_string()),
+                    number(&item.front.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "dst_box.back",
-                    number(&given.back.to_string()),
+                    number(&item.back.to_string()),
                 );
             }
             chose(
@@ -16620,18 +16611,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "src_data.len()",
                 length(src_data.len()),
             );
-            if unlike(src_data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(src_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "src_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in src_data.iter() {
+            for item in src_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                     "src_data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16695,8 +16686,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -16707,11 +16698,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -16719,18 +16710,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16738,18 +16729,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -16786,8 +16777,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -16798,11 +16789,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -16810,18 +16801,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16829,18 +16820,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -16877,8 +16868,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -16889,11 +16880,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -16901,18 +16892,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -16920,18 +16911,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -16968,8 +16959,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -16980,11 +16971,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -16992,18 +16983,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -17011,18 +17002,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -17059,8 +17050,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -17071,11 +17062,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -17083,18 +17074,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -17102,18 +17093,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -17150,8 +17141,8 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -17162,11 +17153,11 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -17174,18 +17165,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "first_constant.len()",
                 length(first_constant.len()),
             );
-            if unlike(first_constant.iter().map(|element| format!("{element:?}"))) {
+            if unlike(first_constant.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in first_constant.iter() {
+            for item in first_constant.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
                     "first_constant[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -17193,18 +17184,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "num_constants.len()",
                 length(num_constants.len()),
             );
-            if unlike(num_constants.iter().map(|element| format!("{element:?}"))) {
+            if unlike(num_constants.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in num_constants.iter() {
+            for item in num_constants.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
                     "num_constants[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -17547,18 +17538,18 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                     }
                 },
             );
-            if unlike(color.iter().map(|element| format!("{element:?}"))) {
+            if unlike(color.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "color[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in color.iter() {
+            for item in color.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "color[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -17566,33 +17557,33 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 "rect.len()",
                 length(rect.len()),
             );
-            if unlike(rect.iter().map(|element| format!("{element:?}"))) {
+            if unlike(rect.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "rect[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in rect.iter() {
+            for item in rect.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "rect[].left",
-                    number(&element.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "rect[].top",
-                    number(&element.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "rect[].right",
-                    number(&element.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                     "rect[].bottom",
-                    number(&element.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
             }
         }
@@ -17639,8 +17630,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -17651,11 +17642,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -17690,8 +17681,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -17707,11 +17698,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -17742,8 +17733,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -17754,11 +17745,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -17791,8 +17782,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -17803,11 +17794,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -17838,8 +17829,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -17850,11 +17841,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18026,8 +18017,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -18038,11 +18029,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18100,8 +18091,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "vertex_buffers.len()",
                 length(vertex_buffers.len()),
             );
-            if unlike(vertex_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(vertex_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -18112,11 +18103,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in vertex_buffers.iter() {
+            for item in vertex_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
                     "vertex_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -18124,18 +18115,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "strides.len()",
                 length(strides.len()),
             );
-            if unlike(strides.iter().map(|element| format!("{element:?}"))) {
+            if unlike(strides.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
                     "strides[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in strides.iter() {
+            for item in strides.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
                     "strides[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -18143,18 +18134,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "offsets.len()",
                 length(offsets.len()),
             );
-            if unlike(offsets.iter().map(|element| format!("{element:?}"))) {
+            if unlike(offsets.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
                     "offsets[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in offsets.iter() {
+            for item in offsets.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
                     "offsets[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -18327,8 +18318,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -18339,11 +18330,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18374,8 +18365,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -18386,11 +18377,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18448,8 +18439,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -18465,11 +18456,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18502,8 +18493,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -18514,11 +18505,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18600,11 +18591,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
                     "data.len()",
-                    number(&given.bytes.len().to_string()),
+                    number(&item.bytes.len().to_string()),
                 );
             }
             chose(
@@ -18682,8 +18673,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -18699,11 +18690,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18736,8 +18727,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -18748,11 +18739,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -18778,8 +18769,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "render_target_views.len()",
                 length(render_target_views.len()),
             );
-            if unlike(render_target_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(render_target_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -18795,11 +18786,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in render_target_views.iter() {
+            for item in render_target_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
                     "render_target_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -18834,10 +18825,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
         if noting() {
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "", CALLED);
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views", if render_target_views.is_some() { GIVEN } else { NONE });
-            if let Some(given) = &render_target_views {
-                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views.len()", length(given.len()));
-                if unlike(given.iter().map(|element| {
-                    element.as_ref().map_or_else(
+            if let Some(item) = &render_target_views {
+                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views.len()", length(item.len()));
+                if unlike(item.iter().map(|item| {
+                    item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| {
                             named(
@@ -18849,17 +18840,17 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 })) {
                     chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.iter() {
-                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views[]", if element.is_some() { GIVEN } else { NONE });
+                for item in item.iter() {
+                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "render_target_views[]", if item.is_some() { GIVEN } else { NONE });
                 }
             }
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "depth_stencil_view", if depth_stencil_view.is_some() { GIVEN } else { NONE });
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_start_slot", number(&uav_start_slot.to_string()));
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views", if unordered_access_views.is_some() { GIVEN } else { NONE });
-            if let Some(given) = &unordered_access_views {
-                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views.len()", length(given.len()));
-                if unlike(given.iter().map(|element| {
-                    element.as_ref().map_or_else(
+            if let Some(item) = &unordered_access_views {
+                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views.len()", length(item.len()));
+                if unlike(item.iter().map(|item| {
+                    item.as_ref().map_or_else(
                         || "none".to_string(),
                         |object| {
                             named(
@@ -18871,18 +18862,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 })) {
                     chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.iter() {
-                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views[]", if element.is_some() { GIVEN } else { NONE });
+                for item in item.iter() {
+                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "unordered_access_views[]", if item.is_some() { GIVEN } else { NONE });
                 }
             }
             chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts", if uav_initial_counts.is_some() { GIVEN } else { NONE });
-            if let Some(given) = &uav_initial_counts {
-                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts.len()", length(given.len()));
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+            if let Some(item) = &uav_initial_counts {
+                chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts.len()", length(item.len()));
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.iter() {
-                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts[]", number(&element.to_string()));
+                for item in item.iter() {
+                    chose(direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, "uav_initial_counts[]", number(&item.to_string()));
                 }
             }
         }
@@ -18919,19 +18910,19 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "blend_factor",
                 if blend_factor.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &blend_factor {
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+            if let Some(item) = &blend_factor {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE,
                         "blend_factor[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE,
                         "blend_factor[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -18997,8 +18988,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "so_targets.len()",
                 length(so_targets.len()),
             );
-            if unlike(so_targets.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(so_targets.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -19009,11 +19000,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in so_targets.iter() {
+            for item in so_targets.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS,
                     "so_targets[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -19021,18 +19012,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "offsets.len()",
                 length(offsets.len()),
             );
-            if unlike(offsets.iter().map(|element| format!("{element:?}"))) {
+            if unlike(offsets.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS,
                     "offsets[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in offsets.iter() {
+            for item in offsets.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS,
                     "offsets[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -19202,43 +19193,43 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "viewports.len()",
                 length(viewports.len()),
             );
-            if unlike(viewports.iter().map(|element| format!("{element:?}"))) {
+            if unlike(viewports.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in viewports.iter() {
+            for item in viewports.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].top_left_x",
-                    number(&element.top_left_x.to_string()),
+                    number(&item.top_left_x.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].top_left_y",
-                    number(&element.top_left_y.to_string()),
+                    number(&item.top_left_y.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].width",
-                    number(&element.width.to_string()),
+                    number(&item.width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].height",
-                    number(&element.height.to_string()),
+                    number(&item.height.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].min_depth",
-                    number(&element.min_depth.to_string()),
+                    number(&item.min_depth.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
                     "viewports[].max_depth",
-                    number(&element.max_depth.to_string()),
+                    number(&item.max_depth.to_string()),
                 );
             }
         }
@@ -19259,33 +19250,33 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "rects.len()",
                 length(rects.len()),
             );
-            if unlike(rects.iter().map(|element| format!("{element:?}"))) {
+            if unlike(rects.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
                     "rects[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in rects.iter() {
+            for item in rects.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
                     "rects[].left",
-                    number(&element.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
                     "rects[].top",
-                    number(&element.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
                     "rects[].right",
-                    number(&element.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
                     "rects[].bottom",
-                    number(&element.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
             }
         }
@@ -19374,36 +19365,36 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "src_box",
                 if src_box.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &src_box {
+            if let Some(item) = &src_box {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.front",
-                    number(&given.front.to_string()),
+                    number(&item.front.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                     "src_box.back",
-                    number(&given.back.to_string()),
+                    number(&item.back.to_string()),
                 );
             }
         }
@@ -19494,36 +19485,36 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "dst_box",
                 if dst_box.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &dst_box {
+            if let Some(item) = &dst_box {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.front",
-                    number(&given.front.to_string()),
+                    number(&item.front.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "dst_box.back",
-                    number(&given.back.to_string()),
+                    number(&item.back.to_string()),
                 );
             }
             chose(
@@ -19531,18 +19522,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "src_data.len()",
                 length(src_data.len()),
             );
-            if unlike(src_data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(src_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "src_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in src_data.iter() {
+            for item in src_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                     "src_data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -19600,18 +19591,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "",
                 CALLED,
             );
-            if unlike(color_rgba.iter().map(|element| format!("{element:?}"))) {
+            if unlike(color_rgba.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
                     "color_rgba[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in color_rgba.iter() {
+            for item in color_rgba.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
                     "color_rgba[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -19632,18 +19623,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "",
                 CALLED,
             );
-            if unlike(values.iter().map(|element| format!("{element:?}"))) {
+            if unlike(values.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
                     "values[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in values.iter() {
+            for item in values.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
                     "values[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -19664,18 +19655,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "",
                 CALLED,
             );
-            if unlike(values.iter().map(|element| format!("{element:?}"))) {
+            if unlike(values.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
                     "values[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in values.iter() {
+            for item in values.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
                     "values[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -19918,8 +19909,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -19935,11 +19926,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -19970,8 +19961,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -19982,11 +19973,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20019,8 +20010,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -20031,11 +20022,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20068,8 +20059,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -20080,11 +20071,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20119,8 +20110,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -20136,11 +20127,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20171,8 +20162,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -20183,11 +20174,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20220,8 +20211,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -20232,11 +20223,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20269,8 +20260,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -20281,11 +20272,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20320,8 +20311,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "shader_resource_views.len()",
                 length(shader_resource_views.len()),
             );
-            if unlike(shader_resource_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(shader_resource_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -20337,11 +20328,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in shader_resource_views.iter() {
+            for item in shader_resource_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER_RESOURCES,
                     "shader_resource_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20378,8 +20369,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "unordered_access_views.len()",
                 length(unordered_access_views.len()),
             );
-            if unlike(unordered_access_views.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(unordered_access_views.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| {
                         named(
@@ -20395,11 +20386,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in unordered_access_views.iter() {
+            for item in unordered_access_views.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_UNORDERED_ACCESS_VIEWS,
                     "unordered_access_views[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
             chose(
@@ -20407,22 +20398,18 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "uav_initial_counts.len()",
                 length(uav_initial_counts.len()),
             );
-            if unlike(
-                uav_initial_counts
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(uav_initial_counts.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_UNORDERED_ACCESS_VIEWS,
                     "uav_initial_counts[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in uav_initial_counts.iter() {
+            for item in uav_initial_counts.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_UNORDERED_ACCESS_VIEWS,
                     "uav_initial_counts[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -20457,8 +20444,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "class_instances.len()",
                 length(class_instances.len()),
             );
-            if unlike(class_instances.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(class_instances.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::CLASS_INSTANCE_KIND, object.identity()),
                 )
@@ -20469,11 +20456,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in class_instances.iter() {
+            for item in class_instances.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER,
                     "class_instances[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20506,8 +20493,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "samplers.len()",
                 length(samplers.len()),
             );
-            if unlike(samplers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(samplers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::SAMPLER_STATE_KIND, object.identity()),
                 )
@@ -20518,11 +20505,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in samplers.iter() {
+            for item in samplers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SAMPLERS,
                     "samplers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -20555,8 +20542,8 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 "constant_buffers.len()",
                 length(constant_buffers.len()),
             );
-            if unlike(constant_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(constant_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -20567,11 +20554,11 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in constant_buffers.iter() {
+            for item in constant_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_CONSTANT_BUFFERS,
                     "constant_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -21725,18 +21712,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -21744,24 +21731,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -21799,18 +21786,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -21818,11 +21805,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -22013,18 +22000,18 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileDeviceContext<A> 
                 "name.len()",
                 length(name.len()),
             );
-            if unlike(name.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
                     "name[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.iter() {
+            for item in name.iter() {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
                     "name[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -22059,18 +22046,18 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileDeviceContext<A> 
                 "name.len()",
                 length(name.len()),
             );
-            if unlike(name.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
                     "name[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.iter() {
+            for item in name.iter() {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
                     "name[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -22200,18 +22187,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -22219,24 +22206,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -22274,18 +22261,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -22293,11 +22280,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -22611,18 +22598,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -22630,24 +22617,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -22685,18 +22672,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -22704,11 +22691,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -22961,18 +22948,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -22980,24 +22967,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -23035,18 +23022,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -23054,11 +23041,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -23311,18 +23298,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -23330,24 +23317,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -23385,18 +23372,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -23404,11 +23391,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -24323,18 +24310,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -24342,24 +24329,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -24397,18 +24384,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -24416,11 +24403,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -24747,18 +24734,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -24766,24 +24753,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -24821,18 +24808,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -24840,11 +24827,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -25126,18 +25113,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -25145,24 +25132,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -25200,18 +25187,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -25219,11 +25206,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -25517,18 +25504,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -25536,24 +25523,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -25591,18 +25578,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -25610,11 +25597,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -25947,18 +25934,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -25966,24 +25953,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -26021,18 +26008,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -26040,11 +26027,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -26486,18 +26473,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -26505,24 +26492,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -26560,18 +26547,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -26579,11 +26566,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -26859,18 +26846,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -26878,24 +26865,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -26933,18 +26920,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -26952,11 +26939,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -27248,18 +27235,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -27267,24 +27254,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -27322,18 +27309,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -27341,11 +27328,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -27624,7 +27611,7 @@ impl<A: Hostile> direct3d_11::ShaderTrace for HostileShaderTrace<A> {
                     .anonymous
                     .index_2d
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_GET_INITIAL_REGISTER_CONTENTS,
@@ -27632,11 +27619,11 @@ impl<A: Hostile> direct3d_11::ShaderTrace for HostileShaderTrace<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in register.anonymous.index_2d.iter() {
+            for item in register.anonymous.index_2d.iter() {
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_GET_INITIAL_REGISTER_CONTENTS,
                     "register.anonymous.index_2d[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -28049,7 +28036,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                     .compute_shader_trace_desc
                     .thread_id_in_group
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
@@ -28057,7 +28044,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in trace_desc
+            for item in trace_desc
                 .anonymous
                 .compute_shader_trace_desc
                 .thread_id_in_group
@@ -28066,7 +28053,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
                     "trace_desc.anonymous.compute_shader_trace_desc.thread_id_in_group[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             if unlike(
@@ -28075,7 +28062,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                     .compute_shader_trace_desc
                     .thread_group_id
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
@@ -28083,7 +28070,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in trace_desc
+            for item in trace_desc
                 .anonymous
                 .compute_shader_trace_desc
                 .thread_group_id
@@ -28092,7 +28079,7 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                 chose(
                     direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
                     "trace_desc.anonymous.compute_shader_trace_desc.thread_group_id[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -28336,18 +28323,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -28355,24 +28342,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -28410,18 +28397,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -28429,11 +28416,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -28610,18 +28597,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -28629,18 +28616,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -28677,18 +28664,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -28696,11 +28683,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -28808,18 +28795,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -29022,18 +29009,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileTex
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -29531,18 +29518,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -29550,24 +29537,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -29605,18 +29592,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -29624,11 +29611,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -29805,18 +29792,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -29824,18 +29811,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -29872,18 +29859,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -29891,11 +29878,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -30003,18 +29990,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -30217,18 +30204,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileTex
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -30629,18 +30616,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Surface2 for HostileTexture2D<
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -31003,18 +30990,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -31022,24 +31009,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -31077,18 +31064,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -31096,11 +31083,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -31277,18 +31264,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -31296,18 +31283,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                 "data.len()",
                 length(data.len()),
             );
-            if unlike(data.iter().map(|element| format!("{element:?}"))) {
+            if unlike(data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in data.iter() {
+            for item in data.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
                     "data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -31344,18 +31331,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                 "name.data3",
                 number(&name.data3.to_string()),
             );
-            if unlike(name.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.data4.iter() {
+            for item in name.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "name.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -31363,11 +31350,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                 "unknown",
                 if unknown.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &unknown {
+            if let Some(item) = &unknown {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
                     "unknown",
-                    match &given {
+                    match &item {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
                             directx_graphics_infrastructure::names::ADAPTER_KIND
                         }
@@ -31475,18 +31462,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -31689,18 +31676,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DeviceSubObject for HostileTex
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -32377,18 +32364,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -32396,24 +32383,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -32451,18 +32438,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -32470,11 +32457,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -32727,18 +32714,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -32746,24 +32733,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -32801,18 +32788,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -32820,11 +32807,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -33038,24 +33025,24 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
                 "content_key",
                 if content_key.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &content_key {
+            if let Some(item) = &content_key {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                     "content_key.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                         "content_key[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                         "content_key[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -33064,22 +33051,18 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
                 "histogram_offsets.len()",
                 length(histogram_offsets.len()),
             );
-            if unlike(
-                histogram_offsets
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(histogram_offsets.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                     "histogram_offsets[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in histogram_offsets.iter() {
+            for item in histogram_offsets.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                     "histogram_offsets[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -33087,8 +33070,8 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
                 "histogram_buffers.len()",
                 length(histogram_buffers.len()),
             );
-            if unlike(histogram_buffers.iter().map(|element| {
-                element.as_ref().map_or_else(
+            if unlike(histogram_buffers.iter().map(|item| {
+                item.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| named(direct3d_11::names::BUFFER_KIND, object.identity()),
                 )
@@ -33099,11 +33082,11 @@ impl<A: Hostile> direct3d_11::VideoContext3 for HostileVideoContext<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in histogram_buffers.iter() {
+            for item in histogram_buffers.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
                     "histogram_buffers[]",
-                    if element.is_some() { GIVEN } else { NONE },
+                    if item.is_some() { GIVEN } else { NONE },
                 );
             }
         }
@@ -33154,13 +33137,13 @@ impl<A: Hostile> direct3d_11::VideoContext2 for HostileVideoContext<A> {
                 "hdr_meta_data",
                 if hdr_meta_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &hdr_meta_data {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA, "hdr_meta_data.len()", length(given.len()));
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+            if let Some(item) = &hdr_meta_data {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA, "hdr_meta_data.len()", length(item.len()));
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA, "hdr_meta_data[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.iter() {
-                    chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA, "hdr_meta_data[]", number(&element.to_string()));
+                for item in item.iter() {
+                    chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA, "hdr_meta_data[]", number(&item.to_string()));
                 }
             }
         }
@@ -33191,8 +33174,8 @@ impl<A: Hostile> direct3d_11::VideoContext2 for HostileVideoContext<A> {
                 "meta_data",
                 if meta_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &meta_data {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, "meta_data.len()", number(&given.bytes.len().to_string()));
+            if let Some(item) = &meta_data {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, "meta_data.len()", number(&item.bytes.len().to_string()));
             }
         }
         if let Some(bytes) = meta_data {
@@ -33238,13 +33221,13 @@ impl<A: Hostile> direct3d_11::VideoContext2 for HostileVideoContext<A> {
                 "hdr_meta_data",
                 if hdr_meta_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &hdr_meta_data {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA, "hdr_meta_data.len()", length(given.len()));
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+            if let Some(item) = &hdr_meta_data {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA, "hdr_meta_data.len()", length(item.len()));
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA, "hdr_meta_data[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.iter() {
-                    chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA, "hdr_meta_data[]", number(&element.to_string()));
+                for item in item.iter() {
+                    chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA, "hdr_meta_data[]", number(&item.to_string()));
                 }
             }
         }
@@ -33284,8 +33267,8 @@ impl<A: Hostile> direct3d_11::VideoContext2 for HostileVideoContext<A> {
                 "meta_data",
                 if meta_data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &meta_data {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, "meta_data.len()", number(&given.bytes.len().to_string()));
+            if let Some(item) = &meta_data {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, "meta_data.len()", number(&item.bytes.len().to_string()));
             }
         }
         if let Some(bytes) = meta_data {
@@ -33329,22 +33312,18 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
                 "privat_input_data.len()",
                 length(privat_input_data.len()),
             );
-            if unlike(
-                privat_input_data
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(privat_input_data.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_GET_DATA_FOR_NEW_HARDWARE_KEY,
                     "privat_input_data[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in privat_input_data.iter() {
+            for item in privat_input_data.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_GET_DATA_FOR_NEW_HARDWARE_KEY,
                     "privat_input_data[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -33745,18 +33724,18 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
                 "streams.len()",
                 length(streams.len()),
             );
-            if unlike(streams.iter().map(|element| format!("{element:?}"))) {
+            if unlike(streams.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
                     "streams[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in streams.iter() {
+            for item in streams.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
                     "streams[].enable",
-                    if element.enable.to_string() == TRUE {
+                    if item.enable.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -33765,17 +33744,17 @@ impl<A: Hostile> direct3d_11::VideoContext1 for HostileVideoContext<A> {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
                     "streams[].width",
-                    number(&element.width.to_string()),
+                    number(&item.width.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
                     "streams[].height",
-                    number(&element.height.to_string()),
+                    number(&item.height.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
                     "streams[].format",
-                    number(&element.format.0.to_string()),
+                    number(&item.format.0.to_string()),
                 );
             }
         }
@@ -33839,24 +33818,24 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "content_key",
                 if content_key.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &content_key {
+            if let Some(item) = &content_key {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_BEGIN_FRAME,
                     "content_key.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_BEGIN_FRAME,
                         "content_key[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_BEGIN_FRAME,
                         "content_key[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -33938,26 +33917,26 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "rect",
                 if rect.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &rect {
+            if let Some(item) = &rect {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
                     "rect.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
                     "rect.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
                     "rect.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
                     "rect.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
             }
         }
@@ -34260,23 +34239,18 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "extension_guid.data3",
                 number(&extension_guid.data3.to_string()),
             );
-            if unlike(
-                extension_guid
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(extension_guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_EXTENSION,
                     "extension_guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in extension_guid.data4.iter() {
+            for item in extension_guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_EXTENSION,
                     "extension_guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -34403,16 +34377,16 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "custom_rate",
                 if custom_rate.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &custom_rate {
+            if let Some(item) = &custom_rate {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_OUTPUT_RATE,
                     "custom_rate.numerator",
-                    number(&given.numerator.to_string()),
+                    number(&item.numerator.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_OUTPUT_RATE,
                     "custom_rate.denominator",
-                    number(&given.denominator.to_string()),
+                    number(&item.denominator.to_string()),
                 );
             }
         }
@@ -34459,26 +34433,26 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "rect",
                 if rect.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &rect {
+            if let Some(item) = &rect {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
                     "rect.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
                     "rect.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
                     "rect.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
                     "rect.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
             }
         }
@@ -34525,26 +34499,26 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "rect",
                 if rect.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &rect {
+            if let Some(item) = &rect {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
                     "rect.left",
-                    number(&given.left.to_string()),
+                    number(&item.left.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
                     "rect.top",
-                    number(&given.top.to_string()),
+                    number(&item.top.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
                     "rect.right",
-                    number(&given.right.to_string()),
+                    number(&item.right.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
                     "rect.bottom",
-                    number(&given.bottom.to_string()),
+                    number(&item.bottom.to_string()),
                 );
             }
         }
@@ -34624,18 +34598,18 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "entries.len()",
                 length(entries.len()),
             );
-            if unlike(entries.iter().map(|element| format!("{element:?}"))) {
+            if unlike(entries.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PALETTE,
                     "entries[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in entries.iter() {
+            for item in entries.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PALETTE,
                     "entries[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -34664,14 +34638,14 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
             chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "stream_index", number(&stream_index.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "enable", if enable.to_string() == TRUE { TRUE } else { FALSE });
             chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "source_aspect_ratio", if source_aspect_ratio.is_some() { GIVEN } else { NONE });
-            if let Some(given) = &source_aspect_ratio {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "source_aspect_ratio.numerator", number(&given.numerator.to_string()));
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "source_aspect_ratio.denominator", number(&given.denominator.to_string()));
+            if let Some(item) = &source_aspect_ratio {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "source_aspect_ratio.numerator", number(&item.numerator.to_string()));
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "source_aspect_ratio.denominator", number(&item.denominator.to_string()));
             }
             chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "destination_aspect_ratio", if destination_aspect_ratio.is_some() { GIVEN } else { NONE });
-            if let Some(given) = &destination_aspect_ratio {
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "destination_aspect_ratio.numerator", number(&given.numerator.to_string()));
-                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "destination_aspect_ratio.denominator", number(&given.denominator.to_string()));
+            if let Some(item) = &destination_aspect_ratio {
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "destination_aspect_ratio.numerator", number(&item.numerator.to_string()));
+                chose(direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO, "destination_aspect_ratio.denominator", number(&item.denominator.to_string()));
             }
         }
     }
@@ -35312,23 +35286,18 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "extension_guid.data3",
                 number(&extension_guid.data3.to_string()),
             );
-            if unlike(
-                extension_guid
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(extension_guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_EXTENSION,
                     "extension_guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in extension_guid.data4.iter() {
+            for item in extension_guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_EXTENSION,
                     "extension_guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -35414,11 +35383,11 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "iv",
                 if iv.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &iv {
+            if let Some(item) = &iv {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_ENCRYPTION_BLT,
                     "iv.len()",
-                    number(&given.bytes.len().to_string()),
+                    number(&item.bytes.len().to_string()),
                 );
             }
         }
@@ -35464,21 +35433,21 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                     NONE
                 },
             );
-            if let Some(given) = &encrypted_block_info {
+            if let Some(item) = &encrypted_block_info {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                     "encrypted_block_info.num_encrypted_bytes_at_beginning",
-                    number(&given.num_encrypted_bytes_at_beginning.to_string()),
+                    number(&item.num_encrypted_bytes_at_beginning.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                     "encrypted_block_info.num_bytes_in_skip_pattern",
-                    number(&given.num_bytes_in_skip_pattern.to_string()),
+                    number(&item.num_bytes_in_skip_pattern.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                     "encrypted_block_info.num_bytes_in_encrypt_pattern",
-                    number(&given.num_bytes_in_encrypt_pattern.to_string()),
+                    number(&item.num_bytes_in_encrypt_pattern.to_string()),
                 );
             }
             chose(
@@ -35486,24 +35455,24 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "content_key",
                 if content_key.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &content_key {
+            if let Some(item) = &content_key {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                     "content_key.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                         "content_key[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                         "content_key[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -35512,11 +35481,11 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "iv",
                 if iv.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &iv {
+            if let Some(item) = &iv {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
                     "iv.len()",
-                    number(&given.bytes.len().to_string()),
+                    number(&item.bytes.len().to_string()),
                 );
             }
         }
@@ -35641,18 +35610,18 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "input.len()",
                 length(input.len()),
             );
-            if unlike(input.iter().map(|element| format!("{element:?}"))) {
+            if unlike(input.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
                     "input[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input.iter() {
+            for item in input.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
                     "input[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -35688,18 +35657,18 @@ impl<A: Hostile> direct3d_11::VideoContext for HostileVideoContext<A> {
                 "input.len()",
                 length(input.len()),
             );
-            if unlike(input.iter().map(|element| format!("{element:?}"))) {
+            if unlike(input.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_CONFIGURE_AUTHENTICATED_CHANNEL,
                     "input[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input.iter() {
+            for item in input.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_CONFIGURE_AUTHENTICATED_CHANNEL,
                     "input[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -35844,18 +35813,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -35863,24 +35832,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -35918,18 +35887,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -35937,11 +35906,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -36235,18 +36204,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -36254,24 +36223,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -36309,18 +36278,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -36328,11 +36297,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -36606,18 +36575,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -36625,24 +36594,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -36680,18 +36649,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -36699,11 +36668,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -36998,23 +36967,18 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                 "crypto_type.data3",
                 number(&crypto_type.data3.to_string()),
             );
-            if unlike(
-                crypto_type
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(crypto_type.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "crypto_type.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in crypto_type.data4.iter() {
+            for item in crypto_type.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "crypto_type.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37026,27 +36990,27 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &decoder_profile {
+            if let Some(item) = &decoder_profile {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "decoder_profile.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "decoder_profile.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "decoder_profile.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE, "decoder_profile.data4[]", UNLIKE_THE_FIRST);
                 }
-                for element in given.data4.iter() {
-                    chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE, "decoder_profile.data4[]", number(&element.to_string()));
+                for item in item.data4.iter() {
+                    chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE, "decoder_profile.data4[]", number(&item.to_string()));
                 }
             }
             chose(
@@ -37068,7 +37032,7 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                 key_exchange_type
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
@@ -37076,11 +37040,11 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in key_exchange_type.data4.iter() {
+            for item in key_exchange_type.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
                     "key_exchange_type.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -37129,23 +37093,18 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                 "decoder_profile.data3",
                 number(&decoder_profile.data3.to_string()),
             );
-            if unlike(
-                decoder_profile
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(decoder_profile.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                     "decoder_profile.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in decoder_profile.data4.iter() {
+            for item in decoder_profile.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                     "decoder_profile.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37178,34 +37137,34 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                 "crypto_type",
                 if crypto_type.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &crypto_type {
+            if let Some(item) = &crypto_type {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                     "crypto_type.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                     "crypto_type.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                     "crypto_type.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                         "crypto_type.data4[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.data4.iter() {
+                for item in item.data4.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
                         "crypto_type.data4[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -37251,24 +37210,18 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                 "input_desc.guid.data3",
                 number(&input_desc.guid.data3.to_string()),
             );
-            if unlike(
-                input_desc
-                    .guid
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(input_desc.guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
                     "input_desc.guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input_desc.guid.data4.iter() {
+            for item in input_desc.guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
                     "input_desc.guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37326,7 +37279,7 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_bitstream_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
@@ -37334,11 +37287,11 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input_config.guid_config_bitstream_encryption.data4.iter() {
+            for item in input_config.guid_config_bitstream_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
                     "input_config.guid_config_bitstream_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37376,7 +37329,7 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_m_bcontrol_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
@@ -37384,11 +37337,11 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input_config.guid_config_m_bcontrol_encryption.data4.iter() {
+            for item in input_config.guid_config_m_bcontrol_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
                     "input_config.guid_config_m_bcontrol_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37426,7 +37379,7 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_resid_diff_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
@@ -37434,11 +37387,11 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in input_config.guid_config_resid_diff_encryption.data4.iter() {
+            for item in input_config.guid_config_resid_diff_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
                     "input_config.guid_config_resid_diff_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37566,17 +37519,11 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data1", number(&input_desc.guid.data1.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data2", number(&input_desc.guid.data2.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data3", number(&input_desc.guid.data3.to_string()));
-            if unlike(
-                input_desc
-                    .guid
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(input_desc.guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in input_desc.guid.data4.iter() {
-                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data4[]", number(&element.to_string()));
+            for item in input_desc.guid.data4.iter() {
+                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.guid.data4[]", number(&item.to_string()));
             }
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.sample_width", number(&input_desc.sample_width.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_desc.sample_height", number(&input_desc.sample_height.to_string()));
@@ -37590,12 +37537,12 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_bitstream_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_bitstream_encryption.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in input_config.guid_config_bitstream_encryption.data4.iter() {
-                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_bitstream_encryption.data4[]", number(&element.to_string()));
+            for item in input_config.guid_config_bitstream_encryption.data4.iter() {
+                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_bitstream_encryption.data4[]", number(&item.to_string()));
             }
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_m_bcontrol_encryption.data1", number(&input_config.guid_config_m_bcontrol_encryption.data1.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_m_bcontrol_encryption.data2", number(&input_config.guid_config_m_bcontrol_encryption.data2.to_string()));
@@ -37605,12 +37552,12 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_m_bcontrol_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_m_bcontrol_encryption.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in input_config.guid_config_m_bcontrol_encryption.data4.iter() {
-                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_m_bcontrol_encryption.data4[]", number(&element.to_string()));
+            for item in input_config.guid_config_m_bcontrol_encryption.data4.iter() {
+                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_m_bcontrol_encryption.data4[]", number(&item.to_string()));
             }
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_resid_diff_encryption.data1", number(&input_config.guid_config_resid_diff_encryption.data1.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_resid_diff_encryption.data2", number(&input_config.guid_config_resid_diff_encryption.data2.to_string()));
@@ -37620,12 +37567,12 @@ impl<A: Hostile> direct3d_11::VideoDevice1 for HostileVideoDevice<A> {
                     .guid_config_resid_diff_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_resid_diff_encryption.data4[]", UNLIKE_THE_FIRST);
             }
-            for element in input_config.guid_config_resid_diff_encryption.data4.iter() {
-                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_resid_diff_encryption.data4[]", number(&element.to_string()));
+            for item in input_config.guid_config_resid_diff_encryption.data4.iter() {
+                chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.guid_config_resid_diff_encryption.data4[]", number(&item.to_string()));
             }
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.config_bitstream_raw", number(&input_config.config_bitstream_raw.to_string()));
             chose(direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS, "input_config.config_m_bcontrol_raster_order", number(&input_config.config_m_bcontrol_raster_order.to_string()));
@@ -37686,24 +37633,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "video_desc.guid.data3",
                 number(&video_desc.guid.data3.to_string()),
             );
-            if unlike(
-                video_desc
-                    .guid
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(video_desc.guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
                     "video_desc.guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in video_desc.guid.data4.iter() {
+            for item in video_desc.guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
                     "video_desc.guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37741,7 +37682,7 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     .guid_config_bitstream_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
@@ -37749,11 +37690,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in config.guid_config_bitstream_encryption.data4.iter() {
+            for item in config.guid_config_bitstream_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
                     "config.guid_config_bitstream_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37776,7 +37717,7 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     .guid_config_m_bcontrol_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
@@ -37784,11 +37725,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in config.guid_config_m_bcontrol_encryption.data4.iter() {
+            for item in config.guid_config_m_bcontrol_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
                     "config.guid_config_m_bcontrol_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37811,7 +37752,7 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     .guid_config_resid_diff_encryption
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
@@ -37819,11 +37760,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in config.guid_config_resid_diff_encryption.data4.iter() {
+            for item in config.guid_config_resid_diff_encryption.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
                     "config.guid_config_resid_diff_encryption.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -37991,23 +37932,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "crypto_type.data3",
                 number(&crypto_type.data3.to_string()),
             );
-            if unlike(
-                crypto_type
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(crypto_type.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "crypto_type.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in crypto_type.data4.iter() {
+            for item in crypto_type.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "crypto_type.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38019,34 +37955,34 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &decoder_profile {
+            if let Some(item) = &decoder_profile {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "decoder_profile.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "decoder_profile.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "decoder_profile.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                         "decoder_profile.data4[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.data4.iter() {
+                for item in item.data4.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                         "decoder_profile.data4[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -38069,7 +38005,7 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 key_exchange_type
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
@@ -38077,11 +38013,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in key_exchange_type.data4.iter() {
+            for item in key_exchange_type.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
                     "key_exchange_type.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -38135,7 +38071,7 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 desc.decode_profile
                     .data4
                     .iter()
-                    .map(|element| format!("{element:?}")),
+                    .map(|item| format!("{item:?}")),
             ) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
@@ -38143,11 +38079,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in desc.decode_profile.data4.iter() {
+            for item in desc.decode_profile.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
                     "desc.decode_profile.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38424,23 +38360,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "decoder_profile.data3",
                 number(&decoder_profile.data3.to_string()),
             );
-            if unlike(
-                decoder_profile
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(decoder_profile.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_VIDEO_DECODER_FORMAT,
                     "decoder_profile.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in decoder_profile.data4.iter() {
+            for item in decoder_profile.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_VIDEO_DECODER_FORMAT,
                     "decoder_profile.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38480,18 +38411,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "desc.guid.data3",
                 number(&desc.guid.data3.to_string()),
             );
-            if unlike(desc.guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(desc.guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG_COUNT,
                     "desc.guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in desc.guid.data4.iter() {
+            for item in desc.guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG_COUNT,
                     "desc.guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38548,18 +38479,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "desc.guid.data3",
                 number(&desc.guid.data3.to_string()),
             );
-            if unlike(desc.guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(desc.guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG,
                     "desc.guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in desc.guid.data4.iter() {
+            for item in desc.guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG,
                     "desc.guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38610,34 +38541,34 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "crypto_type",
                 if crypto_type.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &crypto_type {
+            if let Some(item) = &crypto_type {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "crypto_type.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "crypto_type.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "crypto_type.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                         "crypto_type.data4[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.data4.iter() {
+                for item in item.data4.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                         "crypto_type.data4[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -38650,34 +38581,34 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &decoder_profile {
+            if let Some(item) = &decoder_profile {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "decoder_profile.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "decoder_profile.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                     "decoder_profile.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                         "decoder_profile.data4[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.data4.iter() {
+                for item in item.data4.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
                         "decoder_profile.data4[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -38721,23 +38652,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "crypto_type.data3",
                 number(&crypto_type.data3.to_string()),
             );
-            if unlike(
-                crypto_type
-                    .data4
-                    .iter()
-                    .map(|element| format!("{element:?}")),
-            ) {
+            if unlike(crypto_type.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                     "crypto_type.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in crypto_type.data4.iter() {
+            for item in crypto_type.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                     "crypto_type.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38749,34 +38675,34 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     NONE
                 },
             );
-            if let Some(given) = &decoder_profile {
+            if let Some(item) = &decoder_profile {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                     "decoder_profile.data1",
-                    number(&given.data1.to_string()),
+                    number(&item.data1.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                     "decoder_profile.data2",
-                    number(&given.data2.to_string()),
+                    number(&item.data2.to_string()),
                 );
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                     "decoder_profile.data3",
-                    number(&given.data3.to_string()),
+                    number(&item.data3.to_string()),
                 );
-                if unlike(given.data4.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.data4.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                         "decoder_profile.data4[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.data4.iter() {
+                for item in item.data4.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
                         "decoder_profile.data4[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -38820,18 +38746,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38839,24 +38765,24 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -38894,18 +38820,18 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -38913,11 +38839,11 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -39220,18 +39146,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -39239,24 +39165,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -39294,18 +39220,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -39313,11 +39239,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -39713,18 +39639,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -39732,24 +39658,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -39787,18 +39713,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -39806,11 +39732,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -40084,18 +40010,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40103,24 +40029,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -40158,18 +40084,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40177,11 +40103,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -40455,18 +40381,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40474,24 +40400,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -40529,18 +40455,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40548,11 +40474,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -40805,18 +40731,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40824,24 +40750,24 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                     "data.len()",
-                    length(given.len()),
+                    length(item.len()),
                 );
-                if unlike(given.iter().map(|element| format!("{element:?}"))) {
+                if unlike(item.iter().map(|item| format!("{item:?}"))) {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
                         UNLIKE_THE_FIRST,
                     );
                 }
-                for element in given.iter() {
+                for item in item.iter() {
                     chose(
                         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
                         "data[]",
-                        number(&element.to_string()),
+                        number(&item.to_string()),
                     );
                 }
             }
@@ -40879,18 +40805,18 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
                 "guid.data3",
                 number(&guid.data3.to_string()),
             );
-            if unlike(guid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(guid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in guid.data4.iter() {
+            for item in guid.data4.iter() {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "guid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
             chose(
@@ -40898,11 +40824,11 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
                 "data",
                 if data.is_some() { GIVEN } else { NONE },
             );
-            if let Some(given) = &data {
+            if let Some(item) = &data {
                 chose(
                     direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
                     "data",
-                    match &given {
+                    match &item {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
                             direct3d_11::names::AUTHENTICATED_CHANNEL_KIND
                         }
@@ -41105,18 +41031,18 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileUserDefinedAnnota
                 "name.len()",
                 length(name.len()),
             );
-            if unlike(name.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
                     "name[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.iter() {
+            for item in name.iter() {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
                     "name[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -41151,18 +41077,18 @@ impl<A: Hostile> direct3d_11::UserDefinedAnnotation for HostileUserDefinedAnnota
                 "name.len()",
                 length(name.len()),
             );
-            if unlike(name.iter().map(|element| format!("{element:?}"))) {
+            if unlike(name.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
                     "name[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in name.iter() {
+            for item in name.iter() {
                 chose(
                     direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
                     "name[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -41340,18 +41266,18 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                 "feature_levels.len()",
                 length(feature_levels.len()),
             );
-            if unlike(feature_levels.iter().map(|element| format!("{element:?}"))) {
+            if unlike(feature_levels.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE,
                     "feature_levels[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in feature_levels.iter() {
+            for item in feature_levels.iter() {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE,
                     "feature_levels[]",
-                    number(&element.0.to_string()),
+                    number(&item.0.to_string()),
                 );
             }
             chose(
@@ -41452,18 +41378,18 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                 "feature_levels.len()",
                 length(feature_levels.len()),
             );
-            if unlike(feature_levels.iter().map(|element| format!("{element:?}"))) {
+            if unlike(feature_levels.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "feature_levels[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in feature_levels.iter() {
+            for item in feature_levels.iter() {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "feature_levels[]",
-                    number(&element.0.to_string()),
+                    number(&item.0.to_string()),
                 );
             }
             chose(
@@ -41480,71 +41406,71 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                     NONE
                 },
             );
-            if let Some(given) = &swap_chain_desc {
+            if let Some(item) = &swap_chain_desc {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.width",
-                    number(&given.buffer_desc.width.to_string()),
+                    number(&item.buffer_desc.width.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.height",
-                    number(&given.buffer_desc.height.to_string()),
+                    number(&item.buffer_desc.height.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.refresh_rate.numerator",
-                    number(&given.buffer_desc.refresh_rate.numerator.to_string()),
+                    number(&item.buffer_desc.refresh_rate.numerator.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.refresh_rate.denominator",
-                    number(&given.buffer_desc.refresh_rate.denominator.to_string()),
+                    number(&item.buffer_desc.refresh_rate.denominator.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.format",
-                    number(&given.buffer_desc.format.0.to_string()),
+                    number(&item.buffer_desc.format.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.scanline_ordering",
-                    number(&given.buffer_desc.scanline_ordering.0.to_string()),
+                    number(&item.buffer_desc.scanline_ordering.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_desc.scaling",
-                    number(&given.buffer_desc.scaling.0.to_string()),
+                    number(&item.buffer_desc.scaling.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.sample_desc.count",
-                    number(&given.sample_desc.count.to_string()),
+                    number(&item.sample_desc.count.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.sample_desc.quality",
-                    number(&given.sample_desc.quality.to_string()),
+                    number(&item.sample_desc.quality.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_usage",
-                    number(&given.buffer_usage.0.to_string()),
+                    number(&item.buffer_usage.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.buffer_count",
-                    number(&given.buffer_count.to_string()),
+                    number(&item.buffer_count.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.output_window",
-                    number(&given.output_window.0.to_string()),
+                    number(&item.output_window.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.windowed",
-                    if given.windowed.to_string() == TRUE {
+                    if item.windowed.to_string() == TRUE {
                         TRUE
                     } else {
                         FALSE
@@ -41553,12 +41479,12 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.swap_effect",
-                    number(&given.swap_effect.0.to_string()),
+                    number(&item.swap_effect.0.to_string()),
                 );
                 chose(
                     direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
                     "swap_chain_desc.flags",
-                    number(&given.flags.to_string()),
+                    number(&item.flags.to_string()),
                 );
             }
         }
@@ -41651,18 +41577,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -41862,18 +41788,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -42082,18 +42008,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }
@@ -42332,18 +42258,18 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
                 "riid.data3",
                 number(&riid.data3.to_string()),
             );
-            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+            if unlike(riid.data4.iter().map(|item| format!("{item:?}"))) {
                 chose(
                     directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
                     "riid.data4[]",
                     UNLIKE_THE_FIRST,
                 );
             }
-            for element in riid.data4.iter() {
+            for item in riid.data4.iter() {
                 chose(
                     directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
                     "riid.data4[]",
-                    number(&element.to_string()),
+                    number(&item.to_string()),
                 );
             }
         }

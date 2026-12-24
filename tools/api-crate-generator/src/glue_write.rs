@@ -9,7 +9,7 @@ use crate::api::Exception;
 use crate::cheader::LINE_COMMENT_START;
 use crate::emit::{FAILURE, HEADER, HELD_BYTES_TYPE, INVALID_ARGUMENT, Key, NO_INTERFACE, NO_POINTER, OUT_OF_MEMORY, alias, package};
 use crate::metadata::Method;
-use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::names::{self, LINE_BREAK, LINE_END, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::rust_types::{self, API_PARAMETER, BLOCK_OPEN, DEFAULT_VALUE, GENERIC_OPEN, GROUP_OPEN, NONE_TEXT, NULL_POINTER, READ_BYTES, UNIT, VOLATILE_BYTES, WRITTEN_BYTES};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE, TESTS_FOLDER};
 
@@ -861,8 +861,8 @@ impl Writer<'_, '_> {
                 if let Exception::OneOf { method: m, value, list, default } = exception
                     && *m == place
                 {
-                    // Each default by the header's constant of that value (D3D_FEATURE_LEVEL_11_0), its number where none.
-                    let default: Vec<String> = default.iter().map(|level| self.g.pointed_enum_constant(m, value, *level).map_or_else(|| format!("{level:#x}"), |constant| format!("{constant}.0"))).collect();
+                    // Each default by the header's constant of that value (D3D_FEATURE_LEVEL_11_0).
+                    let default: Vec<String> = default.iter().map(|level| format!("{}.0", self.value_constant(m, value, *level))).collect();
                     let value = format!("{}_value", names::value_name(value));
                     let list = names::value_name(list);
                     let _ = writeln!(inner, "            let one_of = if {list}.is_empty() {{ [{}].contains(&{value}.0) }} else {{ {list}.contains(&{value}) }};", default.join(NAME_LIST_SEPARATOR));
@@ -2430,11 +2430,10 @@ pub(super) fn with_aliases(text: &str, crates: &[(String, String)]) -> String {
     format!("{head}{imports}\n{}", &text[head.len()..])
 }
 
-/// The start of an import, of a file's doc comment and of a file's attribute, and the end of a line.
+/// The start of an import, of a file's doc comment and of a file's attribute.
 const IMPORT_START: &str = "use ";
 const FILE_COMMENT_START: &str = "//!";
 const FILE_ATTRIBUTE_START: &str = "#![";
-const LINE_END: char = '\n';
 
 #[cfg(test)]
 mod refusal_tests {
@@ -2443,7 +2442,7 @@ mod refusal_tests {
     /// Checks that a method with a status refuses with E_INVALIDARG and one without answers `None`.
     #[test]
     fn a_method_refuses_by_its_status_where_it_has_one() {
-        assert_eq!([refusal(true), refusal(false)], ["Err(E_INVALIDARG)", "None"]);
+        assert_eq!([refusal(true), refusal(false)], ["Err(E_INVALIDARG)", crate::rust_types::NONE_TEXT]);
     }
 }
 
@@ -2519,7 +2518,7 @@ mod not_linked_tests {
     #[test]
     fn an_export_is_declared_with_its_return() {
         let entry = |name: &str, field: &str, parameters: &[(&str, &str)], returned: &str| (name.to_string(), field.to_string(), (parameters.iter().map(|(name, c)| (name.to_string(), c.to_string())).collect(), returned.to_string()));
-        let text = system_library("Direct3D11", "d3d11.dll", &[entry("MakeIt", "make_it", &[("adapter", "Raw"), ("flags", "u32")], "i32"), entry("ForgetIt", "forget_it", &[], "()")]);
+        let text = system_library("Direct3D11", "d3d11.dll", &[entry("MakeIt", "make_it", &[("adapter", "Raw"), ("flags", crate::rust_types::U32)], crate::rust_types::I32), entry("ForgetIt", "forget_it", &[], crate::rust_types::UNIT)]);
         let declared: Vec<&str> = text.lines().take(8).collect();
         assert_eq!(
             declared,
@@ -2639,6 +2638,20 @@ mod checked_tests {
         exceptions: &[crate::api::Exception::Checked { method: "IA::Set", param: "Value", rule: "planted" }],
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
+
+    /// Checks that a value of a list of defaults is the header's constant, and that one the header does not name fails.
+    ///
+    /// d3dcommon.h: D3D_FEATURE_LEVEL_11_0 is 0xb000, and 1 is no feature level.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_default_is_named_by_the_headers_constant_or_fails() {
+        with_writer_of(crate::api::by_name("direct3d-11").expect("the set"), |writer| {
+            assert_eq!(writer.value_constant("D3D11CreateDevice", "pFeatureLevel", 0xb000), "direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0");
+            assert!(writer.failures.borrow().is_empty());
+            writer.value_constant("D3D11CreateDevice", "pFeatureLevel", 1);
+            assert_eq!(*writer.failures.borrow(), ["NO CONSTANT: D3D11CreateDevice's pFeatureLevel: the header names none of value 0x1"]);
+        });
+    }
 
     /// Checks that a checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged.
     ///

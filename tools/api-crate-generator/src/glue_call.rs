@@ -1598,7 +1598,7 @@ mod calling_rule_tests {
             for (list, what) in [(values, "values"), (objects, "objects")] {
                 let body = |kept_count: usize| {
                     let glued = Glued { parts: vec![("list".to_string(), list.clone()), ("n".to_string(), Part::Count { c: crate::rust_types::U32.to_string() })], ranges: vec![(kept_count, 8, None, Some(0), Vec::new())], status: false, returned: None, not_yet: None, returns_pointer: false };
-                    writer.calling_method(&method, Some(&glued), "set", &[("list".to_string(), "Option<&[u32]>".to_string())], "()", "target", "slot", true, "A", "A::Set", None)
+                    writer.calling_method(&method, Some(&glued), "set", &[("list".to_string(), "Option<&[u32]>".to_string())], crate::rust_types::UNIT, "target", "slot", true, "A", "A::Set", None)
                 };
                 assert!(body(1).contains("list.unwrap_or_default()"), "{what}, its count kept: {}", body(1));
                 assert!(!body(2).contains("unwrap_or_default"), "{what}, another count kept: {}", body(2));
@@ -1679,16 +1679,16 @@ mod calling_rule_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_method_doing_nothing_answers_the_refusal_its_result_can_hold() {
         super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
-            let answers = ["Result<u32, HResult>", "()", "Option<u32>", crate::rust_types::BOOL, "Vec<u8>"].map(|result| writer.refused_answer(result, "A::Get"));
+            let answers = ["Result<u32, HResult>", crate::rust_types::UNIT, "Option<u32>", crate::rust_types::BOOL, crate::gallium_interface::OWNED_BYTES].map(|result| writer.refused_answer(result, "A::Get"));
             let words = |answer: &str, words: &str| (answer.to_string(), words.to_string());
             assert_eq!(
                 answers,
                 [
                     words("Err(E_NOTIMPL)", "E_NOTIMPL"),
                     words("", "no result (nothing done)"),
-                    words("None", "no object"),
+                    words(crate::rust_types::NONE_TEXT, "no object"),
                     words("false", "a value that holds nothing (`false`)"),
-                    words("Vec::new()", "a value that holds nothing (`Vec::new()`)"),
+                    words(crate::rust_types::EMPTY_LIST, "a value that holds nothing (`Vec::new()`)"),
                 ]
             );
             assert!(writer.failures.borrow().is_empty());

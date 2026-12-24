@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn a_field_is_of_the_one_enumeration_of_its_prefix() {
         let enumeration = |rust: &str, names: &[&str]| Enumeration { c: String::new(), rust: rust.to_string(), number: crate::rust_types::U32, values: names.iter().map(|name| (name.to_string(), 0)).collect() };
-        let enumerations = vec![enumeration("A", &["PIPE_A_X", "PIPE_A_Y"]), enumeration("B1", &["PIPE_B_X"]), enumeration("B2", &["PIPE_B_Y"]), enumeration("C", &["PIPE_C_X", "PIPE_D_X"]), enumeration("None", &[])];
+        let enumerations = vec![enumeration("A", &["PIPE_A_X", "PIPE_A_Y"]), enumeration("B1", &["PIPE_B_X"]), enumeration("B2", &["PIPE_B_Y"]), enumeration("C", &["PIPE_C_X", "PIPE_D_X"]), enumeration(crate::rust_types::NONE_TEXT, &[])];
         let values = Values { enumerations, loose: Vec::new(), known: std::collections::BTreeMap::new() };
         let families = ["a", "b", "c"].map(|field| ("pipe_made".to_string(), field.to_string(), format!("PIPE_{}_", field.to_ascii_uppercase())));
         let found: Vec<_> = values.field_types(&families).into_iter().collect();

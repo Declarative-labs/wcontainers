@@ -37,7 +37,7 @@ pub(crate) const FOUNDATION: &str = "Windows.Win32.Foundation";
 pub(crate) const HELD_BYTES_TYPE: &str = "component_object_model::structures::HeldBytesMut";
 /// The type of bytes of the caller's that a method writes, passed with the memory writer that writes them.
 pub(crate) const HELD_BYTES: &str = "component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>";
-const GUID: (&str, &str) = ("System", "Guid");
+const GUID: (&str, &str) = ("System", crate::metadata::GUID_ATTRIBUTE);
 /// COM's status codes the glue itself answers with, from the metadata's `Windows.Win32.Foundation`.
 const STATUS_CODES: &[&str] = &["S_OK", "S_FALSE", FAILURE, INVALID_ARGUMENT, OUT_OF_MEMORY, "E_NOTIMPL", NO_INTERFACE, NO_POINTER];
 pub(crate) const FAILURE: &str = "E_FAIL";
@@ -1584,7 +1584,8 @@ impl<'a> Generator<'a> {
         if let Some(not_yet) = self.not_yet_of(place) {
             let _ = writeln!(out, "    ///\n    /// Answers `true` for S_OK, the data written, and `false` for {not_yet:#x} (S_FALSE), not yet ready and nothing written.");
         }
-        if inputs.len() > 6 {
+        // (Clippy counts the receiver too.)
+        if inputs.len() >= rust_types::MOST_ARGUMENTS {
             let _ = writeln!(out, "    #[allow(clippy::too_many_arguments, reason = \"the method's own parameters, one to one (MAPPING.md)\")]");
         }
         let mut parameters = String::from(RECEIVER);
@@ -2731,13 +2732,13 @@ mod dependency_tests {
             std::fs::write(path, text).expect("a file");
         };
         let manifest = "[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\nwcontainers-c = { path = \"../c\" }\nwcontainers-d = { path = \"../d\" }\nwcontainers-e = { path = \"../e\" }\n\n[lints]\nworkspace = true\n";
-        write(&folder.join("Cargo.toml"), manifest);
+        write(&folder.join(crate::tree::MANIFEST_FILE), manifest);
         write(&folder.join("lib.rs"), "#[path = \"../outside.rs\"]\nmod outside;\nuse wcontainers_a as a;\n");
         write(&root.join("outside.rs"), "use wcontainers_b as b;\n");
         write(&folder.join("t.rs"), "use wcontainers_c as c;\n");
-        write(&folder.join("tests").join("more.rs"), "use wcontainers_d as d;\n");
+        write(&folder.join(crate::tree::TESTS_FOLDER).join("more.rs"), "use wcontainers_d as d;\n");
         write(&folder.join("notes.txt"), "wcontainers_e\n");
-        let answer = drop_unused_dependencies(&folder).and_then(|()| std::fs::read_to_string(folder.join("Cargo.toml")).map_err(|error| error.to_string()));
+        let answer = drop_unused_dependencies(&folder).and_then(|()| std::fs::read_to_string(folder.join(crate::tree::MANIFEST_FILE)).map_err(|error| error.to_string()));
         let _ = std::fs::remove_dir_all(&root);
         let expected = "[lib]\npath = \"lib.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\nwcontainers-b = { path = \"../b\" }\n\n[dev-dependencies]\nwcontainers-c = { path = \"../c\" }\nwcontainers-d = { path = \"../d\" }\n\n[lints]\nworkspace = true\n";
         assert_eq!(answer, Ok(expected.to_string()));
@@ -2764,16 +2765,16 @@ mod dependency_tests {
         };
         let package = |name: &str, library: &str, test: &str| {
             let folder = root.join(name);
-            write(&folder.join("Cargo.toml"), "[lib]\npath = \"lib.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\n");
+            write(&folder.join(crate::tree::MANIFEST_FILE), "[lib]\npath = \"lib.rs\"\n\n[dependencies]\nwcontainers-a = { path = \"../a\" }\n");
             write(&folder.join("lib.rs"), library);
-            write(&folder.join("tests").join("t.rs"), test);
+            write(&folder.join(crate::tree::TESTS_FOLDER).join("t.rs"), test);
             folder
         };
         let failure = |path: &std::path::Path, why: std::io::Error| -> Result<(), String> { Err(format!("{}: {why}", path.display())) };
         // Its manifest missing.
         let bare = root.join("bare");
         std::fs::create_dir_all(&bare).expect("a folder");
-        let manifest = bare.join("Cargo.toml");
+        let manifest = bare.join(crate::tree::MANIFEST_FILE);
         assert_eq!(drop_unused_dependencies(&bare), failure(&manifest, std::fs::read_to_string(&manifest).expect_err("no manifest")));
         // A folder it may not list.
         let listing = package("shut", "", "");
@@ -2795,7 +2796,7 @@ mod dependency_tests {
         let gone = folder.join("gone.rs");
         assert_eq!(answer, failure(&gone, std::fs::canonicalize(&gone).expect_err("no such file")));
         let (answer, folder) = taken("", "#[path = \"gone.rs\"]\nmod gone;\n", "test");
-        let gone = folder.join("tests").join("gone.rs");
+        let gone = folder.join(crate::tree::TESTS_FOLDER).join("gone.rs");
         assert_eq!(answer, failure(&gone, std::fs::canonicalize(&gone).expect_err("no such file")));
         let (answer, folder) = taken("#[path = \"inner\"]\nmod inner;\n", "", "folder");
         let inner = folder.join("inner");
@@ -2847,7 +2848,7 @@ mod returned_structure_tests {
         let method = interface.methods.iter().find(|m| m.name == method)?;
         let param = method.params.iter().find(|p| p.name == param)?;
         param.attributes.iter().flat_map(|attribute| attribute.arguments.iter()).find_map(|(argument, value)| match (argument.as_str(), value) {
-            ("CountParamIndex", crate::metadata::Literal::Integer(index)) => Some(*index),
+            (crate::metadata::COUNT_PARAMETER, crate::metadata::Literal::Integer(index)) => Some(*index),
             _ => None,
         })
     }
@@ -3186,7 +3187,7 @@ mod version_tests {
         let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
         let out = std::env::temp_dir().join(format!("gac-stray-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        let hostile = out.join(crate::tree::CRATES_FOLDER).join("direct3d-12").join(crate::tree::IMPLEMENTATIONS_FOLDER).join("hostile");
+        let hostile = out.join(crate::tree::CRATES_FOLDER).join("direct3d-12").join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::HOSTILE_FOLDER);
         std::fs::create_dir_all(&hostile).expect("a folder");
         let stray = hostile.join("stray.rs");
         std::os::unix::fs::symlink(hostile.join("missing.rs"), &stray).expect("a link");
@@ -3204,7 +3205,7 @@ mod place_tests {
     /// Direct3D 11's namespace.
     pub(super) const DIRECT3D_11: &str = "Windows.Win32.Graphics.Direct3D11";
     /// Direct3D 11's place in the `direct3d-11` set.
-    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+    const AT: At<'static> = At { api: 3, api_type: crate::rust_types::API_OF_AN_OBJECT };
 
     /// Runs `test` over a generator of the `direct3d-11` set in which no object kind is any interface.
     fn with_no_kind(test: impl FnOnce(&Generator<'_>)) {
@@ -3307,6 +3308,25 @@ mod written_trait_tests {
         assert_eq!(out.lines().collect::<Vec<_>>(), lines);
     }
 
+    /// Checks that a trait shares its error from the second method that returns an HRESULT on.
+    ///
+    /// ID3D11DeviceChild's GetDevice returns nothing; the three after it an HRESULT.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_error_is_shared_by_two_methods_or_more() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let methods: Vec<&crate::metadata::Method> = g.read.interfaces[&key(DIRECT3D_11, "ID3D11DeviceChild")].methods.iter().collect();
+        let allowed = |count: usize| {
+            let mut out = String::new();
+            g.shared_error_allow(&methods[..count], &mut out);
+            out
+        };
+        assert_eq!([1, 2, 3, 4].map(allowed), [String::new(), String::new(), format!("{SHARED_ERROR}\n"), format!("{SHARED_ERROR}\n")]);
+    }
+
     /// Checks an interface that derives another: its base stands for the object's bounds, and no HRESULT is returned to share.
     ///
     /// ID3D11Asynchronous has one method, which returns a number.
@@ -3384,7 +3404,7 @@ mod direction_tests {
     use crate::metadata::{Attribute, Literal, Method, Param};
 
     /// Direct3D 11's place in the `direct3d-11` set.
-    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+    const AT: At<'static> = At { api: 3, api_type: crate::rust_types::API_OF_AN_OBJECT };
     const BYTES_OUT: &str = super::HELD_BYTES;
 
     /// Returns the parameter `p` of type `ty` as the generator maps it, and the rows it counts but the pointee's own.
@@ -3416,8 +3436,8 @@ mod direction_tests {
         let number = |mutable: bool| if mutable { Type::PtrMut(Box::new(Type::U32), 1) } else { Type::PtrConst(Box::new(Type::U32), 1) };
         let void = || Type::PtrMut(Box::new(Type::Void), 1);
         let (out, both, read) = ((false, true), (true, true), (true, false));
-        let array = Some(("NativeArrayInfo", "CountParamIndex"));
-        let bytes = Some(("MemorySize", "BytesParamIndex"));
+        let array = Some((crate::metadata::ARRAY, crate::metadata::COUNT_PARAMETER));
+        let bytes = Some((crate::metadata::MEMORY_SIZE, crate::metadata::BYTES_PARAMETER));
         let cases = [
             (number(true), both, None, Passed::In("&mut u32".to_string()), Row::StructureInOut),
             (number(false), both, None, Passed::In("&u32".to_string()), Row::StructureIn),
@@ -3451,7 +3471,7 @@ mod direction_tests {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
         let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
         let count_kept = |(is_in, is_out): (bool, bool)| {
-            let attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(1))] }];
+            let attributes = vec![Attribute { name: crate::metadata::ARRAY.to_string(), arguments: vec![(crate::metadata::COUNT_PARAMETER.to_string(), Literal::Integer(1))] }];
             let p = Param { name: "p".to_string(), ty: Type::PtrMut(Box::new(Type::U32), 1), is_in, is_out, is_optional: false, attributes };
             let n = Param { name: "n".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
             let method = Method { name: "M".to_string(), return_type: Type::Void, params: vec![p, n], library: None, attributes: Vec::new() };
@@ -3756,7 +3776,7 @@ mod version_and_slice_tests {
         let rows: [(&str, &str, &str, &str); 9] = [
             (DIRECT3D_11, "direct3d-11", "D3D11_DEVICE", "DeviceData"),
             (DIRECT3D_11, "direct3d-11", "Direct3D11", "Direct3D11Data"),
-            (DIRECT3D_11, "direct3d-11", "Guid", "GuidData"),
+            (DIRECT3D_11, "direct3d-11", crate::metadata::GUID_ATTRIBUTE, "GuidData"),
             (DIRECT3D_11, "direct3d-11", "HResult", "HResultData"),
             (DIRECT3D_11, "direct3d-11", "Foreign", "ForeignData"),
             (DIRECT3D_11, "direct3d-11", "D3D11_MADE_UP_ONE", "MadeUpOne"),
@@ -3822,7 +3842,7 @@ mod object_type_tests {
     use crate::mapping::Row;
 
     /// Direct3D 11's place in the `direct3d-11` set.
-    const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
+    const AT: At<'static> = At { api: 3, api_type: crate::rust_types::API_OF_AN_OBJECT };
 
     fn generator(index: &windows_metadata::reader::TypeIndex) -> Generator<'static> {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
@@ -3886,8 +3906,8 @@ mod object_type_tests {
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let g = generator(&index);
         let nowhere: Key = key(DIRECT3D_11, "ID3D11Nowhere");
-        assert_eq!(g.object_owned(&nowhere, AT, "A::Out(p)"), ("()".to_string(), Row::BaseObjectOut));
-        assert_eq!(g.object_borrowed(&nowhere, AT, "A::In(p)"), ("()".to_string(), Row::Unmapped));
+        assert_eq!(g.object_owned(&nowhere, AT, "A::Out(p)"), (crate::rust_types::UNIT.to_string(), Row::BaseObjectOut));
+        assert_eq!(g.object_borrowed(&nowhere, AT, "A::In(p)"), (crate::rust_types::UNIT.to_string(), Row::Unmapped));
         assert_eq!(*g.unmapped.borrow(), ["A::Out(p): no object kind is an ID3D11Nowhere", "A::In(p): no object kind is an ID3D11Nowhere"]);
     }
 
@@ -3971,7 +3991,7 @@ mod written_text_tests {
             name.name = "Inner".to_string();
         }
         g.unmapped.borrow_mut().clear();
-        let written = g.value(&nested, super::At { api: 0, api_type: "Self" }, None, "A::M(p)");
+        let written = g.value(&nested, super::At { api: 0, api_type: crate::rust_types::API_ITSELF }, None, "A::M(p)");
         assert_eq!((written, g.unmapped.borrow().clone()), (std::any::type_name::<u8>().to_string(), vec!["A::M(p): nested type Inner outside its record".to_string()]));
     }
 
@@ -4085,7 +4105,7 @@ mod written_text_tests {
 /// Each is asked of the lines of src/api.rs as they are: a pair found, and pairs whose halves are of two lines.
 #[cfg(test)]
 mod exception_pair_tests {
-    use super::{Generator, ListMember};
+    use super::{Generator, ListMember, Row};
     use crate::api::Exception;
 
     /// Returns a generator of the Direct3D 11 and 12 glue set, which holds both APIs' exception lines.
@@ -4094,6 +4114,44 @@ mod exception_pair_tests {
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let apis = crate::api::by_name("direct3d-glue").expect("the set");
         Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set")
+    }
+
+    /// Checks the row of MAPPING.md each form of field counts, once, and that only a pointer of no count is listed unmapped.
+    ///
+    /// d3d11.h and d3d12.h: a nested union (one of its members picked by a field's value, or none picked), a nested structure,
+    /// a number, and a list of objects.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_form_of_field_counts_its_row_once() {
+        let g = direct3d();
+        let at = super::At { api: 3, api_type: crate::rust_types::API_PARAMETER };
+        let rows = || g.rows.take().into_iter().collect::<Vec<_>>();
+        let record = |name: &str| g.read.records.values().find(|record| record.name == name).expect("the structure");
+        let field = |name: &str, field: &str| {
+            let record = record(name);
+            let _ = g.field(record.fields.iter().find(|of| of.name == field).expect("the field"), record, "Made", at, "P");
+        };
+        let _ = rows();
+        let cases = [
+            ("D3D11_SHADER_RESOURCE_VIEW_DESC", "Anonymous", Row::UnionField),
+            ("D3D12_RESOURCE_BARRIER", "Anonymous", Row::SelectedUnion),
+            ("D3D11_AUTHENTICATED_PROTECTION_FLAGS", "Flags", Row::StructureByValue),
+            ("D3D11_SUBRESOURCE_DATA", "SysMemPitch", Row::Scalar),
+            ("D3D11_VIDEO_PROCESSOR_STREAM", "ppPastSurfaces", Row::ObjectField),
+        ];
+        let before = g.unmapped.borrow().len();
+        for (of, named, row) in cases {
+            field(of, named);
+            assert_eq!(rows(), [(row, 1)], "{of}.{named}");
+        }
+        assert_eq!(g.unmapped.borrow().len(), before, "each has its row");
+        field("D3D11_SUBRESOURCE_DATA", "SysMemPitch");
+        field("D3D11_SUBRESOURCE_DATA", "SysMemPitch");
+        assert_eq!(rows(), [(Row::Scalar, 2)]);
+        // The bytes of an initial-data line are the line's, whatever the pointer says.
+        g.record_text(record("D3D11_SUBRESOURCE_DATA"), "SubresourceData", 3, &mut String::new());
+        assert_eq!(rows(), [(Row::Scalar, 2), (Row::ExceptionLine, 1)]);
+        assert_eq!(g.unmapped.borrow().len(), before);
     }
 
     /// Checks the record and field lookups.

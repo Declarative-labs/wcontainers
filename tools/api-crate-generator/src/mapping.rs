@@ -213,5 +213,9 @@ mod tests {
     fn every_row_is_listed_once_in_order() {
         assert!(Row::ALL.iter().enumerate().all(|(at, row)| *row as usize == at));
         assert_eq!(Row::ALL.last(), Some(&Row::Unmapped));
+        // Each states a form of its own.
+        let stated: std::collections::BTreeSet<&str> = Row::ALL.iter().map(|row| row.statement()).collect();
+        assert_eq!(stated.len(), Row::ALL.len());
+        assert_eq!(Row::Guid.statement(), "GUID, REFGUID, REFIID -> Guid, &Guid");
     }
 }

@@ -441,6 +441,8 @@ struct Objects<A: direct3d_12::Direct3D12> {
     d3: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
     /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.
     b0: Option<<A as direct3d_12::Direct3D12>::Resource>,
+    /// The method each second object was made by, by its kind's name.
+    seconds: Vec<(&'static str, &'static str)>,
     /// No other drive runs in the process while these objects live (`checks::alone`).
     alone: std::sync::MutexGuard<'static, ()>,
 }
@@ -478,6 +480,7 @@ impl<A: direct3d_12::Direct3D12> Objects<A> {
             d2: None,
             d3: None,
             b0: None,
+            seconds: Vec::new(),
             alone: checks::alone(),
         }
     }
@@ -3330,6 +3333,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateCommandQueue for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for CommandQueue, a second time
@@ -3357,6 +3364,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateCommandQueue for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for DescriptorHeap, a second time
@@ -3384,6 +3395,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateCommandQueue for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for Device, a second time
@@ -3411,6 +3426,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateCommandQueue for Device",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for Fence, a second time
@@ -3438,6 +3457,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateCommandQueue for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for GraphicsCommandList, a second time
@@ -3465,6 +3488,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateCommandQueue for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for PipelineState, a second time
@@ -3492,6 +3519,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateCommandQueue for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for QueryHeap, a second time
@@ -3519,6 +3550,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateCommandQueue for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for Resource, a second time
@@ -3546,6 +3581,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateCommandQueue for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateCommandQueue for RootSignature, a second time
@@ -3573,6 +3612,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateCommandQueue for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for CommandAllocator, a second time
@@ -3593,6 +3636,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateCommandAllocator for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for CommandQueue, a second time
@@ -3613,6 +3660,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateCommandAllocator for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for DescriptorHeap, a second time
@@ -3633,6 +3684,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateCommandAllocator for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for Device, a second time
@@ -3653,6 +3708,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateCommandAllocator for Device",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for Fence, a second time
@@ -3673,6 +3732,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateCommandAllocator for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for GraphicsCommandList, a second time
@@ -3693,6 +3756,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateCommandAllocator for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for PipelineState, a second time
@@ -3713,6 +3780,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateCommandAllocator for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for QueryHeap, a second time
@@ -3733,6 +3804,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateCommandAllocator for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for Resource, a second time
@@ -3753,6 +3828,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateCommandAllocator for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateCommandAllocator for RootSignature, a second time
@@ -3773,6 +3852,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateCommandAllocator for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for CommandAllocator, a second time
@@ -3790,6 +3873,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for CommandQueue, a second time
@@ -3807,6 +3894,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for DescriptorHeap, a second time
@@ -3824,6 +3915,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for Device, a second time
@@ -3841,6 +3936,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for Device",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for Fence, a second time
@@ -3858,6 +3957,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for GraphicsCommandList, a second time
@@ -3875,6 +3978,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for PipelineState, a second time
@@ -3892,6 +3999,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for QueryHeap, a second time
@@ -3909,6 +4020,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for Resource, a second time
@@ -3926,6 +4041,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateGraphicsPipelineState for RootSignature, a second time
@@ -3943,6 +4062,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateGraphicsPipelineState for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for CommandAllocator, a second time
@@ -3974,6 +4097,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateComputePipelineState for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for CommandQueue, a second time
@@ -4005,6 +4132,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateComputePipelineState for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for DescriptorHeap, a second time
@@ -4036,6 +4167,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateComputePipelineState for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for Device, a second time
@@ -4067,6 +4202,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateComputePipelineState for Device",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for Fence, a second time
@@ -4098,6 +4237,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateComputePipelineState for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for GraphicsCommandList, a second time
@@ -4129,6 +4272,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateComputePipelineState for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for PipelineState, a second time
@@ -4160,6 +4307,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateComputePipelineState for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for QueryHeap, a second time
@@ -4191,6 +4342,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateComputePipelineState for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for Resource, a second time
@@ -4222,6 +4377,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateComputePipelineState for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateComputePipelineState for RootSignature, a second time
@@ -4253,6 +4412,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateComputePipelineState for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for CommandAllocator, a second time
@@ -4280,6 +4443,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateCommandList for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for CommandQueue, a second time
@@ -4307,6 +4474,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateCommandList for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for DescriptorHeap, a second time
@@ -4334,6 +4505,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateCommandList for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for Device, a second time
@@ -4361,6 +4536,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateCommandList for Device",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for Fence, a second time
@@ -4388,6 +4567,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateCommandList for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for GraphicsCommandList, a second time
@@ -4415,6 +4598,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateCommandList for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for PipelineState, a second time
@@ -4442,6 +4629,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateCommandList for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for QueryHeap, a second time
@@ -4469,6 +4660,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateCommandList for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for Resource, a second time
@@ -4496,6 +4691,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateCommandList for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateCommandList for RootSignature, a second time
@@ -4523,6 +4722,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateCommandList for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for CommandAllocator, a second time
@@ -4549,6 +4752,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateDescriptorHeap for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for CommandQueue, a second time
@@ -4575,6 +4782,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for DescriptorHeap, a second time
@@ -4601,6 +4812,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateDescriptorHeap for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for Device, a second time
@@ -4627,6 +4842,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for Device",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for Fence, a second time
@@ -4653,6 +4872,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for GraphicsCommandList, a second time
@@ -4679,6 +4902,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateDescriptorHeap for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for PipelineState, a second time
@@ -4705,6 +4932,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for QueryHeap, a second time
@@ -4731,6 +4962,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateDescriptorHeap for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for Resource, a second time
@@ -4757,6 +4992,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateDescriptorHeap for RootSignature, a second time
@@ -4783,6 +5022,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateDescriptorHeap for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for CommandAllocator, a second time
@@ -4805,6 +5048,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateRootSignature for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for CommandQueue, a second time
@@ -4827,6 +5074,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateRootSignature for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for DescriptorHeap, a second time
@@ -4849,6 +5100,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateRootSignature for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for Device, a second time
@@ -4871,6 +5126,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateRootSignature for Device",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for Fence, a second time
@@ -4893,6 +5152,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateRootSignature for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for GraphicsCommandList, a second time
@@ -4915,6 +5178,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateRootSignature for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for PipelineState, a second time
@@ -4937,6 +5204,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateRootSignature for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for QueryHeap, a second time
@@ -4959,6 +5230,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateRootSignature for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for Resource, a second time
@@ -4981,6 +5256,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateRootSignature for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateRootSignature for RootSignature, a second time
@@ -5003,6 +5282,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateRootSignature for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for CommandAllocator, a second time
@@ -5020,6 +5303,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateCommittedResource for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for CommandQueue, a second time
@@ -5037,6 +5324,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateCommittedResource for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for DescriptorHeap, a second time
@@ -5054,6 +5345,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateCommittedResource for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for Device, a second time
@@ -5071,6 +5366,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateCommittedResource for Device",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for Fence, a second time
@@ -5088,6 +5387,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateCommittedResource for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for GraphicsCommandList, a second time
@@ -5105,6 +5408,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateCommittedResource for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for PipelineState, a second time
@@ -5122,6 +5429,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateCommittedResource for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for QueryHeap, a second time
@@ -5139,6 +5450,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateCommittedResource for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for Resource, a second time
@@ -5156,6 +5471,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateCommittedResource for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateCommittedResource for RootSignature, a second time
@@ -5173,6 +5492,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateCommittedResource for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateFence for CommandAllocator, a second time
@@ -5195,6 +5518,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateFence for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateFence for CommandQueue, a second time
@@ -5217,6 +5544,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateFence for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateFence for DescriptorHeap, a second time
@@ -5239,6 +5570,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateFence for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateFence for Device, a second time
@@ -5261,6 +5596,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateFence for Device",
+            ));
         }
     }
     // ID3D12Device::CreateFence for Fence, a second time
@@ -5283,6 +5622,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateFence for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateFence for GraphicsCommandList, a second time
@@ -5305,6 +5648,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateFence for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateFence for PipelineState, a second time
@@ -5327,6 +5674,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateFence for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateFence for QueryHeap, a second time
@@ -5349,6 +5700,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateFence for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateFence for Resource, a second time
@@ -5371,6 +5726,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateFence for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateFence for RootSignature, a second time
@@ -5393,6 +5752,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateFence for RootSignature",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for CommandAllocator, a second time
@@ -5418,6 +5781,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandAllocator(p0)) = answer {
             o.s51 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_ALLOCATOR_KIND,
+                "ID3D12Device::CreateQueryHeap for CommandAllocator",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for CommandQueue, a second time
@@ -5443,6 +5810,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::CommandQueue(p0)) = answer {
             o.s52 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::COMMAND_QUEUE_KIND,
+                "ID3D12Device::CreateQueryHeap for CommandQueue",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for DescriptorHeap, a second time
@@ -5468,6 +5839,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::DescriptorHeap(p0)) = answer {
             o.s53 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                "ID3D12Device::CreateQueryHeap for DescriptorHeap",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for Device, a second time
@@ -5493,6 +5868,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Device(p0)) = answer {
             o.s54 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::DEVICE_KIND,
+                "ID3D12Device::CreateQueryHeap for Device",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for Fence, a second time
@@ -5518,6 +5897,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Fence(p0)) = answer {
             o.s55 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::FENCE_KIND,
+                "ID3D12Device::CreateQueryHeap for Fence",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for GraphicsCommandList, a second time
@@ -5543,6 +5926,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
             o.s56 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
+                "ID3D12Device::CreateQueryHeap for GraphicsCommandList",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for PipelineState, a second time
@@ -5568,6 +5955,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::PipelineState(p0)) = answer {
             o.s57 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::PIPELINE_STATE_KIND,
+                "ID3D12Device::CreateQueryHeap for PipelineState",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for QueryHeap, a second time
@@ -5593,6 +5984,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::QueryHeap(p0)) = answer {
             o.s58 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::QUERY_HEAP_KIND,
+                "ID3D12Device::CreateQueryHeap for QueryHeap",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for Resource, a second time
@@ -5618,6 +6013,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
             o.s59 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::RESOURCE_KIND,
+                "ID3D12Device::CreateQueryHeap for Resource",
+            ));
         }
     }
     // ID3D12Device::CreateQueryHeap for RootSignature, a second time
@@ -5643,6 +6042,10 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
         };
         if let Some(direct3d_12::UnknownObject::RootSignature(p0)) = answer {
             o.s60 = Some(p0);
+            o.seconds.push((
+                direct3d_12::names::ROOT_SIGNATURE_KIND,
+                "ID3D12Device::CreateQueryHeap for RootSignature",
+            ));
         }
     }
     // A CommandAllocator made by the device (the descriptor line): the first of the device's makers that answers one.
@@ -10814,59 +11217,79 @@ pub fn every_answer_of<A: direct3d_12::Direct3D12>(api: A) -> Vec<String> {
     answers.every_lines()
 }
 
-/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name: a second is passed where a call
-/// names two of one kind.
-pub fn objects_made_of<A: direct3d_12::Direct3D12>(api: A) -> Vec<(&'static str, usize)> {
+/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the
+/// second (empty where there is none), which is passed where a call names two of one kind.
+pub fn objects_made_of<A: direct3d_12::Direct3D12>(
+    api: A,
+) -> Vec<(&'static str, usize, &'static str)> {
     let mut o = Objects::new(api);
     make_all(&mut o);
+    let made_by = |kind: &str| {
+        o.seconds
+            .iter()
+            .find(|(of, _)| *of == kind)
+            .map_or("", |(_, method)| *method)
+    };
     vec![
         (
             direct3d_common::names::BLOB_KIND,
             usize::from(o.k0.is_some()) + usize::from(o.s0.is_some()),
+            made_by(direct3d_common::names::BLOB_KIND),
         ),
         (
             direct3d_common::names::DESTRUCTION_NOTIFIER_KIND,
             usize::from(o.k1.is_some()) + usize::from(o.s1.is_some()),
+            made_by(direct3d_common::names::DESTRUCTION_NOTIFIER_KIND),
         ),
         (
             direct3d_12::names::COMMAND_ALLOCATOR_KIND,
             usize::from(o.k51.is_some()) + usize::from(o.s51.is_some()),
+            made_by(direct3d_12::names::COMMAND_ALLOCATOR_KIND),
         ),
         (
             direct3d_12::names::COMMAND_QUEUE_KIND,
             usize::from(o.k52.is_some()) + usize::from(o.s52.is_some()),
+            made_by(direct3d_12::names::COMMAND_QUEUE_KIND),
         ),
         (
             direct3d_12::names::DESCRIPTOR_HEAP_KIND,
             usize::from(o.k53.is_some()) + usize::from(o.s53.is_some()),
+            made_by(direct3d_12::names::DESCRIPTOR_HEAP_KIND),
         ),
         (
             direct3d_12::names::DEVICE_KIND,
             usize::from(o.k54.is_some()) + usize::from(o.s54.is_some()),
+            made_by(direct3d_12::names::DEVICE_KIND),
         ),
         (
             direct3d_12::names::FENCE_KIND,
             usize::from(o.k55.is_some()) + usize::from(o.s55.is_some()),
+            made_by(direct3d_12::names::FENCE_KIND),
         ),
         (
             direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND,
             usize::from(o.k56.is_some()) + usize::from(o.s56.is_some()),
+            made_by(direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND),
         ),
         (
             direct3d_12::names::PIPELINE_STATE_KIND,
             usize::from(o.k57.is_some()) + usize::from(o.s57.is_some()),
+            made_by(direct3d_12::names::PIPELINE_STATE_KIND),
         ),
         (
             direct3d_12::names::QUERY_HEAP_KIND,
             usize::from(o.k58.is_some()) + usize::from(o.s58.is_some()),
+            made_by(direct3d_12::names::QUERY_HEAP_KIND),
         ),
         (
             direct3d_12::names::RESOURCE_KIND,
             usize::from(o.k59.is_some()) + usize::from(o.s59.is_some()),
+            made_by(direct3d_12::names::RESOURCE_KIND),
         ),
         (
             direct3d_12::names::ROOT_SIGNATURE_KIND,
             usize::from(o.k60.is_some()) + usize::from(o.s60.is_some()),
+            made_by(direct3d_12::names::ROOT_SIGNATURE_KIND),
         ),
     ]
 }
