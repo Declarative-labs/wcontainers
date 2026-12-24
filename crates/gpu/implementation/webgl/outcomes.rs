@@ -5920,6 +5920,66 @@ fn a_capture_into_a_twin_keeps_the_bytes_copied_before_it() {
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
 
+/// What one draw found among its indices is known of those alone: after a draw of the last three, which hold no value GL
+/// restarts at, one of the three before them, which do, still draws its triangle.
+#[test]
+fn what_a_draw_reads_of_its_indices_is_known_of_those_alone() {
+    let mut c = Capture::new(&COVERING);
+    let largest = u16::MAX;
+    // Vertices 2, 1 and 0, from the largest index down by a base vertex and from the one below it.
+    let numbers = [0, 0, 0, largest, largest - 1, largest - 2];
+    let numbers = numbers
+        .into_iter()
+        .chain((1..=3).map(|n| largest - n))
+        .chain([0]);
+    let bytes: Vec<u8> = numbers.flat_map(u16::to_le_bytes).collect();
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let given = buffer(&mut c.b, &bytes, copies | BufferUsage::INDEX);
+    // The stream starts so far into its buffer that the base vertices stay inside it.
+    let before = vec![0; usize::from(largest) * 8];
+    let stream = [before.clone(), floats(&COVERING)].concat();
+    let vertices = buffer(&mut c.b, &stream, BufferUsage::VERTEX);
+    // The back end knows nothing of indices copied on the GPU.
+    let indices = buffer(&mut c.b, &[0; 20], copies | BufferUsage::INDEX);
+    c.b.copy_buffer(&given, 0, &indices, 0, 20);
+    for (first, below) in [(6, 3), (3, 2)] {
+        c.clear();
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [Some(VertexBinding {
+            buffer: &vertices,
+            offset: before.len() as u64,
+        })];
+        let range = DrawRange::Indexed {
+            first,
+            count: 3,
+            base_vertex: below - i32::from(largest),
+            first_instance: 0,
+            instances: 1,
+        };
+        let topology = Topology::TriangleList;
+        let drawn = DrawCall {
+            index: Some(IndexBinding {
+                buffer: &indices,
+                offset: 0,
+                format: IndexFormat::U16,
+            }),
+            ..call(program, blocks, layout, &streams, topology, range)
+        };
+        b.begin_pass(&colour_pass(tv, None));
+        b.draw(&drawn);
+        b.end_pass();
+        assert_eq!(c.picture(), [255, 0, 0, 255], "from index {first}");
+    }
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
 /// A read back of a twin whose indices alone a copy reached gives the bytes copied, each read as they are then: at once, and
 /// recorded for later.
 #[test]
