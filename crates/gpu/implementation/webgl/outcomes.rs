@@ -5810,6 +5810,13 @@ fn a_long_clear_reaches_both_buffers_of_a_twin() {
 /// which the copy reached, waits for nothing. Once brought up to date nothing is behind, nor once the twin is gone.
 #[test]
 fn a_draw_from_a_twin_takes_the_indices_copied_into_its_vertices() {
+    for restart in [false, true] {
+        a_draw_takes_the_indices_copied(restart);
+    }
+}
+
+/// A strip that restarts or not, which GL draws as it is or whose indices are read first for the value GL restarts at.
+fn a_draw_takes_the_indices_copied(restart: bool) {
     use wcontainers_gpu::slow::SlowPath;
     let mut c = Capture::new(&COVERING);
     let indices = |of: [u32; 3]| -> Vec<u8> { of.iter().flat_map(|i| i.to_le_bytes()).collect() };
@@ -5863,19 +5870,20 @@ fn a_draw_from_a_twin_takes_the_indices_copied_into_its_vertices() {
             offset: 0,
             format: IndexFormat::U32,
         }),
+        restart,
         ..call(
             program,
             blocks,
             layout,
             &streams,
-            Topology::TriangleList,
+            Topology::TriangleStrip,
             range,
         )
     };
     b.begin_pass(&colour_pass(tv, None));
     b.draw(&drawn);
     b.end_pass();
-    assert_eq!(c.picture(), [255, 0, 0, 255]);
+    assert_eq!(c.picture(), [255, 0, 0, 255], "restart {restart}");
     assert_eq!(c.b.slow_paths().counts[refreshed], before + 1);
     assert_eq!(c.b.stale_buffers, 0);
     c.b.copy_buffer(&source, 0, &twin, 0, 12);

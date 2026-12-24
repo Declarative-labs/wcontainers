@@ -577,4 +577,5 @@ fn a_program_binding_a_fifth_set_is_refused() {
     });
     let refused = GpuError::Invalid("a program binds a set past the fourth");
     assert_eq!(dispatched, Err(refused));
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
