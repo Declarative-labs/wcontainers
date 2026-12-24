@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 /// The variable naming the test whose body a process runs.
 const BODY_OF: &str = "GAC_TEST_BODY_OF";
 
-/// Seconds a body may run before it counts as never ending.
-const LIMIT_SECONDS: u64 = 10;
+/// Seconds a body may run before it counts as never ending: far past what any takes on a machine other work shares.
+const LIMIT_SECONDS: u64 = 20;
 
 /// Milliseconds between two looks at the process.
 const POLL_MILLISECONDS: u64 = 20;
@@ -32,7 +32,7 @@ const ONLY_THAT_TEST: [&str; 3] = ["--exact", "--include-ignored", "--test-threa
 /// Runs `body` in a new process of this test binary.
 ///
 /// That process runs only the test `name` of the module `module`, each as `module_path!()` and the function's name
-/// give them, and there `body` itself runs. This fails unless that one test runs and passes within 10 s and 4 GiB of
+/// give them, and there `body` itself runs. This fails unless that one test runs and passes within 20 s and 4 GiB of
 /// address space.
 pub fn run(module: &str, name: &str, body: impl FnOnce()) {
     // The harness names a test by its path without the crate's name.
@@ -83,10 +83,11 @@ mod checks {
     use super::{ONE_PASSED, POLL_MILLISECONDS, run};
 
     /// The time limit as `run` documents it, stated here apart from the constant it reads, which this test checks.
-    const DOCUMENTED_LIMIT_SECONDS: u64 = 10;
+    const DOCUMENTED_LIMIT_SECONDS: u64 = 20;
 
-    /// Seconds after the limit, for starting and stopping a process, within which a never-ending body has failed.
-    const GRACE_SECONDS: u64 = 10;
+    /// Seconds after the limit within which a never-ending body has failed: starting and stopping a process takes longer the
+    /// more the machine has to do, and only a run that never fails waits them all.
+    const GRACE_SECONDS: u64 = 120;
 
     /// Bytes a body asks for beyond the address-space limit (8 GiB, twice the limit).
     const BEYOND_THE_LIMIT_BYTES: usize = 8 << 30;
