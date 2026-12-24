@@ -4029,16 +4029,18 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
         if b.caps().features.contains(Features::INDIRECT) {
             let args = buffer(
                 &mut b,
-                16,
+                32,
                 BufferUsage::INDIRECT | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
             );
-            b.write_buffer(&args, 0, &words(&[4, 1, 0, 0]), WriteMode::Discard);
+            // Of no vertex, then the quad.
+            let both = words(&[0, 1, 0, 0, 4, 1, 0, 0]);
+            b.write_buffer(&args, 0, &both, WriteMode::Discard);
             counter.begin(&mut b, &mut passes).expect("begin");
             for range in [
                 vertices(0, 4),
                 DrawRange::Indirect {
                     args: &args,
-                    offset: 0,
+                    offset: 16,
                 },
             ] {
                 let c = call(
@@ -16060,7 +16062,7 @@ pub fn stencil_references_and_masks_are_taken_per_face<B: Gpu>(mut b: B) {
 }
 
 /// The pass tracker draws into each target's own level, layer and slice, fitted or not. Two
-/// `rgba8unorm` targets of 4 by 4: level 1 of layer 1 of an 8 by 8 2D array of two levels and two
+/// `rgba8unorm` targets of 4 by 4: level 1 of layer 2 of an 8 by 8 2D array of two levels and three
 /// layers, and slice 1 of a 4 by 4 by 2 3D texture; every texel of both written 9 first. A draw
 /// writes (0.2, 0.4, 0.6, 0.8) into the first and (0.8, 0.6, 0.4, 0.2) into the second: those two
 /// subresources hold the colours and every other keeps 9. Then the same with an 8 by 8 target
@@ -16094,7 +16096,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
         offset: 0,
     })];
     for fitted in [false, true] {
-        let array = texture(&mut b, f, (8, 8), 2, 2, usage);
+        let array = texture(&mut b, f, (8, 8), 3, 2, usage);
         let volume = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D3,
@@ -16109,7 +16111,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                 reinterpret: false,
             })
             .expect("create_texture");
-        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)] {
             let side = 8 >> mip;
             b.write_texture(
                 &region(&array, mip, layer, 0, 0),
@@ -16141,7 +16143,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                         },
                         base_mip: u32::from(!three_d),
                         mip_count: 1,
-                        base_layer: u32::from(!three_d),
+                        base_layer: 2 * u32::from(!three_d),
                         layer_count: 1,
                         stencil: false,
                     },
@@ -16152,7 +16154,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                 texture: texture.clone(),
                 format: f,
                 mip: u32::from(!three_d),
-                layer: u32::from(!three_d),
+                layer: 2 * u32::from(!three_d),
                 depth_slice: u32::from(three_d),
                 width: 4,
                 height: 4,
@@ -16221,9 +16223,9 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
         } else {
             (first, second)
         };
-        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)] {
             let side = 8 >> mip;
-            let want = if (mip, layer) == (1, 1) {
+            let want = if (mip, layer) == (1, 2) {
                 into_array
             } else {
                 [9; 4]

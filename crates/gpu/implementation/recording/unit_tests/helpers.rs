@@ -1020,6 +1020,40 @@ fn a_split_is_refused_only_where_an_attachment_the_pass_has_is_discarded() {
     assert!(refused(&split_with(both, ops)), "stencil discarded");
 }
 
+/// The second part of a split pass keeps both aspects of its depth target as the first left them: each is loaded there,
+/// though the pass itself clears it.
+#[test]
+fn a_split_pass_clears_neither_aspect_twice() {
+    let mut k = Kit::new();
+    let mut targets = colors(k.target(2, 2, Format::Rgba8Unorm));
+    targets.depth = Some(attachment(&mut k, 2, 2, Format::Depth24PlusStencil8, 1));
+    let mut ops = PassOps::LOAD_STORE;
+    ops.depth.load = LoadOp::Clear(0.5f32.to_bits());
+    ops.stencil.load = LoadOp::Clear(7);
+    let mut passes = PassTracker::default();
+    passes.begin(&mut k.r, targets, ops).unwrap();
+    for storage_write in [false, true] {
+        let used = ScopeUse {
+            resource: 1,
+            storage_write,
+        };
+        passes.before_draw(&mut k.r, &[used]).unwrap();
+    }
+    passes.end(&mut k.r).unwrap();
+    let loads: Vec<_> =
+        k.r.calls
+            .iter()
+            .filter_map(|call| match call {
+                Call::BeginPass(pass) => pass.depth.as_ref(),
+                _ => None,
+            })
+            .map(|(_, depth, stencil)| (depth.unwrap().load, stencil.unwrap().load))
+            .collect();
+    let cleared = (ops.depth.load, ops.stencil.load);
+    assert_eq!(loads, [cleared, (LoadOp::Load, LoadOp::Load)]);
+    k.healthy();
+}
+
 /// A storage write after a read of the same resource splits the pass.
 ///
 /// A draw writing as storage what an earlier draw of the pass read splits the pass, though nothing
