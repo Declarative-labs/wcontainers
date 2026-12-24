@@ -104,7 +104,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
                 &&& address_space.account().owning_core_index() == old(
                     self,
                 ).core_account().core_index()
-                &&& address_space.is_accounted_for()
+                &&& address_space.is_unchanged_since_last_accounting()
                 &&& address_space.kept_membership_fraction() == 1real
                 &&& address_space.relevant_turns() == Set::<AccessTurnLoc>::empty()
             },
@@ -121,7 +121,9 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
             old(address_space).account().accounting() == old(self).core_account().accounting(),
             old(address_space).account().owning_core_index() == old(
                 self,
-            ).core_account().core_index() || old(address_space).is_accounted_for(),
+            ).core_account().core_index() || old(
+                address_space,
+            ).is_unchanged_since_last_accounting(),
         ensures
             final(address_space).state() == old(address_space).state(),
             final(address_space).capability() == old(address_space).capability(),
@@ -142,7 +144,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
             final(address_space).account().owning_core_index() == old(
                 self,
             ).core_account().core_index(),
-            final(address_space).is_accounted_for(),
+            final(address_space).is_unchanged_since_last_accounting(),
             final(self).machine() == old(self).machine(),
             final(self).core_account().accounting() == old(self).core_account().accounting(),
             final(self).core_account().core_index() == old(self).core_account().core_index(),
@@ -163,7 +165,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
             address_space.state().is_empty(),
             address_space.dropped_memory_shards().is_empty(),
             address_space.presumed_translation_lookaside_buffers().is_empty(),
-            address_space.is_accounted_for(),
+            address_space.is_unchanged_since_last_accounting(),
             address_space.machine() == old(self).machine(),
         ensures
             final(self).machine() == old(self).machine(),
@@ -220,8 +222,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
     /// The turns that a memory writer needs to access every allocation in the address space.
     spec fn relevant_turns(&self) -> Set<AccessTurnLoc>;
 
-    /// Whether the account holds exactly the fraction of each allocation that the memory shards and dropped memory shards have.
-    spec fn is_accounted_for(&self) -> bool;
+    /// Whether the address space is unchanged since a logical core last accounted for its changes.
+    spec fn is_unchanged_since_last_accounting(&self) -> bool;
 
     proof fn lemma_ensures_on_change(&self, after: &Self)
         requires
@@ -231,6 +233,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             after.account() == self.account(),
             after.kept_membership_fraction() == self.kept_membership_fraction(),
             after.relevant_turns() == self.relevant_turns(),
+            after.is_unchanged_since_last_accounting() == (self.is_unchanged_since_last_accounting()
+                && after.state() == self.state()),
             keeps_presumed_translation_lookaside_buffers(
                 self.state(),
                 self.presumed_translation_lookaside_buffers(),
@@ -324,12 +328,14 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
                 u64,
                 wcontainers_capability_table::CapabilityConfigFraction<MemoryShard<Memory::View>>,
             >::empty(),
-            self.is_accounted_for() == (forall|allocation: MemoryAllocationIdentifier| #[trigger]
+            self.is_unchanged_since_last_accounting() ==> forall|
+                allocation: MemoryAllocationIdentifier,
+            | #[trigger]
                 self.account().fraction(allocation) == allocation_fraction(
                     self.state(),
                     self.dropped_memory_shards(),
                     allocation,
-                )),
+                ),
             forall|dropped: DroppedMemoryShardIdentifier| #[trigger]
                 self.dropped_memory_shards().contains_key(dropped) ==> dropped.drop_epoch
                     != self.next_drop_epoch(),
@@ -370,6 +376,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).account() == old(self).account(),
             final(self).kept_membership_fraction() == old(self).kept_membership_fraction(),
             final(self).relevant_turns() == old(self).relevant_turns().insert(turn),
+            !final(self).is_unchanged_since_last_accounting(),
             wcontainers_memory_write_logs::memory_writer::is_relevant_turn_added(
                 final(memory_writer).writer_state(),
                 old(memory_writer).writer_state(),
@@ -393,6 +400,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).account() == old(self).account(),
             final(self).kept_membership_fraction() == 0real,
             final(self).relevant_turns() == old(self).relevant_turns(),
+            !final(self).is_unchanged_since_last_accounting(),
             exists|joined: AddressSpaceMembership| #[trigger]
                 wcontainers_memory_write_logs::memory_writer::is_membership_begun(
                     final(memory_writer).writer_state(),
@@ -422,6 +430,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).kept_membership_fraction() == old(self).kept_membership_fraction()
                 + token.membership().membership_fraction,
             final(self).relevant_turns() == old(self).relevant_turns(),
+            !final(self).is_unchanged_since_last_accounting(),
     ;
 
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)

@@ -333,7 +333,7 @@ pub trait TaskRunner<
             old(address_space).account().accounting() == old(
                 self,
             ).address_space_source().core_account().accounting(),
-            old(address_space).is_accounted_for(),
+            old(address_space).is_unchanged_since_last_accounting(),
         ensures
             final(self).address_space_source().machine() == old(
                 self,
@@ -354,7 +354,7 @@ pub trait TaskRunner<
                     old(self).address_space_source().core_account(),
                     allocation,
                 ),
-            final(address_space).is_accounted_for(),
+            final(address_space).is_unchanged_since_last_accounting(),
             placed matches Err(wcontainers_address_space::MemoryError::OutsideAddressSpace)
                 ==> address + length > old(address_space).capability().length(),
             placed matches Err(wcontainers_address_space::MemoryError::Overlap) ==> exists|
