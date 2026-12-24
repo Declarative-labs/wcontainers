@@ -927,8 +927,12 @@ fn touch_region(
 /// Notes one slice of a texture's subresource (all of it but for 3D) a command uses.
 fn touch_slice(rec: &mut Recorder, texture: Id, sub: usize, slice: u32) -> Result<(), String> {
     let t = texture_obj(rec, texture)?;
-    let mip = sub as u32 / layers(&t.desc);
-    let plane = t.subresources[sub].len() as u64 / u64::from(level_size(&t.desc, mip).2);
+    // A 3D texture has a subresource a level; that of any other is one slice.
+    let slices = match t.desc.dimension {
+        TextureDimension::D3 => level_size(&t.desc, sub as u32).2,
+        TextureDimension::D2 => 1,
+    };
+    let plane = t.subresources[sub].len() as u64 / u64::from(slices);
     let at = u64::from(slice) * plane;
     touch_in(rec, texture, sub, at, at + plane);
     Ok(())
