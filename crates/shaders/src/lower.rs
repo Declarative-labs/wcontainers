@@ -560,7 +560,7 @@ impl<'a> Lowering<'a> {
         t: &Ty,
         mut handle: Handle<Type>,
         mut size: u32,
-        mut align: u32,
+        align: u32,
     ) -> Result<Handle<Type>> {
         for &count in &t.dims {
             let stride = size.next_multiple_of(align);
@@ -573,7 +573,6 @@ impl<'a> Lowering<'a> {
                 stride,
             });
             size = stride * count.max(1);
-            align = align.max(4);
         }
         Ok(handle)
     }
@@ -736,7 +735,6 @@ impl<'a> Lowering<'a> {
             self.element = element;
             self.declare_element(id, op)?;
         }
-        self.element = 0;
         Ok(())
     }
 
@@ -1455,7 +1453,7 @@ impl<'a> Lowering<'a> {
         }
 
         // Inputs.
-        let mut locations: Vec<(u32, Scalar, u64, usize)> = Vec::new();
+        let mut locations: Vec<(u32, Scalar, usize)> = Vec::new();
         let io_count = self.io.len();
         for i in 0..io_count {
             let (id, ref io) = self.io[i];
@@ -1469,11 +1467,11 @@ impl<'a> Lowering<'a> {
                 let member = member.ok_or(unsupported(crate::refusal::INPUT_ARRAY))?;
                 let s = Self::scalar(member.scalar)?;
                 let arg = match locations.iter().find(|l| l.0 == loc) {
-                    Some(l) => l.3,
+                    Some(l) => l.2,
                     None => {
                         let s = if s == Scalar::BOOL { Scalar::U32 } else { s };
                         let vty = self.vec_ty(4, s)?;
-                        let flat = modes & interp::FLAT != 0 || s.kind != ScalarKind::Float;
+                        let flat = s.kind != ScalarKind::Float;
                         let binding = self.location_binding(loc, modes, flat, true);
                         f.arguments.push(FunctionArgument {
                             name: Some(format!("v{loc}")),
@@ -1481,7 +1479,7 @@ impl<'a> Lowering<'a> {
                             binding: Some(binding),
                         });
                         let index = f.arguments.len() - 1;
-                        locations.push((loc, s, modes, index));
+                        locations.push((loc, s, index));
                         index
                     }
                 };
@@ -1702,7 +1700,7 @@ impl<'a> Lowering<'a> {
                 }
                 _ => 0,
             };
-            let flat = s.kind != ScalarKind::Float || modes & interp::FLAT != 0;
+            let flat = s.kind != ScalarKind::Float;
             let binding = self.location_binding(loc, modes, flat, false);
             members.push((format!("v{loc}"), ty, binding));
             values.push(v);
@@ -1756,7 +1754,6 @@ impl<'a> Lowering<'a> {
             e.stmt(&f, &mut body, Statement::Return { value: Some(v) });
             f.result = Some(FunctionResult { ty, binding: None });
         }
-        e.flush(&f, &mut body);
         f.body = body;
 
         let stage = match self.stage {
@@ -2285,18 +2282,6 @@ impl Emit {
         if from.kind == to.kind {
             return v;
         }
-        if to.kind == ScalarKind::Bool {
-            let z = self.add(f, block, Expression::Literal(zero(from)));
-            return self.add(
-                f,
-                block,
-                Expression::Binary {
-                    op: BinaryOperator::NotEqual,
-                    left: v,
-                    right: z,
-                },
-            );
-        }
         if from.kind == ScalarKind::Bool {
             let one = self.add(f, block, Expression::Literal(ones(to)));
             let z = self.add(f, block, Expression::Literal(zero(to)));
@@ -2413,7 +2398,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         let entry = fl.scan(id)?;
         let mut body = Block::new();
         fl.region(entry, None, Targets::default(), &mut body)?;
-        fl.e.flush(&fl.f, &mut body);
         fl.f.body = body;
         let f = fl.f;
         Ok(fl.l.module.functions.append(f, Span::UNDEFINED))
@@ -2486,7 +2470,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         }
         // Variables are made in id order, so the module is the same on every run and every host.
         spill.sort_unstable();
-        spill.dedup();
         for v in spill {
             let op = ir.op(v)?;
             if self.spills.contains_key(&v)
@@ -4853,7 +4836,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         let r = &op.refs;
         let res = self.image(r[0])?;
         let (k, _) = res.image.unwrap();
-        self.l.side_effects = true;
         let image = self.add(b, Expression::GlobalVariable(res.var));
         let array_index = self.layer(b, r[1])?;
         let coordinate = self.coords(b, k, r[2], false)?;

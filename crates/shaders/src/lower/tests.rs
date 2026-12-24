@@ -875,6 +875,39 @@ fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
     assert_eq!(half_clamps, 4);
 }
 
+/// Direct3D's derivatives and wave operations run in any control flow: a program's module turns off WGSL's rule for the
+/// first, and for the second where it has any.
+#[test]
+fn a_module_turns_off_the_uniformity_rules_its_operations_have() {
+    extern crate std;
+    use naga::diagnostic_filter::{FilterableTriggeringRule as R, Severity};
+    let rules = |code: &[u8]| {
+        let converted = crate::convert(crate::Source::Dxil(code), &VariantKey::default(), None);
+        let m = converted.expect("converts").modules.swap_remove(0).module;
+        let mut next = m.diagnostic_filter_leaf;
+        let mut rules = Vec::new();
+        while let Some(filter) = next {
+            let node = &m.diagnostic_filters[filter];
+            assert_eq!(node.inner.new_severity, Severity::Off);
+            rules.push(match &node.inner.triggering_rule {
+                R::Standard(_) => "derivatives",
+                R::Unknown(name) => {
+                    assert_eq!(&name[..], "subgroup_uniformity");
+                    "subgroups"
+                }
+                R::User(_) => "another",
+            });
+            next = node.parent;
+        }
+        rules.sort_unstable();
+        rules
+    };
+    let own = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/own/");
+    let read = |name: &str| std::fs::read(std::format!("{own}{name}")).expect("a shader");
+    assert_eq!(rules(&read("ps_deriv.dxil")), ["derivatives"]);
+    assert_eq!(rules(&read("ps_wave.dxil")), ["derivatives", "subgroups"]);
+}
+
 /// The position moved to its declared place is stored into the position's own variable, the one
 /// the entry point stores the position argument into: in `ps_evaluate` (run per sample) into four
 /// samples.

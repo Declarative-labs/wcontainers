@@ -2513,7 +2513,7 @@ fn a_program_reading_a_sample_runs_per_sample() {
 }
 
 /// Outputs sharing a location leave it as one value, each in the components from its own first one on, zero
-/// in those none of them has.
+/// in those none of them has; the locations come in order, however they are declared.
 #[test]
 fn outputs_of_one_location_leave_it_together() {
     let at = |name: &str, size: u8, location: u64, component: u64| {
@@ -2528,10 +2528,10 @@ fn outputs_of_one_location_leave_it_together() {
     let p = program(
         ir::stage::VERTEX,
         &[
-            at("a", 1, 2, 1),
-            at("b", 2, 2, 2),
             at("c", 2, 5, 0),
             at("d", 1, 5, 3),
+            at("a", 1, 2, 1),
+            at("b", 2, 2, 2),
         ],
         &[
             write("a", "1.5f"),
@@ -2560,6 +2560,137 @@ fn outputs_of_one_location_leave_it_together() {
         .collect();
     let want = [(2, vec![0.0, 1.5, 2.5, 3.5]), (5, vec![4.5, 5.5, 0.0, 6.5])];
     assert_eq!(left, want);
+}
+
+/// A 1D texture is a 2D one of one row: a sample takes the row's middle, and neither its gradients nor its constant
+/// offset leave the row.
+#[test]
+fn a_sample_of_a_1d_texture_stays_in_its_row() {
+    let along = |name: &str, v: &str| op(name, code::COMPOSITE_EXTRACT, ty(F32, 1), &[v, "0"], &[]);
+    let taken = op(
+        "x",
+        code::IMAGE_SAMPLE,
+        ty(F32, 4),
+        &["t", "s", "", "at", "3i", "", "", "", "0.25f", "0.5f", ""],
+        &[],
+    );
+    let (done, _) = drawn(
+        &sampled(kind::IMAGE_1D),
+        &[along("at", "uv"), taken, write("o", "x")],
+        4,
+        &parts(f, &[0.75, 0.125]),
+        |_| floats(&[0.0; 4]),
+    );
+    let [
+        Texture::Sample {
+            coordinate,
+            offset: Some(offset),
+            level: Level::Gradient(x, y),
+            ..
+        },
+    ] = &done[..]
+    else {
+        panic!("{done:?}")
+    };
+    assert_eq!(coordinate, &parts(f, &[0.75, 0.5]));
+    assert_eq!(offset, &parts(i, &[3, 0]));
+    assert_eq!([x, y], [&parts(f, &[0.25, 0.0]), &parts(f, &[0.5, 0.0])]);
+}
+
+/// The pairs a program samples are each listed once, its texture's slot before its sampler's.
+#[test]
+fn a_pair_sampled_twice_is_listed_once() {
+    let declared = [
+        resource(
+            "texture",
+            code::DCL_SRV,
+            ty(F32, 1),
+            &[0, 1, 1, kind::IMAGE_2D],
+        ),
+        resource("sampler", code::DCL_SAMPLER, VOID, &[0, 0, 1]),
+        input("v", ty(F32, 2), 0, 0),
+        output("o", ty(F32, 4), 0),
+    ];
+    let again = Row {
+        name: "y".into(),
+        ..sample("", "", "", "", "", "", "")
+    };
+    let p = pixel(
+        &declared,
+        &[
+            descriptor("t", "texture"),
+            descriptor("s", "sampler"),
+            read("uv", ty(F32, 2), "v"),
+            sample("", "", "", "", "", "", ""),
+            again,
+            op("sum", code::F_ADD, ty(F32, 4), &["x", "y"], &[]),
+            write("o", "sum"),
+            returns(),
+        ],
+    );
+    let (m, reflection) = p.lowered(&VariantKey::default());
+    assert_eq!(reflection.sampled_pairs, [(1, 0)]);
+    assert_eq!(crate::common::sampled_pairs(&m), Ok(vec![(1, 0)]));
+    // Neither resource has elements of its own size.
+    let strides: Vec<u32> = reflection.bindings.iter().map(|b| b.stride).collect();
+    assert_eq!(strides, [0, 0]);
+}
+
+/// The variables a function's values and phis are kept in stand in the order of the IR's ids, on every run.
+#[test]
+fn a_functions_variables_stand_in_the_order_of_their_ids() {
+    let names: Vec<String> = (0..9).map(|k| format!("v{k}")).collect();
+    let phis: Vec<String> = (0..9).map(|k| format!("p{k}")).collect();
+    let mut code = vec![label("start"), selection("fork", "end")];
+    code[0] = selection("start", "end");
+    code.pop();
+    for (k, name) in names.iter().enumerate() {
+        code.push(op(
+            name,
+            code::I_ADD,
+            ty(U32, 1),
+            &["n", &k.to_string()],
+            &[],
+        ));
+    }
+    code.insert(1, load("n", ty(U32, 1), "in", ""));
+    code.push(op("c", code::U_LT, ty(BOOL, 1), &["n", "4"], &[]));
+    code.push(either("c", "other", "end"));
+    code.push(label("other"));
+    code.push(branch("end"));
+    code.push(label("end"));
+    for (k, (phi, name)) in phis.iter().zip(&names).enumerate() {
+        let refs = ["start", name, "other", &k.to_string()];
+        code.push(op(phi, code::PHI, ty(U32, 1), &refs, &[]));
+    }
+    let mut sum = String::from("0");
+    for (k, (phi, name)) in phis.iter().zip(&names).enumerate() {
+        let [one, two] = [format!("a{k}"), format!("b{k}")];
+        code.push(op(&one, code::I_ADD, ty(U32, 1), &[&sum, phi], &[]));
+        code.push(op(&two, code::I_ADD, ty(U32, 1), &[&one, name], &[]));
+        sum = two;
+    }
+    code.push(store("o", "", &sum));
+    code.push(returns());
+    let p = compute(&[lds("in", ty(U32, 1)), lds("o", ty(U32, 1))], &code);
+    let (m, _) = p.lowered(&VariantKey::default());
+    let f = m.functions.iter().map(|(_, f)| f);
+    let f = f.max_by_key(|f| f.local_variables.len()).expect("main");
+    let made: Vec<&str> = f
+        .local_variables
+        .iter()
+        .filter_map(|(_, v)| v.name.as_deref())
+        .collect();
+    let of = |prefix: &str, names: &[String]| -> Vec<String> {
+        names
+            .iter()
+            .map(|n| format!("{prefix}{}", p.id(n)))
+            .collect()
+    };
+    assert_eq!(made, [of("x", &names), of("phi", &phis)].concat());
+    // v0 to v8 of 10 twice, and of 1 with 0 to 8 for the phis.
+    assert_eq!(p.leaves(&[("in", u(10))], "o"), u(2 * (90 + 36)));
+    assert_eq!(p.leaves(&[("in", u(1))], "o"), u(36 + 9 + 36));
 }
 
 /// Under shader model 5.1 each kind's resources take slots of their own, in the order of their spaces, then
