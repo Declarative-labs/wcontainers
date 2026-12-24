@@ -997,6 +997,24 @@ mod tests {
         );
     }
 
+    /// A target of one component takes four: the value, then zeros of its own scalar.
+    #[test]
+    fn a_scalar_target_is_its_value_and_zeros() {
+        use crate::evaluator::{End, Machine, Value, parts, u};
+        let m = laid_out("@fragment fn ENTRY() -> @location(4) u32 { return 7u; }");
+        let m = m.expect("laid out");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&m)
+        .expect("valid");
+        let End::Returned(Some(returned)) = Machine::new(&m).enter(Vec::new()) else {
+            panic!("nothing returned");
+        };
+        assert_eq!(returned, Value::Parts(alloc::vec![parts(u, &[7, 0, 0, 0])]));
+    }
+
     /// A signature has 32 registers: a value in the last is laid out, one past it, or an array running past it,
     /// is refused.
     #[test]
