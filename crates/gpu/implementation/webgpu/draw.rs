@@ -412,15 +412,13 @@ const PRUNE_LEAST: usize = 64;
 /// Why a resolve by a draw fails: its multisampled source was not made to be sampled.
 const RESOLVE_UNSAMPLED: &str = "a resolve by a draw of a texture that cannot be sampled";
 
-/// Immediates padded to whole words, as WebGPU sets them.
-fn words(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+/// The immediates to set of those `given`: as many as the program of `layout` declares, padded to whole words, as WebGPU
+/// sets them; none where that is no byte, as wgpu's browser back end has no such call and ends the program at one.
+fn immediates(layout: &ProgramLayout, given: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = given[..given.len().min(layout.immediates)].to_vec();
     let align = wgpu::IMMEDIATE_DATA_ALIGNMENT as usize;
-    if bytes.len().is_multiple_of(align) {
-        return bytes.into();
-    }
-    let mut padded = bytes.to_vec();
-    padded.resize(bytes.len().next_multiple_of(align), 0);
-    padded.into()
+    bytes.resize(bytes.len().next_multiple_of(align), 0);
+    (!bytes.is_empty()).then_some(bytes)
 }
 
 /// Forgets entries nothing holds, once the table has doubled since it was last pruned, so each
@@ -1761,10 +1759,8 @@ fn draw_in(
         rp.set_stencil_reference(u32::from(call.stencil_reference[0]));
         last.stencil_reference = Some(call.stencil_reference[0]);
     }
-    let n = call.immediates.len().min(layout.immediates);
-    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
-    if n > 0 {
-        rp.set_immediates(0, &words(&call.immediates[..n]));
+    if let Some(given) = immediates(&layout, call.immediates) {
+        rp.set_immediates(0, &given);
     }
     if let Some((p, base)) = piece {
         let instance = p.instance..p.instance + 1;
@@ -1880,10 +1876,8 @@ pub(crate) fn dispatch_impl(
     for (i, g, offsets, count) in &groups {
         cp.set_bind_group(*i, &g.group.raw, &offsets[..*count]);
     }
-    let n = call.immediates.len().min(layout.immediates);
-    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
-    if n > 0 {
-        cp.set_immediates(0, &words(&call.immediates[..n]));
+    if let Some(given) = immediates(&layout, call.immediates) {
+        cp.set_immediates(0, &given);
     }
     match (&call.groups, indirect) {
         (_, Some((args, offset))) => cp.dispatch_workgroups_indirect(&args, offset),

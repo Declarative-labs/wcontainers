@@ -53,6 +53,37 @@ mod queries;
 /// The side in texels of the square targets the draw tests draw into.
 const TARGET_SIDE: u32 = 4;
 
+/// WGSL's types of one to four words.
+const WORDS: [&str; 4] = ["u32", "vec2u", "vec3u", "vec4u"];
+
+/// What makes a `vec4u` of `value`, of the `n`th type of [`WORDS`]: its words, then zeros.
+fn widened(n: usize) -> String {
+    format!("value{}", ", 0u".repeat(4 - n))
+}
+
+/// The shader `entry` of `text`, a program that reads immediates, of the content key all `key`.
+fn with_immediates(
+    b: &mut WebGpu,
+    text: &str,
+    entry: &str,
+    stage: ShaderStage,
+    key: usize,
+) -> crate::Shader {
+    use naga::valid::{Capabilities, ValidationFlags, Validator};
+    let module = naga::front::wgsl::parse_str(text).unwrap();
+    let info = Validator::new(ValidationFlags::all(), Capabilities::IMMEDIATES)
+        .validate(&module)
+        .unwrap();
+    b.create_shader(&ShaderModule {
+        module,
+        info,
+        entry_point: entry.into(),
+        stage,
+        key: [key as u8; 32],
+    })
+    .unwrap()
+}
+
 mod arena_ranges;
 mod arena_slices;
 mod bc_blocks;
@@ -97,6 +128,8 @@ mod vertex_reach;
 mod writes;
 
 use crate::WebGpu;
+use wcontainers_gpu::Gpu;
+use wcontainers_gpu::shader::{ShaderModule, ShaderStage};
 
 /// Reads what the checks shared with the scenes page count from the back end's own counters.
 fn made(b: &WebGpu) -> Option<draw::Made> {
