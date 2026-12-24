@@ -3361,8 +3361,17 @@ const SAMPLES_OF: &str = "
 }
 ";
 
-/// A four-sample `rgba8unorm` target of n by n, or none where the back end has no such texture.
+/// A four-sample `rgba8unorm` target of n by n that programs may read, or none where the back end has no such texture.
 fn four_sample_target<B: Gpu>(b: &mut B, n: u32) -> Option<(B::Texture, B::TextureView)> {
+    four_sample_target_of(b, n, TextureUsage::RENDER | TextureUsage::SAMPLE)
+}
+
+/// A four-sample `rgba8unorm` target of n by n made for `usage`, or none where the back end has no such texture.
+fn four_sample_target_of<B: Gpu>(
+    b: &mut B,
+    n: u32,
+    usage: TextureUsage,
+) -> Option<(B::Texture, B::TextureView)> {
     if !b.caps().formats.takes_samples(Format::Rgba8Unorm, 4) {
         return None;
     }
@@ -3375,7 +3384,7 @@ fn four_sample_target<B: Gpu>(b: &mut B, n: u32) -> Option<(B::Texture, B::Textu
             depth_or_layers: 1,
             mip_levels: 1,
             samples: 4,
-            usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+            usage,
             cube: false,
             reinterpret: false,
         })
@@ -3539,11 +3548,11 @@ pub fn multisampled_targets_cover_their_samples_and_resolve<B: Gpu>(mut b: B) {
 /// twin in linear light (pixel 1's colour of a quarter, half and three quarters of white gives 137,
 /// 188 and 225; alpha is linear in both). The bytes follow the format named, not the destination's,
 /// so an `rgba8unorm` and an `rgba8unorm-srgb` destination hold the same. Where a back end averages
-/// the stored values instead it counts `ResolveInStoredFormat`, a listed loss, and the
-/// stored averages are what it must give.
+/// the stored values instead it counts `ResolveInStoredFormat`, and the stored averages are what it
+/// must give. The source is made to be drawn into alone: a resolve is no use of its own.
 pub fn resolves_average_in_the_format_named<B: Gpu>(mut b: B) {
     const N: u32 = 4;
-    let Some((ms, msv)) = four_sample_target(&mut b, N) else {
+    let Some((ms, msv)) = four_sample_target_of(&mut b, N, TextureUsage::RENDER) else {
         return;
     };
     let uses = FormatUse::RENDER | FormatUse::COPY_OUT | FormatUse::RESOLVE;
@@ -4020,16 +4029,18 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
         if b.caps().features.contains(Features::INDIRECT) {
             let args = buffer(
                 &mut b,
-                16,
+                32,
                 BufferUsage::INDIRECT | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
             );
-            b.write_buffer(&args, 0, &words(&[4, 1, 0, 0]), WriteMode::Discard);
+            // Of no vertex, then the quad.
+            let both = words(&[0, 1, 0, 0, 4, 1, 0, 0]);
+            b.write_buffer(&args, 0, &both, WriteMode::Discard);
             counter.begin(&mut b, &mut passes).expect("begin");
             for range in [
                 vertices(0, 4),
                 DrawRange::Indirect {
                     args: &args,
-                    offset: 0,
+                    offset: 16,
                 },
             ] {
                 let c = call(
@@ -4091,7 +4102,8 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
 /// of a single-sampled 20 by 12 one, each counted alone (37 x 9, 17 x 21, 37 x 21 x 4 samples,
 /// 37 x 21, and 17 x 9). Then, on the four-sample target, a draw whose counting program writes alpha
 /// 0 with alpha to coverage, which covers no sample (Direct3D 11 and Vulkan: alpha 0 gives an empty
-/// coverage mask), counts 0, and the same draw without it counts every sample.
+/// coverage mask), counts 0, the same draw without it counts every sample, and so do the two drawn in one query, in
+/// either order.
 pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut b: B) {
     const COUNTED: &str = "
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -4131,18 +4143,21 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
     })];
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
-    // (target width, height, samples, counted width, height, counting program, alpha to coverage,
+    // (target width, height, samples, counted width, height, counting program, alpha to coverage of each draw,
     // count)
+    let (with, without): (&[bool], &[bool]) = (&[true], &[false]);
     let cases = [
-        (40, 12, 1, 37, 9, &counting, false, 37 * 9),
-        (20, 24, 1, 17, 21, &counting, false, 17 * 21),
-        (40, 24, 4, 37, 21, &counting, false, 37 * 21 * 4),
-        (40, 24, 1, 37, 21, &counting, false, 37 * 21),
-        (20, 12, 1, 17, 9, &counting, false, 17 * 9),
-        (40, 24, 4, 37, 21, &transparent, true, 0),
-        (40, 24, 4, 37, 21, &transparent, false, 37 * 21 * 4),
+        (40, 12, 1, 37, 9, &counting, without, 37 * 9),
+        (20, 24, 1, 17, 21, &counting, without, 17 * 21),
+        (40, 24, 4, 37, 21, &counting, without, 37 * 21 * 4),
+        (40, 24, 1, 37, 21, &counting, without, 37 * 21),
+        (20, 12, 1, 17, 9, &counting, without, 17 * 9),
+        (40, 24, 4, 37, 21, &transparent, with, 0),
+        (40, 24, 4, 37, 21, &transparent, without, 37 * 21 * 4),
+        (40, 24, 4, 37, 21, &transparent, &[true, false], 37 * 21 * 4),
+        (40, 24, 4, 37, 21, &transparent, &[false, true], 37 * 21 * 4),
     ];
-    for (width, height, samples, w, h, program, coverage, want) in cases {
+    for (width, height, samples, w, h, program, draws, want) in cases {
         let texture = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D2,
@@ -4189,30 +4204,32 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
             ..viewport(width, height)[0]
         }];
         counter.begin(&mut b, &mut passes).expect("begin");
-        let c = call(
-            &p,
-            if coverage { &covering } else { &bl },
-            &ds,
-            &rs,
-            &vl,
-            &streams,
-            &vp,
-            Topology::TriangleStrip,
-            vertices(0, 4),
-        );
-        let facts = CountedDraw {
-            counting: program,
-            alpha_to_coverage: coverage,
-            writes_depth_stencil: false,
-            instances_step_by_one: true,
-        };
-        counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
-        passes.before_draw(&mut b, &[]).expect("before_draw");
-        b.draw(&c);
+        for &coverage in draws {
+            let c = call(
+                &p,
+                if coverage { &covering } else { &bl },
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            );
+            let facts = CountedDraw {
+                counting: program,
+                alpha_to_coverage: coverage,
+                writes_depth_stencil: false,
+                instances_step_by_one: true,
+            };
+            counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+            passes.before_draw(&mut b, &[]).expect("before_draw");
+            b.draw(&c);
+        }
         let count = counter.end(&mut b, &mut passes).expect("end");
         assert_eq!(
             count, want,
-            "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {coverage}"
+            "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {draws:?}"
         );
         passes.close(&mut b).expect("close");
     }
@@ -5446,8 +5463,8 @@ fn capture_case<B: Gpu>(
 }
 
 /// Copies between two subresources of one texture are not copies within one subresource: they
-/// move their texels and take no `CopyWithinTexture` detour. A 4 by 4 `rgba8unorm` texture of two
-/// layers and two levels: level 0's layer 0 into layer 1, layer 1 into layer 0 (2 by 2 regions,
+/// move their texels and take no `CopyWithinTexture` detour. A 4 by 4 `rgba8unorm` texture of three
+/// layers and two levels: level 0's layer 0 into layers 2 and 1, layer 1 into layer 0 (2 by 2 regions,
 /// each from (0, 0) to (2, 2)), and layer 0 of level 0 into level 1.
 pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: B) {
     needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
@@ -5455,11 +5472,11 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
         &mut b,
         Format::Rgba8Unorm,
         (4, 4),
-        2,
+        3,
         2,
         TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
     );
-    let held = [pattern(64, 3), pattern(64, 101)];
+    let held = [pattern(64, 3), pattern(64, 101), pattern(64, 55)];
     for (layer, bytes) in held.iter().enumerate() {
         b.write_texture(
             &region(&t, 0, layer as u32, 0, 0),
@@ -5472,7 +5489,7 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
     }
     let before = b.slow_paths().counts[SlowPath::CopyWithinTexture as usize];
     // (source layer, destination layer, destination level, destination origin)
-    for (from, to, mip, at) in [(0, 1, 0, 2), (1, 0, 0, 2), (0, 0, 1, 0)] {
+    for (from, to, mip, at) in [(0, 2, 0, 2), (0, 1, 0, 2), (1, 0, 0, 2), (0, 0, 1, 0)] {
         b.copy_texture(
             &region(&t, 0, from, 0, 0),
             &region(&t, mip, to, at, at),
@@ -5486,18 +5503,21 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
     );
     // Texel (x, y) of a layer's level 0 is at 16 * y + 4 * x.
     let texel = |bytes: &[u8], x: usize, y: usize| bytes[16 * y + 4 * x..][..4].to_vec();
-    // Layer 1 took layer 0's top left at (2, 2); then layer 0 took that layer 1's top left, which
+    // Layers 2 and 1 took layer 0's top left at (2, 2); then layer 0 took that layer 1's top left, which
     // the first copy left as it was.
     let mut layer1 = held[1].clone();
+    let mut layer2 = held[2].clone();
     let mut layer0 = held[0].clone();
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
         layer1[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[0], x, y));
+        layer2[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[0], x, y));
         layer0[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[1], x, y));
     }
     let got = |b: &mut B, layer, mip, side| {
         read_texture(b, region(&t, mip, layer, 0, 0), extent(side, side, 1), 4)
     };
     assert_eq!(got(&mut b, 1, 0, 4), layer1, "layer 1");
+    assert_eq!(got(&mut b, 2, 0, 4), layer2, "layer 2");
     assert_eq!(got(&mut b, 0, 0, 4), layer0, "layer 0");
     let level1: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)]
         .iter()
@@ -7903,8 +7923,8 @@ fn words(values: &[u32]) -> Vec<u8> {
 /// Draws and dispatches read their arguments from a buffer when they run, written by the CPU or by a
 /// copy recorded before them: an indirect draw of one instance, an indexed one of two whose arguments
 /// a copy wrote, an indexed one whose indices reach past its index buffer, which draws nothing, and,
-/// with `INDIRECT_FIRST_INSTANCE`, a draw from the fourth instance. With `COMPUTE`, an indirect
-/// dispatch of three groups adds one to three of four words.
+/// with `INDIRECT_FIRST_INSTANCE`, a draw from the fourth instance. Arguments written after the
+/// draws change none of them. With `COMPUTE`, an indirect dispatch of three groups adds one to three of four words.
 pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(mut b: B) {
     let has = b.caps().features;
     if !has.contains(Features::INDIRECT) {
@@ -7946,6 +7966,7 @@ pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(
         format: IndexFormat::U32,
     };
     b.copy_buffer(&two, 0, &copied, 0, 20);
+    b.submit();
     b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
     let draw = |range| {
         call(
@@ -7978,6 +7999,9 @@ pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(
         }));
     }
     b.end_pass();
+    for args in [&one, &copied, &fourth] {
+        b.write_buffer(args, 0, &[0; 16], WriteMode::Ordered);
+    }
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
     let reds = [64, 128, 0, if first_instance { 255 } else { 0 }];
     let expected: Vec<u8> = (0..N * N)
@@ -8420,7 +8444,7 @@ pub fn depth_bounds_keep_fragments_whose_stored_depth_lies_within<B: Gpu>(mut b:
     ok(&mut b);
 }
 
-/// Makes one entry point of `source`, validated with `capabilities` beyond what [`shader`] takes.
+/// Makes one entry point of `source`, validated with `capabilities` beyond what [`shader()`] takes.
 fn shader_with<B: Gpu>(
     b: &mut B,
     source: &str,
@@ -10931,24 +10955,25 @@ pub fn depth_textures_copied_into_their_own_format_keep_every_value<B: Gpu>(mut 
     ok(&mut b);
 }
 
-/// Writes `words` into level `mip` of `t` (`side` texels wide and high at that level) and copies
+/// Writes `words` into level `mip` of `t` (`width` texels wide at that level, as high as the words reach) and copies
 /// the rectangle at `at` of `size` out of it: the words it reads, a row after another.
 fn depth_words_out<B: Gpu>(
     b: &mut B,
     t: &B::Texture,
     mip: u32,
-    side: u32,
+    width: u32,
     words: &[u32],
     at: (u32, u32),
     size: (u32, u32),
 ) -> Vec<u32> {
+    let rows = words.len() as u32 / width;
     let written: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
     b.write_texture(
         &region(t, mip, 0, 0, 0),
-        extent(side, side, 1),
+        extent(width, rows, 1),
         &written,
-        side * 4,
-        side,
+        width * 4,
+        rows,
         WriteMode::Ordered,
     );
     // A buffer row of 256 bytes, the pitch every back end copies at.
@@ -10976,7 +11001,8 @@ fn depth_words_out<B: Gpu>(
 /// sampling multiplies by the reciprocal of 2^24 - 1 and rounds), written at level 1 of a
 /// `Depth24Plus` texture, copy out as written: the whole level, and a one-texel rectangle off its
 /// origin in x, in y (below a texel at the origin holding the other word that samples alike, each
-/// way), and in both, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). Then
+/// way), and in both, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). So do a level wider than
+/// high and one higher than wide, whole and off their origins. Then
 /// level 1 of a texture of three layers, each layer written with those words in another order (at (1, 1):
 /// 2^24 - 2, 2^24 - 1, 2^24 - 2), copies the texel at (1, 1) of the three layers out in one copy,
 /// each layer's own word.
@@ -11012,6 +11038,35 @@ pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gp
             [below],
             "level 1, the texel at (0, 1) below {origin:#x}"
         );
+    }
+    // Texels sampled alike in every row and column, so that none is copied as another holds.
+    let long = [
+        0xff_fffe, 0xff_ffff, 0xff_fffe, 0xff_ffff, 0x00_0001, 0xff_fffe, 0xff_ffff, 0xff_fffe,
+    ];
+    for (width, height) in [(4, 2), (2, 4)] {
+        let t = texture(
+            &mut b,
+            format,
+            (2 * width, 2 * height),
+            1,
+            2,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        );
+        let whole = depth_words_out(&mut b, &t, 1, width, &long, (0, 0), (width, height));
+        assert_eq!(low(whole), long, "level 1 of {width} by {height}, whole");
+        for at in [(1, 0), (0, 1)] {
+            let size = (width - at.0, height - at.1);
+            let part = depth_words_out(&mut b, &t, 1, width, &long, at, size);
+            let held = |x, y| long[(y * width + x) as usize];
+            let want: Vec<u32> = (at.1..height)
+                .flat_map(|y| (at.0..width).map(move |x| held(x, y)))
+                .collect();
+            assert_eq!(
+                low(part),
+                want,
+                "level 1 of {width} by {height} from {at:?}"
+            );
+        }
     }
     let layered = texture(
         &mut b,
@@ -13636,6 +13691,718 @@ pub fn copies_take_each_field_of_their_own_region<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Every write, copy and read of a region takes its corner, size and layers as they are named, in a 2D texture, a 2D
+/// array, a cube map and a 3D texture, of formats a back end may keep apart: plain, signed and compressed.
+///
+/// Each region is wider than high or higher than wide, its corner's place across differs from its place down, and the
+/// copies go from one layer into another. The bytes every texture holds after each step are kept beside it.
+pub fn a_region_lands_at_the_corner_it_names_in_every_kind_of_texture<B: Gpu>(mut b: B) {
+    /// The blocks across and down of every texture, and the bytes its layers hold.
+    const N: usize = 4;
+    struct Held(Vec<u8>, usize);
+    impl Held {
+        /// The bytes of the `w` by `h` blocks at `(x, y)` of layer `z` and the next of `layers`, row after row.
+        fn part(&self, [x, y, z]: [usize; 3], [w, h, layers]: [usize; 3]) -> Vec<u8> {
+            let size = self.1;
+            (z..z + layers)
+                .flat_map(|z| (y..y + h).map(move |y| ((z * N + y) * N + x) * size))
+                .flat_map(|at| self.0[at..at + w * size].iter().copied())
+                .collect()
+        }
+        fn put(&mut self, [x, y, z]: [usize; 3], [w, h, layers]: [usize; 3], bytes: &[u8]) {
+            let size = self.1;
+            let rows = (z..z + layers).flat_map(|z| (y..y + h).map(move |y| (z, y)));
+            for ((z, y), row) in rows.zip(bytes.chunks_exact(w * size)) {
+                let at = ((z * N + y) * N + x) * size;
+                self.0[at..at + w * size].copy_from_slice(row);
+            }
+        }
+    }
+    /// The region of `t`, 3D where `deep`, whose corner is the block at `corner` of a format of `bw` by `bh` blocks.
+    fn block<B: Gpu>(
+        t: &B::Texture,
+        deep: bool,
+        (bw, bh, _): (u32, u32, u32),
+        corner: [usize; 3],
+    ) -> TextureRegion<'_, B> {
+        let [x, y, z] = corner.map(|at| at as u32);
+        let (layer, z) = if deep { (0, z) } else { (z, 0) };
+        TextureRegion {
+            origin: Origin {
+                x: x * bw,
+                y: y * bh,
+                z,
+            },
+            ..region(t, 0, layer, 0, 0)
+        }
+    }
+    let kinds = [
+        ("2D", TextureDimension::D2, 1, false),
+        ("2D array", TextureDimension::D2, 4, false),
+        ("cube", TextureDimension::D2, 6, true),
+        ("3D", TextureDimension::D3, 4, false),
+    ];
+    needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
+    for format in [
+        Format::Rgba8Unorm,
+        Format::Rgba8Snorm,
+        Format::Rgba16Float,
+        Format::Bc1RgbaUnorm,
+        Format::Bc3RgbaUnorm,
+    ] {
+        let copies = b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT);
+        let blocks @ (bw, bh, size) = FORMAT_FACTS[format as usize].block;
+        for (kind, dimension, layers, cube) in kinds {
+            // A 3D texture of a compressed format is an ability of its own.
+            if !copies || (dimension == TextureDimension::D3 && bw > 1) {
+                continue;
+            }
+            let what = format!("{format:?}, {kind}");
+            let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            let made = [3u8, 90].map(|seed| {
+                let t = b.create_texture(&TextureDesc {
+                    dimension,
+                    format,
+                    width: N as u32 * bw,
+                    height: N as u32 * bh,
+                    depth_or_layers: layers as u32,
+                    mip_levels: 1,
+                    samples: 1,
+                    usage,
+                    cube,
+                    reinterpret: false,
+                });
+                let count = N * N * layers;
+                let texels = match bw {
+                    1 => exact_texels(format, count, seed),
+                    _ => pattern(count * size as usize, seed),
+                };
+                (t.expect("create_texture"), Held(texels, size as usize))
+            });
+            let deep = dimension == TextureDimension::D3;
+            let of = |[w, h, n]: [usize; 3]| extent(w as u32 * bw, h as u32 * bh, n as u32);
+            let whole = [N, N, layers];
+            for (t, held) in &made {
+                b.write_texture(
+                    &block(t, deep, blocks, [0; 3]),
+                    of(whole),
+                    &held.0,
+                    N as u32 * size,
+                    N as u32,
+                    WriteMode::Ordered,
+                );
+            }
+            let [(src, from), (dst, mut held)] = made;
+            let read_part = |b: &mut B, corner, part: [usize; 3]| {
+                let source = ReadSource::Texture {
+                    region: block(&dst, deep, blocks, corner),
+                    extent: of(part),
+                };
+                read(b, &source, part.iter().product::<usize>() * size as usize)
+            };
+            let same = |b: &mut B, held: &Held, step: &str| {
+                assert_eq!(read_part(b, [0; 3], whole), held.0, "{what}: {step}");
+            };
+            // Layers past the first, where there are some.
+            let (one, two) = (layers.min(2) - 1, layers.min(2));
+
+            let (corner, part) = ([1, 2, one], [3, 1, two]);
+            let bytes = exact_texels(format, 3 * two, 200);
+            let bytes = if bw == 1 {
+                bytes
+            } else {
+                pattern(3 * two * size as usize, 200)
+            };
+            let row = 3 * size;
+            b.write_texture(
+                &block(&dst, deep, blocks, corner),
+                of(part),
+                &bytes,
+                row,
+                1,
+                WriteMode::Ordered,
+            );
+            held.put(corner, part, &bytes);
+            same(&mut b, &held, "written");
+
+            let (a, corner, part) = ([2, 0, 0], [0, 1, one], [1, 3, two]);
+            b.copy_texture(
+                &block(&src, deep, blocks, a),
+                &block(&dst, deep, blocks, corner),
+                of(part),
+            );
+            held.put(corner, part, &from.part(a, part));
+            same(&mut b, &held, "copied from a texture");
+
+            // Rows 256 bytes apart, three rows to a layer.
+            let part = [2, 3, two];
+            let length = 256 * 3 * two;
+            let usage = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+            let buf = buffer(&mut b, length as u64, usage);
+            let rows = CopyBufferTexture {
+                buffer: &buf,
+                offset: 0,
+                row_pitch: 256,
+                rows_per_layer: 3,
+            };
+            b.copy_texture_to_buffer(&block(&src, deep, blocks, [1, 0, one]), &rows, of(part));
+            let expected = from.part([1, 0, one], part);
+            let out = read_buffer(&mut b, &buf, 0, length as u64);
+            for (row, want) in out.chunks(256).zip(expected.chunks(2 * size as usize)) {
+                assert_eq!(&row[..want.len()], want, "{what}: copied into a buffer");
+            }
+            b.copy_buffer_to_texture(&rows, &block(&dst, deep, blocks, [2, 1, 0]), of(part));
+            held.put([2, 1, 0], part, &expected);
+            same(&mut b, &held, "copied from a buffer");
+
+            let (corner, part) = ([1, 2, one], [3, 2, two]);
+            let got = read_part(&mut b, corner, part);
+            assert_eq!(got, held.part(corner, part), "{what}: a part read");
+            let mut now = vec![0; got.len()];
+            let source = ReadSource::Texture {
+                region: block(&dst, deep, blocks, corner),
+                extent: of(part),
+            };
+            b.read_back_now(&source, &mut now).expect("read_back_now");
+            assert_eq!(now, got, "{what}: a part read now");
+        }
+    }
+    ok(&mut b);
+}
+
+/// What a texture was last given is there for whatever comes next, whichever of its two formats a pass drew it in: a
+/// back end that keeps an sRGB view's texels apart brings them together before each operation.
+///
+/// A pass draws a texture whole through its sRGB view; then one operation reads it, or changes one texel or one level of
+/// it, and the texture's bytes and what a draw samples through the sRGB view are the newest. The channels are 0 and 1,
+/// which both formats store alike.
+pub fn every_operation_finds_what_an_srgb_view_drew<B: Gpu>(mut b: B) {
+    const DRAWN: [u8; 4] = [255, 0, 255, 255];
+    const NEW: [u8; 4] = [0, 255, 0, 255];
+    const SAMPLED: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+struct Out { @builtin(position) pos: vec4<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0));
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<u32>(p.xy);
+    if at.y < 2u {
+        return textureLoad(t, at, 0);
+    }
+    return textureLoad(t, at / 2u - vec2<u32>(0u, 1u), 1);
+}
+";
+    let format = Format::Rgba8Unorm;
+    let uses = FormatUse::RENDER | FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT;
+    needs(&b, format, uses);
+    needs(&b, Format::Rgba8UnormSrgb, uses);
+    // What the operation changes: nothing, the texel at (1, 0) of level 0, or all of level 1.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Changes {
+        Nothing,
+        Texel,
+        Level,
+    }
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Read,
+        ReadNow,
+        IntoTexture,
+        IntoBuffer,
+        Write,
+        FromTexture,
+        FromBuffer,
+        Mips,
+        Resolve,
+        ResolveInPass,
+    }
+    let samples = b.caps().formats.takes_samples(format, 4)
+        && b.caps().formats.uses[format as usize].contains(FormatUse::RESOLVE);
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let texel = buffer(&mut b, 1024, copies);
+    b.write_buffer(&texel, 0, &NEW, WriteMode::Ordered);
+    let both = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let other = texture(&mut b, format, (2, 2), 1, 1, both);
+    let all = |b: &mut B, t: &B::Texture, mip: u32, bytes: [u8; 4]| {
+        let side = 2 >> mip;
+        let texels = bytes.repeat((side * side) as usize);
+        let whole = extent(side, side, 1);
+        let at = region(t, mip, 0, 0, 0);
+        b.write_texture(&at, whole, &texels, 4 * side, side, WriteMode::Ordered);
+    };
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, SAMPLED, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let (seen, seen_view) = rgba8_target(&mut b, 4);
+    for (step, changes) in [
+        (Step::Read, Changes::Nothing),
+        (Step::ReadNow, Changes::Nothing),
+        (Step::IntoTexture, Changes::Nothing),
+        (Step::IntoBuffer, Changes::Nothing),
+        (Step::Write, Changes::Texel),
+        (Step::FromTexture, Changes::Texel),
+        (Step::FromBuffer, Changes::Texel),
+        (Step::Mips, Changes::Level),
+        (Step::Resolve, Changes::Level),
+        (Step::ResolveInPass, Changes::Level),
+    ] {
+        if matches!(step, Step::Resolve | Step::ResolveInPass) && !samples {
+            continue;
+        }
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 2,
+            samples: 1,
+            usage: both | TextureUsage::RENDER | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: true,
+        };
+        let t = b.create_texture(&desc).expect("create_texture");
+        let level = |b: &mut B, format, base_mip, mip_count| {
+            let desc = TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip,
+                mip_count,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            };
+            b.create_view(&t, &desc).expect("create_view")
+        };
+        let srgb = Format::Rgba8UnormSrgb;
+        let views = [0, 1].map(|mip| level(&mut b, srgb, mip, 1));
+        let stored = level(&mut b, format, 1, 1);
+        let sampled = level(&mut b, srgb, 0, 2);
+        let set = b
+            .create_binding_set(&[BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&sampled),
+            }])
+            .expect("create_binding_set");
+        // Twice, so that the second round finds the two formats' texels as the first left them.
+        for round in 0..2 {
+            let what = format!("{step:?}, round {round}");
+            all(&mut b, &t, 0, [9; 4]);
+            all(&mut b, &t, 1, [9; 4]);
+            all(&mut b, &other, 0, NEW);
+            for v in &views {
+                let drawn = f32_bits([1.0, 0.0, 1.0, 1.0]);
+                b.begin_pass(&color_pass::<B>(v, LoadOp::Clear(drawn)));
+                b.end_pass();
+            }
+            let (whole, one) = (extent(2, 2, 1), extent(1, 1, 1));
+            let at = region::<B>(&t, 0, 0, 1, 0);
+            let rows = CopyBufferTexture {
+                buffer: &texel,
+                offset: 0,
+                row_pitch: 256,
+                rows_per_layer: 1,
+            };
+            match step {
+                Step::Read => {
+                    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
+                    assert_eq!(got, DRAWN.repeat(4), "{what}");
+                }
+                Step::ReadNow => {
+                    let mut got = [0; 16];
+                    let source = ReadSource::Texture {
+                        region: region(&t, 0, 0, 0, 0),
+                        extent: whole,
+                    };
+                    b.read_back_now(&source, &mut got).expect("read_back_now");
+                    assert_eq!(got[..], DRAWN.repeat(4), "{what}");
+                }
+                Step::IntoTexture => {
+                    b.copy_texture(&region(&t, 0, 0, 0, 0), &region(&other, 0, 0, 0, 0), whole);
+                    let got = read_texture(&mut b, region(&other, 0, 0, 0, 0), whole, 4);
+                    assert_eq!(got, DRAWN.repeat(4), "{what}");
+                }
+                Step::IntoBuffer => {
+                    let out = CopyBufferTexture {
+                        offset: 512,
+                        ..rows
+                    };
+                    b.copy_texture_to_buffer(&at, &out, one);
+                    let got = read_buffer(&mut b, &texel, 512, 4);
+                    assert_eq!(got, DRAWN, "{what}");
+                }
+                Step::Write => b.write_texture(&at, one, &NEW, 4, 1, WriteMode::Ordered),
+                Step::FromTexture => b.copy_texture(&region(&other, 0, 0, 0, 0), &at, one),
+                Step::FromBuffer => b.copy_buffer_to_texture(&rows, &at, one),
+                Step::Mips => {
+                    // Level 1 as stored holds another colour, so that the averages of level 0 are seen to arrive.
+                    all(&mut b, &t, 0, NEW);
+                    b.begin_pass(&color_pass::<B>(
+                        &views[0],
+                        LoadOp::Clear(f32_bits([0.0, 1.0, 0.0, 1.0])),
+                    ));
+                    b.end_pass();
+                    b.generate_mips(&t, &desc, format, 1..2, 0..1)
+                        .expect("generate_mips");
+                    b.begin_pass(&color_pass::<B>(
+                        &views[0],
+                        LoadOp::Clear(f32_bits([1.0, 0.0, 1.0, 1.0])),
+                    ));
+                    b.end_pass();
+                }
+                Step::Resolve | Step::ResolveInPass => {
+                    let ms = b
+                        .create_texture(&TextureDesc {
+                            width: 1,
+                            height: 1,
+                            mip_levels: 1,
+                            samples: 4,
+                            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+                            reinterpret: false,
+                            ..desc
+                        })
+                        .expect("create_texture");
+                    let mv = view(&mut b, &ms, format);
+                    let new = LoadOp::Clear(f32_bits([0.0, 1.0, 0.0, 1.0]));
+                    let mut pass = color_pass::<B>(&mv, new);
+                    if let (Step::ResolveInPass, Some(c)) = (step, &mut pass.colors[0]) {
+                        c.resolve = Some(&stored);
+                    }
+                    b.begin_pass(&pass);
+                    b.end_pass();
+                    if matches!(step, Step::Resolve) {
+                        b.resolve(&region(&ms, 0, 0, 0, 0), &region(&t, 1, 0, 0, 0), format);
+                    }
+                }
+            }
+            let mut level0 = DRAWN.repeat(4);
+            if changes == Changes::Texel {
+                level0[4..8].copy_from_slice(&NEW);
+            }
+            let level1 = match changes {
+                Changes::Level => NEW,
+                _ => DRAWN,
+            };
+            // First as a draw samples both levels through the sRGB view, then the bytes.
+            let streams = [Some(VertexBinding {
+                buffer: &vb,
+                offset: 0,
+            })];
+            let vp = viewport(4, 4);
+            let strip = Topology::TriangleStrip;
+            let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+            let drawn = DrawCall {
+                bindings: [Some(&set), None, None, None],
+                ..fixed
+            };
+            let pass = color_pass::<B>(&seen_view, LoadOp::Clear([0; 4]));
+            pass_of(&mut b, &pass, &[drawn]);
+            let got = read_texture(&mut b, region(&seen, 0, 0, 0, 0), extent(2, 2, 1), 4);
+            assert_eq!(got, level0, "{what}: level 0 through the view");
+            let got = read_texture(&mut b, region(&seen, 0, 0, 0, 2), extent(1, 1, 1), 4);
+            assert_eq!(got, level1, "{what}: level 1 through the view");
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
+            assert_eq!(got, level0, "{what}: level 0");
+            let got = read_texture(&mut b, region(&t, 1, 0, 0, 0), one, 4);
+            assert_eq!(got, level1, "{what}: level 1");
+            ok(&mut b);
+        }
+    }
+}
+
+/// One buffer of positions, indices and a uniform colour is whole to each of its uses, whichever way each part got there:
+/// written by the host, or copied from a buffer of indices alone, from a buffer of vertices alone, or from a texture, of
+/// bytes read as fractions or as integers. A back end that keeps the indices apart brings the parts together before each use.
+///
+/// Every order of three such writes is drawn from (the draw reads all three parts and covers its target in the colour),
+/// and the buffer is read back whole, itself and copied into a buffer of indices, one of vertices, and each texture. Then a
+/// colour written each way is the first thing taken from its buffer: as the uniform block of a draw that reads nothing
+/// else of it, or by a copy; and so are positions, as the stream of a draw.
+pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
+    const COLOURED: &str = "
+@group(0) @binding(0) var<uniform> colour: vec4<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return colour;
+}
+";
+    /// Where the indices and the colour are; the positions are at 0. Every part is 64 bytes.
+    const INDICES: u64 = 64;
+    const COLOUR: u64 = 256;
+    const SIZE: u64 = 320;
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum By {
+        Host,
+        Indices,
+        Vertices,
+        Fractions,
+        Integers,
+    }
+    use By::*;
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let every = copies | BufferUsage::INDEX | BufferUsage::VERTEX | BufferUsage::UNIFORM;
+    let of_indices = buffer(&mut b, SIZE, copies | BufferUsage::INDEX);
+    let of_vertices = buffer(&mut b, SIZE, copies | BufferUsage::VERTEX);
+    let formats = [Format::Rgba8Unorm, Format::Rgba8Uint];
+    for format in formats {
+        needs(&b, format, FormatUse::COPY_OUT);
+    }
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let [fractions, integers] = formats.map(|f| texture(&mut b, f, (16, 1), 1, 1, usage));
+    let texels = |kind| {
+        if kind == Fractions {
+            &fractions
+        } else {
+            &integers
+        }
+    };
+    let (target, tv) = rgba8_target(&mut b, 2);
+    let p = program(&mut b, COLOURED, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let padded = |mut bytes: Vec<u8>, with: u8| {
+        bytes.resize(64, with);
+        bytes
+    };
+    let put = |b: &mut B, to: &B::Buffer, at: u64, bytes: &[u8], by: By| match by {
+        Host => b.write_buffer(to, at, bytes, WriteMode::Ordered),
+        Indices | Vertices => {
+            let from = if by == Indices {
+                &of_indices
+            } else {
+                &of_vertices
+            };
+            b.write_buffer(from, 0, bytes, WriteMode::Ordered);
+            b.copy_buffer(from, 0, to, at, 64);
+        }
+        Fractions | Integers => {
+            let line = extent(16, 1, 1);
+            let whole = region(texels(by), 0, 0, 0, 0);
+            b.write_texture(&whole, line, bytes, 64, 1, WriteMode::Ordered);
+            let rows = CopyBufferTexture {
+                buffer: to,
+                offset: at,
+                row_pitch: 256,
+                rows_per_layer: 1,
+            };
+            b.copy_texture_to_buffer(&whole, &rows, line);
+        }
+    };
+    let ways = [Host, Indices, Vertices, Fractions, Integers];
+    for case in 0..125usize {
+        let by = [ways[case % 5], ways[case / 5 % 5], ways[case / 25]];
+        let what = format!("positions, indices and colour by {by:?}");
+        let one = buffer(&mut b, SIZE, every);
+        // Before them, positions far off the target, indices of the first vertex alone, and black.
+        let far = [floats(&[9.0; 16]), vec![0; 192], floats(&[0.0; 16])].concat();
+        b.write_buffer(&one, 0, &far, WriteMode::Ordered);
+        // The order of the parts turns with the case.
+        let parts = [
+            (0, padded(floats(&QUAD), 0)),
+            (
+                INDICES,
+                padded(vec![2, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 0], 0),
+            ),
+            (COLOUR, padded(floats(&[1.0, 0.0, 1.0, 1.0]), 7)),
+        ];
+        let mut want = far;
+        for turn in 0..3 {
+            let k = (turn + case) % 3;
+            let (at, bytes) = &parts[k];
+            put(&mut b, &one, *at, bytes, by[k]);
+            want[*at as usize..][..64].copy_from_slice(bytes);
+        }
+        let set = b
+            .create_binding_set(&[BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &one,
+                    offset: COLOUR,
+                    size: 16,
+                }),
+            }])
+            .expect("create_binding_set");
+        let streams = [Some(VertexBinding {
+            buffer: &one,
+            offset: 0,
+        })];
+        let vp = viewport(2, 2);
+        let range = DrawRange::Indexed {
+            first: 0,
+            count: 6,
+            base_vertex: 0,
+            first_instance: 0,
+            instances: 1,
+        };
+        // Vertices 2, 1, 3 and 0, 0, 0: the lower right half, whose far corner is pixel (1, 1).
+        let list = Topology::TriangleList;
+        let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, list, range);
+        let drawn = DrawCall {
+            bindings: [Some(&set), None, None, None],
+            index: Some(IndexBinding {
+                buffer: &one,
+                offset: INDICES,
+                format: IndexFormat::U32,
+            }),
+            ..fixed
+        };
+        pass_of(
+            &mut b,
+            &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+            &[drawn],
+        );
+        let got = read_texture(&mut b, region(&target, 0, 0, 1, 1), extent(1, 1, 1), 4);
+        assert_eq!(got, [255, 0, 255, 255], "{what}: the draw");
+        // One reader a case comes first, so that each finds the parts as the draw left them.
+        for turn in 0..5 {
+            let reader = ways[(turn + case / 5) % 5];
+            let got = match reader {
+                Host => read_buffer(&mut b, &one, 0, SIZE),
+                Indices | Vertices => {
+                    let into = if reader == Indices {
+                        &of_indices
+                    } else {
+                        &of_vertices
+                    };
+                    b.copy_buffer(&one, 0, into, 0, SIZE);
+                    read_buffer(&mut b, into, 0, SIZE)
+                }
+                Fractions | Integers => {
+                    let line = extent(16, 1, 1);
+                    let whole = region(texels(reader), 0, 0, 0, 0);
+                    let mut got = Vec::new();
+                    for part in 0..SIZE / 64 {
+                        let rows = CopyBufferTexture {
+                            buffer: &one,
+                            offset: 64 * part,
+                            row_pitch: 256,
+                            rows_per_layer: 1,
+                        };
+                        b.copy_buffer_to_texture(&rows, &whole, line);
+                        got.extend(read_texture(
+                            &mut b,
+                            region(texels(reader), 0, 0, 0, 0),
+                            line,
+                            4,
+                        ));
+                    }
+                    got
+                }
+            };
+            assert_eq!(got, want, "{what}: read by {reader:?}");
+        }
+        ok(&mut b);
+    }
+    let corners = vertex_buffer(&mut b, &QUAD);
+    let colour = padded(floats(&[0.0, 1.0, 1.0, 1.0]), 7);
+    for (by, reader) in ways
+        .into_iter()
+        .flat_map(|by| ways.map(|reader| (by, reader)))
+    {
+        let what = format!("a colour by {by:?}");
+        let one = buffer(&mut b, SIZE, every);
+        b.write_buffer(&one, 0, &[0; SIZE as usize], WriteMode::Ordered);
+        put(&mut b, &one, 0, &colour, by);
+        match reader {
+            Host => {
+                let set = b
+                    .create_binding_set(&[BindingEntry {
+                        binding: 0,
+                        stages: StageSet::FRAGMENT,
+                        resource: BindingResource::UniformBuffer(BufferRange {
+                            buffer: &one,
+                            offset: 0,
+                            size: 16,
+                        }),
+                    }])
+                    .expect("create_binding_set");
+                let streams = [Some(VertexBinding {
+                    buffer: &corners,
+                    offset: 0,
+                })];
+                let vp = viewport(2, 2);
+                let strip = Topology::TriangleStrip;
+                let range = vertices(0, 4);
+                let drawn = DrawCall {
+                    bindings: [Some(&set), None, None, None],
+                    ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, range)
+                };
+                let pass = color_pass::<B>(&tv, LoadOp::Clear([0; 4]));
+                pass_of(&mut b, &pass, &[drawn]);
+                let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(2, 2, 1), 4);
+                assert_eq!(got, [0, 255, 255, 255].repeat(4), "{what}: drawn");
+            }
+            Indices | Vertices => {
+                let into = if reader == Indices {
+                    &of_indices
+                } else {
+                    &of_vertices
+                };
+                b.copy_buffer(&one, 0, into, 0, 64);
+                let got = read_buffer(&mut b, into, 0, 64);
+                assert_eq!(got, colour, "{what}: copied into {reader:?}");
+            }
+            Fractions | Integers => {
+                let line = extent(16, 1, 1);
+                let rows = CopyBufferTexture {
+                    buffer: &one,
+                    offset: 0,
+                    row_pitch: 256,
+                    rows_per_layer: 1,
+                };
+                b.copy_buffer_to_texture(&rows, &region(texels(reader), 0, 0, 0, 0), line);
+                let got = read_texture(&mut b, region(texels(reader), 0, 0, 0, 0), line, 4);
+                assert_eq!(got, colour, "{what}: copied into {reader:?}");
+            }
+        }
+        ok(&mut b);
+    }
+    let plain = buffer(&mut b, 256, BufferUsage::UNIFORM | BufferUsage::COPY_DST);
+    b.write_buffer(&plain, 0, &colour, WriteMode::Ordered);
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &plain,
+                offset: 0,
+                size: 16,
+            }),
+        }])
+        .expect("create_binding_set");
+    for by in ways {
+        let one = buffer(&mut b, SIZE, every);
+        b.write_buffer(&one, 0, &[0; SIZE as usize], WriteMode::Ordered);
+        put(&mut b, &one, 0, &padded(floats(&QUAD), 0), by);
+        let streams = [Some(VertexBinding {
+            buffer: &one,
+            offset: 0,
+        })];
+        let vp = viewport(2, 2);
+        let strip = Topology::TriangleStrip;
+        let range = vertices(0, 4);
+        let drawn = DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, range)
+        };
+        let pass = color_pass::<B>(&tv, LoadOp::Clear([0; 4]));
+        pass_of(&mut b, &pass, &[drawn]);
+        let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(2, 2, 1), 4);
+        assert_eq!(got, [0, 255, 255, 255].repeat(4), "positions by {by:?}");
+        ok(&mut b);
+    }
+}
+
 /// A draw reads the size of a 3D texture of one texel, the first size it reads: (1, 1, 1).
 pub fn a_draw_reads_the_size_of_a_one_texel_texture<B: Gpu>(mut b: B) {
     const SIZE: &str = "
@@ -15295,7 +16062,7 @@ pub fn stencil_references_and_masks_are_taken_per_face<B: Gpu>(mut b: B) {
 }
 
 /// The pass tracker draws into each target's own level, layer and slice, fitted or not. Two
-/// `rgba8unorm` targets of 4 by 4: level 1 of layer 1 of an 8 by 8 2D array of two levels and two
+/// `rgba8unorm` targets of 4 by 4: level 1 of layer 2 of an 8 by 8 2D array of two levels and three
 /// layers, and slice 1 of a 4 by 4 by 2 3D texture; every texel of both written 9 first. A draw
 /// writes (0.2, 0.4, 0.6, 0.8) into the first and (0.8, 0.6, 0.4, 0.2) into the second: those two
 /// subresources hold the colours and every other keeps 9. Then the same with an 8 by 8 target
@@ -15329,7 +16096,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
         offset: 0,
     })];
     for fitted in [false, true] {
-        let array = texture(&mut b, f, (8, 8), 2, 2, usage);
+        let array = texture(&mut b, f, (8, 8), 3, 2, usage);
         let volume = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D3,
@@ -15344,7 +16111,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                 reinterpret: false,
             })
             .expect("create_texture");
-        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)] {
             let side = 8 >> mip;
             b.write_texture(
                 &region(&array, mip, layer, 0, 0),
@@ -15376,7 +16143,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                         },
                         base_mip: u32::from(!three_d),
                         mip_count: 1,
-                        base_layer: u32::from(!three_d),
+                        base_layer: 2 * u32::from(!three_d),
                         layer_count: 1,
                         stencil: false,
                     },
@@ -15387,7 +16154,7 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
                 texture: texture.clone(),
                 format: f,
                 mip: u32::from(!three_d),
-                layer: u32::from(!three_d),
+                layer: 2 * u32::from(!three_d),
                 depth_slice: u32::from(three_d),
                 width: 4,
                 height: 4,
@@ -15456,9 +16223,9 @@ pub fn the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice<B: Gpu
         } else {
             (first, second)
         };
-        for (mip, layer) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)] {
+        for (mip, layer) in [(0u32, 0u32), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)] {
             let side = 8 >> mip;
-            let want = if (mip, layer) == (1, 1) {
+            let want = if (mip, layer) == (1, 2) {
                 into_array
             } else {
                 [9; 4]
@@ -15508,12 +16275,12 @@ const LOAD_SLICE_1: &str = "
 
 /// A resolve into a level and layer of a 16-bit packed format holds the format's bits there and
 /// nowhere else. A 2 by 2 `b5g6r5unorm` target of 4 samples cleared to (0.3, 0.45, 0.8, 1)
-/// resolves into level 1 of layer 1 of a 4 by 4 texture of two levels and two layers, written
+/// resolves into level 1 of layer 2 of a 4 by 4 texture of two levels and three layers, written
 /// whole with 0x1234 before: that subresource holds red 9 of 31, green 28 of 63 and blue 25 of 31
 /// (0.3 * 31 = 9.3, 0.45 * 63 = 28.35, 0.8 * 31 = 24.8, rounded to nearest), read back and
 /// loaded by a program alike (74, 113, 206 and 255 out of 255, within 1, as
 /// [`a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits`] gives them); level 1 of
-/// layer 0 keeps 0x1234.
+/// the other layers keeps 0x1234.
 pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) {
     let format = Format::B5g6r5Unorm;
     let uses = FormatUse::RENDER | FormatUse::RESOLVE | FormatUse::COPY_OUT | FormatUse::SAMPLE;
@@ -15546,7 +16313,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
         &mut b,
         format,
         (4, 4),
-        2,
+        3,
         2,
         TextureUsage::RENDER
             | TextureUsage::COPY_SRC
@@ -15554,7 +16321,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             | TextureUsage::SAMPLE,
     );
     let before = 0x1234u16.to_le_bytes().repeat(16);
-    for layer in 0..2 {
+    for layer in 0..3 {
         b.write_texture(
             &region(&dst, 1, layer, 0, 0),
             extent(2, 2, 1),
@@ -15564,15 +16331,17 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             WriteMode::Ordered,
         );
     }
-    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 1, 0, 0), format);
+    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 2, 0, 0), format);
     let bits = (9u16 << 11) | (28 << 5) | 25;
     let got = |b: &mut B, layer| read_texture(b, region(&dst, 1, layer, 0, 0), extent(2, 2, 1), 2);
     assert_eq!(
-        got(&mut b, 1),
+        got(&mut b, 2),
         bits.to_le_bytes().repeat(4),
-        "level 1, layer 1"
+        "level 1, layer 2"
     );
-    assert_eq!(got(&mut b, 0), before[..8], "level 1, layer 0");
+    for other in 0..2 {
+        assert_eq!(got(&mut b, other), before[..8], "level 1, layer {other}");
+    }
     let whole = b
         .create_view(
             &dst,
@@ -15582,7 +16351,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
                 base_mip: 0,
                 mip_count: 2,
                 base_layer: 0,
-                layer_count: 2,
+                layer_count: 3,
                 stencil: false,
             },
         )
@@ -15594,7 +16363,12 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             resource: BindingResource::Texture(&whole),
         }])
         .expect("create_binding_set");
-    let load = program(&mut b, LOAD_LEVEL_1_LAYER_1, "vs", "fs");
+    let load = program(
+        &mut b,
+        &LOAD_LEVEL_1_LAYER_1.replace("1, 1)", "2, 1)"),
+        "vs",
+        "fs",
+    );
     let quad = vertex_buffer(&mut b, &QUAD);
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
@@ -17055,7 +17829,7 @@ pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
 pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     // A pass without attachments writes into no target of an earlier pass: an empty 4 by 4 pass draws white
     // over itself, then a pass clears a 4 by 4 target to red 0.4 and draws red 0.8 over its left half, then
-    // another empty pass of the same size draws white over itself.
+    // another empty pass of the same size draws white over itself, and one of four samples where a target has them.
 
     // The target holds the second pass's picture before the last pass and after it.
     let n: u32 = 4;
@@ -17109,9 +17883,91 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     });
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
     assert_close(&got, &want, 1, 4, n as usize);
-    pass_of(&mut b, &empty, &[over(&white, 0)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
-    assert_close(&got, &want, 1, 4, n as usize);
+    let several = PassDesc {
+        colors: Default::default(),
+        empty: empty.empty.map(|e| EmptyPass { samples: 4, ..e }),
+        depth: None,
+        occlusion: None,
+    };
+    let formats = &b.caps().formats;
+    let several = formats.takes_samples(Format::R8Unorm, 4).then_some(several);
+    for empty in core::iter::once(&empty).chain(&several) {
+        pass_of(&mut b, empty, &[over(&white, 0)]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
+        ok(&mut b);
+    }
+}
+
+/// A pass without attachments has the width, height and samples it names: a pixel drawn inside them passes, and one past
+/// its width or its height is not drawn, in passes 3 by 2, 3 by 5 and 5 by 3, single-sampled and, where a target can be, of four
+/// samples.
+pub fn a_pass_without_attachments_has_the_size_it_names<B: Gpu>(mut b: B) {
+    let several = b.caps().formats.takes_samples(Format::R8Unorm, 4);
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = b
+        .create_raster(&RasterDesc {
+            scissor: true,
+            ..raster_desc(any_provoking(&b))
+        })
+        .expect("create_raster");
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 4)
+        .expect("create_query_set");
+    let pixels = [(2, 2), (2, 4), (4, 2), (4, 4)];
+    let sizes = [(3, 2), (3, 5), (5, 3)];
+    for (width, height, samples) in [1, 4]
+        .into_iter()
+        .flat_map(|n| sizes.map(|(w, h)| (w, h, n)))
+    {
+        if samples > 1 && !several {
+            continue;
+        }
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width,
+                height,
+                samples,
+            }),
+            occlusion: Some(&set),
+        });
+        for (i, (x, y)) in pixels.into_iter().enumerate() {
+            let vp = viewport(5, 5);
+            let scissor = [ScissorRect {
+                x,
+                y,
+                width: 1,
+                height: 1,
+            }];
+            let strip = Topology::TriangleStrip;
+            let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+            b.begin_query(i as u32);
+            b.draw(&DrawCall {
+                scissors: &scissor,
+                ..fixed
+            });
+            b.end_query();
+        }
+        b.end_pass();
+        let read = b.read_queries(&set, 0, 4).expect("read_queries");
+        b.submit();
+        b.wait_read(&read);
+        let mut got = [0; 32];
+        b.finish_read(read, &mut got);
+        let passed: Vec<bool> = u64s(&got).into_iter().map(|n| n > 0).collect();
+        let inside = pixels.map(|(x, y)| x < width && y < height);
+        assert_eq!(passed, inside, "{width} by {height}, {samples} samples");
+    }
     ok(&mut b);
 }
 
@@ -18062,6 +18918,33 @@ pub fn a_write_after_each_operation_lands_after_it<B: Gpu>(mut b: B) {
     write(&mut b, &t);
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
     assert_eq!(got, bytes, "a pass's target");
+    let depth = Format::Depth32Float;
+    if b.caps().formats.uses[depth as usize].contains(FormatUse::COPY_OUT) {
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let t = texture(&mut b, depth, (4, 4), 1, 1, usage);
+        let v = view(&mut b, &t, depth);
+        b.submit();
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &v,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(1.0f32.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: None,
+            occlusion: None,
+        });
+        b.end_pass();
+        let bytes = eighths(4);
+        let at = region(&t, 0, 0, 0, 0);
+        b.write_texture(&at, extent(4, 4, 1), &bytes, 16, 4, WriteMode::Ordered);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
+        assert_eq!(got, bytes, "a pass's depth target");
+    }
     if let Some((ms, samples)) = four_sample_target(&mut b, 4) {
         let (t, _) = target(&mut b);
         b.begin_pass(&color_pass::<B>(
@@ -18268,16 +19151,58 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// Draws [`CONSTANT`] over a 3 by 3 `rgba8unorm` target cleared to black, runs `between`, then
-/// makes the same draw call again over the target cleared to black: each draw writes the program's
-/// colour, (0.25, 0.85, 0.55, 1.0) rounded ([`ROUNDED_BYTES`]), at every texel, whatever `between`
-/// did. A back end that carries out `between` by draws with programs of its own (WebGL 2's depth
-/// and stencil writes and read backs) still draws the second call with the guest's program.
-fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut B)) {
+/// Draws a 2 by 1 texture of black and grey stretched over a 3 by 3 `rgba8unorm` target by a linear sampler, runs
+/// `between`, then makes the same draw call again over the target cleared to white: each draw writes black, their
+/// average and grey across, whatever `between` did. A back end that carries out `between` by draws with programs,
+/// textures and samplers of its own (WebGL 2's depth and stencil writes and read backs) still draws the second call with
+/// the guest's.
+fn the_same_draw_after<B: Gpu>(b: &mut B, between: impl FnOnce(&mut B)) {
+    const STRETCHED: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0), p * vec2<f32>(0.5, -0.5) + 0.5);
+}
+@fragment fn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return textureSample(t, s, uv);
+}
+";
     const N: u32 = 3;
     let (t, v) = rgba8_target(b, N);
+    let format = Format::Rgba8Unorm;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let source = texture(b, format, (2, 1), 1, 1, usage);
+    let texels = [0, 0, 0, 255, 200, 200, 200, 255];
+    let at = region(&source, 0, 0, 0, 0);
+    b.write_texture(&at, extent(2, 1, 1), &texels, 8, 1, WriteMode::Ordered);
+    let sampled = view(b, &source, format);
+    let linear = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let [texture, sampler] = [
+        (32, BindingResource::Texture(&sampled)),
+        (16, BindingResource::Sampler(&linear)),
+    ]
+    .map(|(binding, resource)| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    });
+    let set = b
+        .create_binding_set(&[texture, sampler])
+        .expect("create_binding_set");
     let quad = vertex_buffer(b, &QUAD);
-    let p = program(b, CONSTANT, "vs", "fs");
+    let p = program(b, STRETCHED, "vs", "fs");
     let bl = blend(b, opaque());
     let ds = depth_test(b, None, false);
     let rs = raster(b, CullMode::None);
@@ -18287,27 +19212,22 @@ fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut 
         buffer: &quad,
         offset: 0,
     })];
-    let want = ROUNDED_BYTES.repeat((N * N) as usize);
-    let black = LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0]));
+    let want = picture(N, |x, _| {
+        let grey = 100 * x as u8;
+        [grey, grey, grey, 255]
+    });
+    let white = LoadOp::Clear(f32_bits([1.0; 4]));
     let mut between = Some(between);
-    for round in ["before", "after"] {
-        pass_of(
-            b,
-            &color_pass::<B>(&v, black),
-            &[call(
-                &p,
-                &bl,
-                &ds,
-                &rs,
-                &vl,
-                &streams,
-                &vp,
-                Topology::TriangleStrip,
-                vertices(0, 4),
-            )],
-        );
+    for _ in 0..2 {
+        let strip = Topology::TriangleStrip;
+        let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+        let drawn = DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..fixed
+        };
+        pass_of(b, &color_pass::<B>(&v, white), &[drawn]);
         let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_eq!(got, want, "the draw {round} {what}");
+        assert_close(&got, &want, 1, 4, N as usize);
         if let Some(between) = between.take() {
             between(b);
         }
@@ -18340,7 +19260,7 @@ fn depth16_words() -> Vec<u8> {
 /// four `depth16unorm` words.
 pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
-    the_same_draw_after(&mut b, "a depth write", |b| {
+    the_same_draw_after(&mut b, |b| {
         b.write_texture(
             &region(&d, 0, 0, 0, 0),
             extent(2, 2, 1),
@@ -18356,7 +19276,7 @@ pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
 /// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture.
 pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let s = depth_or_stencil_texture(&mut b, Format::Depth24PlusStencil8);
-    the_same_draw_after(&mut b, "a stencil write", |b| {
+    the_same_draw_after(&mut b, |b| {
         b.write_texture(
             &TextureRegion {
                 stencil: true,
@@ -18378,7 +19298,7 @@ pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
         return;
     }
     let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
-    the_same_draw_after(&mut b, "a depth read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let words = depth16_words();
         b.write_texture(
             &region(&d, 0, 0, 0, 0),
@@ -18402,7 +19322,7 @@ pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) 
         return;
     }
     let s = depth_or_stencil_texture(&mut b, format);
-    the_same_draw_after(&mut b, "a stencil read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let values = [0, 255, 0x5a, 0xa5];
         let at = TextureRegion {
             stencil: true,
@@ -18423,7 +19343,7 @@ pub fn a_draw_after_a_24_bit_depth_read_back_takes_its_own_program<B: Gpu>(mut b
         return;
     }
     let d = depth_or_stencil_texture(&mut b, format);
-    the_same_draw_after(&mut b, "a 24-bit depth read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let words: Vec<u8> = [0u32, 0xff_ffff, 0, 0xff_ffff]
             .iter()
             .flat_map(|w| w.to_le_bytes())
@@ -19397,6 +20317,26 @@ macro_rules! tests {
         #[test]
         fn programs_combine_and_convert_booleans_known_at_run_time() {
             $crate::programs_combine_and_convert_booleans_known_at_run_time($value);
+        }
+
+        #[test]
+        fn a_region_lands_at_the_corner_it_names_in_every_kind_of_texture() {
+            $crate::a_region_lands_at_the_corner_it_names_in_every_kind_of_texture($value);
+        }
+
+        #[test]
+        fn every_operation_finds_what_an_srgb_view_drew() {
+            $crate::every_operation_finds_what_an_srgb_view_drew($value);
+        }
+
+        #[test]
+        fn a_pass_without_attachments_has_the_size_it_names() {
+            $crate::a_pass_without_attachments_has_the_size_it_names($value);
+        }
+
+        #[test]
+        fn a_buffer_of_every_use_is_whole_to_each_of_them() {
+            $crate::a_buffer_of_every_use_is_whole_to_each_of_them($value);
         }
 
         #[test]

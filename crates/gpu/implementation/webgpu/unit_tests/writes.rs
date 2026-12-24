@@ -1183,6 +1183,18 @@ fn writes_not_in_whole_words_are_each_staged_once() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// The frames presented are reported at the first, second, fourth and eighth, each report naming how many there were.
+#[test]
+fn frames_are_reported_at_each_power_of_two() {
+    let mut b = device();
+    let reported: Vec<_> = (0..9)
+        .filter_map(|_| b.count_frame())
+        .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
+        .collect();
+    let want = [1, 2, 4, 8].map(|n| format!("{}{n}", crate::FRAME_REPORT));
+    assert_eq!(reported, want);
+}
+
 /// The frame report names each slow path taken with its count, and no path not taken.
 #[test]
 fn the_frame_report_names_the_slow_paths_taken() {

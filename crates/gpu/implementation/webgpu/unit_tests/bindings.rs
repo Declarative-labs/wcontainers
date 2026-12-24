@@ -843,7 +843,7 @@ fn halfway(v: f32) -> bool {
     (v - 0.5).abs() < 1.0 / 256.0
 }
 
-/// Layouts follow what a view can be: a filterable view takes a filtering sampler slot, which also takes a
+/// Layouts follow the views bound: a filterable view takes a filtering sampler slot, which also takes a
 /// point sampler, so one program bound with a point and then a linear sampler is one pipeline; a
 /// depth view and an `r32float` view on a device made without `float32-filterable` take
 /// unfilterable slots and are sampled at points, and refuse a linear sampler loudly; with

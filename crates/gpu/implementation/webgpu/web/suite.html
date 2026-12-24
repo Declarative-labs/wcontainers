@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WebGPU back end suite</title>
+<script type="module">
+// Runs one program of the shared back-end suite through the WebGPU back end built for WebAssembly
+// (pkg/scenes.js): ?test=<name>. Sets window.done to { ok, message } when it ends; a failing program
+// panics and the module traps, so a page runs one.
+import init, { suite_test } from './pkg/scenes.js';
+let panic = '';
+const { error } = console;
+// The module tells a panic's message there before it traps.
+console.error = (message) => {
+  panic = String(message);
+  error.call(console, message);
+};
+window.makeCanvas = () => document.createElement('canvas');
+try {
+  const wasm = await init();
+  suite_test(new URLSearchParams(location.search).get('test'));
+  // Through JSPI, so the back end's waits suspend the program until the browser answers.
+  await WebAssembly.promising(wasm.suite_run)();
+  window.done = { ok: true, message: '' };
+} catch (e) {
+  window.done = { ok: false, message: panic || String(e) };
+}
+</script>

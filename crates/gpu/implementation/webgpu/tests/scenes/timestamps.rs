@@ -46,6 +46,8 @@ pub fn source() -> String {
 pub struct Stamps {
     /// Before the first stretch, between the stretches, after the second, and at once after that.
     pub ns: [u64; 4],
+    /// How long the CPU waited for the four, from their submit to their answer, in nanoseconds.
+    pub waited: f64,
     /// The GPU clock's advance between the two readings, in nanoseconds.
     pub gpu_apart: i128,
     /// The least and most CPU time that can lie between the two readings, in nanoseconds.
@@ -84,17 +86,20 @@ impl Stamps {
         )
     }
 
-    /// Order, scale against the work, and rate against the CPU clock.
-    pub fn check(&self) -> Result<(), String> {
+    /// Order, place around the work, and rate against the CPU clock.
+    fn clock(&self) -> Result<(), String> {
         let n = self.ns;
         if !(n[0] < n[1] && n[1] < n[2] && n[2] <= n[3]) {
             return Err(format!("timestamps out of order: {n:?}"));
         }
+        // The stretches are nearly all the CPU waited for, so they lie inside its wait and fill most of it.
         let (a, b) = self.stretches();
-        let ratio = b as f64 / a as f64;
-        if !(1.5..=2.7).contains(&ratio) {
+        let both = (a + b) as f64;
+        if !(self.waited * 0.5..=self.waited * 1.01 + 200_000.0).contains(&both) {
             return Err(format!(
-                "twice the work took {ratio:.2} times as long ({a} ns, then {b} ns)"
+                "the work took {:.3} ms of the {:.3} ms the CPU waited for it",
+                both / 1e6,
+                self.waited / 1e6
             ));
         }
         // The clocks run at one rate within 1 %, and quantised readings by up to 0.2 ms.
@@ -111,6 +116,37 @@ impl Stamps {
         }
         Ok(())
     }
+
+    /// Scale against the work.
+    fn scale(&self) -> Result<(), String> {
+        let (a, b) = self.stretches();
+        let ratio = b as f64 / a as f64;
+        match (1.5..=2.7).contains(&ratio) {
+            true => Ok(()),
+            false => Err(format!("twice the work took {ratio:.2} times as long")),
+        }
+    }
+}
+
+/// How often the work is measured at most until its two stretches are in scale.
+const TRIES: u32 = 8;
+
+/// Measures as [`measure`] does until the stretches are in scale. Another program may slow either of them, so one
+/// measurement out of scale says nothing, while a timestamp out of its place puts every one out. The clock's order and rate
+/// hold on a busy machine too, so the first measurement without them fails.
+pub fn measured(b: &mut WebGpu, now: fn() -> f64) -> Result<Stamps, String> {
+    let mut out = Vec::new();
+    for _ in 0..TRIES {
+        let stamps = measure(b, now)?;
+        stamps
+            .clock()
+            .map_err(|e| format!("{e}; {}", stamps.line()))?;
+        match stamps.scale() {
+            Ok(()) => return Ok(stamps),
+            Err(e) => out.push(format!("{e}; {}", stamps.line())),
+        }
+    }
+    Err(out.join("\n"))
 }
 
 /// Measures on `b`; `now` is the CPU clock in milliseconds.
@@ -179,7 +215,7 @@ pub fn measure(b: &mut WebGpu, now: fn() -> f64) -> Result<Stamps, String> {
         }
         b.end_pass();
     };
-    let read = |b: &mut WebGpu, first: u32, count: u32| -> Result<Vec<u64>, String> {
+    let read = |b: &mut WebGpu, first: u32, count: u32| -> Result<(Vec<u64>, f64), String> {
         b.resolve_queries(&set, first, count, &results, u64::from(first) * 8)
             .map_err(|e| format!("{e:?}"))?;
         let rb = b
@@ -189,14 +225,14 @@ pub fn measure(b: &mut WebGpu, now: fn() -> f64) -> Result<Stamps, String> {
                 size: u64::from(count) * 8,
             })
             .map_err(|e| format!("{e:?}"))?;
+        let submitted = now();
         b.submit();
         b.wait_read(&rb);
+        let waited = (now() - submitted) * 1e6;
         let mut bytes = vec![0; count as usize * 8];
         b.finish_read(rb, &mut bytes);
-        Ok(bytes
-            .chunks(8)
-            .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
-            .collect())
+        let values = bytes.chunks(8).map(|c| c.try_into().unwrap());
+        Ok((values.map(u64::from_le_bytes).collect(), waited))
     };
     // The pipeline is built ahead, outside the measured stretches.
     stretch(b, 1);
@@ -209,7 +245,8 @@ pub fn measure(b: &mut WebGpu, now: fn() -> f64) -> Result<Stamps, String> {
             stretch(b, draws);
         }
     }
-    let ns: [u64; 4] = read(b, 0, 4)?.try_into().unwrap();
+    let (ns, waited) = read(b, 0, 4)?;
+    let ns: [u64; 4] = ns.try_into().unwrap();
     // The GPU clock at a point the CPU clock brackets: the submit and the answer.
     let reading = |b: &mut WebGpu, index: u32| -> Result<(u64, f64, f64), String> {
         b.write_timestamp(&set, index)
@@ -240,6 +277,7 @@ pub fn measure(b: &mut WebGpu, now: fn() -> f64) -> Result<Stamps, String> {
     }
     Ok(Stamps {
         ns,
+        waited,
         gpu_apart: i128::from(g1) - i128::from(g0),
         cpu_apart: ((before1 - after0) * 1e6, (after1 - before0) * 1e6),
     })

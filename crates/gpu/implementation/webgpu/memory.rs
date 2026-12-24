@@ -104,6 +104,14 @@ impl Spare {
     }
 }
 
+/// Starts `table` afresh where it holds `most` entries and none at `key`, before one is made there. What work already
+/// recorded uses of the old ones it holds itself.
+pub(crate) fn room<K: Eq + std::hash::Hash, V>(table: &mut HashMap<K, V>, key: &K, most: usize) {
+    if table.len() >= most && !table.contains_key(key) {
+        table.clear();
+    }
+}
+
 /// Storage that renamed buffers or textures gave up, reused once the GPU has finished with it.
 /// Each buffer or texture counts the storage its renames made; destroying it destroys as much of
 /// the pool's storage of its key, so the pool holds no more than its live objects made.
@@ -242,8 +250,6 @@ fn filled_by_draw(format: Format) -> bool {
     )
 }
 
-/// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
-/// 8-bit, a combined format's depth aspect that depth format.
 /// Whether `len` bytes from `offset` lie inside a buffer of `size` bytes. A buffer in the uniform
 /// arena shares its API buffer with others, so this check alone keeps a range from reaching them.
 pub(crate) fn inside(offset: u64, len: u64, size: u64) -> bool {
@@ -280,6 +286,8 @@ where
     u128::from(buffer.offset) + len <= u128::from(size)
 }
 
+/// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
+/// 8-bit, a combined format's depth aspect that depth format.
 fn region_format<B>(texture: &crate::TextureObj, region: &TextureRegion<'_, B>) -> Format
 where
     B: wcontainers_gpu::Gpu,

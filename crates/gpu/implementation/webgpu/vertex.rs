@@ -308,9 +308,13 @@ pub(crate) struct Vertices {
         wgpu::BindGroupLayout,
     )>,
     pub(crate) plans: HashMap<u64, Plan>,
-    /// By source buffer, offset, layout and stream.
+    /// By source buffer, offset, layout and stream, at most [`MOST_SHADOWS`].
     shadows: HashMap<(u64, u64, u64, usize), Shadow>,
 }
+
+/// The shadows kept, each as long as what is left of its source at its offset: a guest drawing from ever other offsets
+/// of one buffer holds no more.
+pub(crate) const MOST_SHADOWS: usize = 256;
 
 impl Vertices {
     /// Drops the shadows of a destroyed buffer.
@@ -378,6 +382,7 @@ pub(crate) fn vertex_shadows(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> O
         };
         let id = gpu.id();
         bound.push((slot, id, buffer.clone()));
+        crate::memory::room(&mut gpu.vertices.shadows, &key, MOST_SHADOWS);
         gpu.vertices.shadows.insert(
             key,
             Shadow {

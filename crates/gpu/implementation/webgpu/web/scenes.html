@@ -3,7 +3,7 @@
 <title>WebGPU back end scenes</title>
 <script type="module">
 // The scenes example built for WebAssembly, as wasm-bindgen writes it into ./pkg.
-import init, { draw_scene, draw_viewports, prepare_timings, timestamps, converted, vertex_formats, texture_renames, srgb_views, float_clears, query_sets, depth_group_copies, pulled_costs, program_features, copy_gaps, adapter } from './pkg/scenes.js';
+import init, { draw_scene, draw_viewports, prepare_timings, timestamps, converted, vertex_formats, texture_renames, srgb_views, float_clears, query_sets, depth_group_copies, pulled_costs, program_features, copy_gaps, presented, adapter } from './pkg/scenes.js';
 const ready = init();
 
 const dataUrl = (png) => new Promise((resolve, reject) => {
@@ -78,6 +78,18 @@ window.copyGaps = async (seed) => {
 window.programFeatures = async (offered) => {
   await ready;
   return await program_features(offered);
+};
+
+// Frames presented into a canvas, read back from it after each: one line, or an error.
+window.presented = async () => {
+  await ready;
+  const canvas = document.createElement('canvas');
+  const shown = () => {
+    const picture = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d');
+    picture.drawImage(canvas, 0, 0);
+    return picture.getImageData(0, 0, canvas.width, canvas.height).data;
+  };
+  return await presented(canvas, shown);
 };
 
 // Instance data fetched in the program against vertex buffers: one line per route, or an error.

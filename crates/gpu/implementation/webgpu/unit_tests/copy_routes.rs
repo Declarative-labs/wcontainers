@@ -14,11 +14,14 @@ use super::{draw, scene};
 
 use wcontainers_gpu::HeldBytes;
 use wcontainers_gpu::{
-    Gpu, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp, error::DeviceStatus,
-    error::LossReason, format::Format, resource::BufferDesc, resource::BufferUsage,
+    Gpu, MAX_BINDING_SETS, draw::ColorAttachment, draw::DispatchCall, draw::DispatchGroups,
+    draw::LoadOp, draw::PassDesc, draw::StoreOp, error::DeviceStatus, error::GpuError,
+    error::LossReason, format::Format, resource::BindingEntry, resource::BindingResource,
+    resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
     resource::CopyBufferTexture, resource::Extent, resource::MapIntent, resource::Origin,
     resource::QueryKind, resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, shader::Program,
+    shader::ShaderStage, shader::StageSet, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
@@ -300,6 +303,120 @@ fn every_write_into_a_buffer_counts_for_its_shadows() {
     step(&mut b, "query results", 1, &|b| {
         b.resolve_queries(&set, 0, 1, &x, 16).unwrap()
     });
+}
+
+/// A dispatch counts for the shadows of each buffer bound for it to write, and of none bound to be read.
+#[test]
+fn a_dispatch_counts_for_the_shadows_of_the_buffers_it_may_write() {
+    let mut b = device();
+    let source = "
+@group(0) @binding(160) var<storage, read_write> into: array<u32>;
+@group(0) @binding(161) var<storage, read> source: array<u32>;
+@compute @workgroup_size(1) fn go() {
+    into[0] = source[0];
+}
+";
+    let shader = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let program = b.create_program(&Program::Compute(&shader)).unwrap();
+    let usage = BufferUsage::STORAGE | BufferUsage::COPY_DST;
+    let [into, from] = [0u8, 7].map(|k| draw::buffer(&mut b, &[k; 16], usage).unwrap());
+    let entry = |binding, buffer, writable| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource: BindingResource::StorageBuffer {
+            range: BufferRange {
+                buffer,
+                offset: 0,
+                size: 16,
+            },
+            writable,
+        },
+    };
+    let set = [entry(160, &into, true), entry(161, &from, false)];
+    let set = b.create_binding_set(&set).unwrap();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    let before = [written(&b, &into), written(&b, &from)];
+    b.dispatch(&DispatchCall {
+        program: &program,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    let after = [written(&b, &into), written(&b, &from)];
+    assert_eq!(after, [before[0] + 1, before[1]]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A region of a format whose texels come in pairs starts at a pair: one starting inside a pair is refused by each write
+/// and read of its bytes, by the host or through a buffer, and the texels stay as they were.
+#[test]
+fn regions_starting_inside_a_pair_are_refused() {
+    let mut b = device();
+    let held: Vec<u8> = (0..8).collect();
+    let rows = own(&mut b, &[0xee; 256]);
+    for format in [Format::Rgbg8Unorm, Format::Grgb8Unorm] {
+        let t = b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 4,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        });
+        let t = t.unwrap();
+        let all = region(&t, 0, 0, 0);
+        b.write_texture(&all, extent(4, 1, 1), &held, 8, 1, WriteMode::Ordered);
+        let pair = extent(2, 1, 1);
+        let side = CopyBufferTexture {
+            buffer: &rows,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: 1,
+        };
+        type Call<'a> = &'a dyn Fn(&mut WebGpu, u32);
+        let calls: [(&str, Call); 3] = [
+            ("a write", &|b, x| {
+                b.write_texture(
+                    &region(&t, 0, x, 0),
+                    pair,
+                    &[0xdd; 4],
+                    4,
+                    1,
+                    WriteMode::Ordered,
+                )
+            }),
+            ("a copy from a buffer", &|b, x| {
+                b.copy_buffer_to_texture(&side, &region(&t, 0, x, 0), pair)
+            }),
+            ("a copy into a buffer", &|b, x| {
+                b.copy_texture_to_buffer(&region(&t, 0, x, 0), &side, pair)
+            }),
+        ];
+        for (what, call) in calls {
+            call(&mut b, 1);
+            assert_eq!(b.status(), REFUSED, "{format:?}: {what}");
+            unlose(&mut b);
+        }
+        let mut got = [0; 4];
+        let region = region(&t, 0, 1, 0);
+        let read = b.read_back_now(
+            &ReadSource::Texture {
+                region,
+                extent: pair,
+            },
+            &mut got,
+        );
+        let why = "a read back of a two-pixel format starting inside a pair";
+        assert_eq!(read, Err(GpuError::Invalid(why)), "{format:?}");
+        assert_eq!(read_texture(&mut b, &t, 0, extent(4, 1, 1), 2), held);
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
 }
 
 #[test]

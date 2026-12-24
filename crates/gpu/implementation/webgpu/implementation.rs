@@ -381,13 +381,17 @@ struct SamplerObj {
     filtering: bool,
 }
 
+/// What every program's entry point is called in the module wgpu is given. naga writes the browser's WGSL with names of its
+/// own where WGSL or naga keeps one, one ending in a digit too, so a guest's own name may not be found there.
+const ENTRY_POINT: &str = "entry_point";
+
 #[derive(Debug)]
 struct ShaderObj {
     module: naga::Module,
     info: naga::valid::ModuleInfo,
     entry_index: usize,
-    entry: String,
     stage: naga::ShaderStage,
+    /// Its entry point alone, named [`ENTRY_POINT`].
     raw: wgpu::ShaderModule,
     /// Per set, the texture bits of the textures it samples through a sampler.
     paired: [u128; MAX_BINDING_SETS],
@@ -682,15 +686,15 @@ pub struct WebGpuConfig {
 }
 
 /// The Vulkan loader's variables that name the only driver manifests it loads.
-/// https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderInterfaceArchitecture.md#table-of-debug-environment-variables
+/// <https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderInterfaceArchitecture.md#table-of-debug-environment-variables>
 const VULKAN_DRIVER_VARIABLES: [&str; 2] = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"];
 
 /// The start of the manifest name of lavapipe.
-/// https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/targets/lavapipe/meson.build
+/// <https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/targets/lavapipe/meson.build>
 const LAVAPIPE_MANIFEST: &str = "lvp_icd";
 
 /// The name lavapipe's adapter reports.
-/// https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/frontends/lavapipe/lvp_device.c
+/// <https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/frontends/lavapipe/lvp_device.c>
 const LAVAPIPE_DRIVER: &str = "llvmpipe";
 
 /// Tells whether the run names lavapipe as its only Vulkan driver, as the build machines do.
@@ -930,6 +934,14 @@ impl WebGpu {
     #[cfg(test)]
     pub(crate) fn counters(&self) -> &Counters {
         &self.counters
+    }
+
+    /// Counts a frame as presented; at each power of two of them the line to print.
+    fn count_frame(&mut self) -> Option<String> {
+        self.presented += 1;
+        self.presented
+            .is_power_of_two()
+            .then(|| self.frame_report())
     }
 
     /// The line printed at each power of two frames presented ([`FRAME_REPORT`]).
@@ -1731,11 +1743,17 @@ impl Gpu for WebGpu {
             eprintln!("webgpu: program refused: {}", e.as_inner());
             GpuError::Invalid("a program WebGPU's language and this device's features do not allow")
         })?;
+        let mut given = module.module.clone();
+        let entry = given.entry_points.swap_remove(entry_index);
+        given.entry_points = vec![naga::EntryPoint {
+            name: ENTRY_POINT.into(),
+            ..entry
+        }];
         let raw = self
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Naga(Cow::Owned(module.module.clone())),
+                source: wgpu::ShaderSource::Naga(Cow::Owned(given)),
             });
         let number = self.id();
         let made = HeldShader(Rc::new(ShaderObj {
@@ -1743,7 +1761,6 @@ impl Gpu for WebGpu {
             paired: layout::paired(&module.module, info.get_entry_point(entry_index)),
             info,
             entry_index,
-            entry: module.entry_point.clone(),
             stage,
             raw,
         }));
@@ -2353,48 +2370,19 @@ impl Gpu for WebGpu {
             return Err(GpuError::Invalid("surface format without PRESENT"));
         }
         let raw = convert::texture_format(format).ok_or(GpuError::Invalid("surface format"))?;
-        // A window that does not show the format's values as sRGB (a Metal layer has no
-        // `rgba8unorm`; natively a `rgba16float` window takes linear light, or has no such format)
-        // is configured in an 8-bit format it shows so, the other byte order first, and frames are
-        // drawn into a stand-in of the format: shown as sRGB values clipped to zero to one either
-        // way.
         let window = surface.raw.get_capabilities(&self.adapter);
         let takes = |f: &wgpu::TextureFormat| {
             window
                 .color_spaces(*f)
                 .contains(wgpu::SurfaceColorSpaces::SRGB)
         };
-        let shown = if takes(&raw) {
-            raw
-        } else {
-            use wgpu::TextureFormat as T;
-            let order = match raw {
-                T::Rgba8Unorm => [T::Bgra8Unorm, T::Rgba8Unorm],
-                _ => [T::Rgba8Unorm, T::Bgra8Unorm],
-            };
-            let Some(other) = order.into_iter().find(takes) else {
-                self.fail("the window takes no 8-bit unorm format to present in");
-                return Err(GpuError::DeviceLost);
-            };
-            other
+        let Some(shown) = shown_as(raw, takes) else {
+            self.fail("the window takes no 8-bit unorm format to present in");
+            return Err(GpuError::DeviceLost);
         };
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_DST);
-        *surface.stand_in.borrow_mut() = (shown != raw).then(|| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: raw,
-                usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-        });
+        let stand_in = stand_in_of(raw, shown, (width, height), usage);
+        *surface.stand_in.borrow_mut() = stand_in.map(|desc| self.device.create_texture(&desc));
         let config = wgpu::SurfaceConfiguration {
             usage,
             format: shown,
@@ -2513,9 +2501,8 @@ impl Gpu for WebGpu {
         if let Frame::Shown(texture) = frame {
             self.queue.present(texture);
         }
-        self.presented += 1;
-        if self.presented.is_power_of_two() {
-            eprintln!("{}", self.frame_report());
+        if let Some(line) = self.count_frame() {
+            eprintln!("{line}");
         }
         Ok(())
     }
@@ -2606,6 +2593,43 @@ fn block_until(gpu: &mut WebGpu, done: impl Fn() -> bool, index: Option<wgpu::Su
     wait::until(&gpu.device, index, || {
         done() || lost.lock().unwrap().is_some()
     });
+}
+
+/// The format a window is configured in to show frames of `format`: that one where the window shows its values as sRGB, as
+/// `takes` says of a format, else an 8-bit one it shows so (a Metal layer has no `rgba8unorm`; natively a `rgba16float`
+/// window takes linear light, or has no such format). Shown as sRGB values clipped to zero to one either way.
+fn shown_as(
+    format: wgpu::TextureFormat,
+    takes: impl Fn(&wgpu::TextureFormat) -> bool,
+) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat as T;
+    [format, T::Rgba8Unorm, T::Bgra8Unorm]
+        .into_iter()
+        .find(takes)
+}
+
+/// The texture frames of `format` are drawn into where their window is configured in another, `shown`: of the window's size
+/// and `usage`, and read by the draw into the window ([`present_by_draw`]).
+fn stand_in_of(
+    format: wgpu::TextureFormat,
+    shown: wgpu::TextureFormat,
+    (width, height): (u32, u32),
+    usage: wgpu::TextureUsages,
+) -> Option<wgpu::TextureDescriptor<'static>> {
+    (shown != format).then_some(wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: usage.union(wgpu::TextureUsages::TEXTURE_BINDING),
+        view_formats: &[],
+    })
 }
 
 /// Whether a multisampled texture's resolve is drawn from its samples, so they are bound: in the

@@ -22,7 +22,7 @@ const STENCIL_BITS: usize = u8::BITS as usize;
 /// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero,
 /// whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
 /// infinity's are a NaN of either sign or a negative value; a negative value becomes zero too, as the
-/// draw's clamp makes it (and -0 zero, a listed loss).
+/// draw's clamp makes it (and -0 zero).
 fn depth_of_float_bits(bits: &str) -> String {
     let infinity = f32::INFINITY.to_bits();
     format!("select(bitcast<f32>({bits}), 0.0, {bits} > {infinity}u)")
@@ -161,8 +161,17 @@ pub(crate) struct Fills {
     converts: HashMap<(Format, bool, bool), DepthProgram>,
     /// Keyed by the packed format and the sample count.
     quantises: HashMap<(Format, u32), DepthProgram>,
-    /// The copies packed targets are rounded from, by width, height and sample count.
+    /// The copies packed targets are rounded from, by width, height and sample count, at most
+    /// [`crate::draw::MOST_SIZES`].
     quantise_copies: HashMap<(u32, u32, u32), wgpu::Texture>,
+}
+
+#[cfg(test)]
+impl Fills {
+    /// How many copies packed targets are rounded from are held.
+    pub(crate) fn quantise_copies_held(&self) -> usize {
+        self.quantise_copies.len()
+    }
 }
 
 /// One level and layer (or depth slice) of a texture of a 16-bit packed format a pass or resolve
@@ -460,10 +469,11 @@ pub(crate) fn quantise(gpu: &mut WebGpu, target: &PackedTarget) {
         .mip_level_size(target.mip, target.texture.dimension());
     let (width, height) = (size.width, size.height);
     let device = &gpu.device;
-    let copy = gpu
-        .fills
-        .quantise_copies
-        .entry((width, height, samples))
+    let copies = &mut gpu.fills.quantise_copies;
+    let key = (width, height, samples);
+    crate::memory::room(copies, &key, crate::draw::MOST_SIZES);
+    let copy = copies
+        .entry(key)
         .or_insert_with(|| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
