@@ -568,6 +568,92 @@ pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A level is never narrower than a texel: of textures one texel high or wide, each level is written, copied into another
+/// texture, copied into a buffer and out of it, and read back, whatever a back end does for the format.
+pub fn a_level_is_at_least_a_texel_each_way<B: Gpu>(mut b: B) {
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    // Each format, whether its stencil is meant, one block's side and its bytes.
+    for (format, stencil, side, bytes) in [
+        (Format::Rgba8Unorm, false, 1, 4),
+        (Format::Rgba8Snorm, false, 1, 4),
+        (Format::Rgba16Float, false, 1, 8),
+        (Format::Rgb32Float, false, 1, 12),
+        (Format::Rgb9e5Float, false, 1, 4),
+        (Format::Depth32Float, false, 1, 4),
+        (Format::Depth24PlusStencil8, true, 1, 1),
+        (Format::Bc1RgbaUnorm, false, 4, 8),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        for (width, height) in [(8 * side, side), (side, 8 * side)] {
+            let mips = 4 + side / 2;
+            let made = [(); 3].map(|()| texture(&mut b, format, (width, height), 1, mips, usage));
+            let [written, copied, through] = &made;
+            let at = |texture, mip| TextureRegion {
+                stencil,
+                ..region(texture, mip, 0, 0, 0)
+            };
+            // A level's size in blocks, and the texels of its whole blocks.
+            let blocks = |mip: u32| [width, height].map(|n: u32| (n >> mip).max(1).div_ceil(side));
+            let texels = |mip: u32| {
+                let [columns, rows] = blocks(mip);
+                let block = |k: u32| (0..bytes).map(move |i| (k + i, i));
+                let all = (0..columns * rows).flat_map(block);
+                // Every fourth byte is 0x3f, so each float is finite and each depth within one.
+                all.map(|(k, i)| match i % 4 {
+                    3 => 0x3f,
+                    _ => (16 * mip + k) as u8,
+                })
+                .collect::<Vec<u8>>()
+            };
+            let buffer = buffer(&mut b, 256 * 8, copies);
+            for mip in 0..mips {
+                let [columns, rows] = blocks(mip);
+                let whole = extent(columns * side, rows * side, 1);
+                let row = columns * bytes;
+                b.write_texture(
+                    &at(written, mip),
+                    whole,
+                    &texels(mip),
+                    row,
+                    rows,
+                    WriteMode::Ordered,
+                );
+                // Between textures both aspects go together.
+                let both = |texture| region(texture, mip, 0, 0, 0);
+                b.copy_texture(&both(written), &both(copied), whole);
+                let place = CopyBufferTexture {
+                    buffer: &buffer,
+                    offset: 0,
+                    row_pitch: 256,
+                    rows_per_layer: rows,
+                };
+                b.copy_texture_to_buffer(&at(copied, mip), &place, whole);
+                b.copy_buffer_to_texture(&place, &at(through, mip), whole);
+            }
+            for mip in 0..mips {
+                let [columns, rows] = blocks(mip);
+                let whole = extent(columns * side, rows * side, 1);
+                for texture in &made {
+                    let source = ReadSource::Texture {
+                        region: at(texture, mip),
+                        extent: whole,
+                    };
+                    let want = texels(mip);
+                    assert_eq!(
+                        read(&mut b, &source, want.len()),
+                        want,
+                        "{format:?}, {width} by {height}, level {mip}"
+                    );
+                }
+            }
+        }
+    }
+    ok(&mut b);
+}
+
 /// Copies between buffers (at byte offsets, and within one buffer), from a buffer into a texture at a
 /// 256-byte and at a tight row pitch over several rows, between textures, and from a texture into a
 /// buffer (at offset 0, and at an offset over two layers) move exactly the bytes they name.
@@ -19587,6 +19673,11 @@ macro_rules! tests {
         #[test]
         fn a_copy_of_nothing_changes_nothing() {
             $crate::a_copy_of_nothing_changes_nothing($value);
+        }
+
+        #[test]
+        fn a_level_is_at_least_a_texel_each_way() {
+            $crate::a_level_is_at_least_a_texel_each_way($value);
         }
 
         #[test]
