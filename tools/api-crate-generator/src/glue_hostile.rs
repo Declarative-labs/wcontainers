@@ -4722,6 +4722,10 @@ mod number_tests {
             assert_eq!(shapes.read_value(ty, &bytes, 0, &mut read), Some(value), "{ty}");
             assert_eq!(read, core::array::from_fn(|at| at < size), "{ty}");
         }
+        // An array's elements lie one after another.
+        let mut read = [false; 8];
+        assert_eq!(shapes.read_value("[u16; 3]", &bytes, 0, &mut read), Some("[0x201_u16, 0x403_u16, 0x605_u16]".to_string()));
+        assert_eq!(read, core::array::from_fn(|at| at < 6));
     }
 
     /// Checks that the hostile driver's random value of every number type and of a `bool` is one random value of it.
