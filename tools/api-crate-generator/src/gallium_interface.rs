@@ -817,6 +817,210 @@ pub(crate) mod pinned_headers {
     }
 }
 
+/// What the crate written from Mesa's pinned headers says of a few structures and pointers, stated here from those headers.
+#[cfg(test)]
+mod written_crate {
+    use std::collections::BTreeMap;
+
+    /// Every file of the crate, by its path from the crate's folder.
+    type Files = BTreeMap<String, String>;
+
+    /// Returns the crate the generation writes over Mesa's pinned headers (`GAC_MESA`).
+    fn written() -> Files {
+        let mesa = std::env::var_os("GAC_MESA").expect("GAC_MESA (the pinned Mesa inputs) must be set");
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let texts: Vec<String> = super::pinned_headers::HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
+        let out = std::env::temp_dir().join(format!("gac-gallium-written-{}-{:?}", std::process::id(), std::thread::current().id()));
+        super::generate(&in_scope, &texts, &out).expect("the generation succeeds");
+        let root = out.join("crates").join("gallium");
+        let mut files = Files::new();
+        let mut folders = vec![root.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("a folder").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    files.insert(path.strip_prefix(&root).expect("under the crate").to_string_lossy().into_owned(), std::fs::read_to_string(&path).expect("a text"));
+                }
+            }
+        }
+        std::fs::remove_dir_all(&out).expect("the folder is removed");
+        files
+    }
+
+    /// Returns the lines of `text` from the one that is `first` to the first after it that is `last`, both kept.
+    fn block(text: &str, first: &str, last: &str) -> String {
+        let mut lines = text.lines().skip_while(|line| *line != first).peekable();
+        assert!(lines.peek().is_some(), "no line {first}");
+        let mut found = Vec::new();
+        for line in lines {
+            found.push(line);
+            if line == last {
+                break;
+            }
+        }
+        found.join("\n")
+    }
+
+    /// Checks the crate's files, and that no marker of a template is left in any.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn the_crates_files_are_these_and_no_marker_is_left() {
+        let files = written();
+        let direct = ["Cargo.toml", "build.rs", "caller.c", "flat.c", "flat.h", "flat.rs", "held.rs", "implementation.rs", "registry.rs", "serve.c", "serve.rs", "tests/layouts.rs", "tests/served.rs"];
+        let mut expected: Vec<String> = direct.map(|file| format!("implementation/direct/{file}")).to_vec();
+        expected.extend(["Cargo.toml", "implementation/recording/Cargo.toml", "implementation/recording/implementation.rs", "interface.rs", "values.rs"].map(str::to_string));
+        expected.sort();
+        assert_eq!(files.keys().cloned().collect::<Vec<_>>(), expected);
+        for (path, text) in &files {
+            let marker = text.split('@').find(|piece| !piece.is_empty() && piece.chars().all(|c| c.is_ascii_uppercase() || c == '_'));
+            assert_eq!(marker, None, "{path} holds a marker of its template");
+        }
+    }
+
+    /// Checks `pipe_constant_buffer` (p_state.h) flat, copied, read for its keys and owned.
+    ///
+    /// It holds a resource, an offset, a size and the client memory `user_buffer`, `buffer_size` bytes from `buffer_offset`.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn a_constant_buffer_is_copied_field_by_field() {
+        let files = written();
+        let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
+        assert_eq!(
+            block(direct("flat.h"), "/* Mesa's `pipe_constant_buffer`, flat. */", "};"),
+            "/* Mesa's `pipe_constant_buffer`, flat. */\nstruct wc_flat_pipe_constant_buffer {\n    uintptr_t buffer;\n    uint32_t buffer_offset;\n    uint32_t buffer_size;\n    uintptr_t user_buffer;\n};"
+        );
+        let copier = "void wc_flat_pipe_constant_buffer_from(const struct pipe_constant_buffer *in, struct wc_flat_pipe_constant_buffer *out)";
+        assert_eq!(block(direct("flat.h"), "struct pipe_constant_buffer;", &format!("{copier};")), format!("struct pipe_constant_buffer;\n{copier};"));
+        assert_eq!(
+            block(direct("flat.c"), copier, "}"),
+            format!("{copier}\n{{\n    memset(out, 0, sizeof *out);\n    out->buffer = (uintptr_t)in->buffer;\n    out->buffer_offset = in->buffer_offset;\n    out->buffer_size = in->buffer_size;\n    out->user_buffer = (uintptr_t)in->user_buffer;\n}}")
+        );
+        let range = "usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX)";
+        let flat = block(direct("flat.rs"), "impl FlatConstantBuffer {", "}");
+        let code: Vec<&str> = flat.lines().map(str::trim).filter(|line| !line.starts_with("///")).collect();
+        assert_eq!(
+            code,
+            [
+                "impl FlatConstantBuffer {",
+                "pub fn keys(&self, keys: &mut Keys) {",
+                "keys.object(ObjectKind::Resource, self.buffer);",
+                &format!("keys.memory(self.user_buffer, {range});"),
+                "}",
+                "",
+                "pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer<'a, G::Resource>> {",
+                "Some(wcontainers_gallium::ConstantBuffer {",
+                "buffer: held.resource(self.buffer)?,",
+                "buffer_offset: self.buffer_offset,",
+                "buffer_size: self.buffer_size,",
+                &format!("user_buffer: held.memory(self.user_buffer, {range})?,"),
+                "})",
+                "}",
+                "}",
+            ]
+        );
+    }
+
+    /// Checks how a flat copy holds an array of structures, a structure and a value of a declared width.
+    ///
+    /// `pipe_framebuffer_state` (p_state.h) holds eight `pipe_surface` colors, a depth one, a resource and `_pad`, a bit-field of 6;
+    /// `pipe_blend_color` holds only four floats, so its copy names no key and holds nothing.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn an_array_of_structures_is_copied_element_by_element() {
+        let files = written();
+        let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
+        let copy = block(direct("flat.c"), "void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)", "}");
+        for line in ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        out->cbufs[i0].level = in->cbufs[i0].level;", "        out->cbufs[i0].texture = (uintptr_t)in->cbufs[i0].texture;", "    out->zsbuf.texture = (uintptr_t)in->zsbuf.texture;", "    out->viewmask = in->viewmask;"] {
+            assert!(copy.lines().any(|copied| copied == line), "{line}\n{copy}");
+        }
+        let flat = block(direct("flat.rs"), "impl FlatFramebufferState {", "}");
+        for line in [
+            "        for element0 in &self.cbufs {",
+            "            element0.keys(keys);",
+            "        self.zsbuf.keys(keys);",
+            "            _pad: within(self._pad, 6)?,",
+            "            pls_enabled: flag(self.pls_enabled)?,",
+            "            cbufs: each(&self.cbufs, |element0| element0.owned(held))?,",
+            "            zsbuf: self.zsbuf.owned(held)?,",
+        ] {
+            assert!(flat.lines().any(|written| written == line), "{line}\n{flat}");
+        }
+        let color = block(direct("flat.rs"), "impl FlatBlendColor {", "}");
+        for line in ["    pub fn keys(&self, _keys: &mut Keys) {", "    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::BlendColor> {", "            color: self.color,"] {
+            assert!(color.lines().any(|written| written == line), "{line}\n{color}");
+        }
+        let index = block(direct("flat.rs"), "impl FlatDrawInfoIndex {", "}");
+        for line in ["        keys.memory(self.user, 0, keys.index_bytes);", "            user: held.memory(self.user, 0, held.index_bytes)?,"] {
+            assert!(index.lines().any(|written| written == line), "{line}\n{index}");
+        }
+    }
+
+    /// Checks the methods of the pointers whose answer hands an object back, as the interface and the recording write them.
+    ///
+    /// A begin turns a query into an active one or gives the query back, and an end the other way; a map gives a mapping or none.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn a_query_is_turned_or_given_back_and_a_map_may_give_none() {
+        let files = written();
+        let of = |kind: &str| format!("<Self::Screen as Gallium>::{kind}");
+        let (query, active) = (of("Query"), of("ActiveQuery"));
+        let methods = [
+            format!("fn begin_query(&self, q: {query}) -> Result<{active}, {query}>"),
+            format!("fn end_query(&self, q: {active}) -> Result<{query}, {active}>"),
+            format!("fn buffer_map(&self, resource: &Arc<{}>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<{}>>", of("Resource"), of("Mapping")),
+        ];
+        for method in &methods {
+            assert_eq!(files["interface.rs"].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
+        }
+    }
+
+    /// Checks the table's entries in Rust and in C, each with the same parameters in the same order, and who fills them.
+    ///
+    /// The screen's own two calls leave the context's key unread; a list holds at most Mesa's 32 samplers or attributes.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn the_served_table_is_the_same_in_rust_and_in_c() {
+        let files = written();
+        let (rust, c) = (&files["implementation/direct/serve.rs"], &files["implementation/direct/serve.c"]);
+        let has = |text: &str, lines: &[&str]| {
+            for line in lines {
+                assert_eq!(text.lines().filter(|written| written == line).count(), 1, "{line}");
+            }
+        };
+        has(rust, &[
+            "    context_create: extern \"C\" fn(usize, usize, usize, u32) -> usize,",
+            "    screen_destroy: extern \"C\" fn(usize, usize) -> u8,",
+            "    create_blend_state: extern \"C\" fn(usize, usize, FlatBlendState) -> usize,",
+            "    bind_sampler_states: extern \"C\" fn(usize, usize, i32, u32, KeysList) -> u8,",
+            "    create_vertex_elements_state: extern \"C\" fn(usize, usize, VertexElementsList) -> usize,",
+            "extern \"C\" fn context_create<G: Servable>(screen: usize, _context: usize, private: usize, flags: u32) -> usize {",
+            "extern \"C\" fn screen_destroy<G: Servable>(screen: usize, _context: usize) -> u8 {",
+            "extern \"C\" fn context_destroy<G: Servable>(screen: usize, context: usize) -> u8 {",
+            "extern \"C\" fn delete_blend_state<G: Servable>(screen: usize, context: usize, state: usize) -> u8 {",
+            "extern \"C\" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, slots: KeysList) -> u8 {",
+            "extern \"C\" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, list: VertexElementsList) -> usize {",
+            "    pub keys: [usize; 32],",
+            "    pub elements: [FlatVertexElement; 32],",
+        ]);
+        has(c, &[
+            "    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t private, uint32_t flags);",
+            "    uint8_t (*context_destroy)(uintptr_t screen, uintptr_t context);",
+            "    uintptr_t (*create_blend_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_state state);",
+            "    uint8_t (*bind_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);",
+            "    uint8_t (*bind_sampler_states)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, struct wc_keys slots);",
+            "    uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, struct wc_vertex_elements list);",
+            "    pipe->destroy = wc_context_destroy;",
+            "    pipe->bind_sampler_states = wc_bind_sampler_states;",
+            "    screen->context_create = wc_context_create;",
+            "    screen->destroy = wc_screen_destroy;",
+            "    if (count > PIPE_MAX_SAMPLERS)",
+            "    if (count > PIPE_MAX_ATTRIBS || (count && !elements))",
+        ]);
+    }
+}
+
 /// The lookups of a pointer's parameter or a structure's field in the hand-written tables, each by both names.
 #[cfg(test)]
 mod pair_lookups {
