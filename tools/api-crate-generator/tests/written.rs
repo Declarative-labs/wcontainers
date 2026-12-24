@@ -256,6 +256,9 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     assert_eq!(counted(section(&report, "NOT GLUED BY ENTRY:", "NOT GLUED BY FORM:")), refused.len());
     assert_eq!(counted(section(&report, "NOT GLUED BY FORM:", "ROWS (")), refused.len());
     assert_eq!(number_after(&report, "ASKED ONCE (text, cross-check): "), direct, "each Rust file of the direct crates but their tests");
+    // Map's memory is the system's own: the calling glue asks the system for it, and the serving glue lends C none.
+    let map: Vec<&str> = section(&report, "  ID3D12Resource::Map: ", "  ID3D12Resource::ReadFromSubresource: ").iter().map(|line| line.trim()).collect();
+    assert_eq!(map, ["serving: refused by the Mapped line: reads nothing, writes null through the address it would lend, answers E_NOTIMPL; the implementation is never asked", "calling: glued: calls the system"]);
     // d3d11.h: the decoder's buffer is the driver's until ReleaseDecoderBuffer, so its address is lent, no object.
     let decoder = report.lines().find(|line| line.starts_with("  METHOD ID3D11VideoContext::GetDecoderBuffer ")).expect("the method's kinds");
     assert!(decoder.contains("ppBuffer=lent-until(an address the system writes (a 2-deep pointer)"), "{decoder}");
@@ -295,6 +298,11 @@ fn the_written_direct3d_crates_leave_nothing_out() {
         // Every kind each API serves is asked for every interface.
         assert_eq!(of(api, "recorder/interface_answers.rs").matches("#[test]").count(), 1, "{api}");
     }
+    // The suite makes one buffer, whose GPU addresses it passes, and every interface's crate lists its modules apart from its items.
+    let suite = &texts["direct3d-12/conformance/suite.rs"];
+    assert_eq!(["    b0: Option<<A as direct3d_12::Direct3D12>::Resource>,", "    b1: "].map(|field| suite.matches(field).count()), [1, 0]);
+    let after_modules = |api: &str| texts[&format!("{api}/interface.rs")].lines().skip_while(|line| !line.starts_with("pub mod ")).find(|line| !line.starts_with("pub mod ")).map(str::to_string);
+    assert_eq!(apis.map(after_modules), [const { Some(String::new()) }; 4]);
     // Only the recorders whose tests name the next object answered let a test name it.
     assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
     // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
@@ -305,6 +313,23 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     // Each library's test of its exports passes D3D12CreateDevice memory of ours for its interface id, which may not be null (d3d12.h).
     assert!(["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"].iter().all(|api| of(api, "direct/tests/modules.rs").contains("fn a_module_of_a_type_already_served_is_not_replaced()")));
     assert!(of("direct3d-12", "direct/tests/modules.rs").contains("place_2.as_ptr(),"));
+}
+
+/// Checks a few lines of Gallium's plan, each stated from Mesa's own headers (p_state.h, p_defines.h).
+///
+/// `pipe_color_union` is a union of three arrays and `pipe_query_result` one of eight members; `pipe_blend_color` is a
+/// structure of one array. It needs `GAC_MESA`.
+#[test]
+#[ignore = "needs GAC_MESA"]
+fn galliums_plan_names_each_union() {
+    let mesa = std::env::var_os("GAC_MESA").expect("GAC_MESA (the pinned Mesa inputs) must be set");
+    let in_scope = Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt");
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("gallium-plan").arg(in_scope).args(GALLIUM_HEADERS.map(|header| Path::new(&mesa).join(header))).output().expect("the generator runs");
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let plan = String::from_utf8(run.stdout).expect("text");
+    let unions: Vec<&str> = plan.lines().filter(|line| line.contains("union")).filter(|line| line.contains(" fields (")).collect();
+    assert_eq!(unions, ["  pipe_color_union (a union): 3 fields (0 bit-fields), names objects at []", "  pipe_query_result (a union): 8 fields (0 bit-fields), names objects at []"]);
+    assert_eq!(plan.lines().filter(|line| *line == "  pipe_blend_color: 1 fields (0 bit-fields), names objects at []").count(), 1);
 }
 
 /// Checks what the Khronos generation writes, and EGL's lines of its report, each counted by hand from the set (src/khronos/sets.rs).

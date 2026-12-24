@@ -929,6 +929,7 @@ mod written_crate {
     #[test]
     #[ignore = "needs GAC_MESA"]
     fn an_array_of_structures_is_copied_element_by_element() {
+        assert_eq!([crate::gallium_glue::c_flat("pipe_draw_info.index"), crate::gallium_glue::rust_flat("pipe_draw_info.index")], ["wc_flat_pipe_draw_info__index", "FlatDrawInfoIndex"]);
         let files = written();
         let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
         let copy = block(direct("flat.c"), "void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)", "}");
@@ -970,6 +971,9 @@ mod written_crate {
             format!("fn begin_query(&self, q: {query}) -> Result<{active}, {query}>"),
             format!("fn end_query(&self, q: {active}) -> Result<{query}, {active}>"),
             format!("fn buffer_map(&self, resource: &Arc<{}>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<{}>>", of("Resource"), of("Mapping")),
+            // The screen's own: a resource is made from a template of its fields, and `nboxes` counts the boxes, one or none.
+            "fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource>".to_string(),
+            "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>)".to_string(),
         ];
         for method in &methods {
             assert_eq!(files["interface.rs"].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
