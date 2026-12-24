@@ -143,7 +143,7 @@ mod tests {
     /// A constant buffer declared at the largest size takes the size its bytecode declares for its
     /// own space and register: two buffers at one register of two spaces each take their own. A
     /// declared size above the largest is held to the largest, and a declared size of zero (none)
-    /// leaves the largest.
+    /// leaves the largest; one vector is a size.
     #[test]
     fn each_buffer_takes_the_size_declared_for_its_space_and_register() {
         let buffer = |space: u64| Op {
@@ -160,11 +160,12 @@ mod tests {
             lits: alloc::vec![space, 2],
         };
         let mut ir = Ir {
-            ops: alloc::vec![buffer(0), buffer(1), buffer(2), buffer(3)],
+            ops: alloc::vec![buffer(0), buffer(1), buffer(2), buffer(3), buffer(4)],
             spaces: true,
         };
-        declared_sizes(&mut ir, &[0, 2, 16, 1, 2, 64, 2, 2, 5000, 3, 2, 0]);
+        let declared = [0, 2, 16, 1, 2, 64, 2, 2, 5000, 3, 2, 0, 4, 2, 1];
+        declared_sizes(&mut ir, &declared);
         let dims: alloc::vec::Vec<_> = ir.ops.iter().map(|op| op.ty.dims.clone()).collect();
-        assert_eq!(dims, [[16], [64], [MAX_CONSTANTS], [MAX_CONSTANTS]]);
+        assert_eq!(dims, [[16], [64], [MAX_CONSTANTS], [MAX_CONSTANTS], [1]]);
     }
 }

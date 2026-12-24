@@ -200,6 +200,31 @@ fn params_and_groups() {
     assert_eq!(clear_groups([16, 32, 1], [40, 40, 9]), [3, 1, 8]);
 }
 
+/// The pixel program of a pipeline without a pixel shader takes nothing, gives nothing and has no effect.
+#[test]
+fn an_empty_pixel_program_reflects_nothing() {
+    use wcontainers_gpu::reflect::{Reflection, SourceStage, StageExtras, VariantKey};
+    let key = VariantKey::default();
+    let made = wcontainers_shaders::builtin::pixel_program_for_variant(&key).expect("the program");
+    let nothing = Reflection {
+        stage: SourceStage::Pixel,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        bindings: Vec::new(),
+        helpers: Vec::new(),
+        helper_size: 0,
+        sampled_pairs: Vec::new(),
+        extras: StageExtras::Pixel {
+            early_tests: false,
+            side_effects: false,
+            discards: false,
+            per_sample: false,
+        },
+        slow_paths: Vec::new(),
+    };
+    assert_eq!(made.reflection, nothing);
+}
+
 /// The pixel program of a pipeline without a pixel shader: clamped depth from the linked value and
 /// the depth range, clip distances discarding, the counting output; nothing at all without a variant.
 #[test]

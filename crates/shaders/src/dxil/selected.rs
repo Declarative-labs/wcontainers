@@ -364,5 +364,19 @@ mod tests {
             panic!("a structure");
         };
         assert_eq!(members[index as usize].name.as_deref(), Some("layer"));
+        // It is reflected as the input it was: a flat whole number of one component, at no location of its own.
+        let layer = wcontainers_gpu::reflect::StageValue {
+            semantic: String::new(),
+            semantic_index: 0,
+            register: 0,
+            mask: 1,
+            scalar: wcontainers_gpu::reflect::ScalarKind::Uint,
+            interpolation: wcontainers_gpu::reflect::Interpolation::Flat,
+            system: Some(SystemValue::RenderTargetArrayIndex),
+            location: 0,
+            component: 0,
+            stream: 0,
+        };
+        assert_eq!(reflection.inputs, [layer]);
     }
 }

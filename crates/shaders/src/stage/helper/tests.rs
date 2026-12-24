@@ -909,6 +909,17 @@ fn tessellated_as(
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    tessellated_in(declared, factors, (n, n), points, indices)
+}
+
+/// As [`tessellated_as`], of `n` patches, `primitives` of them an instance.
+fn tessellated_in(
+    declared: &Tessellation,
+    factors: [u32; tess::FACTOR_WORDS as usize],
+    (n, primitives): (u32, u32),
+    points: u32,
+    indices: u32,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let mut b = device();
     let mut t = Tessellator::new(&mut b).unwrap();
     let mut header = alloc::vec![tess::NO_SLOT; tess::HEADER_WORDS as usize];
@@ -935,7 +946,7 @@ fn tessellated_as(
         offset: 0,
         size: bytes.len() as u64,
     };
-    t.run(&mut b, declared, range, n, n, 0).unwrap();
+    t.run(&mut b, declared, range, n, primitives, 0).unwrap();
     let counts = words(
         &mut b,
         t.counts().unwrap(),
@@ -993,6 +1004,22 @@ fn the_tessellator_makes_each_patch_of_more_than_one_workgroup() {
         let mut corners = patch_points(&made, p, 3);
         corners.sort_by(|a, c| a.partial_cmp(c).unwrap());
         assert_eq!(corners, [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0)], "patch {p}");
+    }
+}
+
+/// The patches of a draw of instances are numbered from zero in each instance: two of one patch are both its patch 0.
+#[test]
+fn a_patchs_number_starts_again_with_each_instance() {
+    let declared = Tessellation {
+        domain: 0,
+        partitioning: 0,
+        output: 2,
+    };
+    let factors = [1.0f32.to_bits(); tess::FACTOR_WORDS as usize];
+    for (primitives, numbers) in [(1, [0, 0]), (2, [0, 1])] {
+        let (_, points, _) = tessellated_in(&declared, factors, (2, primitives), 6, 6);
+        let held = [0, 3].map(|point| (points[4 * point + 2], points[4 * point + 3]));
+        assert_eq!(held, [(0, numbers[0]), (1, numbers[1])], "{primitives}");
     }
 }
 
