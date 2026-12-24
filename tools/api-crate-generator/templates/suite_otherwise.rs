@@ -15,6 +15,12 @@ const NOT_ITS_OWN: &str = "fails with another method's code";
 const SOMETHING: &str = "is not nothing";
 const NOT_ENDED: &str = "does not end in none";
 
+/// The name of the list that follows, as a difference from it is told.
+const LIST_OF_STEADFAST: &str = "STEADFAST";
+
+/// How many ways of answering otherwise the suites drive.
+const DRIVES: usize = 3;
+
 /// Everything an implementation asked to answer otherwise answers all the same, each with the suites it does so in and why.
 pub const STEADFAST: &[(&[&str], Shortage<'static>, &str)] = &[
     (DEVICES, ("D3D11CreateDevice", "the answer.1", SOMETHING), ONE_ASKED),
@@ -66,7 +72,7 @@ fn answers(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
 /// `drives` is what the drive noted while each method that may fail fails, with a code no other answers; while each answer is
 /// nothing: none, zero or false in each of its parts but an object it must hold; and while each list of objects that may be
 /// none ends in one, and holds no other. What is otherwise and `STEADFAST` does not name is told, and what it names that is not so.
-pub fn differences(alias: &str, drives: &[Vec<String>; 3]) -> Vec<String> {
+pub fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
     let not_compared = not_compared(alias);
@@ -106,7 +112,7 @@ pub fn differences(alias: &str, drives: &[Vec<String>; 3]) -> Vec<String> {
         }
     }
     let named: Vec<Shortage<'_>> = STEADFAST.iter().filter(|(suites, ..)| suites.contains(&alias)).map(|(_, shortage, _)| *shortage).collect();
-    differences_from(found, &named, "STEADFAST")
+    differences_from(found, &named, LIST_OF_STEADFAST)
 }
 
 #[cfg(test)]

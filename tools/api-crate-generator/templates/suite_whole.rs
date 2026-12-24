@@ -46,6 +46,9 @@ const BY_DESCRIPTION: &str = "its length follows from a description, not from a 
 const WIDE_TEXT: &str = "it is a text: the C caller's limit sweep holds the serving glue's limit on its length";
 const FLAT: &str = "a texture of two dimensions has no depth: any other front is refused";
 
+/// The name of the list that follows, as a difference from it is told.
+const LIST_OF_SHORTAGES: &str = "SHORT";
+
 /// Everything a call of a suite's drives leaves out, each with the suites it is left out of and why.
 pub const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
     (OF_COMMON, ("direct3d_common::Blob", "", NEVER_MADE), NO_MAKER),
@@ -613,7 +616,7 @@ pub fn differences(alias: &str, lines: &[String], limits: &[String], made: &[(&s
             }
         }
     }
-    differences_from(found, &SHORT.iter().filter(|(suites, ..)| suites.contains(&alias)).map(|(_, shortage, _)| *shortage).collect::<Vec<_>>(), "SHORT")
+    differences_from(found, &SHORT.iter().filter(|(suites, ..)| suites.contains(&alias)).map(|(_, shortage, _)| *shortage).collect::<Vec<_>>(), LIST_OF_SHORTAGES)
 }
 
 /// Returns whether a suite of the API `alias` makes an object of `kind`: each but those `SHORT` names as never made.

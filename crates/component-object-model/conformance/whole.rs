@@ -53,6 +53,9 @@ const WIDE_TEXT: &str =
     "it is a text: the C caller's limit sweep holds the serving glue's limit on its length";
 const FLAT: &str = "a texture of two dimensions has no depth: any other front is refused";
 
+/// The name of the list that follows, as a difference from it is told.
+const LIST_OF_SHORTAGES: &str = "SHORT";
+
 /// Everything a call of a suite's drives leaves out, each with the suites it is left out of and why.
 pub const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
     (
@@ -1085,7 +1088,7 @@ pub fn differences(
             .filter(|(suites, ..)| suites.contains(&alias))
             .map(|(_, shortage, _)| *shortage)
             .collect::<Vec<_>>(),
-        "SHORT",
+        LIST_OF_SHORTAGES,
     )
 }
 
