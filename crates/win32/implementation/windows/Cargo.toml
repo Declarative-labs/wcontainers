@@ -10,11 +10,10 @@ path = "implementation.rs"
 name = "conformance"
 path = "conformance_run.rs"
 
-[dependencies]
+# The implementation is Windows' alone.
+[target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6.2"
 wcontainers-win32 = { path = "../.." }
-
-[target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

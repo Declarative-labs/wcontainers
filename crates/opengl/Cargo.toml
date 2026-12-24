@@ -14,25 +14,31 @@ crate-type = ["rlib", "staticlib"]
 # The driver itself, written against the headers of the Mesa build `WCONTAINERS_MESA` names, with what only it depends on.
 # Without it the crate holds nothing.
 mesa = [
+    "dep:naga",
     "dep:pollster",
     "dep:wcontainers-gallium",
+    "dep:wcontainers-gpu",
     "dep:wcontainers-gpu-webgpu",
+    "dep:wcontainers-mesa-compiler",
     "dep:wcontainers-mesa-compiler-direct",
     "dep:wcontainers-nir",
+    "dep:wcontainers-shaders",
+    "dep:wgpu",
+    "dep:zerocopy",
 ]
 
 [dependencies]
-naga = { workspace = true }
+naga = { workspace = true, optional = true }
 pollster = { version = "1.0.1", optional = true }
 wcontainers-gallium = { path = "../gallium", optional = true }
-wcontainers-gpu = { path = "../gpu" }
+wcontainers-gpu = { path = "../gpu", optional = true }
 wcontainers-gpu-webgpu = { path = "../gpu/implementation/webgpu", optional = true }
-wcontainers-mesa-compiler = { path = "../mesa-compiler" }
+wcontainers-mesa-compiler = { path = "../mesa-compiler", optional = true }
 wcontainers-mesa-compiler-direct = { path = "../mesa-compiler/implementation/direct", default-features = false, optional = true }
 wcontainers-nir = { path = "../nir", default-features = false, optional = true }
-wcontainers-shaders = { path = "../shaders" }
-wgpu = { version = "30.0.2", default-features = false, features = ["std", "dx12", "vulkan"] }
-zerocopy = { workspace = true }
+wcontainers-shaders = { path = "../shaders", optional = true }
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "dx12", "vulkan"], optional = true }
+zerocopy = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8.9"
