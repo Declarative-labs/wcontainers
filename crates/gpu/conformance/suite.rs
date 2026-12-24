@@ -538,7 +538,9 @@ pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
                 b.copy_buffer_to_texture(&place(buffer), &at(&t), none);
             }
             b.copy_texture(&at(&other), &at(&t), none);
-            b.write_texture(&at(&t), none, &given, row, blocks, WriteMode::Ordered);
+            for mode in [WriteMode::Ordered, WriteMode::Discard] {
+                b.write_texture(&at(&t), none, &given, row, blocks, mode);
+            }
         }
         let len = texels.len();
         let source = ReadSource::Texture {

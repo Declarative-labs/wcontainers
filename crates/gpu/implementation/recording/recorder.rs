@@ -2246,9 +2246,6 @@ impl Gpu for Recorder {
             outside_pass(r, "copy_texture")?;
             texture_for(r, *src.texture, TextureUsage::COPY_SRC, "copy_texture")?;
             texture_for(r, *dst.texture, TextureUsage::COPY_DST, "copy_texture")?;
-            if extent.is_empty() {
-                return Ok(());
-            }
             let (sf, df) = (
                 texture_obj(r, *src.texture)?.desc.format,
                 texture_obj(r, *dst.texture)?.desc.format,
