@@ -5167,26 +5167,28 @@ fn depth_pass(
 }
 
 /// A pass draws into both aspects of a view that reads stencil, though such a view is read through a copy where the
-/// context gives programs no stencil: clearing both, then reading each back, of one sample; and of four.
+/// context gives programs no stencil: clearing both, then reading each back, of one sample; and of four,
+/// whose copy has one all the same, as GL need give integers no more.
 #[test]
 fn a_pass_draws_into_the_texture_of_a_view_reading_a_copy_of_its_stencil() {
     for samples in [1, 4] {
         let mut b = recorded_without(&["WEBGL_stencil_texturing"]);
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
         let t = texture(&mut b, Format::Depth24PlusStencil8, 2, 1, samples, usage);
-        let v = b.create_view(
-            &t,
-            &TextureViewDesc {
-                format: Format::Depth24PlusStencil8,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: true,
-            },
-        );
-        let v = v.expect("create_view");
+        let desc = TextureViewDesc {
+            format: Format::Depth24PlusStencil8,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: true,
+        };
+        let mut made = None;
+        let calls = calls_of(&mut b, |b| made = Some(b.create_view(&t, &desc)));
+        let v = made.expect("a view asked for").expect("create_view");
+        assert_eq!(count(&calls, "tex_storage_2d("), 1, "{calls:?}");
+        assert_eq!(count(&calls, "renderbuffer_storage_multisample("), 0);
         let far = LoadOp::Clear(1.0f32.to_bits());
         b.begin_pass(&depth_pass(&v, Some(far), Some(LoadOp::Clear(0x5a))));
         b.end_pass();
