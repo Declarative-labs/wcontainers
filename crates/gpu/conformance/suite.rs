@@ -16109,12 +16109,12 @@ const LOAD_SLICE_1: &str = "
 
 /// A resolve into a level and layer of a 16-bit packed format holds the format's bits there and
 /// nowhere else. A 2 by 2 `b5g6r5unorm` target of 4 samples cleared to (0.3, 0.45, 0.8, 1)
-/// resolves into level 1 of layer 1 of a 4 by 4 texture of two levels and two layers, written
+/// resolves into level 1 of layer 2 of a 4 by 4 texture of two levels and three layers, written
 /// whole with 0x1234 before: that subresource holds red 9 of 31, green 28 of 63 and blue 25 of 31
 /// (0.3 * 31 = 9.3, 0.45 * 63 = 28.35, 0.8 * 31 = 24.8, rounded to nearest), read back and
 /// loaded by a program alike (74, 113, 206 and 255 out of 255, within 1, as
 /// [`a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits`] gives them); level 1 of
-/// layer 0 keeps 0x1234.
+/// the other layers keeps 0x1234.
 pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) {
     let format = Format::B5g6r5Unorm;
     let uses = FormatUse::RENDER | FormatUse::RESOLVE | FormatUse::COPY_OUT | FormatUse::SAMPLE;
@@ -16147,7 +16147,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
         &mut b,
         format,
         (4, 4),
-        2,
+        3,
         2,
         TextureUsage::RENDER
             | TextureUsage::COPY_SRC
@@ -16155,7 +16155,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             | TextureUsage::SAMPLE,
     );
     let before = 0x1234u16.to_le_bytes().repeat(16);
-    for layer in 0..2 {
+    for layer in 0..3 {
         b.write_texture(
             &region(&dst, 1, layer, 0, 0),
             extent(2, 2, 1),
@@ -16165,15 +16165,17 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             WriteMode::Ordered,
         );
     }
-    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 1, 0, 0), format);
+    b.resolve(&region(&src, 0, 0, 0, 0), &region(&dst, 1, 2, 0, 0), format);
     let bits = (9u16 << 11) | (28 << 5) | 25;
     let got = |b: &mut B, layer| read_texture(b, region(&dst, 1, layer, 0, 0), extent(2, 2, 1), 2);
     assert_eq!(
-        got(&mut b, 1),
+        got(&mut b, 2),
         bits.to_le_bytes().repeat(4),
-        "level 1, layer 1"
+        "level 1, layer 2"
     );
-    assert_eq!(got(&mut b, 0), before[..8], "level 1, layer 0");
+    for other in 0..2 {
+        assert_eq!(got(&mut b, other), before[..8], "level 1, layer {other}");
+    }
     let whole = b
         .create_view(
             &dst,
@@ -16183,7 +16185,7 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
                 base_mip: 0,
                 mip_count: 2,
                 base_layer: 0,
-                layer_count: 2,
+                layer_count: 3,
                 stencil: false,
             },
         )
@@ -16195,7 +16197,12 @@ pub fn a_resolve_into_a_packed_level_and_layer_holds_its_bits<B: Gpu>(mut b: B) 
             resource: BindingResource::Texture(&whole),
         }])
         .expect("create_binding_set");
-    let load = program(&mut b, LOAD_LEVEL_1_LAYER_1, "vs", "fs");
+    let load = program(
+        &mut b,
+        &LOAD_LEVEL_1_LAYER_1.replace("1, 1)", "2, 1)"),
+        "vs",
+        "fs",
+    );
     let quad = vertex_buffer(&mut b, &QUAD);
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);

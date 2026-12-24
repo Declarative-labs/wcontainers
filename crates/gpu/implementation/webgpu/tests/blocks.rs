@@ -1188,6 +1188,77 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
     }
 }
 
+/// Blocks copied from an uncompressed texture come from the level and layer named: each subresource of the source holds
+/// words of its own, and level 1 of layer 2 becomes the four blocks, on a device with BC and one without.
+#[test]
+fn blocks_come_from_the_uncompressed_level_and_layer_named() {
+    for features in [
+        wgpu::Features::empty(),
+        wgpu::Features::TEXTURE_COMPRESSION_BC,
+    ] {
+        let mut b = device_without(features);
+        let src = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rg32Uint,
+                width: 4,
+                height: 4,
+                depth_or_layers: 3,
+                mip_levels: 3,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let at = |texture, mip, layer| TextureRegion {
+            texture,
+            mip,
+            layer,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        };
+        let square = |side| Extent {
+            width: side,
+            height: side,
+            depth_or_layers: 1,
+        };
+        let bytes = |mip: u32, layer: u32| -> Vec<u8> {
+            let side = 4 >> mip;
+            let first = 1 + 100 * (4 * mip + layer);
+            (0..2 * side * side)
+                .flat_map(|k| (first + k).to_le_bytes())
+                .collect()
+        };
+        for mip in 0..3 {
+            for layer in 0..3 {
+                let side = 4 >> mip;
+                b.write_texture(
+                    &at(&src, mip, layer),
+                    square(side),
+                    &bytes(mip, layer),
+                    8 * side,
+                    side,
+                    WriteMode::Ordered,
+                );
+            }
+        }
+        let dst = bc1_texture(&mut b, (8, 8, 1, 1), false);
+        b.copy_texture(&at(&src, 1, 2), &at(&dst, 0, 0), square(2));
+        let mut got = vec![0; 32];
+        b.read_back_now(
+            &ReadSource::Texture {
+                region: at(&dst, 0, 0),
+                extent: square(8),
+            },
+            &mut got,
+        )
+        .expect("read_back_now");
+        assert_eq!(got, bytes(1, 2), "without {features:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
 /// A new decoded texture samples as its zero blocks decode.
 ///
 /// A new decoded texture samples as its zero blocks decode, and costs a write only where they
