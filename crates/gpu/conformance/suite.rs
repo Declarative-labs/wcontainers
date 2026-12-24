@@ -14118,7 +14118,9 @@ struct Out { @builtin(position) pos: vec4<f32> }
 /// back end that keeps the indices apart brings the parts together before each use.
 ///
 /// Every order of three such writes is drawn from (the draw reads all three parts and covers its target in the colour),
-/// and the buffer is read back whole, itself and copied into a buffer of indices, one of vertices, and a texture.
+/// and the buffer is read back whole, itself and copied into a buffer of indices, one of vertices, and a texture. Then a
+/// colour written each way is the first thing taken from its buffer: as the uniform block of a draw that reads nothing
+/// else of it, or by a copy.
 pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
     const COLOURED: &str = "
 @group(0) @binding(0) var<uniform> colour: vec4<f32>;
@@ -14281,6 +14283,70 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
                 }
             };
             assert_eq!(got, want, "{what}: read by {reader:?}");
+        }
+        ok(&mut b);
+    }
+    let corners = vertex_buffer(&mut b, &QUAD);
+    let colour = padded(floats(&[0.0, 1.0, 1.0, 1.0]), 7);
+    for (by, reader) in ways
+        .into_iter()
+        .flat_map(|by| ways.map(|reader| (by, reader)))
+    {
+        let what = format!("a colour by {by:?}");
+        let one = buffer(&mut b, SIZE, every);
+        b.write_buffer(&one, 0, &[0; SIZE as usize], WriteMode::Ordered);
+        put(&mut b, &one, 0, &colour, by);
+        match reader {
+            Host => {
+                let set = b
+                    .create_binding_set(&[BindingEntry {
+                        binding: 0,
+                        stages: StageSet::FRAGMENT,
+                        resource: BindingResource::UniformBuffer(BufferRange {
+                            buffer: &one,
+                            offset: 0,
+                            size: 16,
+                        }),
+                    }])
+                    .expect("create_binding_set");
+                let streams = [Some(VertexBinding {
+                    buffer: &corners,
+                    offset: 0,
+                })];
+                let vp = viewport(2, 2);
+                let strip = Topology::TriangleStrip;
+                let range = vertices(0, 4);
+                let drawn = DrawCall {
+                    bindings: [Some(&set), None, None, None],
+                    ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, range)
+                };
+                let pass = color_pass::<B>(&tv, LoadOp::Clear([0; 4]));
+                pass_of(&mut b, &pass, &[drawn]);
+                let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(2, 2, 1), 4);
+                assert_eq!(got, [0, 255, 255, 255].repeat(4), "{what}: drawn");
+            }
+            Indices | Vertices => {
+                let into = if reader == Indices {
+                    &of_indices
+                } else {
+                    &of_vertices
+                };
+                b.copy_buffer(&one, 0, into, 0, 64);
+                let got = read_buffer(&mut b, into, 0, 64);
+                assert_eq!(got, colour, "{what}: copied into {reader:?}");
+            }
+            Texture => {
+                let line = extent(16, 1, 1);
+                let rows = CopyBufferTexture {
+                    buffer: &one,
+                    offset: 0,
+                    row_pitch: 256,
+                    rows_per_layer: 1,
+                };
+                b.copy_buffer_to_texture(&rows, &region(&texels, 0, 0, 0, 0), line);
+                let got = read_texture(&mut b, region(&texels, 0, 0, 0, 0), line, 4);
+                assert_eq!(got, colour, "{what}: copied into texels");
+            }
         }
         ok(&mut b);
     }
