@@ -113,6 +113,16 @@ fn what_a_view_a_vector_or_a_stage_does_not_have_is_refused() {
             refusal(crate::refusal::MULTISAMPLED_STORAGE)
         );
     }
+    // The counter of each view of an array of them.
+    let counted = |count| {
+        let lits = [0, 0, count, kind::BUFFER_RAW, 0];
+        let views = resource("view", code::DCL_UAV, array(U32, 1, &[0]), &lits);
+        let of = &["main", "view"];
+        let counter = op("counter", code::DCL_UAV_COUNTER, ty(U32, 1), of, &[]);
+        compute(&[views, counter], &[returns()]).refused(&plain)
+    };
+    assert_eq!(counted(1), None);
+    assert_eq!(counted(2), refusal(crate::refusal::RESOURCE_ARRAY));
     // One through a buffer in a geometry program.
     let points = [
         op("", code::SET_GS_INSTANCES, VOID, &["main"], &[1]),

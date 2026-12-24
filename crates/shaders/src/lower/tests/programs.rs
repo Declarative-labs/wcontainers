@@ -2857,11 +2857,12 @@ fn bound(m: &Module, kind: SlotKind, slot: u32) -> Handle<GlobalVariable> {
     found.expect("a bound variable").0
 }
 
-/// The size of a texture picked from an array at run time is the picked element's own, its layers beside it.
+/// The size of a texture picked from an array at run time is the picked element's own, its layers beside it, however
+/// often the program asks through the one descriptor.
 #[test]
 fn a_picked_textures_size_keeps_its_two_parts_apart() {
     let of = |size| Basic { scalar: U32, size };
-    let sized = Ty {
+    let of_size = Ty {
         dims: Vec::new(),
         members: vec![of(2), of(1)],
     };
@@ -2879,15 +2880,37 @@ fn a_picked_textures_size_keeps_its_two_parts_apart() {
             lds("i", ty(U32, 1)),
             lds("o", ty(U32, 2)),
             lds("n", ty(U32, 1)),
+            lds("again", ty(U32, 1)),
         ],
         &[
             load("at", ty(U32, 1), "i", ""),
             op("t", code::DESCRIPTOR_LOAD, VOID, &["texture", "at"], &[]),
-            op("x", code::IMAGE_QUERY_SIZE, sized, &["t", "0"], &[]),
+            op(
+                "x",
+                code::IMAGE_QUERY_SIZE,
+                of_size.clone(),
+                &["t", "0"],
+                &[],
+            ),
             extract("size", 2, "0"),
             extract("layers", 1, "1"),
             store("o", "", "size"),
             store("n", "", "layers"),
+            op(
+                "y",
+                code::IMAGE_QUERY_SIZE,
+                of_size.clone(),
+                &["t", "0"],
+                &[],
+            ),
+            op(
+                "more",
+                code::COMPOSITE_EXTRACT,
+                ty(U32, 1),
+                &["y", "1"],
+                &[],
+            ),
+            store("again", "", "more"),
             returns(),
         ],
     );
@@ -2908,7 +2931,10 @@ fn a_picked_textures_size_keeps_its_two_parts_apart() {
         machine.enter(Vec::new());
         let size = machine.global(&p.variable("o"));
         assert_eq!(size, &parts(u, &[10 * slot, 20 * slot]), "{index}");
-        assert_eq!(machine.global(&p.variable("n")), &u(slot), "{index}");
+        for layers in ["n", "again"] {
+            let layers = machine.global(&p.variable(layers));
+            assert_eq!(layers, &u(slot), "{index}");
+        }
     }
 }
 
