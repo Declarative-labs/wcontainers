@@ -2657,6 +2657,79 @@ fn a_draw_from_a_twin_reads_the_vertices_copied_into_its_indices() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Texels copied into a buffer of vertices and indices reach its indices up to the last one written, where the buffer ends:
+/// before the pitch of that row and the rows of that layer do. Two layers of two rows of three texels, a row 256 bytes
+/// after the one before and a layer three rows after; the buffer is then copied into one of indices alone.
+#[test]
+fn texels_copied_into_a_twin_reach_its_indices_to_the_buffers_end() {
+    const ROW: u32 = 256;
+    const LAYER: u32 = 3;
+    let mut b = recorded();
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 3,
+            height: 2,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let extent = Extent {
+        width: 3,
+        height: 2,
+        depth_or_layers: 2,
+    };
+    let texels: Vec<u8> = (1..=48).collect();
+    b.write_texture(
+        &region_at(&t, 0, 0),
+        extent,
+        &texels,
+        12,
+        2,
+        WriteMode::Ordered,
+    );
+    let starts = [0, ROW, LAYER * ROW, (LAYER + 1) * ROW].map(|at| at as usize);
+    let mut want = vec![0xee; starts[3] + 12];
+    let both = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let twin = buffer(
+        &mut b,
+        &want,
+        both | BufferUsage::INDEX | BufferUsage::VERTEX,
+    );
+    let indices = buffer(&mut b, &want, both | BufferUsage::INDEX);
+    b.copy_texture_to_buffer(
+        &region_at(&t, 0, 0),
+        &CopyBufferTexture {
+            buffer: &twin,
+            offset: 0,
+            row_pitch: ROW,
+            rows_per_layer: LAYER,
+        },
+        extent,
+    );
+    for (start, row) in starts.into_iter().zip(texels.chunks(12)) {
+        want[start..start + 12].copy_from_slice(row);
+    }
+    for (what, from) in [("the indices", &indices), ("the twin", &twin)] {
+        b.copy_buffer(&twin, 0, &indices, 0, want.len() as u64);
+        let mut got = vec![0; want.len()];
+        let source = ReadSource::Buffer {
+            buffer: from,
+            offset: 0,
+            size: want.len() as u64,
+        };
+        b.read_back_now(&source, &mut got).expect("read_back_now");
+        assert_eq!(got, want, "{what}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Without EXT_color_buffer_float no 32-bit or small float is a target, and none is read back: a
 /// copy of an `r32float` or `rg11b10ufloat` texture into itself is then neither blitted nor copied
 /// by GL from a framebuffer it cannot complete, but not built, and the device is lost saying so.

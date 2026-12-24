@@ -6320,8 +6320,13 @@ fn copy_texture_to_buffer_held<O: OpenGlEs>(
         gpu.gl.pixel_storei(gles::PACK_ROW_LENGTH, 0);
         gpu.gl.bind_buffer(gles::PIXEL_PACK_BUFFER, 0);
     }
-    if dst.buffer.index.is_some() {
-        let end = dst.offset + (layer_bytes * extent.depth_or_layers as usize) as u64;
+    let sides = [extent.width, extent.height, extent.depth_or_layers];
+    if dst.buffer.index.is_some() && !sides.contains(&0) {
+        // To the last texel written: the buffer may end there, short of its row's pitch and its layer's rows.
+        let end = dst.offset
+            + u64::from(extent.depth_or_layers - 1) * layer_bytes as u64
+            + u64::from(extent.height - 1) * u64::from(dst.row_pitch)
+            + u64::from(extent.width) * read.texel_kept() as u64;
         dst.buffer.maxima.borrow_mut().unknown(dst.offset..end);
         mark_stale(gpu, &dst.buffer, true, dst.offset, end);
     }
