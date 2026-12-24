@@ -1759,7 +1759,10 @@ fn draw_in(
         last.stencil_reference = Some(call.stencil_reference[0]);
     }
     let n = call.immediates.len().min(layout.immediates);
-    rp.set_immediates(0, &words(&call.immediates[..n]));
+    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
+    if n > 0 {
+        rp.set_immediates(0, &words(&call.immediates[..n]));
+    }
     if let Some((p, base)) = piece {
         let instance = p.instance..p.instance + 1;
         match base {
@@ -1875,7 +1878,10 @@ pub(crate) fn dispatch_impl(
         cp.set_bind_group(*i, &g.group.raw, &offsets[..*count]);
     }
     let n = call.immediates.len().min(layout.immediates);
-    cp.set_immediates(0, &words(&call.immediates[..n]));
+    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
+    if n > 0 {
+        cp.set_immediates(0, &words(&call.immediates[..n]));
+    }
     match (&call.groups, indirect) {
         (_, Some((args, offset))) => cp.dispatch_workgroups_indirect(&args, offset),
         (DispatchGroups::Direct([x, y, z]), None) => cp.dispatch_workgroups(*x, *y, *z),
