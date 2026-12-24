@@ -8345,7 +8345,7 @@ const HALF: &str = "
 }
 ";
 
-/// A whole copy between two four-sample `rgba8unorm` textures (`MultisampleCopyResolved` where
+/// A whole copy between two four-sample `rgba8unorm` textures, wider than high (`MultisampleCopyResolved` where
 /// programs cannot read samples) resolves to the same texels as its source, with some pixels on the
 /// diagonal partly covered; resolved at a pass's end and by `resolve`, alike.
 pub fn multisampled_copies_resolve_as_their_source() {
@@ -8361,7 +8361,7 @@ pub fn multisampled_copies_resolve_as_their_source() {
         b.create_texture(&TextureDesc {
             dimension: TextureDimension::D2,
             format: f,
-            width: 4,
+            width: 6,
             height: 4,
             depth_or_layers: 1,
             mip_levels: 1,
@@ -8376,9 +8376,9 @@ pub fn multisampled_copies_resolve_as_their_source() {
     let ms_view = kit::target(&mut b, &ms, f, 0, 0);
     let single = TextureUsage::RENDER | TextureUsage::COPY_SRC;
     let [at_end, of_source, of_copy] =
-        [0; 3].map(|_| kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, single, false));
+        [0; 3].map(|_| kit::texture(&mut b, TextureDimension::D2, f, [6, 4, 1], 1, single, false));
     let end_view = kit::target(&mut b, &at_end, f, 0, 0);
-    let whole = [kit::viewport(0.0, 0.0, 4.0, 4.0)];
+    let whole = [kit::viewport(0.0, 0.0, 6.0, 4.0)];
     let mut pass = kit::pass(&ms_view, [0; 4], None);
     if let Some(c) = &mut pass.colors[0] {
         c.resolve = Some(&end_view);
@@ -8401,7 +8401,7 @@ pub fn multisampled_copies_resolve_as_their_source() {
         stencil: false,
     };
     let extent = Extent {
-        width: 4,
+        width: 6,
         height: 4,
         depth_or_layers: 1,
     };
@@ -8411,7 +8411,7 @@ pub fn multisampled_copies_resolve_as_their_source() {
     b.resolve(&region(&ms), &region(&of_source), f);
     b.resolve(&region(&copy), &region(&of_copy), f);
     let [end, source, copied] =
-        [&at_end, &of_source, &of_copy].map(|t| kit::read(&mut b, t, 0, 0, [4, 4, 1], 4, false));
+        [&at_end, &of_source, &of_copy].map(|t| kit::read(&mut b, t, 0, 0, [6, 4, 1], 4, false));
     assert_eq!(b.status(), DeviceStatus::Ok);
     assert_eq!(end, source, "resolved at the pass's end and by resolve");
     assert_eq!(copied, source, "the copy's resolve and the source's");

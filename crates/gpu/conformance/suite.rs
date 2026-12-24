@@ -5446,8 +5446,8 @@ fn capture_case<B: Gpu>(
 }
 
 /// Copies between two subresources of one texture are not copies within one subresource: they
-/// move their texels and take no `CopyWithinTexture` detour. A 4 by 4 `rgba8unorm` texture of two
-/// layers and two levels: level 0's layer 0 into layer 1, layer 1 into layer 0 (2 by 2 regions,
+/// move their texels and take no `CopyWithinTexture` detour. A 4 by 4 `rgba8unorm` texture of three
+/// layers and two levels: level 0's layer 0 into layers 2 and 1, layer 1 into layer 0 (2 by 2 regions,
 /// each from (0, 0) to (2, 2)), and layer 0 of level 0 into level 1.
 pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: B) {
     needs(&b, Format::Rgba8Unorm, FormatUse::COPY_OUT);
@@ -5455,11 +5455,11 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
         &mut b,
         Format::Rgba8Unorm,
         (4, 4),
-        2,
+        3,
         2,
         TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
     );
-    let held = [pattern(64, 3), pattern(64, 101)];
+    let held = [pattern(64, 3), pattern(64, 101), pattern(64, 55)];
     for (layer, bytes) in held.iter().enumerate() {
         b.write_texture(
             &region(&t, 0, layer as u32, 0, 0),
@@ -5472,7 +5472,7 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
     }
     let before = b.slow_paths().counts[SlowPath::CopyWithinTexture as usize];
     // (source layer, destination layer, destination level, destination origin)
-    for (from, to, mip, at) in [(0, 1, 0, 2), (1, 0, 0, 2), (0, 0, 1, 0)] {
+    for (from, to, mip, at) in [(0, 2, 0, 2), (0, 1, 0, 2), (1, 0, 0, 2), (0, 0, 1, 0)] {
         b.copy_texture(
             &region(&t, 0, from, 0, 0),
             &region(&t, mip, to, at, at),
@@ -5486,18 +5486,21 @@ pub fn copies_between_subresources_of_one_texture_take_no_detour<B: Gpu>(mut b: 
     );
     // Texel (x, y) of a layer's level 0 is at 16 * y + 4 * x.
     let texel = |bytes: &[u8], x: usize, y: usize| bytes[16 * y + 4 * x..][..4].to_vec();
-    // Layer 1 took layer 0's top left at (2, 2); then layer 0 took that layer 1's top left, which
+    // Layers 2 and 1 took layer 0's top left at (2, 2); then layer 0 took that layer 1's top left, which
     // the first copy left as it was.
     let mut layer1 = held[1].clone();
+    let mut layer2 = held[2].clone();
     let mut layer0 = held[0].clone();
     for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
         layer1[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[0], x, y));
+        layer2[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[0], x, y));
         layer0[16 * (y + 2) + 4 * (x + 2)..][..4].copy_from_slice(&texel(&held[1], x, y));
     }
     let got = |b: &mut B, layer, mip, side| {
         read_texture(b, region(&t, mip, layer, 0, 0), extent(side, side, 1), 4)
     };
     assert_eq!(got(&mut b, 1, 0, 4), layer1, "layer 1");
+    assert_eq!(got(&mut b, 2, 0, 4), layer2, "layer 2");
     assert_eq!(got(&mut b, 0, 0, 4), layer0, "layer 0");
     let level1: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)]
         .iter()
@@ -10935,24 +10938,25 @@ pub fn depth_textures_copied_into_their_own_format_keep_every_value<B: Gpu>(mut 
     ok(&mut b);
 }
 
-/// Writes `words` into level `mip` of `t` (`side` texels wide and high at that level) and copies
+/// Writes `words` into level `mip` of `t` (`width` texels wide at that level, as high as the words reach) and copies
 /// the rectangle at `at` of `size` out of it: the words it reads, a row after another.
 fn depth_words_out<B: Gpu>(
     b: &mut B,
     t: &B::Texture,
     mip: u32,
-    side: u32,
+    width: u32,
     words: &[u32],
     at: (u32, u32),
     size: (u32, u32),
 ) -> Vec<u32> {
+    let rows = words.len() as u32 / width;
     let written: Vec<u8> = words.iter().copied().flat_map(u32::to_le_bytes).collect();
     b.write_texture(
         &region(t, mip, 0, 0, 0),
-        extent(side, side, 1),
+        extent(width, rows, 1),
         &written,
-        side * 4,
-        side,
+        width * 4,
+        rows,
         WriteMode::Ordered,
     );
     // A buffer row of 256 bytes, the pitch every back end copies at.
@@ -10980,7 +10984,8 @@ fn depth_words_out<B: Gpu>(
 /// sampling multiplies by the reciprocal of 2^24 - 1 and rounds), written at level 1 of a
 /// `Depth24Plus` texture, copy out as written: the whole level, and a one-texel rectangle off its
 /// origin in x, in y (below a texel at the origin holding the other word that samples alike, each
-/// way), and in both, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). Then
+/// way), and in both, each word in the low 24 bits (`DEPTH24_UNORM` promises the stored word). So do a level wider than
+/// high and one higher than wide, whole and off their origins. Then
 /// level 1 of a texture of three layers, each layer written with those words in another order (at (1, 1):
 /// 2^24 - 2, 2^24 - 1, 2^24 - 2), copies the texel at (1, 1) of the three layers out in one copy,
 /// each layer's own word.
@@ -11016,6 +11021,35 @@ pub fn a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written<B: Gp
             [below],
             "level 1, the texel at (0, 1) below {origin:#x}"
         );
+    }
+    // Texels sampled alike in every row and column, so that none is copied as another holds.
+    let long = [
+        0xff_fffe, 0xff_ffff, 0xff_fffe, 0xff_ffff, 0x00_0001, 0xff_fffe, 0xff_ffff, 0xff_fffe,
+    ];
+    for (width, height) in [(4, 2), (2, 4)] {
+        let t = texture(
+            &mut b,
+            format,
+            (2 * width, 2 * height),
+            1,
+            2,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        );
+        let whole = depth_words_out(&mut b, &t, 1, width, &long, (0, 0), (width, height));
+        assert_eq!(low(whole), long, "level 1 of {width} by {height}, whole");
+        for at in [(1, 0), (0, 1)] {
+            let size = (width - at.0, height - at.1);
+            let part = depth_words_out(&mut b, &t, 1, width, &long, at, size);
+            let held = |x, y| long[(y * width + x) as usize];
+            let want: Vec<u32> = (at.1..height)
+                .flat_map(|y| (at.0..width).map(move |x| held(x, y)))
+                .collect();
+            assert_eq!(
+                low(part),
+                want,
+                "level 1 of {width} by {height} from {at:?}"
+            );
+        }
     }
     let layered = texture(
         &mut b,
