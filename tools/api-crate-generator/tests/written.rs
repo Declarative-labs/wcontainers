@@ -5,7 +5,7 @@
 //! (`--include-ignored`), and fails when asked for without them: it never passes having checked nothing. It is the
 //! mutation run's oracle for the generator: any change of what it writes is seen.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -223,28 +223,28 @@ fn section<'r>(report: &'r str, first: &str, end: &str) -> Vec<&'r str> {
     report.lines().skip_while(|line| !line.starts_with(first)).skip(1).take_while(|line| !line.starts_with(end)).collect()
 }
 
+/// Returns the Direct3D set's report and every file written, each by its path from `crates/` (`GAC_WINMD`), in a folder named for `test`.
+fn direct3d_set(test: &str) -> (String, BTreeMap<String, String>) {
+    let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+    let out = std::env::temp_dir().join(format!("gac-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg("direct3d-glue").arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let root = out.join("crates");
+    let texts = files(&root).into_iter().map(|file| (file.to_string_lossy().into_owned(), std::fs::read_to_string(root.join(&file)).expect("a text"))).collect();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    (String::from_utf8(run.stdout).expect("text"), texts)
+}
+
 /// Checks the Direct3D report's counts against each other and against the files written.
 ///
 /// Each entry of every table and each export is glued or not, once; each one not glued is listed, counted by its entry and by
-/// its form; and the files read for calls asked twice are the direct crates' own, not their tests. Needs `GAC_WINMD`.
+/// its form; and the files read for calls asked twice are the direct crates' own, not their tests.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn the_direct3d_report_counts_each_entry_and_each_file_once() {
-    let Some(winmd) = std::env::var_os("GAC_WINMD") else {
-        panic!("GAC_WINMD (the pinned metadata) must be set");
-    };
-    let out = std::env::temp_dir().join(format!("gac-report-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
-    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg("direct3d-glue").arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
-    assert!(run.status.success(), "the generator fails: {}", run.status);
-    let report = String::from_utf8(run.stdout).expect("text");
-    let direct: usize = FOLDERS
-        .iter()
-        .flat_map(|folder| files(&out.join("crates").join(folder).join("implementation").join("direct")))
-        .filter(|file| file.extension().is_some_and(|extension| extension == "rs") && !file.starts_with("tests") && !file.components().any(|part| part.as_os_str() == "harness" || part.as_os_str() == "tests"))
-        .count();
-    let common = std::fs::read_to_string(out.join("crates").join("direct3d-common").join("implementation").join("direct").join("call.rs"));
-    let _ = std::fs::remove_dir_all(&out);
+    let (report, texts) = direct3d_set("report");
+    let direct = texts.keys().filter(|file| file.ends_with(".rs") && file.contains("/implementation/direct/") && !file.contains("/tests/") && !file.contains("/harness/")).count();
     let glued: BTreeSet<&str> = report.lines().find(|line| line.starts_with("GLUED ")).and_then(|line| line.split_once("): ")).expect("the glued list").1.split(", ").collect();
     let refused: BTreeSet<&str> =
         section(&report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
@@ -259,8 +259,52 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     // d3d11.h: the decoder's buffer is the driver's until ReleaseDecoderBuffer, so its address is lent, no object.
     let decoder = report.lines().find(|line| line.starts_with("  METHOD ID3D11VideoContext::GetDecoderBuffer ")).expect("the method's kinds");
     assert!(decoder.contains("ppBuffer=lent-until(an address the system writes (a 2-deep pointer)"), "{decoder}");
+}
+
+/// Checks what the compiler does not of the Direct3D crates written: that nothing is left empty, dropped from a log or needless.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn the_written_direct3d_crates_leave_nothing_out() {
+    let (_, texts) = direct3d_set("said");
+    for (file, text) in texts.iter().filter(|(file, _)| file.ends_with(".rs")) {
+        assert!(text.starts_with("//! "), "{file} says what it is first");
+        // (caller.rs declares the C caller's cases, which main.rs beside it runs.)
+        assert!(!file.contains("/tests/") || file.ends_with("/caller.rs") || text.contains("#[test]"), "{file} holds a test");
+    }
+    let of = |api: &str, file: &str| texts[&format!("{api}/implementation/{file}")].as_str();
     // The implementation a crate exports stays public, though no other crate of the set names it.
-    assert!(common.expect("the calling glue").lines().any(|line| line == "pub struct SystemDirect3DCommon;"));
+    assert!(of("direct3d-common", "direct/call.rs").lines().any(|line| line == "pub struct SystemDirect3DCommon;"));
+    let apis = ["direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
+    let one_name = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+    for api in apis {
+        // One value stands alone, in no parentheses.
+        for line in [of(api, "direct/call.rs"), of(api, "direct/serve.rs")].iter().flat_map(|text| text.lines()).map(str::trim) {
+            let alone = line.strip_prefix("Ok((").and_then(|rest| rest.strip_suffix("))")).or_else(|| line.strip_prefix("let (").and_then(|rest| rest.split_once(") = ")).map(|(name, _)| name));
+            assert!(!alone.is_some_and(one_name), "{api}: {line}");
+        }
+        // Each function reading or writing a structure's bytes is called by the crate it is written in.
+        let crate_text: String = texts.iter().filter(|(file, _)| file.strip_prefix(api).and_then(|rest| rest.strip_prefix("/implementation/direct/")).is_some_and(|name| !name.contains('/'))).map(|(_, text)| text.as_str()).collect();
+        let mut words: BTreeMap<&str, usize> = BTreeMap::new();
+        for word in crate_text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+            *words.entry(word).or_default() += 1;
+        }
+        let unused: Vec<&str> = crate_text.split("fn ").skip(1).filter_map(|rest| rest.split(['(', '<']).next()).filter(|name| (name.starts_with("encode_") || name.starts_with("decode_")) && words[name] == 1).collect();
+        assert_eq!(unused, Vec::<&str>::new(), "{api}");
+        // A method that returns nothing ends with what it does.
+        assert_eq!([of(api, "recorder/recorder.rs"), of(api, "hostile/hostile.rs")].map(|text| text.lines().filter(|line| line.trim() == "()").count()), [0, 0], "{api}");
+        // Every kind each API serves is asked for every interface.
+        assert_eq!(of(api, "recorder/interface_answers.rs").matches("#[test]").count(), 1, "{api}");
+    }
+    // Only the recorders whose tests name the next object answered let a test name it.
+    assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
+    // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
+    let blt = of("direct3d-11", "recorder/recorder.rs").split_once("\"{}(video_processor={:?}, view={:?}, output_frame={:?}, streams={:?})\"").expect("the call's log").1;
+    assert!(blt.split_once("));").expect("its end").0.contains("streams.len()"), "{}", &blt[..400]);
+    // The hostile implementation hands out no bound object, so that its GetBuffer is refused through both glues.
+    assert!(!of("directx-graphics-infrastructure", "hostile/hostile.rs").contains("A::made_buffer()"));
+    // Each library's test of its exports passes D3D12CreateDevice memory of ours for its interface id, which may not be null (d3d12.h).
+    assert!(["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"].iter().all(|api| of(api, "direct/tests/modules.rs").contains("fn a_module_of_a_type_already_served_is_not_replaced()")));
+    assert!(of("direct3d-12", "direct/tests/modules.rs").contains("place_2.as_ptr(),"));
 }
 
 /// Checks what the Khronos generation writes, and EGL's lines of its report, each counted by hand from the set (src/khronos/sets.rs).

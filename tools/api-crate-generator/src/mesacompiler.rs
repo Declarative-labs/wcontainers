@@ -1297,6 +1297,8 @@ mod made_up_bridges {
         assert_eq!(glue(&implementation, "flat_make"), ["fn flat_make(&self, size: u32) -> Option<Flat> {", "let result = unsafe { wc_flat_make(size) };", "Flat::owning(result)"]);
         assert_eq!(glue(&implementation, "flat_give"), ["fn flat_give(&self, taken: Flat) {", "unsafe { wc_flat_give(taken.into_raw()) };"]);
         assert_eq!(implementation.matches("fn into_raw(self) -> *mut c_void").count(), 1);
+        let flat = implementation.split_once("\nimpl Flat {\n").and_then(|(_, rest)| rest.split_once("\n}\n")).expect("the shader taken").0;
+        assert!(flat.contains("fn into_raw(self) -> *mut c_void"), "{flat}");
         assert!(implementation.contains("pub(crate) struct OnlyMirror {") && !implementation.contains("impl OnlyMirror {"));
     }
 

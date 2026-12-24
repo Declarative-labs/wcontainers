@@ -2511,7 +2511,31 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
 /// Which exports are looked up by name instead of linked.
 #[cfg(test)]
 mod not_linked_tests {
-    use super::not_linked;
+    use super::{not_linked, system_library};
+
+    /// Checks how a library's exports are declared for Windows: each linked by its own name, with its parameters and its return.
+    ///
+    /// Made up: two exports of d3d11.dll, one returning an HRESULT and one nothing; no declaration at all of a library of none.
+    #[test]
+    fn an_export_is_declared_with_its_return() {
+        let entry = |name: &str, field: &str, parameters: &[(&str, &str)], returned: &str| (name.to_string(), field.to_string(), (parameters.iter().map(|(name, c)| (name.to_string(), c.to_string())).collect(), returned.to_string()));
+        let text = system_library("Direct3D11", "d3d11.dll", &[entry("MakeIt", "make_it", &[("adapter", "Raw"), ("flags", "u32")], "i32"), entry("ForgetIt", "forget_it", &[], "()")]);
+        let declared: Vec<&str> = text.lines().take(8).collect();
+        assert_eq!(
+            declared,
+            [
+                "#[cfg(windows)]",
+                "#[link(name = \"d3d11\")]",
+                "#[expect(unsafe_code, reason = \"d3d11.dll's own exports, declared with the parameters the metadata gives\")]",
+                "unsafe extern \"system\" {",
+                "    #[link_name = \"MakeIt\"]",
+                "    fn system_make_it(adapter: Raw, flags: u32) -> i32;",
+                "    #[link_name = \"ForgetIt\"]",
+                "    fn system_forget_it();",
+            ]
+        );
+        assert_eq!(system_library("Direct3DCommon", "", &[]), "");
+    }
 
     /// Checks that an export is left unlinked only by its own library and its own name.
     ///
