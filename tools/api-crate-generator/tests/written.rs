@@ -330,6 +330,8 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(offsets, BTreeSet::from(["320"]));
     // Only the recorders whose tests name the next object answered let a test name it.
     assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
+    // Only Direct3D 11's hostile objects lie in their equality, the lies its own tests tell.
+    assert_eq!(apis.map(|api| of(api, "hostile/hostile.rs").contains("`PartialEq` answers equal always")), [false, false, true, false]);
     // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
     let blt = of("direct3d-11", "recorder/recorder.rs").split_once("\"{}(video_processor={:?}, view={:?}, output_frame={:?}, streams={:?})\"").expect("the call's log").1;
     assert!(blt.split_once("));").expect("its end").0.contains("streams.len()"), "{}", &blt[..400]);
