@@ -44,6 +44,8 @@ pub struct ShaderText {
     pub source: String,
     /// A vertex shader's location outputs in location order: GLSL name and bytes.
     pub outputs: Vec<(String, u32)>,
+    /// The colour targets a fragment shader has an output for, a bit a slot.
+    pub targets: u8,
     pub immediates: Vec<Immediate>,
 }
 
@@ -1558,6 +1560,15 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         ShaderStage::Vertex => outputs(module),
         _ => Vec::new(),
     };
+    let targets = match module.stage {
+        ShaderStage::Fragment => results(module)
+            .filter_map(|(b, _)| match b {
+                naga::Binding::Location { location, .. } => 1u8.checked_shl(location),
+                _ => None,
+            })
+            .fold(0, |all, slot| all | slot),
+        _ => 0,
+    };
     let immediates = reflection
         .immediates_items
         .iter()
@@ -1569,6 +1580,7 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         blocks,
         source,
         outputs,
+        targets,
         immediates,
     })
 }
@@ -3487,6 +3499,7 @@ mod tests {
                      gl_Position = colour;\n}\n"
                 .into(),
             outputs: Vec::new(),
+            targets: 0,
             immediates: Vec::new(),
         };
         let vertex = Rc::new(ShaderObj {

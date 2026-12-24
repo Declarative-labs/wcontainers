@@ -220,9 +220,32 @@ pub(crate) fn uniform(gl: &impl OpenGlEs, v: &mut GlValues, t: &GlTarget) {
     );
 }
 
-/// Applies `b`, leaving unwritten the channels of `unwritten`, [`format::CHANNELS`] bits a target
-/// from the first, each from red.
-pub(crate) fn blend(gl: &impl OpenGlEs, v: &mut GlValues, b: &GlBlend, unwritten: u32) {
+/// The channels a draw leaves, [`format::CHANNELS`] bits a target from the first, each from red: those
+/// of `lacking`, and every one of each of the pass's `targets` the program has no output for, which
+/// WebGL refuses to draw into (`written` and `targets` hold a bit a slot). Slots without a target
+/// follow the pass's first.
+pub(crate) fn unwritten(lacking: u32, targets: u8, written: u8) -> u32 {
+    if targets & !written == 0 {
+        return lacking;
+    }
+    let first = targets.trailing_zeros() as usize;
+    (0..MAX_COLOR_TARGETS).fold(lacking, |all, i| {
+        let slot = if targets >> i & 1 != 0 { i } else { first };
+        let left = if written >> slot & 1 != 0 { 0 } else { 0xf };
+        all | left << (i * format::CHANNELS)
+    })
+}
+
+/// Applies `b`, leaving the channels of `unwritten` as [`unwritten`] gives them. False, with nothing
+/// changed, where its targets then differ and the context sets them only together, not
+/// `independent`ly.
+pub(crate) fn blend(
+    gl: &impl OpenGlEs,
+    v: &mut GlValues,
+    b: &GlBlend,
+    unwritten: u32,
+    independent: bool,
+) -> bool {
     let masked;
     let targets = if unwritten == 0 {
         &b.targets
@@ -240,8 +263,9 @@ pub(crate) fn blend(gl: &impl OpenGlEs, v: &mut GlValues, b: &GlBlend, unwritten
     };
     if targets[..v.drawn].iter().all(|t| *t == targets[0]) {
         uniform(gl, v, &targets[0]);
+    } else if !independent {
+        return false;
     } else {
-        // OES_draw_buffers_indexed, which `create_blend` or `begin_pass` asked for.
         for (i, (t, x)) in targets.iter().zip(v.drawn_targets()).enumerate() {
             let i = i as u32;
             set_if!(x.on, t.on, |on| if on {
@@ -264,6 +288,7 @@ pub(crate) fn blend(gl: &impl OpenGlEs, v: &mut GlValues, b: &GlBlend, unwritten
         gles::SAMPLE_ALPHA_TO_COVERAGE,
         on
     ));
+    true
 }
 
 /// A depth and stencil block as the GL values it stands for.
@@ -744,6 +769,29 @@ mod tests {
         resource::CompareFn, state::BlendOp, state::StencilOp, state::Topology, state::VertexFormat,
     };
     use wcontainers_opengl_es::constants as gl;
+
+    /// The channels a draw leaves, four bits a target: with an output for each of the pass's targets,
+    /// or with no target, only those its formats lack; else also each target without an output, and
+    /// each slot without a target as the pass's first.
+    #[test]
+    fn a_draw_leaves_the_targets_without_an_output() {
+        // Per row: the channels lacking, the targets, the outputs, and the channels left.
+        let rows = [
+            (0x0000_0080, 0b0000_0011, 0b0000_0011, 0x0000_0080),
+            (0x0000_0080, 0b0000_0000, 0b0000_0000, 0x0000_0080),
+            (0x0000_0000, 0b0000_0001, 0b0000_0000, 0xffff_ffff),
+            (0x0000_0000, 0b0000_0110, 0b0000_0100, 0xffff_f0ff),
+            (0x0000_0008, 0b0000_0110, 0b0000_0010, 0x0000_0f08),
+            (0x0000_0000, 0b1000_0001, 0b0000_0001, 0xf000_0000),
+        ];
+        for (lacking, targets, written, left) in rows {
+            assert_eq!(
+                super::unwritten(lacking, targets, written),
+                left,
+                "{targets:#b} with {written:#b}"
+            );
+        }
+    }
 
     /// Each topology draws as GL ES's primitive mode of the same name (`glDrawArrays`' modes).
     #[test]

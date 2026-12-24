@@ -618,6 +618,72 @@ pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A colour target the fragment stage has no output for keeps what it holds, whichever of two it is; the other takes the
+/// fragment's colour.
+pub fn a_target_the_fragment_stage_has_no_output_for_keeps_its_colours<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    for written in [0, 1] {
+        let source = format!(
+            "@fragment fn fs() -> @location({written}) vec4<f32> {{ return vec4(1.0, 0.0, 0.0, 1.0); }}"
+        );
+        let fragment = shader(&mut b, &source, "fs", ShaderStage::Fragment);
+        let p = Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        };
+        let p = b.create_program(&p).expect("create_program");
+        let (first, first_view) = rgba8_target(&mut b, N);
+        let (second, second_view) = rgba8_target(&mut b, N);
+        let clear = [0.2f32, 0.4, 0.6, 1.0].map(f32::to_bits);
+        let mut pass = color_pass::<B>(&first_view, LoadOp::Clear(clear));
+        pass.colors[1] = Some(ColorAttachment {
+            view: &second_view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear(clear),
+            store: StoreOp::Store,
+        });
+        b.begin_pass(&pass);
+        let streams = [Some(VertexBinding {
+            buffer: &covering,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        let topology = Topology::TriangleList;
+        b.draw(&call(
+            &p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range,
+        ));
+        b.end_pass();
+        for (i, target) in [&first, &second].into_iter().enumerate() {
+            let colours = read_texture(&mut b, region(target, 0, 0, 0, 0), extent(N, N, 1), 4);
+            let texel = if i == written {
+                [255, 0, 0, 255]
+            } else {
+                [51, 102, 153, 255]
+            };
+            let texels = (N * N) as usize;
+            assert_eq!(
+                colours,
+                texel.repeat(texels),
+                "target {i}, output {written}"
+            );
+        }
+    }
+    ok(&mut b);
+}
+
 /// A program with no fragment stage draws depth alone: the colour target beside it keeps what it holds, blended or not, by a
 /// second colour too.
 pub fn a_draw_without_a_fragment_stage_leaves_its_colours<B: Gpu>(mut b: B) {
@@ -19958,6 +20024,11 @@ macro_rules! tests {
         #[test]
         fn a_query_never_begun_counts_nothing() {
             $crate::a_query_never_begun_counts_nothing($value);
+        }
+
+        #[test]
+        fn a_target_the_fragment_stage_has_no_output_for_keeps_its_colours() {
+            $crate::a_target_the_fragment_stage_has_no_output_for_keeps_its_colours($value);
         }
 
         #[test]

@@ -1505,6 +1505,144 @@ fn targets_lacking_other_channels_need_independent_blending() {
     }
 }
 
+/// A draw writes only the colour targets its fragment stage has an output for: WebGL refuses one
+/// that leaves the mask of another open. Of two RGBA8 targets drawn into with one block, a program
+/// without a fragment stage closes both masks, one with an output for the second opens that one, and
+/// one with an output for the first swaps the two. A pass into one target closes and opens every mask
+/// together, though its other slots have no target.
+#[test]
+fn a_draw_masks_the_targets_its_program_has_no_output_for() {
+    const SECOND: &str =
+        "@fragment fn fs() -> @location(1) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }";
+    const FIRST: &str =
+        "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }";
+    let mut b = recorded();
+    let (_a, a) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let (_c, c) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let mut both = colour_pass(&a, None);
+    both.colors[1] = Some(ColorAttachment {
+        view: &c,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Load,
+        store: StoreOp::Store,
+    });
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let second = shader(&mut b, SECOND, "fs", ShaderStage::Fragment);
+    let first = shader(&mut b, FIRST, "fs", ShaderStage::Fragment);
+    let programs = [None, Some(&second), Some(&first)].map(|fragment| {
+        b.create_program(&wcontainers_gpu::shader::Program::Render {
+            vertex: &vs,
+            fragment,
+        })
+        .expect("create_program")
+    });
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let masks = |b: &mut Recorded, program: &_| -> Vec<String> {
+        let calls = calls_of(b, |b| {
+            crate::kept::draw(
+                b,
+                &crate::kept::Draw {
+                    program,
+                    blocks: &blocks,
+                    layout: &layout,
+                    vertices: &vertices,
+                    set: None,
+                    size: 2,
+                },
+            );
+        });
+        calls
+            .into_iter()
+            .filter(|c| c.starts_with("color_mask"))
+            .collect()
+    };
+    let one = |i: usize, on: bool| format!("color_maski_oes({i}, {on}, {on}, {on}, {on})");
+    let [none, second, first] = &programs;
+    b.begin_pass(&both);
+    assert_eq!(
+        masks(&mut b, none),
+        ["color_mask(false, false, false, false)"]
+    );
+    assert_eq!(masks(&mut b, second), [one(1, true)]);
+    let swapped: Vec<_> = (0..8).map(|i| one(i, i != 1)).collect();
+    assert_eq!(masks(&mut b, first), swapped);
+    b.end_pass();
+    b.begin_pass(&colour_pass(&a, None));
+    assert_eq!(
+        masks(&mut b, none),
+        ["color_mask(false, false, false, false)"]
+    );
+    assert_eq!(masks(&mut b, first), ["color_mask(true, true, true, true)"]);
+    b.end_pass();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Without OES_draw_buffers_indexed, a program with an output for one of two targets loses the
+/// device with the reason, and is drawn with a block that writes neither.
+#[test]
+fn a_target_without_an_output_needs_independent_masks() {
+    for (writes, lost) in [(ColorWrites::all(), true), (ColorWrites::empty(), false)] {
+        let mut b = recorded_with(&["OES_draw_buffers_indexed"], &[]);
+        let (_a, a) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+        let (_c, c) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+        let mut pass = colour_pass(&a, None);
+        pass.colors[1] = Some(ColorAttachment {
+            view: &c,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+        });
+        let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+        let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+        let p = program(&mut b, &vs, &red);
+        let (_, depth_stencil, raster) = blocks(&mut b);
+        let target = RenderTargetBlend {
+            blend: None,
+            writes,
+        };
+        let blend = b
+            .create_blend(&BlendDesc {
+                same_for_all: true,
+                targets: [target; 8],
+                alpha_to_coverage: false,
+                logic_op: None,
+            })
+            .expect("create_blend");
+        let layout = positions(&mut b, 8);
+        let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+        b.begin_pass(&pass);
+        let calls = calls_of(&mut b, |b| {
+            crate::kept::draw(
+                b,
+                &crate::kept::Draw {
+                    program: &p,
+                    blocks: &(blend, depth_stencil, raster),
+                    layout: &layout,
+                    vertices: &vertices,
+                    set: None,
+                    size: 2,
+                },
+            );
+        });
+        b.end_pass();
+        assert_eq!(draw_modes(&calls).len(), usize::from(!lost), "{writes:?}");
+        if lost {
+            assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+            assert_eq!(
+                b.last_log(),
+                "webgl: not built yet: a program without an output for each colour target without \
+                 OES_draw_buffers_indexed"
+            );
+        } else {
+            assert_eq!(b.status(), DeviceStatus::Ok);
+        }
+    }
+}
+
 /// Without OES_draw_buffers_indexed, a blend whose targets are alike once the channels they lack
 /// are masked is set for the whole context (`create_blend` asks for the extension only where they
 /// differ): a draw into two BGRX targets makes no indexed call (`..i_oes`), and draws both red,

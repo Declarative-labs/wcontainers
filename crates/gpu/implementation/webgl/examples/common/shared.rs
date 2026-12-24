@@ -28,6 +28,7 @@ shared!(
     a_copy_of_nothing_changes_nothing,
     a_read_back_of_nothing_holds_nothing,
     a_query_never_begun_counts_nothing,
+    a_target_the_fragment_stage_has_no_output_for_keeps_its_colours,
     a_draw_without_a_fragment_stage_leaves_its_colours,
     a_level_is_at_least_a_texel_each_way,
     clears_fill_exactly,

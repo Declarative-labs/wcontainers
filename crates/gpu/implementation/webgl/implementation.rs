@@ -55,6 +55,10 @@ const POINT_SAMPLER: Id = Id::MAX - 1;
 /// What a pass drawing into targets whose formats lack different channels needs.
 const MIXED_CHANNELS: &str = "a pass drawing into formats lacking different channels together without OES_draw_buffers_indexed";
 
+/// What a program with an output for only some of a pass's colour targets needs.
+const UNWRITTEN_TARGET: &str =
+    "a program without an output for each colour target without OES_draw_buffers_indexed";
+
 /// The instance divisor of a stream that reads one element for every vertex and instance.
 const NEVER_ADVANCES: u32 = 1 << 31;
 
@@ -625,8 +629,8 @@ struct Pass {
     resolves: [Option<(TextureRef, ViewRef)>; MAX_COLOR_TARGETS],
     /// The area every attachment holds, which scissors are clipped to.
     size: (u32, u32),
-    /// How many colour targets it draws into.
-    color_targets: usize,
+    /// The colour targets it draws into, a bit a slot.
+    targets: u8,
 }
 
 /// Attachment points of one framebuffer: eight colours, depth and stencil.
@@ -651,7 +655,9 @@ impl Points {
 #[derive(Debug)]
 struct Applied {
     program: Id,
+    /// The blend block, and the channels it leaves (see [`state::unwritten`]).
     blend: Id,
+    unwritten: u32,
     depth_stencil: Id,
     raster: Id,
     stencil_reference: u8,
@@ -673,6 +679,7 @@ impl Applied {
         Applied {
             program: 0,
             blend: 0,
+            unwritten: 0,
             depth_stencil: 0,
             raster: 0,
             stencil_reference: 0,
@@ -2163,7 +2170,7 @@ fn begin_empty_pass<O: OpenGlEs>(
         counting: false,
         resolves: Default::default(),
         size: (empty.width, empty.height),
-        color_targets: 0,
+        targets: 0,
     });
 }
 
@@ -3726,22 +3733,31 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         gpu.gl.use_program(program.raw);
         gpu.applied.program = program.id;
     }
-    if gpu.applied.blend != drawn.blend.0.0 {
+    let targets = gpu.pass.as_ref().map_or(0, |p| p.targets);
+    let written = program.stages.1.as_ref().map_or(0, |f| f.targets);
+    let unwritten = state::unwritten(gpu.pass_unwritten, targets, written);
+    if gpu.applied.blend != drawn.blend.0.0 || gpu.applied.unwritten != unwritten {
         // GL blends a second source into one colour target only.
-        if drawn.blend.0.1.second_source && gpu.pass.as_ref().is_some_and(|p| p.color_targets > 1) {
+        if drawn.blend.0.1.second_source && targets.count_ones() > 1 {
             invalid(
                 gpu,
                 "a second-source blend with more than one colour target".into(),
             );
             return;
         }
-        state::blend(
+        let independent = gpu.caps.features.contains(Features::INDEPENDENT_BLEND);
+        if !state::blend(
             &gpu.gl,
             &mut gpu.values,
             &drawn.blend.0.1,
-            gpu.pass_unwritten,
-        );
+            unwritten,
+            independent,
+        ) {
+            unbuilt(gpu, UNWRITTEN_TARGET);
+            return;
+        }
         gpu.applied.blend = drawn.blend.0.0;
+        gpu.applied.unwritten = unwritten;
     }
     let (gl, v) = (&gpu.gl, &mut gpu.values);
     let reference = call.stencil_reference[0];
@@ -4519,10 +4535,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         } else {
             0
         };
-        if self.pass_unwritten != unwritten {
-            self.pass_unwritten = unwritten;
-            self.applied.blend = 0;
-        }
+        self.pass_unwritten = unwritten;
         let fb = framebuffer(self, key, &views.map(|v| v.map(|v| &v.texture)));
         let gl = &self.gl;
         let mut start_discard = Points::default();
@@ -4626,7 +4639,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 Some((c.view.texture.clone(), c.resolve.clone()?))
             }),
             size,
-            color_targets: pass.colors.iter().flatten().count(),
+            targets: (0..MAX_COLOR_TARGETS)
+                .filter(|i| pass.colors[*i].is_some())
+                .fold(0, |all, i| all | 1 << i),
         });
     }
 
