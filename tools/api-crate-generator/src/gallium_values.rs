@@ -404,6 +404,20 @@ mod tests {
         assert_eq!(read, Ok(expected));
     }
 
+    /// Checks that each value is told in C and in Rust at one number, and each loose value is of the least type that holds it.
+    #[test]
+    fn a_value_is_told_at_one_number_in_both_languages() {
+        let enumeration = Enumeration { c: "pipe_a".to_string(), rust: "A".to_string(), number: crate::rust_types::U32, values: vec![("PIPE_A_X".to_string(), 0), ("PIPE_A_Y".to_string(), 1)] };
+        let loose = [("PIPE_ZERO", 0), ("PIPE_LESS", -1), ("PIPE_MOST", i64::from(u32::MAX)), ("PIPE_WIDE", i64::from(u32::MAX) + 1)].map(|(name, value)| (name.to_string(), value)).to_vec();
+        let values = Values { enumerations: vec![enumeration], loose, known: std::collections::BTreeMap::new() };
+        let names = ["PIPE_A_X", "PIPE_A_Y", "PIPE_ZERO", "PIPE_LESS", "PIPE_MOST", "PIPE_WIDE"];
+        assert_eq!(super::c_cases(&values), names.iter().enumerate().map(|(at, name)| format!("        case {at}: return (int64_t){name};\n")).collect::<String>());
+        let listed: Vec<String> = rust_list(&values).lines().filter_map(|line| line.trim().strip_prefix("(\"")?.split('"').next().map(str::to_string)).collect();
+        assert_eq!(listed, names);
+        let constants: Vec<String> = rust(&values, "").lines().filter(|line| line.starts_with("pub const ")).map(str::to_string).collect();
+        assert_eq!(constants, ["pub const PIPE_ZERO: u32 = 0;", "pub const PIPE_LESS: i64 = -1;", "pub const PIPE_MOST: u32 = 4294967295;", "pub const PIPE_WIDE: u64 = 4294967296;"]);
+    }
+
     /// Checks that a field is of the one enumeration all of whose enumerators have its comment's prefix, and of none otherwise.
     ///
     /// `PIPE_A_` names one enumeration, `PIPE_B_` two, `PIPE_C_` one that holds another prefix too; one of no enumerator is no match.
