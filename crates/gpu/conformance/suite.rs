@@ -502,6 +502,11 @@ pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
         b.write_buffer(buffer, 0, &kept, WriteMode::Ordered);
         b.copy_buffer(&source, 0, buffer, 4, 0);
         b.write_buffer(buffer, 4, &[], WriteMode::Ordered);
+        let guest = HeldBytes {
+            bytes: &Drifting::new(Vec::new()),
+            memory_writer: &mut MemoryWriter::new(),
+        };
+        b.write_buffer_from(buffer, 4, guest, WriteMode::Ordered);
         b.clear_buffer(buffer, 4, 0, &[1]);
     }
     // One block or texel of each format, four texels wide and high.
@@ -540,6 +545,11 @@ pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
             b.copy_texture(&at(&other), &at(&t), none);
             for mode in [WriteMode::Ordered, WriteMode::Discard] {
                 b.write_texture(&at(&t), none, &given, row, blocks, mode);
+                let guest = HeldBytes {
+                    bytes: &Drifting::new(given.clone()),
+                    memory_writer: &mut MemoryWriter::new(),
+                };
+                b.write_texture_from(&at(&t), none, guest, row, blocks, mode);
             }
         }
         let len = texels.len();

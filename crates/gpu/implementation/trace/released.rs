@@ -473,7 +473,7 @@ fn a_target_is_its_own_level_and_layer() {
         );
         Target {
             view: view.expect("a view"),
-            texture: texture.clone(),
+            texture: texture,
             format: Format::Rgba8Unorm,
             mip,
             layer,
@@ -524,7 +524,7 @@ fn queries_run_one_at_a_time_in_the_open_pass_and_the_next() {
     let begun = passes.begin_query(&mut b);
     assert_eq!(begun, invalid("begin_query without an occlusion set"));
     passes.set_targets(&mut b, own).expect("the targets");
-    passes.set_occlusion(&mut b, set.clone(), 4).expect("a set");
+    passes.set_occlusion(&mut b, set, 4).expect("a set");
     passes
         .clear_depth_stencil(&mut b, Some(0.5f32.to_bits()), None)
         .expect("a clear");
