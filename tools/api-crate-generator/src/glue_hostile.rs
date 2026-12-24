@@ -917,34 +917,6 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns the lines of a `make_all` that make again an object of each kind whose methods take descriptors.
-    ///
-    /// A method of the device held makes each (but the device): only the device that made such an object is the one its
-    /// descriptors' heaps must be of, and an object another way made (an export asked for its interface) has none.
-    ///
-    /// The first of the device's makers of the kind that answers one; the object held is kept when none does.
-    fn descriptor_users_made(&self, api: usize, makers: &[Maker]) -> String {
-        let Some((device_kind, _)) = self.descriptor_kinds(api) else { return String::new() };
-        let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
-        let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap);
-        let users: BTreeSet<usize> = self.descriptor_device_kinds(api).into_iter().filter(|&kind| kind != device_kind && Some(kind) != heap_kind).collect();
-        let mut text = String::new();
-        for kind in users {
-            let of_device: Vec<&Maker> = makers.iter().filter(|maker| maker.place.starts_with(&format!("{device}::")) && matches!(maker.stores.as_slice(), [(k, _)] if *k == kind)).collect();
-            if of_device.is_empty() {
-                continue;
-            }
-            let _ = writeln!(text, "    // A {} made by the device (the descriptor line): the first of the device's makers that answers one.\n    let mut remade = false;", self.g.kinds[kind].name);
-            for maker in of_device {
-                let [(_, var)] = maker.stores.as_slice() else { continue };
-                let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
-                let _ = writeln!(text, "    // {}\n    if !remade {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.k{kind} = Some({var});\n            remade = true;\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern);
-            }
-            let _ = writeln!(text, "    let _ = remade;");
-        }
-        text
-    }
-
     /// Returns the fields `buffers` of an `Objects`, which hold the buffers whose GPU addresses the calls pass.
     ///
     /// Each is of the type `resource_type` names for the resource kind (the GPU address line); their empty values come
@@ -1797,7 +1769,7 @@ impl Writer<'_, '_> {
         }
         let Driving { calls, fuzzed, mut makers } = driving;
         makers.sort_by_key(maker_order);
-        let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new; returns how many\n/// kinds hold one.\n///\n/// Most are handed out by an interface id, so that the serving glue recorded no description of them.\npub fn make_all(o: &mut Objects) -> usize {{\n    make_in(o, &[true])\n}}\n\n/// `make_all`, by an interface id only what no other method makes: each object a creation makes is of the description it was\n/// given.\npub fn make_created(o: &mut Objects) -> usize {{\n    make_in(o, &[false, true])\n}}\n\n/// Makes the objects in rounds until none is new, once for each of `by_ids`: whether an interface id may be asked for.\nfn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {{\n{}{}{}{}    o.kinds_held()\n}}\n", made_in_rounds(&makers, "&by_id in by_ids"), self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api), self.address_buffers_made(api, &DRIVER_BUFFERS));
+        let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new; returns how many\n/// kinds hold one.\n///\n/// Most are handed out by an interface id, so that the serving glue recorded no description of them.\npub fn make_all(o: &mut Objects) -> usize {{\n    make_in(o, &[true])\n}}\n\n/// `make_all`, by an interface id only what no other method makes: each object a creation makes is of the description it was\n/// given.\npub fn make_created(o: &mut Objects) -> usize {{\n    make_in(o, &[false, true])\n}}\n\n/// Makes the objects in rounds until none is new, once for each of `by_ids`: whether an interface id may be asked for.\nfn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {{\n{}{}{}    o.kinds_held()\n}}\n", made_in_rounds(&makers, "&by_id in by_ids"), self.descriptor_heaps_made(api), self.address_buffers_made(api, &DRIVER_BUFFERS));
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
@@ -3474,7 +3446,6 @@ impl Writer<'_, '_> {
             let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
             let _ = writeln!(text, "    // {}, a second time\n    if o.s{kind}.is_none() {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.s{kind} = Some({var});\n            o.seconds.push(({}, \"{}\"));\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern, g.kind_path(kind), maker.place);
         }
-        text.push_str(&self.descriptor_users_made(api, &makers));
         text.push_str(&self.descriptor_heaps_made(api));
         text.push_str(&self.address_buffers_made(api, &SUITE_BUFFERS));
         let _ = writeln!(text, "    o.kinds_held()\n}}\n");

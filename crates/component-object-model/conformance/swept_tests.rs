@@ -131,6 +131,12 @@ fn an_entry_that_writes_several_outs_is_compared() {
         Vec::<String>::new(),
         "a status beside the caller's bytes"
     );
+    let device = "D3D11CreateDevice";
+    assert_eq!(
+        told(&[device], &[]),
+        [key_of(device)],
+        "several answers where the call succeeds"
+    );
     let interfaces = Interfaces::of_every_api();
     let sized = [
         "u32",

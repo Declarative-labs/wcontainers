@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::arguments::{KEPT, LEFT_OUT, NO_BREAK, NO_MODULE};
 use super::interfaces::{
-    ADDRESS_PARAMETER, BOOL, DESCRIPTOR, FOREIGN, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST,
-    Method, NUMBERS, OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of,
-    interface_of, key, key_of, part_of,
+    BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST, Method, NUMBERS, OPTION, PATH,
+    RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of, interface_of, key, key_of,
+    part_of,
 };
 use super::{RECEIVED, of_place, place_of};
 
@@ -635,9 +635,8 @@ impl<'a> Shown<'a> {
                     self.read_fields(part, fields, given.or(address))
                 }
                 (Some(Shape::Members(members)), _) => self.read_members(part, members),
-                (None, Some(address)) if name.ends_with(ADDRESS_PARAMETER) => {
-                    self.read(part, address, None)
-                }
+                // (The one name no API declares is the structure's own: what its addresses are.)
+                (None, Some(address)) => self.read(part, address, None),
                 (None, _) => None,
             },
         }
@@ -872,7 +871,6 @@ pub fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<
                 .iter()
                 .take(1)
                 .for_each(|ty| lists_of(interfaces, part, ty, lists)),
-            (HELD_BYTES | FOREIGN, _) => {}
             (_, Some(Shape::Fields(fields))) => fields
                 .iter()
                 .for_each(|(field, ty)| lists_of(interfaces, &part_of(part, field), ty, lists)),
@@ -963,9 +961,7 @@ pub fn not_compared(alias: &str) -> BTreeSet<String> {
     let methods = methods_of(&interfaces, alias);
     let short = SHORT
         .iter()
-        .filter(|(suites, (_, part, what), _)| {
-            suites.contains(&alias) && part.is_empty() && *what == NOT_COMPARED
-        })
+        .filter(|(suites, (.., what), _)| suites.contains(&alias) && *what == NOT_COMPARED)
         .map(|(_, (place, ..), _)| *place);
     LEFT_OUT
         .iter()
@@ -1092,9 +1088,7 @@ const CREATIONS: [&str; 2] = ["create", "enum"];
 fn creates(method: &Method, kind: &str) -> bool {
     let handed_out = |ty: &Type| matches!(ty, Type::Object(of) if of == kind);
     let answers = match &method.answer {
-        Type::Named(name, given) if name == RESULT || name == OPTION => {
-            given.first().is_some_and(handed_out)
-        }
+        Type::Named(_, given) => given.first().is_some_and(handed_out),
         ty => handed_out(ty),
     };
     answers && CREATIONS.iter().any(|start| method.name.starts_with(start))

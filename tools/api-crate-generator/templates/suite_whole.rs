@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::arguments::{KEPT, LEFT_OUT, NO_BREAK, NO_MODULE};
-use super::interfaces::{ADDRESS_PARAMETER, BOOL, DESCRIPTOR, FOREIGN, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST, Method, NUMBERS, OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of, interface_of, key, key_of, part_of};
+use super::interfaces::{BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, Interfaces, LIST, Method, NUMBERS, OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of, interface_of, key, key_of, part_of};
 use super::{RECEIVED, of_place, place_of};
 
 /// What a call leaves out: its method's place, the part of its arguments or answer, and what is said of that part.
@@ -351,7 +351,8 @@ impl<'a> Shown<'a> {
                 }
                 (Some(Shape::Fields(fields)), _) => self.read_fields(part, fields, given.or(address)),
                 (Some(Shape::Members(members)), _) => self.read_members(part, members),
-                (None, Some(address)) if name.ends_with(ADDRESS_PARAMETER) => self.read(part, address, None),
+                // (The one name no API declares is the structure's own: what its addresses are.)
+                (None, Some(address)) => self.read(part, address, None),
                 (None, _) => None,
             },
         }
@@ -506,7 +507,6 @@ pub fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<
             (LIST, _) => given.iter().for_each(|element| lists_of(interfaces, part, &Type::List(Box::new(element.clone())), lists)),
             (OPTION, _) => given.iter().for_each(|ty| lists_of(interfaces, part, ty, lists)),
             (RESULT, _) => given.iter().take(1).for_each(|ty| lists_of(interfaces, part, ty, lists)),
-            (HELD_BYTES | FOREIGN, _) => {}
             (_, Some(Shape::Fields(fields))) => fields.iter().for_each(|(field, ty)| lists_of(interfaces, &part_of(part, field), ty, lists)),
             (_, Some(Shape::Members(members))) => members.iter().for_each(|(member, ty)| lists_of(interfaces, &part_of(part, member), ty, lists)),
             _ => {}
@@ -553,7 +553,7 @@ pub fn interfaces_answered(alias: &str) -> BTreeSet<String> {
 pub fn not_compared(alias: &str) -> BTreeSet<String> {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
-    let short = SHORT.iter().filter(|(suites, (_, part, what), _)| suites.contains(&alias) && part.is_empty() && *what == NOT_COMPARED).map(|(_, (place, ..), _)| *place);
+    let short = SHORT.iter().filter(|(suites, (.., what), _)| suites.contains(&alias) && *what == NOT_COMPARED).map(|(_, (place, ..), _)| *place);
     LEFT_OUT.iter().filter(|(_, why)| *why != KEPT).map(|(place, _)| *place).chain(short).map(key_of).filter(|place| methods.contains_key(place)).collect()
 }
 
@@ -622,7 +622,7 @@ const CREATIONS: [&str; 2] = ["create", "enum"];
 fn creates(method: &Method, kind: &str) -> bool {
     let handed_out = |ty: &Type| matches!(ty, Type::Object(of) if of == kind);
     let answers = match &method.answer {
-        Type::Named(name, given) if name == RESULT || name == OPTION => given.first().is_some_and(handed_out),
+        Type::Named(_, given) => given.first().is_some_and(handed_out),
         ty => handed_out(ty),
     };
     answers && CREATIONS.iter().any(|start| method.name.starts_with(start))

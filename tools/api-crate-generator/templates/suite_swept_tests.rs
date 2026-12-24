@@ -62,6 +62,8 @@ fn an_entry_that_writes_several_outs_is_compared() {
     let bytes = "ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData";
     assert_eq!(told(&[bytes], &[]), [key_of(bytes)], "an answer beside the caller's bytes");
     assert_eq!(told(&["ID3D11DeviceContext::GetData"], &[]), Vec::<String>::new(), "a status beside the caller's bytes");
+    let device = "D3D11CreateDevice";
+    assert_eq!(told(&[device], &[]), [key_of(device)], "several answers where the call succeeds");
     let interfaces = Interfaces::of_every_api();
     let sized = ["u32", "bool", "[u8; 4]", "enumerations::CommandListType", "structures::ResourceDesc", "Vec<u32>", "Option<u32>", "&<Self::Api as Direct3D12>::Fence", "UnknownObject<Self::Api>"].map(|ty| is_of_one_size(&interfaces, &typed(ty)));
     assert_eq!(sized, [true, true, true, true, true, false, false, false, false]);

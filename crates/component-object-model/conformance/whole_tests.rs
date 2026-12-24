@@ -317,6 +317,18 @@ fn the_null_element_drive_passes_each_list_none() {
         ),
         [("command_lists".to_string(), NEVER_NONE)]
     );
+    assert_eq!(
+        held(
+            place,
+            &lines(
+                &[&answer],
+                label,
+                &format!("[\"{place}(command_lists=[])\"]")
+            )
+        ),
+        [("command_lists".to_string(), NEVER_NONE)],
+        "a list of nothing is none of none"
+    );
     assert!(
         may_be_nulled(&typed("Option<&[u8]>"))
             && may_be_nulled(&typed("&[Option<UnknownRef<'_, Self::Api>>]"))
@@ -515,6 +527,137 @@ fn a_drive_of_no_call_leaves_out_everything() {
         ),
         "made twice, and left out by name: {told:?}"
     );
+}
+
+/// Each list of a value is found through each form that holds one: a structure's field, a member of several, a list's own elements.
+#[test]
+fn a_list_is_found_through_what_holds_it() {
+    let mut interfaces = Interfaces::default();
+    let list = || {
+        Type::Named(
+            LIST.to_string(),
+            vec![Type::Named(NUMBERS[0].to_string(), Vec::new())],
+        )
+    };
+    interfaces.shapes.insert(
+        "x::Several".to_string(),
+        Shape::Members(vec![
+            ("One".to_string(), list()),
+            (
+                "Other".to_string(),
+                Type::Named(BOOL.to_string(), Vec::new()),
+            ),
+        ]),
+    );
+    interfaces.shapes.insert(
+        "x::Whole".to_string(),
+        Shape::Fields(vec![
+            (
+                "several".to_string(),
+                Type::Named("x::Several".to_string(), Vec::new()),
+            ),
+            ("bytes".to_string(), list()),
+        ]),
+    );
+    let mut found = Vec::new();
+    lists_of(
+        &interfaces,
+        "a",
+        &Type::List(Box::new(Type::Named("x::Whole".to_string(), Vec::new()))),
+        &mut found,
+    );
+    assert_eq!(found, ["a", "a[].several.One", "a[].bytes"]);
+}
+
+/// What the calls of a drive leave out is told of the kinds the suite made alone, each kind by its name where only some are called.
+#[test]
+fn a_shortage_is_of_the_kinds_the_suite_made() {
+    let place = "ID3D12Fence::GetCompletedValue";
+    let call = lines(
+        &[&format!("{place} -> 1")],
+        &format!("{place} on direct3d_12::Fence"),
+        "[]",
+    );
+    let of_the_fence = |lines: &[String], made: usize| -> Vec<String> {
+        differences(
+            "direct3d_12",
+            lines,
+            &[],
+            &[("direct3d_12::Fence", made, "")],
+        )
+        .into_iter()
+        .filter(|told| told.starts_with("id3d12fence::getcompletedvalue "))
+        .collect()
+    };
+    assert_eq!(
+        of_the_fence(&call, 1),
+        ["id3d12fence::getcompletedvalue  is not logged, and nothing says why"]
+    );
+    assert_eq!(of_the_fence(&call, 2), of_the_fence(&call, 1));
+    assert_eq!(
+        of_the_fence(&call, 0),
+        Vec::<String>::new(),
+        "a call on a kind never made"
+    );
+    assert_eq!(
+        of_the_fence(&[], 0),
+        Vec::<String>::new(),
+        "no call on a kind never made"
+    );
+    assert_eq!(
+        of_the_fence(&[], 1),
+        ["id3d12fence::getcompletedvalue  is not compared, and nothing says why"]
+    );
+    let evicted = "ID3D11Resource::GetEvictionPriority";
+    let call = lines(
+        &[&format!("{evicted} -> 1")],
+        &format!("{evicted} on direct3d_11::Buffer"),
+        &format!("[\"{evicted}()\"]"),
+    );
+    let made = [
+        ("direct3d_11::Buffer", 1, ""),
+        ("direct3d_11::Texture1D", 1, ""),
+    ];
+    let told: Vec<String> = differences("direct3d_11", &call, &[], &made)
+        .into_iter()
+        .filter(|told| told.starts_with("id3d11resource::getevictionpriority "))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "id3d11resource::getevictionpriority direct3d_11::Texture1D is not compared, and nothing says why"
+        ]
+    );
+}
+
+/// A list is told as never long where its method is called and no line of the limit drive shows it long.
+#[test]
+fn a_list_is_long_where_the_limit_drive_shows_it() {
+    let place = "ID3D12CommandQueue::ExecuteCommandLists";
+    let lists = |count: usize| {
+        format!(
+            "[\"{place}(command_lists=[{}])\"]",
+            vec!["\\\"#direct3d_12::GraphicsCommandList@0\\\""; count].join(", ")
+        )
+    };
+    let call = lines(
+        &[&format!("{place} -> nothing")],
+        &format!("{place} on direct3d_12::CommandQueue"),
+        &lists(1),
+    );
+    let told = |calls: &[String], limits: &[String]| {
+        differences("direct3d_12", calls, limits, &[("direct3d_12::CommandQueue", 2, "")]).iter().any(|told| told == "id3d12commandqueue::executecommandlists command_lists is never as long as a limit, and nothing says why")
+    };
+    let limits = |count: usize| {
+        lines(
+            &[],
+            &format!("{place} count NumCommandLists"),
+            &lists(count),
+        )
+    };
+    assert!(told(&call, &[]) && told(&call, &limits(ORDINARY)));
+    assert!(!told(&call, &limits(ORDINARY + 1)), "shown long");
+    assert!(!told(&[], &[]), "never called, which is told of the method");
 }
 
 /// A kind some method creates has its second object from such a method; one no method creates, by its interface id.
