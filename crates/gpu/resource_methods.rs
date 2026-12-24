@@ -10,6 +10,13 @@ impl GpuError {
         "a handle names an object destroyed before, or one this back end never made";
 }
 
+impl Extent {
+    /// Whether a copy of it moves no texel: one of its sides is zero.
+    pub fn is_empty(&self) -> bool {
+        [self.width, self.height, self.depth_or_layers].contains(&0)
+    }
+}
+
 impl TextureDesc {
     /// The dimension a view of the whole texture has: `Cube` for a cube texture of six layers,
     /// `CubeArray` for more, `D2Array` for a 2D texture of several layers, otherwise `D2` or `D3`.

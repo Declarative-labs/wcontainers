@@ -2730,6 +2730,107 @@ fn texels_copied_into_a_twin_reach_its_indices_to_the_buffers_end() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A copy of no texel into a buffer of vertices and indices leaves both their GL buffers as they are, neither behind the
+/// other.
+#[test]
+fn a_copy_of_no_texel_into_a_twin_leaves_both_its_buffers() {
+    let mut b = recorded();
+    let both = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::Rgba8Unorm, 2, 1, 1, both);
+    let twin = buffer(
+        &mut b,
+        &[0xee; 600],
+        BufferUsage::COPY_DST | BufferUsage::INDEX | BufferUsage::VERTEX,
+    );
+    let into = CopyBufferTexture {
+        buffer: &twin,
+        offset: 0,
+        row_pitch: 256,
+        rows_per_layer: 1,
+    };
+    for (width, height, depth_or_layers) in [(0, 1, 1), (2, 0, 1), (2, 1, 0)] {
+        let none = Extent {
+            width,
+            height,
+            depth_or_layers,
+        };
+        let made = calls_of(&mut b, |b| {
+            b.copy_texture_to_buffer(&region_at(&t, 0, 0), &into, none);
+        });
+        assert_eq!(made, Vec::<String>::new());
+        assert_eq!(b.stale_buffers, 0);
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A read back of indices stages them through GL's one index binding: a draw recorded before the read is done still
+/// draws from its own indices, as the draw before the read did.
+#[test]
+fn a_draw_beside_a_read_back_of_its_indices_draws_from_them() {
+    let mut c = Capture::new(&COVERING);
+    // The second three, all the one corner, cover nothing.
+    let indices: Vec<u8> = [0u32, 1, 2, 0, 0, 0]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let usage = BufferUsage::INDEX | BufferUsage::COPY_SRC;
+    let index = buffer(&mut c.b, &indices, usage);
+    let mut reads = Vec::new();
+    for round in 0..2 {
+        c.clear();
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [Some(VertexBinding {
+            buffer: &*vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex: 0,
+            first_instance: 0,
+            instances: 1,
+        };
+        let drawn = DrawCall {
+            index: Some(IndexBinding {
+                buffer: &index,
+                offset: 0,
+                format: IndexFormat::U32,
+            }),
+            ..call(
+                program,
+                blocks,
+                layout,
+                &streams,
+                Topology::TriangleList,
+                range,
+            )
+        };
+        let mut pass = colour_pass(tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Load;
+        }
+        b.begin_pass(&pass);
+        b.draw(&drawn);
+        b.end_pass();
+        assert_eq!(c.picture(), [255, 0, 0, 255], "round {round}");
+        let source = ReadSource::Buffer {
+            buffer: &index,
+            offset: 12,
+            size: 12,
+        };
+        reads.push(c.b.read_back(&source).expect("read_back"));
+        assert_eq!(c.b.status(), DeviceStatus::Ok);
+    }
+}
+
 /// Without EXT_color_buffer_float no 32-bit or small float is a target, and none is read back: a
 /// copy of an `r32float` or `rg11b10ufloat` texture into itself is then neither blitted nor copied
 /// by GL from a framebuffer it cannot complete, but not built, and the device is lost saying so.

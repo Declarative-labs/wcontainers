@@ -354,7 +354,7 @@ pub struct Origin {
     pub z: u32,
 }
 
-/// How much of a texture a copy covers.
+/// How much of a texture a copy covers. A copy or a write with a side of zero changes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Extent {
     pub width: u32,

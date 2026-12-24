@@ -2115,6 +2115,9 @@ impl Gpu for Recorder {
         check_with(self, |r| {
             let texture = *region.texture;
             texture_for(r, texture, TextureUsage::COPY_DST, "write_texture")?;
+            if extent.is_empty() {
+                return Ok(());
+            }
             let ranges = region_ranges(r, region, extent)?;
             if mode == WriteMode::NoOverwrite && in_use(r, texture, &ranges) {
                 return Err(format!(
@@ -2243,6 +2246,9 @@ impl Gpu for Recorder {
             outside_pass(r, "copy_texture")?;
             texture_for(r, *src.texture, TextureUsage::COPY_SRC, "copy_texture")?;
             texture_for(r, *dst.texture, TextureUsage::COPY_DST, "copy_texture")?;
+            if extent.is_empty() {
+                return Ok(());
+            }
             let (sf, df) = (
                 texture_obj(r, *src.texture)?.desc.format,
                 texture_obj(r, *dst.texture)?.desc.format,
@@ -2336,6 +2342,15 @@ impl Gpu for Recorder {
                 BufferUsage::COPY_SRC,
                 "copy_buffer_to_texture",
             )?;
+            texture_for(
+                r,
+                *dst.texture,
+                TextureUsage::COPY_DST,
+                "copy_buffer_to_texture",
+            )?;
+            if extent.is_empty() {
+                return Ok(());
+            }
             let format = texture_obj(r, *dst.texture)?.desc.format;
             let (bw, bh, size) = FORMAT_FACTS[format as usize].block;
             let size = aspect_size(format, dst.stencil)?.map_or(size, |n| n as u32);
@@ -2343,18 +2358,10 @@ impl Gpu for Recorder {
             let rows = u64::from(extent.height.div_ceil(bh));
             let pitch = u64::from(src.row_pitch);
             let rows_per_layer = u64::from(src.rows_per_layer).max(rows);
-            let span = (u64::from(extent.depth_or_layers.saturating_sub(1)) * rows_per_layer
-                + rows.saturating_sub(1))
-                * pitch
+            let span = (u64::from(extent.depth_or_layers - 1) * rows_per_layer + rows - 1) * pitch
                 + u64::from(extent.width.div_ceil(bw) * size);
             let last = end(src.offset, span, "copy from")?;
             touch_use(r, *src.buffer, src.offset, last);
-            texture_for(
-                r,
-                *dst.texture,
-                TextureUsage::COPY_DST,
-                "copy_buffer_to_texture",
-            )?;
             let bytes = buffer_obj(r, *src.buffer)?
                 .bytes
                 .get(src.offset as usize..)
@@ -2390,6 +2397,9 @@ impl Gpu for Recorder {
                 "copy_texture_to_buffer",
             )?;
             copies_out(r, *src.texture)?;
+            if extent.is_empty() {
+                return Ok(());
+            }
             let bytes = read_region(r, src, extent)?;
             touch_region(r, src, extent)?;
             let format = texture_obj(r, *src.texture)?.desc.format;
@@ -2406,7 +2416,7 @@ impl Gpu for Recorder {
             if (dst.row_pitch as usize) < len || rows_per_layer < rows {
                 return Err("copy pitch smaller than the region".into());
             }
-            let span = bytes.len().div_ceil(len.max(1)).saturating_sub(1);
+            let span = bytes.len() / len - 1;
             let last = end(
                 dst.offset,
                 ((span / rows * rows_per_layer + span % rows) * dst.row_pitch as usize + len)
@@ -2415,7 +2425,7 @@ impl Gpu for Recorder {
             )?;
             touch_use(r, *dst.buffer, dst.offset, last);
             let b = buffer_obj_mut(r, *dst.buffer)?;
-            for (n, row) in bytes.chunks_exact(len.max(1)).enumerate() {
+            for (n, row) in bytes.chunks_exact(len).enumerate() {
                 let (layer, y) = (n / rows, n % rows);
                 let at = dst.offset as usize
                     + layer * rows_per_layer * dst.row_pitch as usize

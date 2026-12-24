@@ -379,8 +379,8 @@ fn fits(region: &Region, extent: Extent) -> bool {
             <= u64::from(host::slices(d, region.mip))
 }
 
-/// The region `r` names over `extent`, while its texture is not destroyed and the region fits
-/// ([`fits`]); else the call broke the interface's rules, and the device is lost.
+/// The region `r` names over `extent`, where it holds a texel to act on. Its texture must not be destroyed and the
+/// region must fit ([`fits`]); else the call broke the interface's rules, and the device is lost.
 fn placed<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     r: &TextureRegion<'_, Gl<O>>,
@@ -400,7 +400,7 @@ fn placed<O: OpenGlEs>(
         );
         return None;
     }
-    Some(region)
+    (!extent.is_empty()).then_some(region)
 }
 
 /// The buffer part `p` names, while its buffer is not destroyed.
@@ -6320,8 +6320,7 @@ fn copy_texture_to_buffer_held<O: OpenGlEs>(
         gpu.gl.pixel_storei(gles::PACK_ROW_LENGTH, 0);
         gpu.gl.bind_buffer(gles::PIXEL_PACK_BUFFER, 0);
     }
-    let sides = [extent.width, extent.height, extent.depth_or_layers];
-    if dst.buffer.index.is_some() && !sides.contains(&0) {
+    if dst.buffer.index.is_some() {
         // To the last texel written: the buffer may end there, short of its row's pitch and its layer's rows.
         let end = dst.offset
             + u64::from(extent.depth_or_layers - 1) * layer_bytes as u64
@@ -6350,9 +6349,6 @@ fn copy_buffer_to_texture_held<O: OpenGlEs>(
             u64::from(extent.height.div_ceil(bh)),
         );
         let layers = u64::from(extent.depth_or_layers);
-        if rows == 0 || layers == 0 {
-            return;
-        }
         let (pitch, per_layer) = (u64::from(src.row_pitch), u64::from(src.rows_per_layer));
         let size = pitch * (per_layer * (layers - 1) + rows - 1) + row;
         let mut bytes = vec![0; size as usize];

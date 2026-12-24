@@ -483,6 +483,79 @@ pub fn texture_writes_land_and_read_back<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A copy or a write whose extent has a side of zero, or a copy of no bytes, changes nothing, whatever a back end does
+/// for the format or the buffer: colours, half floats, blocks, depth, and buffers of indices alone and of vertices too.
+pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let given = pattern(1024, 5);
+    let source = buffer(&mut b, 1024, copies);
+    b.write_buffer(&source, 0, &given, WriteMode::Ordered);
+    let kept = pattern(1024, 77);
+    let buffers = [
+        copies,
+        copies | BufferUsage::INDEX,
+        copies | BufferUsage::INDEX | BufferUsage::VERTEX,
+    ]
+    .map(|usage| buffer(&mut b, 1024, usage));
+    for buffer in &buffers {
+        b.write_buffer(buffer, 0, &kept, WriteMode::Ordered);
+        b.copy_buffer(&source, 0, buffer, 4, 0);
+        b.write_buffer(buffer, 4, &[], WriteMode::Ordered);
+        b.clear_buffer(buffer, 4, 0, &[1]);
+    }
+    // One block or texel of each format, four texels wide and high.
+    for (format, side, bytes) in [
+        (Format::Rgba8Unorm, 1, 4),
+        (Format::Rgba16Float, 1, 8),
+        (Format::Rgba8Snorm, 1, 4),
+        (Format::Bc1RgbaUnorm, 4, 8),
+        (Format::Depth32Float, 1, 4),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let [t, other] = [(); 2].map(|()| texture(&mut b, format, (4, 4), 2, 1, usage));
+        let blocks = 4 / side;
+        let row = blocks * bytes;
+        let texels: Vec<u8> = match format {
+            Format::Depth32Float => floats(&[0.25; 32]),
+            Format::Rgba16Float => [0x00, 0x3c].repeat(128),
+            _ => vec![7; (row * blocks * 2) as usize],
+        };
+        let whole = extent(4, 4, 2);
+        let at = |texture| region(texture, 0, 0, 0, 0);
+        b.write_texture(&at(&t), whole, &texels, row, blocks, WriteMode::Ordered);
+        let place = |buffer| CopyBufferTexture {
+            buffer,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: blocks,
+        };
+        for none in [extent(0, 4, 2), extent(4, 0, 2), extent(4, 4, 0)] {
+            for buffer in &buffers {
+                b.copy_texture_to_buffer(&at(&t), &place(buffer), none);
+                b.copy_buffer_to_texture(&place(buffer), &at(&t), none);
+            }
+            b.copy_texture(&at(&other), &at(&t), none);
+            b.write_texture(&at(&t), none, &given, row, blocks, WriteMode::Ordered);
+        }
+        let len = texels.len();
+        let source = ReadSource::Texture {
+            region: at(&t),
+            extent: whole,
+        };
+        assert_eq!(read(&mut b, &source, len), texels, "{format:?}");
+    }
+    for (n, buffer) in buffers.iter().enumerate() {
+        // Indices are read through a copy, which takes the bytes a draw's indices are.
+        assert_eq!(read_buffer(&mut b, buffer, 0, 1024), kept, "buffer {n}");
+        b.copy_buffer(buffer, 0, &source, 0, 1024);
+        assert_eq!(read_buffer(&mut b, &source, 0, 1024), kept, "buffer {n}");
+    }
+    ok(&mut b);
+}
+
 /// Copies between buffers (at byte offsets, and within one buffer), from a buffer into a texture at a
 /// 256-byte and at a tight row pitch over several rows, between textures, and from a texture into a
 /// buffer (at offset 0, and at an offset over two layers) move exactly the bytes they name.
@@ -19497,6 +19570,11 @@ macro_rules! tests {
         #[test]
         fn texture_writes_land_and_read_back() {
             $crate::texture_writes_land_and_read_back($value);
+        }
+
+        #[test]
+        fn a_copy_of_nothing_changes_nothing() {
+            $crate::a_copy_of_nothing_changes_nothing($value);
         }
 
         #[test]

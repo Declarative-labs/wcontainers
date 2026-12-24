@@ -180,9 +180,8 @@ fn a_query_begun_while_one_runs_loses_the_device_at_that_call() {
 
 /// A texture write of an empty extent needs no bytes and writes nothing.
 ///
-/// A write whose extent is 0 texels wide, high or deep covers no bytes (`rows_span`: none for an
-/// empty extent), however many rows and what pitch it names: given no bytes, each is taken, the
-/// texture keeps its texels, and the device works.
+/// A write whose extent is 0 texels wide, high or deep covers no bytes, however many rows and what
+/// pitch it names: given no bytes, each is taken, the texture keeps its texels, and the device works.
 #[test]
 fn texture_writes_of_empty_extents_need_no_bytes() {
     let mut b = device();
