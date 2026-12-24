@@ -875,6 +875,7 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
     let _ = std::fs::remove_dir_all(&out);
     let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("khronos").args(&registries).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
     let written: Vec<String> = files(&out).iter().map(|file| file.to_string_lossy().into_owned()).collect();
+    let values: String = ["egl", "opengl-es"].iter().map(|api| std::fs::read_to_string(out.join("crates").join(api).join("constants.rs")).unwrap_or_default()).collect();
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     let mut expected: Vec<String> = ["egl", "opengl-es"].iter().flat_map(|api| ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/calls.rs", "implementation/direct/implementation.rs", "interface.rs"].map(|file| format!("crates/{api}/{file}"))).collect();
@@ -883,6 +884,16 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
     let mut sorted = written;
     sorted.sort();
     assert_eq!(sorted, expected);
+    // Each value's page is the registry that declares it.
+    let registries: BTreeMap<&str, String> = registries.iter().filter_map(|path| Some((path.rsplit('/').next()?, std::fs::read_to_string(path).ok()?))).collect();
+    let mut declared = BTreeMap::new();
+    for line in values.lines().filter_map(|line| line.strip_prefix("/// Declared as [`")) {
+        let (name, link) = line.trim_end_matches(").").split_once("`](").expect("a value and its page");
+        let file = link.rsplit('/').next().unwrap_or_default();
+        assert!(registries[file].contains(&format!("name=\"{name}\"")), "{file} does not declare {name}");
+        *declared.entry(file).or_insert(0) += 1;
+    }
+    assert!(["egl.xml", "gl.xml", "gl_angle_ext.xml"].iter().all(|file| declared.get(file).is_some_and(|count| *count > 0)), "{declared:?}");
     let report = String::from_utf8(run.stdout).expect("text");
     let egl = section(&report, "CRATE egl: methods 15 (+0 composed), inside 2, marks ", "VALUES opengl-es: ");
     for line in ["  return Handle: 3", "  return Success: 10", "  return Text: 1", "  return Value: 1", "  part HandlesOut: 1", "  part NullOnly: 1"] {
