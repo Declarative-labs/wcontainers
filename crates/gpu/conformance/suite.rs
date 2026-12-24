@@ -4338,11 +4338,11 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
                 72,
                 BufferUsage::INDIRECT | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
             );
-            // Of no vertex, then the quad; of no index, then the quad by its indices.
-            let each = words(&[0, 1, 0, 0, 4, 1, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0]);
+            // Of no vertex, then the quad; of no index, then the quad by the indices after the first.
+            let each = words(&[0, 1, 0, 0, 4, 1, 0, 0, 0, 1, 0, 0, 0, 4, 1, 1, 0, 0]);
             b.write_buffer(&args, 0, &each, WriteMode::Discard);
-            let indices = buffer(&mut b, 16, BufferUsage::INDEX | BufferUsage::COPY_DST);
-            b.write_buffer(&indices, 0, &words(&[0, 1, 2, 3]), WriteMode::Discard);
+            let indices = buffer(&mut b, 20, BufferUsage::INDEX | BufferUsage::COPY_DST);
+            b.write_buffer(&indices, 0, &words(&[3, 0, 1, 2, 3]), WriteMode::Discard);
             counter.begin(&mut b, &mut passes).expect("begin");
             for range in [
                 vertices(0, 4),
