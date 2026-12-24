@@ -1555,6 +1555,14 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
 mod answer_tests {
     use super::{Answer, bound_object_answer, known_element_failure, list_text, not_implemented_text, shown_answer};
 
+    /// Checks that a place's salt is the 32-bit FNV-1a its authors publish for these texts, folded below 1,000,003.
+    ///
+    /// The published values are 0x811c9dc5, 0xe40c292c and 0xbf9cf968.
+    #[test]
+    fn a_salt_is_the_published_digest_of_its_place() {
+        assert_eq!(["", "a", "foobar"].map(super::salt_of), [129_763, 990_745, 726_078]);
+    }
+
     /// Checks that a known list whose element holds a C union fails generation with a message naming its place and the union.
     #[test]
     fn a_list_of_an_element_holding_a_union_fails_generation_naming_its_place() {

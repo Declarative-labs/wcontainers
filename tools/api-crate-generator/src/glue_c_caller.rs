@@ -1057,13 +1057,14 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
             reach.unreachable_interfaces, listed_names
         ));
     }
+    let reasons: BTreeMap<&str, &str> = listed.iter().copied().collect();
     let unreachable: Vec<(String, &str)> = case_names
         .iter()
         .zip(&reach.reachable)
         .filter(|(_, reachable)| !**reachable)
         .map(|(name, _)| {
             let interface = name.split(PATH_SEPARATOR).next().unwrap_or_default();
-            (name.clone(), listed.iter().find(|(listed, _)| *listed == interface).map_or("", |(_, why)| *why))
+            (name.clone(), reasons.get(interface).copied().unwrap_or_default())
         })
         .collect();
     // The C caller is the direct crate's own integration test (tests/c_caller), its C compiled by the direct crate's

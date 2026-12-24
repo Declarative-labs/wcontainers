@@ -241,6 +241,21 @@ fn direct3d_set(test: &str) -> (String, BTreeMap<String, String>) {
     (String::from_utf8(run.stdout).expect("text"), texts)
 }
 
+/// Checks that the hostile C caller writes the objects of a D3D12_RESOURCE_BARRIER where d3d12.h has them.
+///
+/// The union follows the type and the flags at byte 8: Transition's pResource (type 0), Aliasing's pResourceBefore and
+/// pResourceAfter (type 1), UAV's pResource (type 2).
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn the_c_caller_writes_each_barriers_objects_where_the_header_has_them() {
+    let (_, texts) = direct3d_set("barrier");
+    let caller = &texts["direct3d-11/implementation/direct/tests/c_caller/caller.c"];
+    let picks: Vec<&str> = caller.split("switch (pick) {").skip(1).filter_map(|rest| rest.split('\n').next()).collect();
+    let [barrier] = picks.as_slice() else { panic!("one structure picks its union's member, not {}", picks.len()) };
+    let offsets = |case: &str| -> Vec<u32> { case.split("memcpy(e + ").skip(1).filter_map(|rest| rest.split(',').next()?.parse().ok()).collect() };
+    assert_eq!(barrier.split("case ").skip(1).map(offsets).collect::<Vec<_>>(), [vec![8], vec![8, 16], vec![8]]);
+}
+
 /// Checks the Direct3D report's counts against each other and against the files written.
 ///
 /// Each entry of every table and each export is glued or not, once; each one not glued is listed, counted by its entry and by
