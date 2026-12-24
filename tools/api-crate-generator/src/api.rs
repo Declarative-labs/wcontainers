@@ -1084,17 +1084,6 @@ pub const UNREACHABLE_IN_WHOLE: &[(&str, &str)] = &[(
     "a program gets a blob from the shader compiler (d3dcompiler_47.dll: D3DCompile, D3DCreateBlob) or Direct3D 12's serializers, other APIs left out of this set; no method or export of Direct3D 11, DXGI or d3dcommon hands one out, and no object of theirs answers it",
 )];
 
-/// The limits of the serving glue the C caller's limit sweep cannot reach at their value, each with why.
-///
-/// The call needs an object of another kind made from a description the polite caller seldom writes, of the receiver's
-/// own device. The generator fails when one names no limit of the C caller's; the C caller's test still requires each
-/// to be refused one past the limit, and the conformance suite's limit drive through both glues reaches each at it.
-pub const LIMITS_NOT_SWEPT: &[(&str, &str)] = &[
-    ("ID3D12GraphicsCommandList::IASetVertexBuffers", "each view needs a buffer's GPU address of the list's device, and the polite caller's random resource descriptions seldom describe a buffer; the suite's drive passes its own buffer's address"),
-    ("ID3D12GraphicsCommandList::OMSetRenderTargets", "each descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptors"),
-    ("ID3D12GraphicsCommandList::ClearRenderTargetView", "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor"),
-];
-
 /// Returns whether a set's direct crates are written, as its line in `SETS` says; a name of no set writes none.
 pub fn writes_glue(name: &str) -> bool {
     SETS.iter().any(|set| set.name == name && set.writes_glue)

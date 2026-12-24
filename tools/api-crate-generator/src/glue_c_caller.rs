@@ -52,6 +52,16 @@ fn limit_number(text: &str) -> u64 {
     if text == super::MOST_BYTES { MOST_BYTES } else { MOST }
 }
 
+/// Returns a limit of src/glue.rs's, as caller.c names it: of bytes, or of elements (what the glue keeps no limit of is counted as elements).
+fn limit_in_c(text: Option<&str>) -> &'static str {
+    if text == Some(super::MOST_BYTES) { "MOST_BYTES" } else { "MOST" }
+}
+
+/// Returns the C statement binding `count` to the number `n`, as wide as the count's C type: a UINT, or a SIZE_T.
+fn count_in_c(count_type: &str, n: &str) -> String {
+    if count_type == rust_types::U32 { format!("uint32_t count = (uint32_t){n};") } else { format!("uint64_t count = {n};") }
+}
+
 /// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the implementation as the case asks it.
 const NULL_TRIES: u32 = 1024;
 
@@ -59,8 +69,8 @@ const NULL_TRIES: u32 = 1024;
 const LIMIT_TRIES: u64 = 4096;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 33] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong", "null_riids", "null_riid_accepted",
+const COUNTED: [&str; 36] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong", "null_riids", "null_riid_accepted", "starts_answered", "addresses_answered", "made_answered",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed.
@@ -206,7 +216,7 @@ impl Writer<'_, '_> {
             if matches!(part, Part::Count { .. } | Part::CountByPointer) || out_counts.contains(&position) {
                 // Against the glue's limit on what it counts (src/glue.rs `count_limit`): bytes or elements.
                 let most = super::count_limit(glued, position);
-                let c_most = if most == Some(super::MOST_BYTES) { "MOST_BYTES" } else { "MOST" };
+                let c_most = limit_in_c(most);
                 let _ = writeln!(text, "        uint64_t n{position} = pick_count_most(s, {c_most});");
                 counts.insert(position, format!("n{position}"));
                 most_of_count.insert(position, c_most);
@@ -294,13 +304,13 @@ impl Writer<'_, '_> {
                         };
                         let Some((_, count_at, count_type, _)) = &item.count else { continue };
                         // Against the glue's limit on what the field points at (src/glue.rs `most_of`).
-                        let most = if super::most_of(&item.what) == super::MOST_BYTES { "MOST_BYTES" } else { "MOST" };
+                        let most = limit_in_c(Some(super::most_of(&item.what)));
                         let _ = writeln!(text, "        uint64_t {p}_n = pick_count_most(s, {most});\n        uint8_t *{p} = elements_most(s, {p}_n, {size}, {most});");
                         picks.push(Pick { most: Some(limit_number(super::most_of(&item.what))), what: format!("{} field {}", method.params[position].name, item.label) });
                         for offset in texts {
                             let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ROOM(s, {p}_n, MOST); i++) put_text(s, {p} + i * {size} + {offset});");
                         }
-                        let count = if *count_type == rust_types::U32 { format!("uint32_t count = (uint32_t){p}_n;") } else { format!("uint64_t count = {p}_n;") };
+                        let count = count_in_c(count_type, &format!("{p}_n"));
                         let _ = writeln!(text, "        if ({a}) {{ {count} memcpy({a} + {count_at}, &count, sizeof count); memcpy({a} + {at}, &{p}, sizeof {p}); }}");
                         frees.push(p);
                     }
@@ -463,7 +473,7 @@ impl Writer<'_, '_> {
         if glued.status {
             let _ = writeln!(text, "        int32_t st = {call};\n        int ok = st >= 0;");
             // A zeroed checked description is refused E_INVALIDARG before the implementation is asked.
-            if glued.parts.iter().zip(&method.params).any(|((_, part), param)| matches!(part, Part::StructIn { .. }) && self.checked_param(place, &param.name)) {
+            if self.has_checked(glued, method, place) {
                 let _ = writeln!(text, "        if (s->zero_checked) {{ s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }}");
             }
             // An interface id passed null is refused E_INVALIDARG before the implementation is asked.
@@ -476,8 +486,6 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        if (s->null_out == {position} && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;");
                 }
             }
-        } else if ret == c_types::VOID {
-            let _ = writeln!(text, "        {call};\n        int ok = 1;");
         } else {
             let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
         }
@@ -672,6 +680,9 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { C_ZERO.to_string() } else { outs.join(NAME_LIST_SEPARATOR) });
         let export_masks: Vec<String> = export_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
         let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { C_ZERO.to_string() } else { export_masks.join(NAME_LIST_SEPARATOR) });
+        let made = self.answers_of_made(plan, &case_names)?;
+        let rows: Vec<String> = made.iter().map(|[maker, answerer, interface, first]| format!("{{{maker}, {answerer}, {interface}, {first}}}")).collect();
+        let _ = writeln!(c, "/* Each answer the serving glue gives itself of an object it made (a heap's starts, a buffer's address): the case that\n   makes the object, the case that answers, the interface asked for, and the first word of the object's description (a\n   heap's type, a resource's dimension). */\n#define MADE_ANSWERS {}\nstatic const uint16_t MADE_ANSWER[MADE_ANSWERS ? MADE_ANSWERS : 1][4] = {{{}}};\n", rows.len(), if rows.is_empty() { "{0}".to_string() } else { rows.join(NAME_LIST_SEPARATOR) });
         c.push_str(C_RUN);
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}{SELF_CASES}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
@@ -692,6 +703,27 @@ impl Writer<'_, '_> {
             compared: case_compared.into_iter().chain(export_compared).collect(),
             limits,
         })
+    }
+
+    /// Returns each answer the serving glue gives itself of an object it made (the descriptor and GPU address lines).
+    ///
+    /// Each is the case that makes the object, the case that answers, both by `cases` (every case's method), the number of
+    /// the interface the object is asked for as, and the first word of its description: a heap of each type a method takes
+    /// a descriptor of, and a buffer.
+    fn answers_of_made(&self, plan: &Plan, cases: &[String]) -> Result<Vec<[usize; 4]>, String> {
+        let mut rows: BTreeSet<(&str, &str, &str, i32)> = BTreeSet::new();
+        if let Some(crate::api::Exception::Descriptors { heap, made_by, start, gpu_start, .. }) = self.g.descriptors_line() {
+            rows.extend(self.g.exceptions().filter_map(|line| match line {
+                crate::api::Exception::DescriptorOf { heap_type, gpu, .. } => Some((*made_by, if *gpu { *gpu_start } else { *start }, *heap, *heap_type)),
+                _ => None,
+            }));
+        }
+        if let Some(crate::api::Exception::Addresses { resource, address, made_by, .. }) = self.g.addresses_line() {
+            rows.insert((*made_by, *address, *resource, BUFFER_DIMENSION));
+        }
+        let case = |method: &str| cases.iter().position(|case| case == method).ok_or_else(|| format!("{method}: no case of the C caller"));
+        let number = |interface: &str, maker: &str| plan.number(plan.interfaces.iter().find(|key| key.1 == interface), maker);
+        rows.into_iter().map(|(maker, answerer, interface, first)| Ok([case(maker)?, case(answerer)?, number(interface, maker)?, usize::try_from(first).map_err(|error| error.to_string())?])).collect()
     }
 
     /// Returns the number of the constant at `path`, as the header names it.
@@ -880,6 +912,9 @@ impl OutKind {
     }
 }
 
+/// D3D12_RESOURCE_DIMENSION_BUFFER, the first word of a buffer's description (d3d12.h).
+const BUFFER_DIMENSION: i32 = 1;
+
 /// The width of each call's masks of parameters: a mask is a `u32` (`CASE_OUTS`, `EXPORT_OUTS`, `NULL_ANSWERED`).
 const OUT_BITS: usize = 32;
 
@@ -993,8 +1028,6 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
     let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
     if status {
         let _ = writeln!(text, "        if (f({}) != (int32_t)0x80004001u) s->counted[REFUSED_WRONG]++;", args.join(NAME_LIST_SEPARATOR));
-    } else if ret == c_types::VOID {
-        let _ = writeln!(text, "        f({});", args.join(NAME_LIST_SEPARATOR));
     } else {
         let _ = writeln!(text, "        (void)f({});", args.join(NAME_LIST_SEPARATOR));
     }
@@ -1201,8 +1234,6 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // The limit sweep: every limit of the serving glue on a count or a text the C side draws, each the case (or export) by
     // its number, its name, the pick's number in its call, the limit and what is drawn.
     let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, {}, {}, {}, \"{}\"),", limit.which, named(&limit.name), limit.pick, limit.most, limit.what)).collect();
-    let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    ({}, \"{why}\"),", named(name))).collect();
-    let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join(LINE_BREAK));
     let _ = writeln!(
         lib,
         "\n/// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description\n/// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the\n/// cases), its name, the pick's number among the counts and texts its call draws, the most it takes, and what it is.\npub const LIMITS: [(usize, &str, u32, u64, &str); {}] = [\n{}\n];\n",
@@ -1217,10 +1248,8 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let manifest_path = direct.join(MANIFEST_FILE);
     let mut manifest = std::fs::read_to_string(&manifest_path).map_err(|error| error.to_string())?;
     let mut dev = Vec::new();
-    for (api, spec) in g.apis.iter().enumerate() {
-        if served.contains(&api) && api != d3d11 {
-            dev.push(format!("{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(spec), spec.folder));
-        }
+    for spec in served.iter().filter(|&&api| api != d3d11).map(|&api| g.apis[api]) {
+        dev.push(format!("{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(spec), spec.folder));
     }
     dev.push(format!("{}-hostile = {{ path = \"../hostile\" }}", package(g.apis[d3d11])));
     for &api in served.iter().filter(|&&api| own_library(api)) {
@@ -1301,7 +1330,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, NULL_RIIDS, NULL_RIID_ACCEPTED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, FAILED_OUTS, FAILED_OUT_WRONG, NULL_RIIDS, NULL_RIID_ACCEPTED, STARTS_ANSWERED, ADDRESSES_ANSWERED, MADE_ANSWERED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -1335,6 +1364,8 @@ struct State {
        (when not negative). */
     int exact;
     int forced_riid;
+    /* The first word of each structure passed in, by `ask_answers_of_made`; negative for one of the caller's choosing. */
+    int32_t first_word;
     /* While sweeping the out-pointers: the parameter passed as null (none when negative), and whether the last call
        succeeded. */
     int null_out;
@@ -1372,7 +1403,7 @@ struct State {
        in the order the case draws them, `picks` so far) is `limit_count`, every other count 0 or 1 and every text short;
        every array is allocated whole, past the glue's limit too, and every element of it made as within the limit. */
     int limit_on, limit_pick, picks;
-    uint64_t limit_count, limit_address;
+    uint64_t limit_count, limit_address, limit_descriptor;
 };
 
 /* How many elements of an array of `n` the caller makes: all, within the glue's limit `most` or in the limit sweep; else
@@ -1438,6 +1469,7 @@ static uint64_t pick_value(State *s) {
 /* The descriptor line: a start the serving glue answered, kept for descriptors to come; every other value, none. */
 static void remember_start(State *s, uint64_t start) {
     if (!start) return;
+    s->counted[STARTS_ANSWERED]++;
     s->starts[s->starts_at] = start;
     s->starts_at = (s->starts_at + 1) % 16;
     if (s->starts_count < 16) s->starts_count++;
@@ -1448,6 +1480,7 @@ static void remember_start(State *s, uint64_t start) {
    heap, or random. */
 static uint64_t pick_descriptor(State *s) {
     s->counted[DESCRIPTORS_PASSED]++;
+    if (s->limit_on) return s->limit_descriptor;
     uint64_t start = s->starts_count ? s->starts[below(s, s->starts_count)] : (1ull << 44);
     if (s->polite || below(s, 2)) return start + 32 * below(s, 3);
     switch (below(s, 6)) {
@@ -1462,6 +1495,7 @@ static uint64_t pick_descriptor(State *s) {
 
 static void remember_address(State *s, uint64_t address) {
     if (!address) return;
+    s->counted[ADDRESSES_ANSWERED]++;
     s->addresses[s->addresses_at] = address;
     s->addresses_at = (s->addresses_at + 1) % 16;
     if (s->addresses_count < 16) s->addresses_count++;
@@ -1600,10 +1634,16 @@ static uint8_t *out_bytes_fixed(State *s, uint64_t size) {
     return bytes;
 }
 
-/* A structure in: zeros, words of small values (which a description's ranges let through now and then), or random. */
+/* A structure in: zeros, words of small values (which a description's ranges let through now and then), or random; words of
+   small values after the first word asked for, where one is (`ask_answers_of_made`). */
 static uint8_t *maybe_bytes(State *s, uint64_t size) {
     if (!s->polite && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
     uint8_t *bytes = malloc(size);
+    if (bytes && s->first_word >= 0) {
+        small_words(s, bytes, size);
+        memcpy(bytes, &s->first_word, sizeof s->first_word);
+        return bytes;
+    }
     if (bytes) {
         switch (s->polite ? below(s, 2) : below(s, 4)) {
         case 0: memset(bytes, 0, size); break;
@@ -1871,6 +1911,32 @@ static void try_null_out(State *s, uint64_t which, void *right, const uintptr_t 
     s->null_out = -1;
 }
 
+/* Each answer the serving glue gives itself of an object it made: the object made, politely, by the method that makes it, then
+   the answer asked, until one is not zero (a description the glue numbers, of the first word the row names and small words,
+   is drawn within a few tries), up to NULL_TRIES times. Each answered is counted MADE_ANSWERED. */
+static void ask_answers_of_made(State *s) {
+    for (int row = 0; row < MADE_ANSWERS; row++) {
+        const uint16_t maker = MADE_ANSWER[row][0], answerer = MADE_ANSWER[row][1], interface = MADE_ANSWER[row][2];
+        void *device = NULL;
+        for (uint64_t at = 0; at < INTERFACES && !device; at++)
+            if (s->count[at] && is_a((int)at, CASE_INTERFACE[maker])) device = s->held[at][0];
+        uint64_t before = s->counted[STARTS_ANSWERED] + s->counted[ADDRESSES_ANSWERED];
+        for (int again = 0; device && again < NULL_TRIES && s->counted[STARTS_ANSWERED] + s->counted[ADDRESSES_ANSWERED] == before; again++) {
+            if (s->count[interface] == POOL) release(s, s->held[interface][--s->count[interface]]);
+            uint32_t held = s->count[interface];
+            s->forced_riid = interface;
+            s->first_word = MADE_ANSWER[row][3];
+            s->polite = 1;
+            call_slot(s, maker, device);
+            s->polite = 0;
+            s->first_word = -1;
+            s->forced_riid = -1;
+            if (s->count[interface] > held) call_slot(s, answerer, s->held[interface][held]);
+        }
+        if (s->counted[STARTS_ANSWERED] + s->counted[ADDRESSES_ANSWERED] != before) s->counted[MADE_ANSWERED]++;
+    }
+}
+
 static void sweep(State *s, const uintptr_t *exports) {
     s->exact = 1;
     int quiet = 0;
@@ -1921,6 +1987,7 @@ static void sweep(State *s, const uintptr_t *exports) {
         }
         quiet = interfaces_held(s) == before ? quiet + 1 : 0;
     }
+    ask_answers_of_made(s);
     /* Each case once with each of its out-pointers null: a required one is answered E_POINTER before anything else
        (counted NULL_OUT_ACCEPTED otherwise), and no reference is handed through a null one (the run's end sees every
        object the implementation made released). */
@@ -2025,6 +2092,7 @@ static void *run_thread(void *argument) {
     s->rng = job->seed;
     s->asked = job->asked;
     s->forced_riid = -1;
+    s->first_word = -1;
     s->null_out = -1;
     /* The exports first, until some object is held. */
     for (int tries = 0; tries < 4096; tries++) {
@@ -2046,6 +2114,7 @@ int hostile_c_self_test(uint64_t *results) {
     if (!s) return 2;
     s->asked = self_asked;
     s->forced_riid = -1;
+    s->first_word = -1;
     s->null_out = -1;
     s->exact = 1;
     static const uint64_t SWEPT[3] = {SELF_HONEST, SELF_SKIPS, SELF_FAILS};
@@ -2078,6 +2147,7 @@ int hostile_c_compare(uint64_t seed, uint64_t calls, const uintptr_t *exports, s
     s->rng = seed * 0x9e3779b97f4a7c15ull + 1;
     s->asked = asked;
     s->forced_riid = -1;
+    s->first_word = -1;
     s->null_out = -1;
     s->compare_outs = 1;
     for (int tries = 0; tries < 4096; tries++) {
@@ -2111,6 +2181,7 @@ int hostile_c_limits(uint64_t seed, uint64_t calls, const uintptr_t *exports, si
     s->rng = seed * 0x9e3779b97f4a7c15ull + 1;
     s->asked = asked;
     s->forced_riid = -1;
+    s->first_word = -1;
     s->null_out = -1;
     for (int tries = 0; tries < 4096; tries++) {
         call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
@@ -2138,8 +2209,10 @@ int hostile_c_limits(uint64_t seed, uint64_t calls, const uintptr_t *exports, si
                 }
                 if (!right) break;
             }
-            /* One buffer's start for every address of the call (a live buffer's or not: the next try chooses again). */
+            /* One buffer's start for every address of the call, and one heap's for every descriptor (a live one's or not: the
+               next try chooses again). */
             s->limit_address = s->addresses_count ? s->addresses[below(s, s->addresses_count)] : 0;
+            s->limit_descriptor = s->starts_count ? s->starts[below(s, s->starts_count)] : 0;
             uint64_t rng = s->rng;
             s->picks = 0;
             s->limit_count = most;
@@ -2200,8 +2273,18 @@ int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr
 mod tests {
     use windows_metadata::Type;
 
-    use super::{Glued, Part, c_type, null_answered};
+    use super::{Glued, Part, c_type, count_in_c, limit_in_c, null_answered};
     use crate::metadata::{Method, Param};
+
+    /// Checks that a limit is named as caller.c defines it, and that a count is written as wide as C's type of it.
+    ///
+    /// UINT is 4 bytes and SIZE_T 8 (x86-64 and ARM64 Windows).
+    #[test]
+    fn a_limit_and_a_count_are_written_as_c_has_them() {
+        assert_eq!([Some(super::super::MOST_BYTES), Some(super::super::MOST_ELEMENTS), None].map(limit_in_c), ["MOST_BYTES", "MOST", "MOST"]);
+        assert_eq!(count_in_c(crate::rust_types::U32, "n"), "uint32_t count = (uint32_t)n;");
+        assert_eq!(count_in_c(crate::rust_types::USIZE, "n"), "uint64_t count = n;");
+    }
 
     fn param(name: &str, is_in: bool, is_out: bool, is_optional: bool) -> Param {
         Param { name: name.to_string(), ty: Type::U32, is_in, is_out, is_optional, attributes: Vec::new() }
@@ -2250,7 +2333,7 @@ mod tests {
         let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
         let refusal = super::super::Refusal { params, returned: crate::rust_types::UNIT.to_string(), answer: String::new(), stated: String::new() };
         let called = super::refused_call(&refusal, false, "entry").expect("a form for every type");
-        assert!(called.contains("        f(this, (float)pick_float(s), (double)pick_float(s), (uint32_t)pick_value(s));\n"), "{called}");
+        assert!(called.contains("        (void)f(this, (float)pick_float(s), (double)pick_float(s), (uint32_t)pick_value(s));\n"), "{called}");
     }
 
     #[test]

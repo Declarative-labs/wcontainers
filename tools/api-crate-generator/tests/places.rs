@@ -40,6 +40,8 @@ struct Metadata {
     deep: BTreeSet<(String, usize)>,
     /// The parameters each method and export writes through (`Out`), by its place: bit n for parameter n.
     written: BTreeMap<String, u32>,
+    /// The parameters of those that each point at one value, or one count given and written: none at an array or at bytes.
+    single: BTreeMap<String, u32>,
     /// The names the type each method answers holds, by its place.
     answered: BTreeMap<String, Vec<String>>,
     /// The structures of fields of their own: none that is a C typedef of a number or a handle.
@@ -58,7 +60,7 @@ impl Metadata {
         let mut interfaces = BTreeMap::new();
         let mut exports = Vec::new();
         let (mut held, mut deep, mut handed_out, mut structures) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
-        let (mut written, mut answered, mut of_fields) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
+        let (mut written, mut single, mut answered, mut of_fields) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
         for def in index.types() {
             let namespace = def.namespace();
             if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
@@ -74,8 +76,10 @@ impl Metadata {
                 let signature = method.signature(&[]);
                 answered.insert(place.clone(), names_in(&signature.return_type));
                 let types = signature.types;
-                let marked = method.params().filter(|param| param.sequence() > 0 && param.flags().contains(ParamAttributes::Out)).map(|param| 1 << (param.sequence() - 1));
-                written.insert(place.clone(), marked.sum());
+                let marked: Vec<_> = method.params().filter(|param| param.sequence() > 0 && param.flags().contains(ParamAttributes::Out)).collect();
+                written.insert(place.clone(), marked.iter().map(|param| 1 << (param.sequence() - 1)).sum());
+                let of_one = marked.iter().filter(|param| !["NativeArrayInfoAttribute", "MemorySizeAttribute"].iter().any(|array| param.has_attribute(array)));
+                single.insert(place.clone(), of_one.map(|param| 1 << (param.sequence() - 1)).sum());
                 handed_out.extend(method.params().filter(|param| param.has_attribute("ComOutPtrAttribute")).map(|param| (place.clone(), param.name().to_string())));
                 deep.extend(types.iter().enumerate().filter(|(_, ty)| matches!(ty, Type::PtrMut(_, 2) | Type::PtrConst(_, 2))).map(|(at, _)| (place.clone(), at)));
                 held.extend(types.iter().enumerate().map(|(at, ty)| ((place.clone(), at), names_in(ty))));
@@ -97,7 +101,7 @@ impl Metadata {
             });
             interfaces.entry(def.name().to_string()).or_insert((base, methods));
         }
-        Metadata { interfaces, exports, held, deep, written, answered, of_fields, handed_out, structures, documented: BTreeMap::new() }
+        Metadata { interfaces, exports, held, deep, written, single, answered, of_fields, handed_out, structures, documented: BTreeMap::new() }
     }
 
     /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
@@ -633,6 +637,16 @@ fn hold_outs(metadata: &Metadata, rust: &str, c: &str, cases: &[Option<String>],
     let exports = c.split("static void call_export(").nth(1).unwrap_or_default().lines().filter_map(|line| Some(line.trim().strip_prefix("case ")?.split_once(": { /* ")?.1.trim_end_matches(" */").to_string()));
     let places: Vec<String> = cases.iter().map(|case| case.clone().unwrap_or_default()).chain(exports).collect();
     found.hold("caller: a mask of outs for each call", places.len() == glued.len() && masks.len() == glued.len(), || format!("{shown}: {} calls, {} masks, {} glued or not", places.len(), masks.len(), glued.len()));
+    // Each call that can fail is checked to leave zeros at each of those that is one value, and at no other.
+    let calls = c.split("static void call_slot(").nth(1).unwrap_or_default();
+    let calls: Vec<&str> = calls.split(": { /* ").skip(1).map(|call| call.split("\n    }\n").next().unwrap_or_default()).collect();
+    found.hold("caller: a call's text", calls.len() == places.len(), || format!("{shown}: {} calls' texts, {} calls", calls.len(), places.len()));
+    for ((place, call), glued) in places.iter().zip(calls).zip(&glued) {
+        if *glued && call.contains("int32_t st = ") {
+            let checked = call.split("if (!ok && a").skip(1).filter_map(|rest| rest.split(')').next()?.parse::<u32>().ok()).map(|at| 1 << at).sum();
+            found.hold("caller: the outs of a failed call", metadata.single.get(place) == Some(&checked), || format!("{shown}: {place} is checked to leave zeros at {checked:#x}, not at {:x?}", metadata.single.get(place)));
+        }
+    }
     for ((place, mask), glued) in places.iter().zip(masks).zip(glued) {
         let written = if glued { metadata.written(place) } else { Some(0) };
         found.hold("caller: a call's outs", mask.is_some() && written == mask, || format!("{shown}: {place} is passed null at {mask:x?}, and writes through {written:x?}"));
@@ -747,7 +761,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "caller: a call's text", "caller: the outs of a failed call", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");

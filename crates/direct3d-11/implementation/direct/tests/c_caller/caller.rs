@@ -9,7 +9,7 @@ use wcontainers_direct3d_12_direct as direct3d_12_direct;
 use wcontainers_directx_graphics_infrastructure_direct as directx_graphics_infrastructure_direct;
 
 /// What one run counts, in the order the C writes them.
-pub const COUNTED: [&str; 33] = [
+pub const COUNTED: [&str; 36] = [
     "calls",
     "swept",
     "skipped",
@@ -43,6 +43,9 @@ pub const COUNTED: [&str; 33] = [
     "failed_out_wrong",
     "null_riids",
     "null_riid_accepted",
+    "starts_answered",
+    "addresses_answered",
+    "made_answered",
 ];
 
 /// How many exports the C takes.
@@ -1258,7 +1261,7 @@ pub const NULL_RIID_BIT: u32 = 33;
 /// saw answered.
 pub struct Counted {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 33],
+    pub counts: [u64; 36],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub reached: Vec<u64>,
     /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit
@@ -1419,7 +1422,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 33];
+    let mut counts = [0_u64; 36];
     let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     #[expect(
@@ -1470,7 +1473,7 @@ pub fn self_test() -> Option<[u64; 13]> {
 #[derive(Clone)]
 pub struct Compared {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 33],
+    pub counts: [u64; 36],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub compared: Vec<u64>,
     /// In the same order: bit n set when a call with out-pointer n null wrote another fixed out differently.
@@ -1483,7 +1486,7 @@ pub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 33];
+    let mut counts = [0_u64; 36];
     let mut compared = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut dropped = vec![0_u64; compared.len()];
     #[expect(
@@ -1513,22 +1516,6 @@ pub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {
         dropped,
     })
 }
-/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still
-/// refused one past it.
-pub const LIMITS_NOT_SWEPT: [(&str, &str); 3] = [
-    (
-        wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
-        "each view needs a buffer's GPU address of the list's device, and the polite caller's random resource descriptions seldom describe a buffer; the suite's drive passes its own buffer's address",
-    ),
-    (
-        wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
-        "each descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptors",
-    ),
-    (
-        wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
-        "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor",
-    ),
-];
 
 /// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description
 /// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the

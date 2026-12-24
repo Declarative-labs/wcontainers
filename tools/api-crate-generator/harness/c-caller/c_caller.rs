@@ -13,7 +13,7 @@ use wcontainers_component_object_model_conformance::method_key;
 use wcontainers_component_object_model_conformance::swept::{compared_differing, ids_differing, limits_differing};
 use wcontainers_direct3d_11::Direct3D11 as _;
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
-use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES, LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, NULL_RIID_BIT, OPTIONAL_OUTS, OUT_KINDS, RIIDS, UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test};
+use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES, LIMITS, NULL_ANSWERED, NULL_RIID_BIT, OPTIONAL_OUTS, OUT_KINDS, RIIDS, UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test};
 use wcontainers_direct3d_11_hostile::{self as hostile, BytesLie, BytesWay, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
@@ -218,6 +218,15 @@ fn a_null_optional_out_drops_only_its_own_answer() {
     assert_eq!(missing, Vec::<String>::new(), "out-pointers the comparing sweep never compared");
 }
 
+/// The threads of the honest run.
+const HONEST_THREADS: u32 = 2;
+
+/// The objects whose place the serving glue answers itself, one of each form a method of the set takes the place of: a heap of
+/// shader resource views, of render targets and of depth stencils by its CPU start (CreateShaderResourceView,
+/// CreateRenderTargetView, OMSetRenderTargets), a heap by its GPU start (SetGraphicsRootDescriptorTable) and a buffer by its
+/// address (IASetVertexBuffers).
+const MADE_OBJECTS: u64 = 5;
+
 #[test]
 fn an_honest_short_run_calls_every_kind_of_entry() {
     quiet();
@@ -225,7 +234,7 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     let exports = hostile_exports();
     let before = hostile::live();
     let served_before = wcontainers_component_object_model_direct::alive();
-    let result = run(1, 20_000, 2, &exports).expect("the C caller took its arguments");
+    let result = run(1, 20_000, HONEST_THREADS, &exports).expect("the C caller took its arguments");
     let counted = result.counts;
     println!("C CALLER honest: entries and exports {CALLED}; {}", printed(&counted));
     let reached = reach(&result.reached);
@@ -243,6 +252,8 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     // aligned above every 32-bit number, or zero); descriptors and addresses were passed.
     assert!(count(&counted, "answered") > 0, "no entry the serving glue answers was called: {}", printed(&counted));
     assert_eq!(count(&counted, "answered_wrong"), 0, "an entry the serving glue answers answered other than its line promises: {}", printed(&counted));
+    // Each thread was answered each of `MADE_OBJECTS`, not zero, of an object the glue made for it.
+    assert_eq!(count(&counted, "made_answered"), u64::from(HONEST_THREADS) * MADE_OBJECTS, "a heap's start or a buffer's address was never answered but zero: {}", printed(&counted));
     assert!(count(&counted, "descriptors_passed") > 0, "no descriptor was passed: {}", printed(&counted));
     assert!(count(&counted, "addresses_passed") > 0, "no GPU address was passed: {}", printed(&counted));
     // Every case was called with each of its out-pointers null: a required one answered E_POINTER, and no reference
@@ -341,8 +352,7 @@ fn fuzz_every_table() {
 /// Every limit the serving glue keeps on a count or a text the C side passes (an argument's, or a field's of a description,
 /// in every table and export: `LIMITS`), each judged exactly at its value over the recorders: the call with that many
 /// elements, bytes or units reaches the implementation, and the same call, every other argument the same, with one more
-/// is refused before the implementation is asked. A limit whose call never reaches the implementation fails too, but those
-/// `LIMITS_NOT_SWEPT` names with why (each still refused one past it; the suite's limit drive reaches each at it).
+/// is refused before the implementation is asked. A limit whose call never reaches the implementation fails too.
 #[test]
 fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
     quiet();
@@ -351,10 +361,7 @@ fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
     let wrong: Vec<String> = LIMITS
         .iter()
         .zip(&results)
-        .filter(|((_, name, ..), [tries, at, past])| {
-            let swept = !LIMITS_NOT_SWEPT.iter().any(|(not_swept, _)| not_swept == name);
-            (swept && (*tries >= LIMIT_TRIES || *at == 0)) || *past != 0
-        })
+        .filter(|(_, [tries, at, past])| *tries >= LIMIT_TRIES || *at == 0 || *past != 0)
         .map(|((_, name, pick, most, what), [tries, at, past])| format!("{name} pick {pick} ({what}) of at most {most}: tries {tries}, calls at the limit {at}, one past it {past}"))
         .collect();
     let tries: u64 = results.iter().map(|[tries, _, _]| tries).sum();
@@ -363,6 +370,4 @@ fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
         println!("LIMIT WRONG {line}");
     }
     assert_eq!(wrong, Vec::<String>::new(), "a limit of the serving glue does not hold exactly at its value");
-    let reached: Vec<&str> = LIMITS.iter().zip(&results).filter(|(_, [_, at, _])| *at > 0).map(|((_, name, ..), _)| *name).collect();
-    assert_eq!(LIMITS_NOT_SWEPT.iter().map(|(name, _)| *name).filter(|name| reached.contains(name)).collect::<Vec<_>>(), Vec::<&str>::new(), "a limit named as never swept was");
 }
