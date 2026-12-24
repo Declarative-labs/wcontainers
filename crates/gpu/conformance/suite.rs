@@ -3421,6 +3421,91 @@ pub fn an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows<B: 
     }
 }
 
+/// A stream or an index buffer bound at its buffer's end holds nothing: a draw of no vertices or no indices takes either, an
+/// indexed draw that fetches from the stream reads zeros (its buffer holds nothing else) or is dropped, and one whose
+/// arguments come from a buffer draws nothing without an index. A draw after them all covers the target.
+pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let zeros = vertex_buffer(&mut b, &[0.0; 6]);
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let indices: Vec<u8> = (0..3u32).flat_map(|i| i.to_le_bytes()).collect();
+    let ib = buffer(&mut b, 12, BufferUsage::INDEX | BufferUsage::COPY_DST);
+    b.write_buffer(&ib, 0, &indices, WriteMode::Discard);
+    let args: Vec<u8> = [3u32, 1, 0, 0, 0]
+        .iter()
+        .flat_map(|a| a.to_le_bytes())
+        .collect();
+    let args_usage = BufferUsage::INDIRECT | BufferUsage::COPY_DST;
+    let ab = b.caps().features.contains(Features::INDIRECT).then(|| {
+        let ab = buffer(&mut b, 20, args_usage);
+        b.write_buffer(&ab, 0, &args, WriteMode::Discard);
+        ab
+    });
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let (t, v) = rgba8_target(&mut b, N);
+    let vertices = |count| DrawRange::Vertices {
+        first: 0,
+        count,
+        first_instance: 0,
+        instances: 1,
+    };
+    let indexed = |count| DrawRange::Indexed {
+        first: 0,
+        count,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    let mut draws = vec![
+        (&zeros, 24, None, vertices(0)),
+        (&zeros, 24, Some(0), indexed(3)),
+        (&covering, 0, Some(12), indexed(0)),
+    ];
+    if let Some(args) = &ab {
+        draws.push((
+            &covering,
+            0,
+            Some(12),
+            DrawRange::IndexedIndirect { args, offset: 0 },
+        ));
+    }
+    for after in [false, true] {
+        b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+        let last = after.then_some((&covering, 0, None, vertices(3)));
+        for (buffer, offset, index, range) in std::mem::take(&mut draws).into_iter().chain(last) {
+            let streams = [Some(VertexBinding { buffer, offset })];
+            b.draw(&DrawCall {
+                index: index.map(|offset| IndexBinding {
+                    buffer: &ib,
+                    offset,
+                    format: IndexFormat::U32,
+                }),
+                ..call(
+                    &p,
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleList,
+                    range,
+                )
+            });
+        }
+        b.end_pass();
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let want = if after { ROUNDED_BYTES } else { [0; 4] };
+        assert_eq!(got, want.repeat((N * N) as usize), "a draw after: {after}");
+    }
+    ok(&mut b);
+}
+
 /// Fragment programs write storage buffers, where the back end declares
 /// [`Features::FRAGMENT_STORAGE_WRITE`]: each pixel's fragment writes a value made from its position
 /// into its own element, read back exactly.
@@ -19818,6 +19903,11 @@ macro_rules! tests {
         #[test]
         fn an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows() {
             $crate::an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows($value);
+        }
+
+        #[test]
+        fn draws_over_buffers_bound_at_their_end_draw_nothing() {
+            $crate::draws_over_buffers_bound_at_their_end_draw_nothing($value);
         }
 
         #[test]

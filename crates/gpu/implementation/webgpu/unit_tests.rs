@@ -121,6 +121,7 @@ mod route_choices;
 mod scenes;
 mod shadow_counts;
 mod staging;
+mod stream_elements;
 mod texture_copy_routes;
 mod texture_writes;
 mod unorm16_read;

@@ -92,6 +92,7 @@ shared!(
     comparison_samplers_compare_with_the_stored_depth,
     indexed_strips_restart_and_add_the_base_vertex,
     an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows,
+    draws_over_buffers_bound_at_their_end_draw_nothing,
     fragments_write_storage_buffers,
     multisampled_targets_cover_their_samples_and_resolve,
     resolves_average_in_the_format_named,

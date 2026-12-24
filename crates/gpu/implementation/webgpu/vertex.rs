@@ -2,7 +2,7 @@
 //! read through a shadow stream, every attribute of the stream laid out again in formats WebGPU
 //! has, made by a compute program before the draw and kept until the source buffer is written.
 
-use crate::draw::split_pass;
+use crate::draw::{NO_ELEMENT, reads_elements, split_pass};
 use crate::{buffer_of, held};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -361,6 +361,13 @@ pub(crate) fn vertex_shadows(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> O
             gpu.fail(GpuError::GONE);
             return None;
         };
+        let stream = vertex_layout.0.desc.streams[slot];
+        if src.desc.size - vb.offset < u64::from(p.span)
+            && stream.is_some_and(|s| reads_elements(&call.range, s.step))
+        {
+            gpu.fail(NO_ELEMENT);
+            return None;
+        }
         let key = (src.id, vb.offset, layout, slot);
         let written = src.written.get();
         if let Some(s) = gpu.vertices.shadows.get(&key)

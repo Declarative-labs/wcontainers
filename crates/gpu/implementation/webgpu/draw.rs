@@ -1385,8 +1385,10 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         gpu.fail("draw outside a pass");
         return;
     }
-    if let Err(why) = streams_inside(gpu, call) {
-        return gpu.fail(why);
+    match draws_anything(gpu, call) {
+        Err(why) => return gpu.fail(why),
+        Ok(false) => return,
+        Ok(true) => {}
     }
     let Some(shadows) = vertex_shadows(gpu, call) else {
         return;
@@ -1432,13 +1434,20 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
     }
 }
 
-/// Refuses a draw whose vertex or index buffer is bound past its end, before anything reads from
-/// there.
-fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'static str> {
-    for vb in call.vertex_buffers.iter().flatten() {
+/// Whether a draw has indices to draw, where it takes any. Refuses one whose vertex or index buffer is bound past its end,
+/// before anything reads from there, and one that reads an element of a stream, or an index, bound at its buffer's end, where
+/// there is none.
+fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'static str> {
+    let layout = held(&gpu.objects.vertex_layouts, call.vertex_layout.0).ok_or(GpuError::GONE)?;
+    for (slot, vb) in call.vertex_buffers.iter().enumerate() {
+        let Some(vb) = vb else { continue };
         let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
         if !inside(vb.offset, 0, b.desc.size) {
             return Err("a vertex buffer bound past its end");
+        }
+        let stream = layout.0.desc.streams.get(slot).copied().flatten();
+        if vb.offset == b.desc.size && stream.is_some_and(|s| reads_elements(&call.range, s.step)) {
+            return Err(NO_ELEMENT);
         }
     }
     if let Some(i) = &call.index {
@@ -1446,12 +1455,52 @@ fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'sta
         if !inside(i.offset, 0, b.desc.size) {
             return Err("an index buffer bound past its end");
         }
+        if i.offset == b.desc.size {
+            // Of no index a draw reading arguments from a buffer draws nothing, as one asking for none.
+            return match call.range {
+                DrawRange::Indexed {
+                    count, instances, ..
+                } if count > 0 && instances > 0 => Err("an index past its buffer's end"),
+                _ => Ok(false),
+            };
+        }
     }
-    Ok(())
+    Ok(true)
 }
 
-/// The primitives of a draw, each drawn alone, with its base vertex.
-///
+/// What a stream bound at its buffer's end reads, as wgpu binds no empty range: zero, which a fetch past a stream may give.
+fn no_elements(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: wgpu::VERTEX_ALIGNMENT,
+        usage: wgpu::BufferUsages::VERTEX,
+        mapped_at_creation: false,
+    })
+}
+
+/// Why a draw reading an element of a stream that holds none is refused.
+pub(crate) const NO_ELEMENT: &str = "a draw reading an element past its stream's end";
+
+/// Whether a draw is sure to read elements of a stream stepped so: its instances, and the vertices of a draw without
+/// indices. What an indexed draw's vertices and an indirect draw fetch may lie past the stream's end.
+pub(crate) fn reads_elements(range: &DrawRange<'_, WebGpu>, step: StepMode) -> bool {
+    match (range, step) {
+        (
+            DrawRange::Vertices {
+                count, instances, ..
+            },
+            _,
+        )
+        | (
+            DrawRange::Indexed {
+                count, instances, ..
+            },
+            StepMode::Instance(_),
+        ) => *count > 0 && *instances > 0,
+        _ => false,
+    }
+}
+
 /// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.
 /// Indirect arguments, and a strip's indices where it restarts, are read back first, which ends
 /// the pass part and waits. None when the read failed.
@@ -1692,7 +1741,12 @@ fn draw_in(
         if last.vertex[slot] != now {
             // The arena holds uniform-only buffers alone (its usage has no VERTEX, INDEX or
             // INDIRECT), so vertex, index and indirect buffers start at byte 0 of their storage.
-            rp.set_vertex_buffer(slot as u32, b.raw.borrow().slice(vb.offset..));
+            let raw = b.raw.borrow();
+            if vb.offset == raw.size() {
+                rp.set_vertex_buffer(slot as u32, no_elements(&gpu.device).slice(..));
+            } else {
+                rp.set_vertex_buffer(slot as u32, raw.slice(vb.offset..));
+            }
             b.used_in.set(gpu.serial);
             last.vertex[slot] = now;
         }
