@@ -27,9 +27,8 @@ use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::rust_types::{self, READ_BYTES, UNIT, WRITTEN_BYTES};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
 
-/// The number zero in C, also what an empty table holds, and the place of what a table does not hold.
+/// The number zero in C, also what an empty table holds.
 const C_ZERO: &str = "0";
-const NOT_THERE: &str = "-1";
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
@@ -160,6 +159,13 @@ struct Plan {
     index: BTreeMap<Key, usize>,
 }
 
+impl Plan {
+    /// Returns the C caller's number of the interface `key`; an error naming `what` hands it out where the set holds none.
+    fn number(&self, key: Option<&Key>, what: &str) -> Result<usize, String> {
+        key.and_then(|key| self.index.get(key)).copied().ok_or_else(|| format!("{what}: an object of no interface the C caller lists"))
+    }
+}
+
 impl Writer<'_, '_> {
     /// Returns one call of a table entry or an export, as C code inside a `case`.
     ///
@@ -271,7 +277,7 @@ impl Writer<'_, '_> {
                         let (size, texts) = match &item.what {
                             super::Pointed::Object { kind } => {
                                 // In the limit sweep, an object of the field's kind (or null), so that the call goes on.
-                                let interface = self.kind_interface(plan, *kind);
+                                let interface = plan.number(Some(&self.g.kinds[*kind].root), &names::path(place, &method.params[position].name))?;
                                 let _ = writeln!(text, "        if ({a}) {{ void *object = s->limit_on ? held_kind_polite(s, {interface}, 1) : pick_object(s, 1); memcpy({a} + {at}, &object, sizeof object); }}");
                                 continue;
                             }
@@ -330,7 +336,7 @@ impl Writer<'_, '_> {
                     let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)elements(s, {n}, sizeof(void *));");
                     // In the limit sweep, objects of the array's kind (or null), so that the call goes on.
-                    let interface = self.kind_interface(plan, *kind);
+                    let interface = plan.number(Some(&self.g.kinds[*kind].root), &names::path(place, &method.params[position].name))?;
                     let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {a}[i] = s->limit_on ? held_kind_polite(s, {interface}, 1) : pick_object(s, 1);");
                     frees.push(a.clone());
                 }
@@ -359,7 +365,7 @@ impl Writer<'_, '_> {
                 Part::ObjectsOut { count, .. } => {
                     let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)out_elements(s, {n}, sizeof(void *));");
-                    let interface = self.out_interface(&method.params[position]).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string());
+                    let interface = plan.number(self.out_interface(&method.params[position]).as_ref(), &names::path(place, &method.params[position].name))?;
                     // Within the glue's limit the glue writes every element (a reference or null); past it, none.
                     let _ = writeln!(after, "        if ({a} && {n} <= MOST) for (uint64_t i = 0; i < {n}; i++) adopt(s, ok ? {a}[i] : NULL, {interface});");
                     frees.push(a.clone());
@@ -400,7 +406,7 @@ impl Writer<'_, '_> {
                     // while the caller is polite, that or (for an optional one) null, never an object of another kind. The
                     // metadata types an interface in as the interface itself (its pointer is implied).
                     let param = &method.params[position];
-                    let interface = crate::emit::named(&param.ty).or_else(|| self.out_interface(param)).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string());
+                    let interface = plan.number(crate::emit::named(&param.ty).or_else(|| self.out_interface(param)).as_ref(), &names::path(place, &param.name))?;
                     let _ = writeln!(text, "        void *{a} = s->polite ? held_kind_polite(s, {interface}, {}) : s->null_out >= 0 || s->keep_mode ? held_kind(s, {interface}) : pick_object(s, 1);", i32::from(*optional));
                 }
                 Part::UnknownIn { .. } => {
@@ -411,14 +417,15 @@ impl Writer<'_, '_> {
                 Part::Riid => {}
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => {
                     let _ = writeln!(text, "        void **{a} = (void **)out_bytes_fixed(s, sizeof(void *));");
-                    let interface = match part {
-                        Part::ObjectOut { .. } => {
-                            let param = &method.params[position];
-                            self.out_interface(param).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string())
-                        }
-                        Part::BoundOut { .. } => glued.parts.iter().position(|(_, p)| matches!(p, Part::Riid)).map_or(NOT_THERE.to_string(), |riid| format!("a{riid}_interface")),
-                        Part::InterfaceOut { riid } => format!("a{riid}_interface"),
-                        _ => NOT_THERE.to_string(),
+                    let param = &method.params[position];
+                    // The interface asked for by its id, an argument before the object; else the one the parameter is typed as.
+                    let asked = match part {
+                        Part::InterfaceOut { riid } => Some(*riid),
+                        _ => glued.parts.iter().position(|(_, part)| matches!(part, Part::Riid)),
+                    };
+                    let interface = match asked {
+                        Some(riid) => format!("a{riid}_interface"),
+                        None => plan.number(self.out_interface(param).as_ref(), &names::path(place, &param.name))?.to_string(),
                     };
                     let _ = writeln!(after, "        if ({a}) adopt(s, ok ? *{a} : NULL, {interface});");
                     frees.push(a.clone());
@@ -680,11 +687,6 @@ impl Writer<'_, '_> {
             compared: case_compared.into_iter().chain(export_compared).collect(),
             limits,
         })
-    }
-
-    /// Returns the C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or -1.
-    fn kind_interface(&self, plan: &Plan, kind: usize) -> String {
-        plan.index.get(&self.g.kinds[kind].root).map_or(NOT_THERE.to_string(), ToString::to_string)
     }
 
     /// Returns whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -2211,6 +2213,16 @@ mod tests {
         assert_eq!(out_read_as_in, Err("I::M: parameter 0 (pOut) is written by its annotation but not written by the glue's reading".to_string()));
         let in_read_as_out = null_answered(&glued(vec![value_out()]), &method(vec![param("Value", true, false, false)]), "I::M");
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
+    }
+
+    /// Checks that an interface's number is its place in the list, and that one not listed, or none at all, fails with what hands it out.
+    #[test]
+    fn an_interface_not_listed_fails_generation() {
+        let key = |name: &str| ("Made".to_string(), name.to_string());
+        let plan = super::Plan { interfaces: vec![key("IFirst"), key("ISecond")], index: [(key("IFirst"), 0), (key("ISecond"), 1)].into_iter().collect() };
+        assert_eq!([plan.number(Some(&key("IFirst")), "p"), plan.number(Some(&key("ISecond")), "p")], [Ok(0), Ok(1)]);
+        let failure = Err("I::M::ppOut: an object of no interface the C caller lists".to_string());
+        assert_eq!([plan.number(Some(&key("IThird")), "I::M::ppOut"), plan.number(None, "I::M::ppOut")], [failure.clone(), failure]);
     }
 
     /// Checks that a refused entry is called with a random number of each parameter's own C type.
