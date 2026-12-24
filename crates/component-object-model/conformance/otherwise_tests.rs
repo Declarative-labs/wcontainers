@@ -41,6 +41,7 @@ fn a_list_of_objects_or_none_is_found_in_a_result_and_a_tuple() {
         "Vec<Option<u32>>".to_string(),
         "Vec<u32>".to_string(),
         format!("Result<u32, Vec<Option<{object}>>>"),
+        format!("Option<Vec<Option<{object}>>>"),
     ] {
         assert_eq!(of(&other), Vec::<String>::new(), "{other}");
     }
@@ -125,6 +126,26 @@ fn a_list_of_objects_ends_in_one_none() {
     for other in ["[an object, an object]", "[None, None]", "[]"] {
         assert_eq!(ended(other), not_ended, "{other}");
     }
+    // Each of several lists ends in a none of its own.
+    let several = "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews";
+    let ended = |answer: &str| {
+        told(
+            "direct3d_11",
+            several,
+            2,
+            &[&format!("{several} -> {answer}")],
+        )
+    };
+    assert_eq!(
+        ended("([an object, None], None, [an object, None])"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        ended("([an object, None], None, [an object, an object])"),
+        [
+            "id3d11devicecontext::omgetrendertargetsandunorderedaccessviews the answer.2[] does not end in none, and nothing says why"
+        ]
+    );
 }
 
 /// Each method a suite compares must be answered in each of the three drives; one no call of which is compared, in none.

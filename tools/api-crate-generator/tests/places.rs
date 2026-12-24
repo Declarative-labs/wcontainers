@@ -641,11 +641,22 @@ fn hold_outs(metadata: &Metadata, rust: &str, c: &str, cases: &[Option<String>],
     let calls = c.split("static void call_slot(").nth(1).unwrap_or_default();
     let calls: Vec<&str> = calls.split(": { /* ").skip(1).map(|call| call.split("\n    }\n").next().unwrap_or_default()).collect();
     found.hold("caller: a call's text", calls.len() == places.len(), || format!("{shown}: {} calls' texts, {} calls", calls.len(), places.len()));
-    for ((place, call), glued) in places.iter().zip(calls).zip(&glued) {
+    for ((place, call), glued) in places.iter().zip(&calls).zip(&glued) {
         if *glued && call.contains("int32_t st = ") {
             let checked = call.split("if (!ok && a").skip(1).filter_map(|rest| rest.split(')').next()?.parse::<u32>().ok()).map(|at| 1 << at).sum();
             found.hold("caller: the outs of a failed call", metadata.single.get(place) == Some(&checked), || format!("{shown}: {place} is checked to leave zeros at {checked:#x}, not at {:x?}", metadata.single.get(place)));
         }
+    }
+    // The comparing sweep keeps every byte of each out of a fixed size: as many as the call has room for, but of the memory
+    // a Map lends, which is the lending's own.
+    for (place, call) in places.iter().zip(&calls).filter(|(place, _)| *place != "ID3D11DeviceContext::Map") {
+        let room = call.split("uint8_t *a").skip(1).filter_map(|rest| rest.split_once(" = out_bytes_fixed(s, ")).filter_map(|(at, rest)| Some((at.parse::<u32>().ok()?, rest.split(')').next()?.parse::<u64>().ok()?)));
+        let kept = call.split("note_out(s, ").skip(1).filter_map(|rest| {
+            let mut words = rest.split(')').next()?.split(", ");
+            Some((words.next()?.parse::<u32>().ok()?, words.nth(1)?.parse::<u64>().ok()?))
+        });
+        let (room, kept): (BTreeSet<_>, BTreeSet<_>) = (room.collect(), kept.collect());
+        found.hold("caller: the bytes compared of an out", room == kept, || format!("{shown}: {place} keeps {kept:?} (parameter, bytes) of {room:?}"));
     }
     for ((place, mask), glued) in places.iter().zip(masks).zip(glued) {
         let written = if glued { metadata.written(place) } else { Some(0) };
@@ -761,7 +772,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "caller: a call's text", "caller: the outs of a failed call", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "caller: a call's text", "caller: the outs of a failed call", "caller: the bytes compared of an out", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");
