@@ -985,11 +985,10 @@ impl Writer<'_, '_> {
     /// Returns an argument holding GPU addresses (the GPU address line) of type `ty`.
     ///
     /// One, a structure holding them (an optional one, or a list of one), each address of `buffer` at the offset
-    /// `offset` gives; the size a field states for an address `size`, and every other field what `other` gives for its
-    /// type and name.
+    /// `offset` gives, and every other field what `other` gives for its type and name.
     ///
     /// None for a type holding no address, or a field `other` cannot make.
-    fn address_value(&self, ty: &str, buffer: &str, offset: &mut dyn FnMut(usize) -> String, size: &mut dyn FnMut() -> String, other: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<String> {
+    fn address_value(&self, ty: &str, buffer: &str, offset: &mut dyn FnMut(usize) -> String, other: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<String> {
         let api = self.g.address_api()?;
         let address = format!("{}::GpuAddress", alias(self.g.apis[api]));
         let t = ty.trim();
@@ -1010,10 +1009,6 @@ impl Writer<'_, '_> {
         };
         let path = inner.trim().trim_start_matches(REFERENCE).split_once(GENERIC_OPEN)?.0.to_string();
         let coded = self.address_coded(&path)?;
-        let sized: Vec<String> = coded.addresses.iter().filter_map(|(_, need, ..)| match need {
-            crate::api::Need::Field(field) => Some(crate::names::value_name(field)),
-            _ => None,
-        }).collect();
         let mut fields = Vec::new();
         for field in &coded.fields {
             let value = match coded.addresses.iter().position(|(named, ..)| named == field) {
@@ -1021,7 +1016,6 @@ impl Writer<'_, '_> {
                     let one = format!("{address} {{ resource: {buffer}, offset: {} }}", offset(at));
                     if coded.addresses[at].2.is_some() { format!("Some({one})") } else { one }
                 }
-                None if sized.contains(field) => size(),
                 None => other(&path, field)?,
             };
             fields.push(format!("{field}: {value}"));
@@ -1253,7 +1247,7 @@ impl Writer<'_, '_> {
         if self.g.address_api().is_some_and(|api| t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))) {
             let var = numbers.draw("v");
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known_argument_without_union(&ty).unwrap_or_else(|why| self.fail_argument(place, name, &why)));
-            let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
+            let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut other)?;
             bind_held(prelude, &var, "o.b0.as_ref()");
             return Some(value);
         }
@@ -1381,7 +1375,7 @@ impl Writer<'_, '_> {
             return Some(descriptor);
         }
         // GPU addresses (the GPU address line): of one of the buffers held, at random offsets up to past
-        // its end, each size a structure states random up to past it, every other field random.
+        // its end, every other field random.
         if let Some(api) = self.g.address_api()
             && t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))
         {
@@ -1393,7 +1387,7 @@ impl Writer<'_, '_> {
             let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, numbers));
-            let value = self.address_value(one, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut || format!("r.below({beyond}).try_into().unwrap_or_default()"), &mut other);
+            let value = self.address_value(one, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut other);
             prelude.push_str(&fields_prelude);
             let value = value?;
             if optional.is_some() {
@@ -2637,17 +2631,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     let (driver, calls, makers) = writer.driver(api, &codecs);
     // The rows that answer for the system (src/api.rs): a call reaching the implementation with other arguments is one
     // the glue let through.
-    let mut answered: Vec<String> = Vec::new();
-    for other in g.apis.iter() {
-        for pin in other.pins {
-            if let crate::api::Hold::Answers { value, .. } = pin.hold {
-                let line = format!("    (\"{}\", \"{value}\"),", pin.method);
-                if !answered.contains(&line) {
-                    answered.push(line);
-                }
-            }
-        }
-    }
+    let answered: Vec<String> = g.apis.iter().flat_map(|other| other.pins).filter_map(|pin| if let crate::api::Hold::Answers { value, .. } = pin.hold { Some(format!("    (\"{}\", \"{value}\"),", pin.method)) } else { None }).collect();
     let answered = format!("/// The methods a row answers for the system, and the argument it answers with (src/api.rs).\npub const ANSWERED: &[(&str, &str)] = &[\n{}\n];\n", answered.join(LINE_BREAK));
     let mut text = format!("{recorder}\n{answered}\n{driver}");
     // The recorder's names become the hostile implementation's.

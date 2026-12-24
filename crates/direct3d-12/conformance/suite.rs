@@ -9489,9 +9489,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k56.as_ref() else { return Default::default(); };
         let Some(v1) = o.b0.as_ref() else { return Default::default(); };
-        answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: 32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS })); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER)); answer })
+        answered({ let answer = { let answer = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS })); answers.every(format!("{call_label} -> nothing")); answer }; answers.push(format!("{} -> nothing", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER)); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -9525,7 +9526,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                                 resource: v1,
                                 offset: 16_u64,
                             },
-                            size_in_bytes: 32,
+                            size_in_bytes: drawn.draw::<u32>(),
                             stride_in_bytes: drawn.draw::<u32>(),
                         }],
                     );
@@ -9571,7 +9572,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                                 resource: v1,
                                 offset: 16_u64,
                             }),
-                            size_in_bytes: 32,
+                            size_in_bytes: drawn.draw::<u64>(),
                             buffer_filled_size_location: Some(direct3d_12::GpuAddress {
                                 resource: v1,
                                 offset: 80_u64,
@@ -10444,7 +10445,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
                                 resource: v1,
                                 offset: 16_u64,
                             },
-                            size_in_bytes: 32,
+                            size_in_bytes: drawn.draw::<u32>(),
                             stride_in_bytes: drawn.draw::<u32>(),
                         })
                         .collect::<Vec<_>>()[..],
@@ -10489,7 +10490,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
                                 resource: v1,
                                 offset: 16_u64,
                             }),
-                            size_in_bytes: 32,
+                            size_in_bytes: drawn.draw::<u64>(),
                             buffer_filled_size_location: Some(direct3d_12::GpuAddress {
                                 resource: v1,
                                 offset: 80_u64,

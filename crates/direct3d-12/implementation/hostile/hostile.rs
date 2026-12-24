@@ -14341,9 +14341,10 @@ pub fn drive_where(
     // ID3D12GraphicsCommandList::IASetIndexBuffer on GraphicsCommandList
     if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k56.as_ref() else { return Default::default(); };
         let Some(v1) = o.b0.as_ref() else { return Default::default(); };
-        let _ = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: 32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }));
+        let _ = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }));
         true
         });
     }
@@ -14365,7 +14366,7 @@ pub fn drive_where(
                         resource: v1,
                         offset: 16_u64,
                     },
-                    size_in_bytes: 32,
+                    size_in_bytes: drawn.draw::<u32>(),
                     stride_in_bytes: drawn.draw::<u32>(),
                 }],
             );
@@ -14390,7 +14391,7 @@ pub fn drive_where(
                         resource: v1,
                         offset: 16_u64,
                     }),
-                    size_in_bytes: 32,
+                    size_in_bytes: drawn.draw::<u64>(),
                     buffer_filled_size_location: Some(direct3d_12::GpuAddress {
                         resource: v1,
                         offset: 80_u64,
@@ -15441,7 +15442,7 @@ fn fuzz_38(o: &Objects, r: &mut Rng) -> bool {
         choices.swap_remove(at)
     };
     let v1_given = r.coin();
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), format: directx_graphics_infrastructure::enumerations::Format(r.value()) }).filter(|_| v1_given));
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()) }).filter(|_| v1_given));
     true
 }
 
@@ -15471,7 +15472,7 @@ fn fuzz_39(o: &Objects, r: &mut Rng) -> bool {
                 resource: v1,
                 offset: u64::try_from(r.below(320)).unwrap_or_default(),
             },
-            size_in_bytes: r.below(320).try_into().unwrap_or_default(),
+            size_in_bytes: r.value::<u32>(),
             stride_in_bytes: r.value::<u32>(),
         })
         .collect();
@@ -15505,7 +15506,7 @@ fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
                 resource: v1,
                 offset: u64::try_from(r.below(320)).unwrap_or_default(),
             }),
-            size_in_bytes: r.below(320).try_into().unwrap_or_default(),
+            size_in_bytes: r.value::<u64>(),
             buffer_filled_size_location: Some(direct3d_12::GpuAddress {
                 resource: v1,
                 offset: u64::try_from(r.below(320)).unwrap_or_default(),

@@ -343,7 +343,7 @@ const HELD_TO_THE_INTERFACES: [(&str, &[&str], bool); 7] = [
     ("recorder/logged.rs", &["every_argument_is_logged"], true),
     ("recorder/conformance_run.rs", &["every_call_is_whole_or_says_why_not", "every_answer_not_compared_holds_the_recorders_values", "every_answer_holds_known_values"], false),
     ("hostile/tests/listed.rs", &["every_method_and_argument_is_listed_or_left_out_by_name", "every_argument_a_lie_needs_is_used"], true),
-    ("hostile/tests/driven.rs", &["every_method_that_reaches_the_implementation_is_driven", "every_interface_is_judged_by_its_effects"], false),
+    ("hostile/tests/driven.rs", &["every_method_that_reaches_the_implementation_is_driven", "every_interface_is_judged_by_its_effects", "the_method_the_glue_answers_is_watched"], false),
     ("hostile/tests/noted.rs", &["every_kind_and_member_is_noted_by_its_own_name"], false),
     ("recorder/interface_answers.rs", &["every_kind_answers_the_interfaces_it_lists_and_no_other"], true),
     ("recorder/refusals_through_glues.rs", &["no_call_reaches_a_refusal_of_the_serving_glue"], false),

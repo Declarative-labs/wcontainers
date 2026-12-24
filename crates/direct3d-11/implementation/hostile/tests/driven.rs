@@ -5,9 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use wcontainers_component_object_model_conformance::whole::interfaces_answered;
+use wcontainers_component_object_model_conformance::{
+    arguments::CALLED_BY_THE_GLUE, whole::interfaces_answered,
+};
 use wcontainers_direct3d_11_hostile::{
-    EFFECTS, LyingBytes, Objects, choices_listed, drive, make_all, make_created, reached,
+    ANSWERED, EFFECTS, LyingBytes, Objects, choices_listed, drive, make_all, make_created, reached,
 };
 
 /// The part of a call that is the call itself, in `CHOICES`.
@@ -30,6 +32,12 @@ fn every_method_that_reaches_the_implementation_is_driven() {
         .map(|(place, ..)| place)
         .collect();
     assert_eq!(undriven, Vec::<&str>::new());
+}
+
+/// The one method a glue answers for the system by itself is the one the tests of the effects watch.
+#[test]
+fn the_method_the_glue_answers_is_watched() {
+    assert_eq!(ANSWERED, [(CALLED_BY_THE_GLUE, "true")]);
 }
 
 /// Every interface and export the objects and the library answer is of a group judged by its effects, and no other is.
