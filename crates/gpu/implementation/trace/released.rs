@@ -9,7 +9,7 @@ use wcontainers_gpu::helpers::Helpers;
 use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter};
 use wcontainers_gpu::passes::{ColorTarget, PassTargets, PassTracker, Target};
 use wcontainers_gpu::resource::{
-    CompareFn, Extent, Origin, ReadSource, TextureDesc, TextureDimension, TextureRegion,
+    CompareFn, Extent, Origin, QueryKind, ReadSource, TextureDesc, TextureDimension, TextureRegion,
     TextureUsage, TextureViewDesc, ViewDimension,
 };
 use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage};
@@ -187,8 +187,8 @@ fn read(b: &mut Device, t: &Target<Device>) -> Vec<u8> {
     let source = ReadSource::Texture {
         region: TextureRegion {
             texture: &t.texture,
-            mip: 0,
-            layer: 0,
+            mip: t.mip,
+            layer: t.layer,
             origin: Origin::default(),
             stencil: false,
         },
@@ -306,11 +306,16 @@ fn a_fitted_pass_refused_at_any_call_leaves_its_temporaries_free() {
     healthy(b);
 }
 
-/// Counted queries over targets of ever other sizes and sample counts keep no more counting targets than their pool
-/// holds and one copy of a depth target, and count each sample drawn.
-#[test]
-fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
-    let mut b = device(|_| {});
+/// A program and state blocks drawing white over the whole target at a depth of a quarter, where that is less.
+struct Pipeline {
+    program: <Device as Gpu>::Program,
+    blend: <Device as Gpu>::Blend,
+    depth_stencil: <Device as Gpu>::DepthStencil,
+    raster: <Device as Gpu>::Raster,
+    vertex_layout: <Device as Gpu>::VertexLayout,
+}
+
+fn pipeline(b: &mut Device) -> Pipeline {
     let text = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
             return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.25, 1.0);
         }
@@ -365,6 +370,233 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
         attributes: [None; MAX_VERTEX_STREAMS],
     });
     let vertex_layout = vertex_layout.expect("a layout");
+    Pipeline {
+        program,
+        blend,
+        depth_stencil,
+        raster,
+        vertex_layout,
+    }
+}
+
+impl Pipeline {
+    /// A draw of it into a target of `size`.
+    fn call<'a>(&'a self, viewports: &'a [Viewport; 1]) -> DrawCall<'a, Device> {
+        DrawCall {
+            program: &self.program,
+            blend: &self.blend,
+            depth_stencil: &self.depth_stencil,
+            raster: &self.raster,
+            vertex_layout: &self.vertex_layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        }
+    }
+}
+
+/// A clear asked while a pass is open covers what that pass drew, colour and depth, and is made once.
+#[test]
+fn a_clear_after_a_draw_covers_it() {
+    let mut b = device(|_| {});
+    let mut passes = PassTracker::default();
+    let color = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
+    let depth = target(&mut b, (2, 2), Format::Depth32Float, 1);
+    let red = [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+    let green = [0.0f32, 1.0, 0.0, 1.0].map(f32::to_bits);
+    let own = targets(&[&color], Some(&depth));
+    passes.set_targets(&mut b, own).expect("the targets");
+    for (first, then) in [(0.25f32, 0.75f32), (0.5, 0.125)] {
+        passes.clear_color(&mut b, 0, red).expect("a clear");
+        passes
+            .clear_depth_stencil(&mut b, Some(first.to_bits()), None)
+            .expect("a clear");
+        passes.before_draw(&mut b, &[]).expect("a pass");
+        assert!(passes.is_open());
+        passes.clear_color(&mut b, 0, green).expect("a clear");
+        assert!(!passes.is_open());
+        passes.before_draw(&mut b, &[]).expect("a pass");
+        passes
+            .clear_depth_stencil(&mut b, Some(then.to_bits()), None)
+            .expect("a clear");
+        assert!(!passes.is_open());
+        passes.close(&mut b).expect("the pass");
+        assert_eq!(read(&mut b, &color), [0, 255, 0, 255].repeat(4));
+        assert_eq!(read(&mut b, &depth), then.to_le_bytes().repeat(4));
+    }
+    healthy(b);
+}
+
+/// A target of a level and layer of its own is drawn there, by itself and through the temporary of a fitted pass.
+#[test]
+fn a_target_is_its_own_level_and_layer() {
+    let mut b = device(|_| {});
+    let mut passes = PassTracker::default();
+    let texture = b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 8,
+        height: 8,
+        depth_or_layers: 4,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    });
+    let texture = texture.expect("a texture");
+    let at = |b: &mut Device, mip: u32, layer: u32| {
+        let view = b.create_view(
+            &texture,
+            &TextureViewDesc {
+                format: Format::Rgba8Unorm,
+                dimension: ViewDimension::D2,
+                base_mip: mip,
+                mip_count: 1,
+                base_layer: layer,
+                layer_count: 1,
+                stencil: false,
+            },
+        );
+        Target {
+            view: view.expect("a view"),
+            texture: texture.clone(),
+            format: Format::Rgba8Unorm,
+            mip,
+            layer,
+            depth_slice: 0,
+            width: 8 >> mip,
+            height: 8 >> mip,
+            samples: 1,
+        }
+    };
+    let large = target(&mut b, (8, 8), Format::Rgba8Unorm, 1);
+    let [own, other] = [at(&mut b, 1, 2), at(&mut b, 2, 1)];
+    let green = [0.0f32, 1.0, 0.0, 1.0].map(f32::to_bits);
+    for (first, fitted) in [(&own, false), (&large, true)] {
+        let all = match fitted {
+            false => targets(&[first], None),
+            true => targets(&[first, &other], None),
+        };
+        passes.set_targets(&mut b, all).expect("the targets");
+        let index = usize::from(fitted);
+        passes.clear_color(&mut b, index, green).expect("a clear");
+        passes.close(&mut b).expect("the pass");
+    }
+    for t in [&own, &other] {
+        let texels = (t.width * t.height) as usize;
+        assert_eq!(read(&mut b, t), [0, 255, 0, 255].repeat(texels));
+    }
+    // Where a level and a layer are taken for each other nothing was drawn.
+    for (mip, layer) in [(2, 2), (1, 1)] {
+        let t = at(&mut b, mip, layer);
+        assert!(read(&mut b, &t).iter().all(|&v| v == 0), "{mip} {layer}");
+    }
+    healthy(b);
+}
+
+/// The tracker's occlusion queries run in the open pass and the next, one at a time, each telling its own indices; a
+/// count of the counter's runs alone too, and keeps no draw outside one.
+#[test]
+fn queries_run_one_at_a_time_in_the_open_pass_and_the_next() {
+    let mut b = device(|_| {});
+    let made = pipeline(&mut b);
+    let color = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
+    let depth = target(&mut b, (2, 2), Format::Depth32Float, 1);
+    let mut passes = PassTracker::default();
+    let set = b.create_query_set(QueryKind::OcclusionAny, 4);
+    let set = set.expect("a set");
+    let own = targets(&[&color], Some(&depth));
+    let invalid = |why| Err(GpuError::Invalid(why));
+    let begun = passes.begin_query(&mut b);
+    assert_eq!(begun, invalid("begin_query without an occlusion set"));
+    passes.set_targets(&mut b, own).expect("the targets");
+    passes.set_occlusion(&mut b, set.clone(), 4).expect("a set");
+    passes
+        .clear_depth_stencil(&mut b, Some(0.5f32.to_bits()), None)
+        .expect("a clear");
+    let whole = [Viewport {
+        x: 0,
+        y: 0,
+        width: 2.0f32.to_bits(),
+        height: 2.0f32.to_bits(),
+        min_depth: 0,
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let mut ranges = Vec::new();
+    // The first draw passes; the second, behind it, does not; the third runs after a clear, begun before its pass.
+    passes.before_draw(&mut b, &[]).expect("a pass");
+    for turn in 0..3 {
+        if turn == 2 {
+            passes
+                .clear_depth_stencil(&mut b, Some(0.5f32.to_bits()), None)
+                .expect("a clear");
+        }
+        passes.begin_query(&mut b).expect("a query");
+        let again = passes.begin_query(&mut b);
+        assert_eq!(again, invalid("begin_query while a query runs"));
+        passes.before_draw(&mut b, &[]).expect("a pass");
+        b.draw(&made.call(&whole));
+        ranges.push(passes.end_query(&mut b).expect("its end"));
+        let again = passes.end_query(&mut b).map(|_| ());
+        assert_eq!(again, invalid("end_query without a running query"));
+    }
+    passes.close(&mut b).expect("the pass");
+    assert_eq!(ranges, [0..1, 1..2, 2..3]);
+    let read = b.read_queries(&set, 0, 3).expect("a read back");
+    b.wait_read(&read);
+    let mut words = [0; 24];
+    b.finish_read(read, &mut words);
+    let passed = words.as_chunks::<8>().0;
+    let passed: Vec<bool> = passed.iter().map(|w| u64::from_le_bytes(*w) != 0).collect();
+    assert_eq!(passed, [true, false, true]);
+
+    let mut counter = OcclusionCounter::default();
+    let counted = CountedDraw {
+        counting: &made.program,
+        alpha_to_coverage: false,
+        writes_depth_stencil: true,
+        instances_step_by_one: true,
+    };
+    let call = made.call(&whole);
+    let kept = counter.draw(&mut b, &mut passes, &call, &counted);
+    assert_eq!((kept, counter.draws.len()), (Ok(()), 0));
+    let ended = counter.end(&mut b, &mut passes);
+    assert_eq!(
+        ended,
+        invalid("a counted query ended that was not begun").map(|()| 0)
+    );
+    counter.begin(&mut b, &mut passes).expect("a count");
+    let again = counter.begin(&mut b, &mut passes);
+    assert_eq!(again, invalid("a counted query begun while one runs"));
+    healthy(b);
+}
+
+/// Counted queries over targets of ever other sizes and sample counts keep no more counting targets than their pool
+/// holds and one copy of a depth target, and count each sample drawn.
+#[test]
+fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
+    let mut b = device(|_| {});
+    let Pipeline {
+        program,
+        blend,
+        depth_stencil,
+        raster,
+        vertex_layout,
+    } = pipeline(&mut b);
     let own = b.held();
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();

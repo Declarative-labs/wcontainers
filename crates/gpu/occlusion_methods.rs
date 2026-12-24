@@ -194,9 +194,6 @@ impl<B: Gpu> OcclusionCounter<B> {
             return Err(GpuError::Invalid("a counted query begun while one runs"));
         }
         passes.close(b)?;
-        self.draws.clear();
-        self.segment = None;
-        self.copied = false;
         self.sum = 0;
         self.on_gpu = false;
         self.running = true;
