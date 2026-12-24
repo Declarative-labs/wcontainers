@@ -1300,3 +1300,102 @@ mod body_tests {
         assert_eq!(super::inside_type(&command(Vec::new(), param("EGLint", 0))), Ok("unsafe extern \"system\" fn() -> i32".to_string()));
     }
 }
+
+/// What the written crates say of a command, held to the names and the addresses of Khronos's own registries.
+#[cfg(test)]
+mod said_tests {
+    use super::super::{classify, files_of, read, sets};
+
+    /// Khronos's pinned registries, where a reader of the crates finds each command.
+    const GL_XML: &str = "https://github.com/KhronosGroup/OpenGL-Registry/blob/6af574a14089ccfee87efe230ebcdd8742859813/xml/gl.xml";
+    const EGL_XML: &str = "https://github.com/KhronosGroup/EGL-Registry/blob/8e56e86e65687697ef54114cdb1afabdfac756bf/api/egl.xml";
+
+    /// Returns the interface and the calls written for `set` from the pinned registries (`GAC_KHRONOS`).
+    fn written(set: &sets::Set) -> (String, String) {
+        let registries = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set");
+        let [gl, egl, angle] = registries.lines().collect::<Vec<_>>()[..] else { panic!("GAC_KHRONOS holds three paths: {registries}") };
+        let (_, path, more) = files_of(gl, egl, angle).into_iter().find(|(of, ..)| of.folder == set.folder).expect("the set");
+        let registry = read(set, path, &more).expect("the registry reads");
+        let classified = classify::classify(&registry, set).expect("every command classifies");
+        (super::write_interface(set, &classified), super::write_calls(set, &classified, &registry).expect("the calls are written"))
+    }
+
+    /// Returns the one line of `text` holding `mark`, trimmed.
+    fn line_of<'t>(text: &'t str, mark: &str) -> &'t str {
+        let lines: Vec<&str> = text.lines().filter(|line| line.contains(mark)).collect();
+        assert_eq!(lines.len(), 1, "{mark}: {lines:?}");
+        lines[0].trim()
+    }
+
+    /// Checks that each command's doc links its own registry and says every case the glue refuses.
+    #[test]
+    #[ignore = "needs GAC_KHRONOS"]
+    fn a_commands_doc_links_its_registry_and_says_what_is_refused() {
+        let (gl, _) = written(&sets::OPENGL_ES);
+        let (egl, _) = written(&sets::EGL);
+        let pixels = "; bytes only with no pixel buffer bound and long enough, an offset only with one";
+        let cases = [
+            (&gl, GL_XML, "glCreateShader", ""),
+            (&gl, GL_XML, "glDrawArrays", "; refused while an enabled vertex attribute has no buffer"),
+            (&gl, GL_XML, "glDrawElementsInstanced", "; refused with no element array buffer bound; refused while an enabled vertex attribute has no buffer"),
+            (&gl, GL_XML, "glVertexAttribPointer", "; refused with no array buffer bound"),
+            (&gl, GL_XML, "glGetIntegerv", "; refuses GL_COMPRESSED_TEXTURE_FORMATS, GL_PROGRAM_BINARY_FORMATS, GL_SHADER_BINARY_FORMATS"),
+            (&gl, GL_XML, "glReadPixels", pixels),
+            (&gl, GL_XML, "glTexSubImage2D", pixels),
+            (&gl, GL_XML, "glCompressedTexSubImage2D", pixels),
+            (&gl, GL_XML, "glClipControlEXT", "; None where the context names none of GL_EXT_clip_control"),
+            (&gl, GL_XML, "glEnableiOES", "; None where the context names none of GL_OES_draw_buffers_indexed, GL_OES_viewport_array"),
+            (&egl, EGL_XML, "eglInitialize", ""),
+        ];
+        for (interface, registry, command, notes) in cases {
+            assert_eq!(line_of(interface, &format!("[`{command}`]")), format!("/// Calls [`{command}`]({registry}){notes}."));
+        }
+        // The one command of the glue's own guard that lists no refused value says none.
+        assert!(!gl.contains("refuses ."), "a refusal of nothing is not said");
+    }
+
+    /// Checks that each file's first line names the registry it is written from, and that each interface says which library it is.
+    #[test]
+    #[ignore = "needs GAC_KHRONOS"]
+    fn each_file_names_its_registry_and_each_trait_its_library() {
+        let sets = [
+            (&sets::OPENGL_ES, "gl.xml", "/// An OpenGL ES context: each command this set carries as a safe method on the context."),
+            (&sets::EGL, "egl.xml", "/// EGL's library: each entry point this set carries as a safe method, each handle a value of the implementation's own type."),
+        ];
+        for (set, registry, library) in sets {
+            let (interface, calls) = written(set);
+            let first = format!("// Written by tools/api-crate-generator from Khronos's {registry} (and ANGLE's gl_angle_ext.xml for ANGLE's extensions), pinned in src/khronos/write.rs. Do not edit.");
+            assert_eq!([&interface, &calls].map(|text| text.lines().next()), [Some(first.as_str()); 2]);
+            assert!(interface.lines().any(|line| line == library), "{library}");
+        }
+    }
+
+    /// Checks that the reason of each call's marked line names the registry, the command and what each pointer holds.
+    #[test]
+    #[ignore = "needs GAC_KHRONOS"]
+    fn the_reason_of_a_call_names_what_each_pointer_holds() {
+        let (_, gl) = written(&sets::OPENGL_ES);
+        let (_, egl) = written(&sets::EGL);
+        let cases = [
+            (&gl, "gl.xml: glGetError takes the C types the field declares; plain values only"),
+            (&gl, "gl.xml: glClearBufferfv takes the C types the field declares; value_room holds 4 values, the most the command reads"),
+            (&egl, "egl.xml: eglDestroySurface takes the C types the field declares; dpy is a Display of this library; surface is a Surface of this library"),
+            (&egl, "egl.xml: the address the library gives for eglDestroySurface is of the C signature the registry declares, or null"),
+            (&gl, "gl.xml: the address the library gives for glGetError is of the C signature the registry declares, or null"),
+        ];
+        for (calls, reason) in cases {
+            assert_eq!(line_of(calls, reason), format!("#[expect(unsafe_code, reason = \"{reason}\")]"));
+        }
+    }
+
+    /// Checks that each attribute list says what the glue forces into it: robust access into a context's (EGL 1.5, 3.7.1.5).
+    #[test]
+    #[ignore = "needs GAC_KHRONOS"]
+    fn an_attribute_list_says_what_is_forced_into_it() {
+        let (_, egl) = written(&sets::EGL);
+        assert_eq!(line_of(&egl, "/// Forced into eglChooseConfig's"), "/// Forced into eglChooseConfig's attribute list: nothing.");
+        assert_eq!(line_of(&egl, "const FORCED_EGL_CHOOSE_CONFIG:"), "const FORCED_EGL_CHOOSE_CONFIG: &[(i32, i32)] = &[];");
+        assert!(line_of(&egl, "/// Forced into eglCreateContext's").starts_with("/// Forced into eglCreateContext's attribute list: OpenGL ES leaves a shader's or a draw's read outside a buffer undefined"));
+        assert_eq!(line_of(&egl, "const FORCED_EGL_CREATE_CONTEXT:"), "const FORCED_EGL_CREATE_CONTEXT: &[(i32, i32)] = &[(constants::CONTEXT_OPENGL_ROBUST_ACCESS, constants::TRUE)];");
+    }
+}
