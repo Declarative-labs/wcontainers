@@ -329,8 +329,6 @@ fn state_combinations_are_recorded_once_and_read_back() {
     assert_eq!(read, [tuple(CompareFn::Less), tuple(CompareFn::Always)]);
 }
 
-/// A file shorter than the header is an empty cache only where it is the start of one, and the
-/// header alone is an empty cache with nothing dropped; an entry makes a cache not empty.
 /// A recorded conversion is what the file holds, not made again: here under the key of bytes that are no shader.
 #[test]
 fn a_recorded_conversion_is_not_converted_again() {
@@ -346,6 +344,8 @@ fn a_recorded_conversion_is_not_converted_again() {
     assert_eq!((cache::encode(&read), appended), (record, Vec::new()));
 }
 
+/// A file shorter than the header is an empty cache only where it is the start of one, and the
+/// header alone is an empty cache with nothing dropped; an entry makes a cache not empty.
 #[test]
 fn a_short_file_is_empty_only_where_it_starts_a_cache() {
     assert_eq!(
