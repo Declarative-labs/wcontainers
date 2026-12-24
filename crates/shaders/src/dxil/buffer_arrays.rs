@@ -139,10 +139,9 @@ pub(super) fn split(
     }
     let n = module.functions.len();
     let all = super::all_functions(module);
-    // Accesses picked by constants (function, expression, element), run-time picks (function,
-    // expression), and every pointer through a run-time pick, per function.
+    // Accesses picked by constants (function, expression, element), and every pointer through a run-time pick, per
+    // function.
     let mut fixed = Vec::new();
-    let mut picks = Vec::new();
     let mut through: Vec<Vec<Option<Chain>>> = Vec::new();
     let mut uses = Vec::new();
     for (i, f) in all.iter().enumerate() {
@@ -167,7 +166,6 @@ pub(super) fn split(
                         fixed.push((i, h, element));
                     }
                     Step::Index(index) => {
-                        picks.push((i, h, a));
                         chains[h.index()] = Some(Chain {
                             array: a,
                             index,
