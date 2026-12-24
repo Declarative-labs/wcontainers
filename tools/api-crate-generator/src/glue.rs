@@ -2215,7 +2215,7 @@ mod union_tests {
     use windows_metadata::Type;
 
     use super::by_value_tests::{named_type, record};
-    use super::{Generator, Writer};
+    use super::{Generator, Writer, with_writer_of_no_api};
     use crate::metadata::RecordKind;
 
     /// Checks that a union is carried only where one member covers every byte another covers.
@@ -2240,6 +2240,52 @@ mod union_tests {
             writer.codec(&union, "a::Either", &name.to_ascii_lowercase(), name).is_some()
         };
         assert_eq!([carried("HALF", Type::U16), carried("BYTE", Type::U8), carried("LONG", Type::U64)], [false, true, true]);
+    }
+
+    /// Checks the test written beside a union: every member alone, then every two of them, the one covering more kept.
+    ///
+    /// Made up: unions of a 16-bit value `half`, a 32-bit `word` and another, `same`, declared in that order, of all three, of the
+    /// first two, and of the first alone, which has no other member to zero and no two to compare.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_unions_test_states_each_member_and_each_two() {
+        with_writer_of_no_api(|writer| {
+            let members = [("half", Type::U16), ("word", Type::U32), ("same", Type::U32)];
+            // The lines after the values' own, each trimmed.
+            let stated = |ident: &str, count: usize| -> Vec<String> {
+                let union = record("Made", "MADE", RecordKind::Union, members[..count].to_vec(), Vec::new());
+                assert!(writer.codec(&union, "a::Made", ident, "Made").is_some(), "{ident}");
+                let tests = writer.union_tests.borrow();
+                let (_, test) = tests.iter().find(|(of, test)| of == ident && test.contains("_writes_each_member_alone")).expect("the union's test");
+                test.lines().skip_while(|line| !line.contains("let one_byte")).skip(1).map(|line| line.trim().to_string()).collect()
+            };
+            let alone = |member: &str, others: &str| format!("assert_eq!(written(a::Made {{ {member}: full.{member}{others} }}).{member}, full.{member}, \"MADE member {member} alone, of {{bytes:?}}\");");
+            let two = |kept: &str, lost: &str, others: &str| format!("assert_eq!(written(a::Made {{ {kept}: full.{kept}, {lost}: ones.{lost}{others} }}).{kept}, full.{kept}, \"MADE {kept} before {lost}\");");
+            let each = "for bytes in core::iter::once(pattern).chain((0..SIZE).map(one_byte)) {";
+            let whole = "assert_eq!(written(full), full, \"MADE every member, of {bytes:?}\");";
+            let ends = ["let zero = decode_three(&[u8::MIN; SIZE]);", each, "let full = decode_three(&bytes);"].map(str::to_string);
+            let pairs = ["let full = decode_three(&pattern);", "let ones = decode_three(&[u8::MAX; SIZE]);"].map(str::to_string);
+            let three = [
+                ends.to_vec(),
+                ["half", "word", "same"].map(|member| alone(member, ", ..zero")).to_vec(),
+                vec![whole.to_string(), "}".to_string()],
+                pairs.to_vec(),
+                vec![two("word", "half", ", ..zero"), two("same", "half", ", ..zero"), two("word", "same", ", ..zero"), "}".to_string()],
+            ]
+            .concat();
+            assert_eq!(stated("three", 3), three);
+            let of_two = |line: &String| line.replace("decode_three", "decode_two");
+            let two_members = [
+                ends.iter().map(of_two).collect(),
+                ["half", "word"].map(|member| alone(member, ", ..zero")).to_vec(),
+                vec![whole.to_string(), "}".to_string()],
+                pairs.iter().map(of_two).collect(),
+                vec![two("word", "half", ""), "}".to_string()],
+            ]
+            .concat();
+            assert_eq!(stated("two", 2), two_members);
+            assert_eq!(stated("one", 1), [each, "let full = decode_one(&bytes);", &alone("half", ""), whole, "}", "}"]);
+        });
     }
 }
 

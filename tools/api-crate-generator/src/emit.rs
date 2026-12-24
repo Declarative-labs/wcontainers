@@ -3264,6 +3264,27 @@ mod place_tests {
     }
 }
 
+/// The constants of Direct3D 12's descriptor heap types, by d3d12.h's `D3D12_DESCRIPTOR_HEAP_TYPE`.
+#[cfg(test)]
+mod heap_type_tests {
+    use super::Generator;
+
+    /// Checks that a heap type is named by the constant d3d12.h gives its number, and a number of none by nothing.
+    ///
+    /// d3d12.h: CBV_SRV_UAV is 0, SAMPLER 1, RTV 2 and DSV 3; NUM_TYPES, 4, is the last.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_heap_type_is_named_by_its_headers_constant() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-glue").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let named = |constant: &str| Some(format!("direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_{constant}"));
+        assert_eq!([0, 1, 2, 3].map(|number| g.heap_type_constant(number)), [named("CBV_SRV_UAV"), named("SAMPLER"), named("RTV"), named("DSV")]);
+        assert_eq!(g.heap_type_constant(5), None);
+    }
+}
+
 /// The rows of MAPPING.md a pointer parameter takes by its direction, its constness and its annotation.
 #[cfg(test)]
 mod direction_tests {

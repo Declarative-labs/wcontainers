@@ -527,6 +527,27 @@ mod tests {
         });
     }
 
+    /// Checks that a list says all of what it leaves out, each with a reason after it.
+    #[test]
+    fn each_thing_left_out_is_said_with_a_reason() {
+        let said: Vec<&str> = LEFT_OUT.lines().filter_map(|line| line.strip_prefix("/// - ")).map(|item| item.split([':', ';']).next().unwrap_or_default()).collect();
+        assert_eq!(
+            said,
+            [
+                "which object of one kind an argument names",
+                "an object of no kind of these APIs",
+                "which heap a descriptor is of",
+                "which number other than zero a number, an enumeration or a handle is",
+                "which text other than the empty one",
+                "what the bytes a caller lends hold",
+                "how many elements more than one a list has, and which of them are unlike the first",
+                "which choices of two parts are made in one call",
+                "an export of another API, which this crate implements too",
+                "a method no call of which hands the implementation its arguments",
+            ]
+        );
+    }
+
     /// Checks that any type of no form fails generation, with the type and the part named.
     ///
     /// Only an object of one kind lists nothing, as `LEFT_OUT` says.
