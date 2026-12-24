@@ -527,6 +527,32 @@ mod tests {
         });
     }
 
+    /// Checks the word each choice is noted by, in the hostile crates and in the lists alike.
+    #[test]
+    fn each_choice_is_noted_by_its_own_word() {
+        let written = super::hostile_choices();
+        let words = [
+            ("CALLED", "called"),
+            ("GIVEN", "given"),
+            ("NONE", "none"),
+            ("FALSE", "false"),
+            ("TRUE", "true"),
+            ("EMPTY", "empty"),
+            ("TEXT", "text"),
+            ("ZERO", "0"),
+            ("ANOTHER_NUMBER", "other"),
+            ("ONE", "1"),
+            ("MORE", "more"),
+            ("UNLIKE_THE_FIRST", "unlike the first"),
+            ("UNLIKE_THE_LAST", "unlike the last"),
+            ("FOREIGN", "foreign"),
+        ];
+        for (name, word) in words {
+            assert_eq!(written.matches(&format!("\nconst {name}: &str = \"{word}\";\n")).count(), 1, "{name}");
+        }
+        assert_eq!(super::NAMED_CHOICES.len(), words.len());
+    }
+
     /// Checks that a list says all of what it leaves out, each with a reason after it.
     #[test]
     fn each_thing_left_out_is_said_with_a_reason() {
