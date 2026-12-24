@@ -1058,9 +1058,10 @@ fn mesa_compiler_written_equals_the_tree() {
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
 
-/// Checks the last line of the Mesa compiler's report, counted here from the bridge's headers and the files written.
+/// Checks the last line of the Mesa compiler's report, counted here from the bridge's headers and the files written, and that
+/// the suite calls every method.
 ///
-/// It needs `GAC_TREE` for the bridge's headers alone.
+/// It needs `GAC_TREE` for the bridge's headers and the suite, both hand-written.
 #[test]
 #[ignore = "needs GAC_TREE"]
 fn the_mesa_compilers_report_counts_what_is_written() {
@@ -1083,6 +1084,11 @@ fn the_mesa_compilers_report_counts_what_is_written() {
     let methods: Vec<Declared> = declared(&interface).into_iter().filter(|method| method.name != "new").collect();
     let calls: BTreeSet<&str> = interface.split("/// Calls the bridge's `").skip(1).filter_map(|rest| rest.split('`').next()).collect();
     assert_eq!(calls.len() + left_out, functions, "each function of the bridge is offered or left out by name");
+    // The hand-written suite calls each method of the interface, on a compiler or on what one made.
+    let suite = Path::new(&tree).join("crates").join("mesa-compiler").join("conformance").join("suite.rs");
+    let suite = std::fs::read_to_string(suite).expect("the suite");
+    let uncalled: Vec<&str> = methods.iter().map(|method| method.name.as_str()).filter(|name| !suite.contains(&format!(".{name}("))).collect();
+    assert_eq!(uncalled, Vec::<&str>::new(), "a method of the Mesa compiler the suite never calls");
     let marks = glue.matches("unsafe_code").count();
     assert!(marks > 0);
     assert_eq!(report.lines().last(), Some(format!("MESA COMPILER: functions {functions}, offered {}, marks {marks}", methods.len()).as_str()));
