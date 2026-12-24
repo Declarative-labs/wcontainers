@@ -18,6 +18,11 @@ fn pool(instances: u32) -> Arc<Pool> {
     Arc::new(Pool::new(instances))
 }
 
+/// How many of `pool`'s instances are free.
+fn free(pool: &Pool) -> u32 {
+    *pool.free.lock().unwrap()
+}
+
 /// Reads `TEXELS`' declared registers through `converters`.
 fn registers(converters: &ContainedShaderConverters) -> Result<Buffers, Failure> {
     converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS)
@@ -74,23 +79,56 @@ fn a_shader_past_the_memory_bound_ends_by_it() {
     );
 }
 
-/// A conversion waits while no more instances went back than it saw, until one does; one that saw fewer than have
-/// gone back by now does not wait, as one may be free.
+/// A pool gives out as many permits as it has instances, then makes the next asker wait until one is dropped.
 #[test]
-fn a_wait_ends_with_an_instance_that_went_back_since() {
-    let pool = pool(1);
-    pool.give_back();
-    assert_eq!(pool.returned(), 1);
-    let waited = |seen: u64| {
+fn a_permit_past_the_last_instance_waits_for_one_dropped() {
+    let pool = pool(2);
+    let [first, second] = [pool.permit(), pool.permit()];
+    assert_eq!(free(&pool), 0);
+    let asked = {
         let pool = pool.clone();
-        beside(move || pool.wait_past(seen))
+        beside(move || pool.permit())
     };
-    assert_eq!(waited(0).recv_timeout(PATIENCE), Ok(()));
-    let waiting = waited(1);
-    let early = waiting.recv_timeout(Duration::from_secs(1));
-    assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
-    pool.give_back();
-    assert_eq!(waiting.recv_timeout(PATIENCE), Ok(()));
+    let early = asked.recv_timeout(Duration::from_secs(1));
+    assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)));
+    drop(first);
+    let third = asked
+        .recv_timeout(PATIENCE)
+        .expect("a permit once one is dropped");
+    assert_eq!(free(&pool), 0);
+    drop((second, third));
+    assert_eq!(free(&pool), 2);
+}
+
+/// Whoever holds a permit finds an instance: of a pool of one, whose instance goes from a conversion that succeeded, and
+/// from one that failed to start, to a conversion waiting for it on another thread.
+#[test]
+fn an_instance_is_back_before_its_permit() {
+    let large = Arc::new(vec![0u8; MEMORY_BOUND + 1]);
+    for shader in [Arc::new(TEXELS.to_vec()), large] {
+        for round in 0..200 {
+            let pool = pool(1);
+            let (taken, waits) = mpsc::channel();
+            let holder = {
+                let (pool, shader) = (pool.clone(), shader.clone());
+                beside(move || {
+                    let permit = pool.permit();
+                    taken.send(()).unwrap();
+                    let mut store = Store::new(&pool.engine, State::default());
+                    store.limiter(|state| state);
+                    store.set_fuel(FUEL_BOUND).unwrap();
+                    start(Held { store, permit }, &shader).is_ok()
+                })
+            };
+            waits.recv().unwrap();
+            let next = started(&pool, Function::DxilViews, TEXELS);
+            assert!(next.is_ok(), "round {round}");
+            assert_eq!(
+                holder.recv_timeout(PATIENCE),
+                Ok(shader.len() <= MEMORY_BOUND)
+            );
+        }
+    }
 }
 
 /// The process' own pool holds an instance for each thread the host runs. They go back when a thread's last value is
@@ -193,8 +231,8 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
     assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
 }
 
-/// A start that fails, and a run that ends, give their instance back at once: each counts one back, so that a
-/// conversion waiting for one starts, and the thread keeps none.
+/// A start that fails, and a run that ends, give their instance back at once, so that a conversion waiting for one
+/// starts, and the thread keeps none.
 #[test]
 fn an_ended_conversion_gives_its_instance_back_at_once() {
     let pool = pool(1);
@@ -205,10 +243,9 @@ fn an_ended_conversion_gives_its_instance_back_at_once() {
         (Function::DxilViews, &large),
         (Function::DxilToSpirv, &changed),
     ] {
-        let before = pool.returned();
         let ended = converters.call(function, shader, NO_FLAGS);
         assert!(matches!(ended, Err(Failure::Ended(_))), "{ended:?}");
-        assert_eq!(pool.returned(), before + 1, "{function:?}");
+        assert_eq!(free(&pool), 1, "{function:?}");
         assert!(SESSION.with_borrow(Option::is_none), "{function:?}");
         let other = pool.clone();
         let further = beside(move || registers(&ContainedShaderConverters::of(&other)));
@@ -229,32 +266,31 @@ fn the_last_instance_goes_from_one_shader_to_the_next() {
         let mut longer = TEXELS.to_vec();
         longer.push(0);
         let second = converters.call(Function::DxilDeclaredRegisters, &longer, NO_FLAGS);
-        (first, second, pool.returned())
+        (first, second)
     });
-    let (first, second, back) = both
+    let (first, second) = both
         .recv_timeout(PATIENCE)
         .expect("a second shader's start while the thread held the last instance");
     assert!(first.is_ok(), "{first:?}");
     assert!(!matches!(second, Err(Failure::Ended(_))), "{second:?}");
-    assert_eq!(back, 1);
 }
 
 /// Calls on one shader share the thread's instance, whichever value makes them, and a value of another pool takes one
 /// of its own pool.
 #[test]
 fn a_shaders_calls_share_an_instance_of_their_own_pool() {
-    let [a, b] = [pool(1), pool(1)];
+    let [a, b] = [pool(2), pool(2)];
     let values = [&a, &a, &b].map(ContainedShaderConverters::of);
-    for (value, back) in values.iter().zip([[0, 0], [0, 0], [1, 0]]) {
+    for (value, left) in values.iter().zip([[1, 2], [1, 2], [2, 1]]) {
         assert!(registers(value).is_ok());
-        assert_eq!([a.returned(), b.returned()], back);
+        assert_eq!([free(&a), free(&b)], left);
     }
     // The thread's last value gives its instance back, no other.
     for (left, value) in values.into_iter().enumerate().rev() {
-        assert_eq!([a.returned(), b.returned()], [1, 0], "{left} beside it");
+        assert_eq!([free(&a), free(&b)], [2, 1], "{left} beside it");
         drop(value);
     }
-    assert_eq!([a.returned(), b.returned()], [1, 1]);
+    assert_eq!([free(&a), free(&b)], [2, 2]);
 }
 
 /// What an earlier call on the same shader wrote, and whether it asked for too much memory, is not said of the next
@@ -270,6 +306,7 @@ fn a_call_answers_for_itself_alone() {
         let state = session
             .as_mut()
             .expect("the instance kept")
+            .held
             .store
             .data_mut();
         state.error.extend_from_slice(b"what an earlier call wrote");

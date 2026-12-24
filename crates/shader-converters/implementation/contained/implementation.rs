@@ -11,8 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use wasmtime::{
     Caller, Config, Engine, Export, Instance, InstanceAllocationStrategy, InstancePre, Linker,
-    Memory, Module, PoolConcurrencyLimitError, PoolingAllocationConfig, ResourceLimiter, Store,
-    Trap, TypedFunc, Val,
+    Memory, Module, PoolingAllocationConfig, ResourceLimiter, Store, Trap, TypedFunc, Val,
 };
 use wcontainers_shader_converters::{
     ALLOCATE, BUFFER_SLOTS, Buffers, CONVERTER_NAMES, ELEMENT_SIZES, EXPORT_NAMES, FREE, Failure,
@@ -61,8 +60,8 @@ const NO_SYSTEM_CALL: i32 = 52;
 struct Pool {
     engine: Engine,
     module: InstancePre<State>,
-    /// How many instances went back to the pool, for conversions waiting on a full one.
-    returned: Mutex<u64>,
+    /// How many of its instances no `Permit` names.
+    free: Mutex<u32>,
     went_back: Condvar,
 }
 
@@ -148,31 +147,38 @@ impl Pool {
         Pool {
             engine,
             module,
-            returned: Mutex::new(0),
+            free: Mutex::new(instances),
             went_back: Condvar::new(),
         }
     }
 
-    /// How many instances went back so far.
-    fn returned(&self) -> u64 {
-        *self.returned.lock().unwrap_or_else(|e| e.into_inner())
+    /// The right to one instance, waited for while every one is taken.
+    fn permit(self: &Arc<Pool>) -> Permit {
+        let free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        let mut free = self
+            .went_back
+            .wait_while(free, |free| *free == 0)
+            .unwrap_or_else(|e| e.into_inner());
+        *free -= 1;
+        Permit(self.clone())
     }
+}
 
-    /// Tells a conversion waiting on a full pool that an instance went back.
-    fn give_back(&self) {
-        *self.returned.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-        self.went_back.notify_one();
-    }
+/// The right to one instance of its pool, given back when dropped.
+struct Permit(Arc<Pool>);
 
-    /// Waits until more instances went back than the `seen` counted before.
-    fn wait_past(&self, seen: u64) {
-        let count = self.returned.lock().unwrap_or_else(|e| e.into_inner());
-        drop(
-            self.went_back
-                .wait_while(count, |count| *count <= seen)
-                .unwrap_or_else(|e| e.into_inner()),
-        );
+impl Drop for Permit {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.0.went_back.notify_one();
     }
+}
+
+/// A store and the permit its one instance is taken with. The store is declared first, so it is dropped first: its
+/// instance is back in the pool before another conversion may take one.
+struct Held {
+    store: Store<State>,
+    permit: Permit,
 }
 
 /// The C library's calls into WASI: what it writes is kept (the converters write only to standard
@@ -277,7 +283,7 @@ fn word(data: &[u8], at: usize) -> wasmtime::Result<u32> {
 /// makes several) until the conversion ends, so every conversion starts from a fresh instance and
 /// pays for one.
 struct Session {
-    store: Store<State>,
+    held: Held,
     instance: Instance,
     memory: Memory,
     free: TypedFunc<i32, ()>,
@@ -285,17 +291,6 @@ struct Session {
     slots: i32,
     length: i32,
     shader: Vec<u8>,
-    /// Declared last, so it tells waiting conversions after the instance went back to the pool.
-    from: Returned,
-}
-
-/// Counts its instance back into its pool when dropped.
-struct Returned(Arc<Pool>);
-
-impl Drop for Returned {
-    fn drop(&mut self) {
-        self.0.give_back();
-    }
 }
 
 thread_local! {
@@ -353,20 +348,20 @@ impl ShaderConverters for ContainedShaderConverters {
 /// shader or from another pool.
 fn call(pool: &Arc<Pool>, entry: Function, data: &[u8], samples: u32) -> Result<Buffers, Failure> {
     SESSION.with_borrow_mut(|session| {
-        let serves = |s: &Session| s.shader == data && Arc::ptr_eq(&s.from.0, pool);
+        let serves = |s: &Session| s.shader == data && Arc::ptr_eq(&s.held.permit.0, pool);
         if !session.as_ref().is_some_and(serves) {
             *session = None;
             *session = Some(started(pool, entry, data)?);
         }
         let started = session.as_mut().expect("a session for this shader");
-        let state = started.store.data_mut();
+        let state = started.held.store.data_mut();
         state.past_memory_bound = false;
         state.error.clear();
         match run(started, entry, samples) {
             Ok(outputs) => Ok(outputs),
             Err(Run::Refused(reason)) => Err(Failure::Refused(reason)),
             Err(Run::Ended(e)) => {
-                let reason = ended(entry, &started.store, &e);
+                let reason = ended(entry, &started.held.store, &e);
                 *session = None;
                 Err(Failure::Ended(reason))
             }
@@ -376,69 +371,53 @@ fn call(pool: &Arc<Pool>, entry: Function, data: &[u8], samples: u32) -> Result<
 
 /// A fresh session holding `data`, once the pool has an instance free; or why it ended.
 fn started(pool: &Arc<Pool>, entry: Function, data: &[u8]) -> Result<Session, Failure> {
-    loop {
-        let seen = pool.returned();
-        let mut store = Store::new(&pool.engine, State::default());
-        store.limiter(|state| state);
-        store
-            .set_fuel(FUEL_BOUND)
-            .expect("fuel is on in the engine");
-        match start(store, pool, data) {
-            Err((_, e)) if e.downcast_ref::<PoolConcurrencyLimitError>().is_some() => {
-                pool.wait_past(seen);
-            }
-            Err((store, e)) => {
-                let reason = ended(entry, &store, &e);
-                drop(store);
-                pool.give_back();
-                return Err(Failure::Ended(reason));
-            }
-            Ok(started) => return Ok(started),
-        }
-    }
+    let permit = pool.permit();
+    let mut store = Store::new(&pool.engine, State::default());
+    store.limiter(|state| state);
+    store
+        .set_fuel(FUEL_BOUND)
+        .expect("fuel is on in the engine");
+    start(Held { store, permit }, data)
+        .map_err(|(held, e)| Failure::Ended(ended(entry, &held.store, &e)))
 }
 
 /// A fresh instance holding `data`, or the store and why it ended.
-fn start(
-    mut store: Store<State>,
-    pool: &Arc<Pool>,
-    data: &[u8],
-) -> Result<Session, (Store<State>, wasmtime::Error)> {
+fn start(mut held: Held, data: &[u8]) -> Result<Session, (Held, wasmtime::Error)> {
+    let Held { store, permit } = &mut held;
     let parts = (|| {
-        let instance: Instance = pool.module.instantiate(&mut store)?;
-        if let Ok(initialize) = instance.get_typed_func::<(), ()>(&mut store, INITIALIZE) {
-            initialize.call(&mut store, ())?;
+        let instance: Instance = permit.0.module.instantiate(&mut *store)?;
+        if let Ok(initialize) = instance.get_typed_func::<(), ()>(&mut *store, INITIALIZE) {
+            initialize.call(&mut *store, ())?;
         }
         let memory = instance
-            .exports(&mut store)
+            .exports(&mut *store)
             .find_map(Export::into_memory)
             .ok_or_else(|| wasmtime::Error::msg("the module exports no memory"))?;
         store.data_mut().memory = Some(memory);
-        let allocate = instance.get_typed_func::<i32, i32>(&mut store, ALLOCATE)?;
-        let free = instance.get_typed_func::<i32, ()>(&mut store, FREE)?;
+        let allocate = instance.get_typed_func::<i32, i32>(&mut *store, ALLOCATE)?;
+        let free = instance.get_typed_func::<i32, ()>(&mut *store, FREE)?;
         let length = i32::try_from(SLOT_BYTES + data.len())
             .map_err(|_| wasmtime::Error::msg("a shader larger than the module's memory"))?;
-        let slots = allocate.call(&mut store, length)?;
+        let slots = allocate.call(&mut *store, length)?;
         if slots == 0 {
             return Err(wasmtime::Error::msg("the module's allocator gave nothing"));
         }
         memory
-            .write(&mut store, address(slots) + SLOT_BYTES, data)
+            .write(&mut *store, address(slots) + SLOT_BYTES, data)
             .map_err(wasmtime::Error::from)?;
         Ok((instance, memory, free, slots, length - SLOT_BYTES as i32))
     })();
     match parts {
         Ok((instance, memory, free, slots, length)) => Ok(Session {
-            store,
+            held,
             instance,
             memory,
             free,
             slots,
             length,
             shader: data.to_vec(),
-            from: Returned(pool.clone()),
         }),
-        Err(e) => Err((store, e)),
+        Err(e) => Err((held, e)),
     }
 }
 
@@ -479,7 +458,7 @@ fn ended(entry: Function, store: &Store<State>, e: &wasmtime::Error) -> String {
 /// Calls `entry` on the session's shader, copies out what it gave and frees that in the module.
 fn run(session: &mut Session, entry: Function, samples: u32) -> Result<Buffers, Run> {
     let Session {
-        store,
+        held: Held { store, .. },
         instance,
         memory,
         free,
