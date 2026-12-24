@@ -21,7 +21,6 @@ use wcontainers_gpu::reflect::StageValue;
 /// interface.
 const ENTRY_MODEL: usize = 0;
 const ENTRY_FUNCTION: usize = 1;
-const ENTRY_INTERFACE: usize = 3;
 /// `OpExecutionMode`'s operands: the entry point, the mode, then its literals.
 const MODE_ENTRY: usize = 0;
 const MODE_LITERAL: usize = 2;
@@ -36,8 +35,6 @@ pub(super) const STORAGE_CLASS: usize = 0;
 pub(super) const POINTEE: usize = 1;
 /// `OpTypeInt`'s signedness, after its width.
 pub(super) const SIGNEDNESS: usize = 1;
-/// A compute program's one invocation a group.
-const LOCAL_SIZE: [u32; 3] = [1, 1, 1];
 
 /// Why a stage's SPIR-V is malformed.
 pub(super) const NO_MAIN: &str = "a stage without its function";
@@ -58,8 +55,8 @@ pub(super) struct Interface {
 /// The entry point of a SPIR-V program as read before the reader takes it.
 pub(super) struct Entry {
     pub main: u32,
-    /// The entry point's execution modes, with their first literal (zero where none).
-    pub modes: Vec<(ExecutionMode, u32)>,
+    /// The entry point's execution modes, with their first literal.
+    pub modes: Vec<(ExecutionMode, Option<u32>)>,
     pub values: Vec<Interface>,
     /// Every 32-bit constant's id and value.
     pub constants: Vec<(u32, u32)>,
@@ -74,8 +71,17 @@ impl Entry {
         self.modes.iter().any(|m| m.0 == mode)
     }
 
-    pub fn mode_literal(&self, mode: ExecutionMode) -> Option<u32> {
-        self.modes.iter().find(|m| m.0 == mode).map(|m| m.1)
+    /// The literal of `mode`, which dxil-spirv declares for every program of a stage that has it.
+    pub fn mode_literal(&self, mode: ExecutionMode) -> Result<u32, ConvertError> {
+        let found = self.modes.iter().find(|m| m.0 == mode);
+        found
+            .and_then(|m| m.1)
+            .ok_or_else(|| ConvertError::Malformed(format!("a stage without its {mode:?}")))
+    }
+
+    /// What `named` makes of the one mode it names.
+    pub fn mode_of(&self, named: fn(ExecutionMode) -> Option<u64>) -> Option<u64> {
+        self.modes.iter().find_map(|m| named(m.0))
     }
 }
 
@@ -117,23 +123,13 @@ pub(super) fn entry(spirv: &dr::Module, model: ExecutionModel) -> Option<Entry> 
         return None;
     }
     let main = id(e, ENTRY_FUNCTION)?;
-    let interface: Vec<u32> = e
-        .operands
-        .iter()
-        .skip(ENTRY_INTERFACE)
-        .filter_map(Operand::id_ref_any)
-        .collect();
+    let interface: Vec<u32> = e.operands.iter().filter_map(Operand::id_ref_any).collect();
     // The one entry point's, so every execution mode is main's.
     let modes = spirv
         .execution_modes
         .iter()
         .filter_map(|m| match m.operands.get(MODE_ENTRY + 1) {
-            Some(&Operand::ExecutionMode(mode)) => Some((
-                mode,
-                literal(m, MODE_LITERAL)
-                    .or_else(|| id(m, MODE_LITERAL))
-                    .unwrap_or(0),
-            )),
+            Some(&Operand::ExecutionMode(mode)) => Some((mode, literal(m, MODE_LITERAL))),
             _ => None,
         })
         .collect();
@@ -244,19 +240,15 @@ pub(super) fn name(id: u32, s: &str) -> Instruction {
 /// interfaces.
 pub(super) fn forget(spirv: &mut dr::Module, dropped: &dyn Fn(u32) -> bool) {
     for e in &mut spirv.entry_points {
-        let mut at = 0;
-        e.operands.retain(|o| {
-            at += 1;
-            at <= ENTRY_INTERFACE || !o.id_ref_any().is_some_and(dropped)
-        });
+        e.operands.retain(|o| !o.id_ref_any().is_some_and(dropped));
     }
     let named = |i: &Instruction, op: Op| i.class.opcode == op && id(i, 0).is_some_and(dropped);
     spirv.debug_names.retain(|i| !named(i, Op::Name));
     spirv.annotations.retain(|i| !named(i, Op::Decorate));
 }
 
-/// Makes `p.entry`'s values private and named, its entry point of `p.model` (one invocation a group
-/// for compute) without its execution modes, and the instructions `p.calls` names calls of the
+/// Makes `p.entry`'s values private and named, its entry point of `p.model` without its execution modes
+/// (the callers build the entry point of the stage anew), and the instructions `p.calls` names calls of the
 /// stand-in functions, placed before the first function.
 pub(super) fn privatise(
     spirv: &mut dr::Module,
@@ -299,15 +291,6 @@ pub(super) fn privatise(
     }
     // Every mode is main's (`entry`).
     spirv.execution_modes.clear();
-    if p.model == ExecutionModel::GLCompute {
-        let mut operands = alloc::vec![
-            Operand::IdRef(main),
-            Operand::ExecutionMode(ExecutionMode::LocalSize)
-        ];
-        operands.extend(LOCAL_SIZE.map(Operand::LiteralBit32));
-        let mode = Instruction::new(Op::ExecutionMode, None, None, operands);
-        spirv.execution_modes.insert(0, mode);
-    }
     for i in &mut spirv.types_global_values {
         if let (Op::TypePointer | Op::Variable, Some(Operand::StorageClass(class))) =
             (i.class.opcode, i.operands.get_mut(STORAGE_CLASS))

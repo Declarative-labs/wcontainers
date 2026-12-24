@@ -303,11 +303,11 @@ pub(crate) fn widen(spirv: &mut dr::Module) -> Result<(), ConvertError> {
             Op::TypeVector => {
                 let vector = narrowed(i.result_id);
                 let component = narrowed(id(&i, VECTOR_COMPONENT));
-                let count = literal(&i, VECTOR_COUNT).unwrap_or(0) as usize;
+                let count = literal(&i, VECTOR_COUNT);
                 globals.push(i);
-                if let (Some((id, n)), Some((_, c))) = (vector, component) {
+                if let (Some((id, n)), Some((_, c)), Some(count)) = (vector, component, count) {
                     let splat = |of: u32, v: u32| {
-                        let operands = alloc::vec![Operand::IdRef(v); count];
+                        let operands = alloc::vec![Operand::IdRef(v); count as usize];
                         Instruction::new(Op::ConstantComposite, Some(id), Some(of), operands)
                     };
                     globals.push(splat(n.mask, c.mask));
@@ -631,6 +631,106 @@ mod tests {
             assert_eq!(mask.operands, [Operand::LiteralBit32(0xFFFF)]);
         }
         assert_eq!(literal(global(&m, short_type), WIDTH), Some(32));
+        Ok(())
+    }
+
+    /// The value `id` of `m`'s one block is a 16-bit value with its sign carried up: `of` shifted up by 16 and
+    /// arithmetically back down, a vector by a vector of 16s.
+    fn sign_extended(m: &dr::Module, value: Option<u32>, of: u32) {
+        let made = |id: Option<u32>| {
+            let mut found = body(m).into_iter().filter(|i| i.result_id == id);
+            found.next().expect("a value of the block")
+        };
+        let down = made(value);
+        let up = made(id(down, 0));
+        let ops = (down.class.opcode, up.class.opcode);
+        assert_eq!(ops, (Op::ShiftRightArithmetic, Op::ShiftLeftLogical));
+        assert_eq!(id(up, 0), Some(of));
+        for shift in [id(up, 1), id(down, 1)] {
+            let shift = global(m, shift.expect("a shift"));
+            assert_eq!(shift.result_type, up.result_type);
+            let sixteen = [Operand::LiteralBit32(16)];
+            match shift.class.opcode {
+                Op::ConstantComposite => {
+                    for part in &shift.operands {
+                        let part = part.id_ref_any().expect("a component");
+                        assert_eq!(global(m, part).operands, sixteen);
+                    }
+                }
+                _ => assert_eq!(shift.operands, sixteen),
+            }
+        }
+    }
+
+    /// Every operand a signed instruction reads has its sign carried up first, a vector's components each and each
+    /// operand of an instruction of GLSL.std.450; an arithmetic shift reads its base alone so, and gives 16 bits again.
+    #[test]
+    fn signed_instructions_read_16_bit_values_with_their_sign() -> Result<(), dr::Error> {
+        for width in [1, 2] {
+            let (mut given, mut made) = ([0; 2], [0; 3]);
+            let mut m = narrow_module(|b, short, glsl, _| {
+                let boolean = b.type_bool();
+                let (value, truth) = match width {
+                    1 => (short, boolean),
+                    _ => (b.type_vector(short, width), b.type_vector(boolean, width)),
+                };
+                given = [b.undef(value, None), b.undef(value, None)];
+                let [x, y] = given;
+                let both = [x, y].map(Operand::IdRef);
+                made = [
+                    b.s_less_than(truth, None, x, y)?,
+                    b.ext_inst(value, None, glsl, GLOp::SMin as u32, both)?,
+                    b.shift_right_arithmetic(value, None, x, y)?,
+                ];
+                Ok(())
+            })?;
+            assert_eq!(widen(&mut m), Ok(()));
+            let of = |id: u32| {
+                let mut found = body(&m).into_iter().filter(|i| i.result_id == Some(id));
+                found.next().expect("a value").clone()
+            };
+            // A result that may carry past 16 bits is one under its masks.
+            let masked = |made: u32| {
+                let and = of(made);
+                assert_eq!(and.class.opcode, Op::BitwiseAnd);
+                of(id(&and, 0).expect("the unmasked value"))
+            };
+            let less = of(made[0]);
+            let least = masked(made[1]);
+            for (k, given) in given.into_iter().enumerate() {
+                sign_extended(&m, id(&less, k), given);
+                sign_extended(&m, id(&least, EXT_ARGUMENTS + k), given);
+            }
+            let shifted = masked(made[2]);
+            sign_extended(&m, id(&shifted, 0), given[0]);
+            assert_eq!(id(&shifted, 1), Some(given[1]));
+        }
+        Ok(())
+    }
+
+    /// Bits seen as 16-bit integers from another type, or the other way, are refused by name; between two 16-bit types
+    /// they are the same bits.
+    #[test]
+    fn a_bit_cast_into_or_out_of_16_bits_is_refused() -> Result<(), dr::Error> {
+        let cases: [(bool, bool, bool); 3] = [
+            (true, false, true),
+            (false, true, true),
+            (true, true, false),
+        ];
+        for (from_short, to_short, refused) in cases {
+            let mut m = narrow_module(|b, short, _, _| {
+                let word = b.type_int(32, 0);
+                let pair = b.type_vector(short, 2);
+                let signed = b.type_int(16, 1);
+                let signed = b.type_vector(signed, 2);
+                let from = b.undef(if from_short { pair } else { word }, None);
+                let to = if to_short { signed } else { word };
+                b.bitcast(to, None, from)?;
+                Ok(())
+            })?;
+            let want = refused.then_some(ConvertError::Unsupported(crate::refusal::INT_16_BITCAST));
+            assert_eq!(widen(&mut m).err(), want, "{from_short} {to_short}");
+        }
         Ok(())
     }
 

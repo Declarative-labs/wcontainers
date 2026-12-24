@@ -142,9 +142,7 @@ pub(crate) fn prepare(
     let (model, classes) = match stage {
         SourceStage::Hull => {
             (tessellation.partitioning, tessellation.output) = hull_output(&entry, domain)?;
-            tessellation.points_out = entry
-                .mode_literal(ExecutionMode::OutputVertices)
-                .unwrap_or(0);
+            tessellation.points_out = entry.mode_literal(ExecutionMode::OutputVertices)?;
             (
                 ExecutionModel::GLCompute,
                 &[StorageClass::Input, StorageClass::Output][..],
@@ -198,9 +196,6 @@ fn drop_arrays_of_none(spirv: &mut dr::Module, entry: &Entry) -> Result<(), Conv
             }
             _ => {}
         }
-    }
-    if variables.is_empty() {
-        return Ok(());
     }
     // Whether an instruction reads or writes through one of the variables.
     let reaches = |i: &dr::Instruction| {

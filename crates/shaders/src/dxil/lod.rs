@@ -84,12 +84,6 @@ pub(super) fn queries(
         module.functions[h] = f;
         done?;
     }
-    for i in 0..module.entry_points.len() {
-        let mut f = core::mem::take(&mut module.entry_points[i].function);
-        let done = replace(module, &mut f, &stand_ins, variant, slots, reflection);
-        module.entry_points[i].function = f;
-        done?;
-    }
     Ok(())
 }
 
@@ -119,24 +113,22 @@ fn replace(
     let mut body = core::mem::take(&mut f.body);
     let mut failed = None;
     each_block(&mut body, &mut |block: &mut Block| {
-        let mut i = 0;
-        while i < block.len() && failed.is_none() {
+        for (statement, span) in core::mem::take(block).span_into_iter() {
             let Statement::Call {
                 function,
                 ref arguments,
                 result,
-            } = block[i]
+            } = statement
             else {
-                i += 1;
+                block.push(statement, span);
                 continue;
             };
             let Some(&s) = stand_ins.iter().find(|s| s.function == function) else {
-                i += 1;
+                block.push(statement, span);
                 continue;
             };
-            let arguments = arguments.clone();
             let mut made = Block::new();
-            match query(module, f, &arguments, s, slots).and_then(|(q, clamp)| match clamp {
+            match query(module, f, arguments, s, slots).and_then(|(q, clamp)| match clamp {
                 None => lod::call(
                     module,
                     reflection,
@@ -159,12 +151,8 @@ fn replace(
                     result,
                 ),
             }) {
-                Ok(_) => {
-                    let n = made.len();
-                    block.splice(i..i + 1, made);
-                    i += n;
-                }
-                Err(e) => failed = Some(e),
+                Ok(_) => block.append(&mut made),
+                Err(e) => failed = failed.take().or(Some(e)),
             }
         }
     });

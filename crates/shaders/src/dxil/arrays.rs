@@ -239,6 +239,7 @@ pub(super) fn split(
         },
         |module, f| super::depth::as_widened(module, f, vec4),
     )
+    .map(|_| ())
 }
 
 /// Splits every binding array into its elements, each a resource of its own at the binding
@@ -256,7 +257,7 @@ pub(crate) fn split_with(
         ArraySize,
     ) -> Result<Vec<ResourceBinding>>,
     typed: impl Fn(&Module, &Function) -> Result<Function>,
-) -> Result<()> {
+) -> Result<bool> {
     let mut arrays: Vec<(Handle<GlobalVariable>, Vec<Handle<GlobalVariable>>)> = Vec::new();
     let found: Vec<_> = module
         .global_variables
@@ -267,7 +268,7 @@ pub(crate) fn split_with(
         })
         .collect();
     if found.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     for (g, base, size, binding) in found {
         let binding = binding.ok_or(refused())?;
@@ -509,7 +510,7 @@ pub(crate) fn split_with(
     }
     // Drops the arrays, now unused.
     naga::compact::compact(module, naga::compact::KeepUnused::No);
-    Ok(())
+    Ok(true)
 }
 
 /// The copy of `f` its expressions are typed in: `typed`'s, with each texel pointer (an access into
@@ -1268,7 +1269,7 @@ mod tests {
             task_payload: None,
             incoming_ray_payload: None,
         });
-        split_with(&mut m, elements_from_ten, |_, f| Ok(f.clone()))
+        split_with(&mut m, elements_from_ten, |_, f| Ok(f.clone())).map(|_| ())
     }
 
     /// A pick at run time passed to a function, the whole array passed, and an atomic operation on a
@@ -1504,6 +1505,12 @@ mod tests {
     #[test]
     fn a_signed_index_picks_as_an_unsigned_one() {
         use crate::evaluator::{Machine, Texture, Value, f, i, parts, u};
+        let mut none = naga::front::wgsl::parse_str(
+            "@group(0) @binding(33) var t: texture_2d<f32>;
+             @fragment fn main() -> @location(0) vec4f { return textureLoad(t, vec2<i32>(1, 2), 0); }",
+        )
+        .expect("parses");
+        assert_eq!(crate::common::split_arrays(&mut none), Ok(false));
         for signed in [false, true] {
             let kind = if signed { "i32" } else { "u32" };
             let mut m = naga::front::wgsl::parse_str(&alloc::format!(

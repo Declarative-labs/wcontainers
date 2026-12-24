@@ -63,11 +63,7 @@ pub(crate) fn prepare(spirv: &mut dr::Module) -> Result<Vec<Selected>, ConvertEr
         .filter(|v| v.side == crate::lower::geometry::Side::Input)
         .filter_map(|v| Some((v.id, selection(v.builtin?)?)))
         .collect();
-    if inputs.is_empty() {
-        return Ok(Vec::new());
-    }
     let staged = |id: u32| inputs.iter().any(|i| i.0 == id);
-    staged::forget(spirv, &staged);
     for (k, (id, _)) in inputs.iter().enumerate() {
         spirv
             .debug_names

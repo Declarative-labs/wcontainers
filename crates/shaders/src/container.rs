@@ -693,9 +693,13 @@ pub(crate) fn holds_dxil(container: &[u8]) -> bool {
 /// module; `None` where it holds no `DXIL` chunk, its checksum does not match, or its module does not
 /// parse.
 pub fn dxil_views(container: &[u8]) -> Option<DxilViews> {
+    view_lists(&crate::dxil::views(container).ok()?)
+}
+
+/// The lists in the words of [`crate::dxil::views`]: how many the module holds, then each view's
+/// (`ViewWord` of the converters' `boundary.h`).
+fn view_lists(words: &[u32]) -> Option<DxilViews> {
     use crate::ir::{view_shape, view_value, view_word};
-    chunks(container, DXIL).next()?;
-    let words = crate::dxil::views(container).ok()?;
     let (&held, views) = words.split_first()?;
     let mut lists = [Some(alloc::vec::Vec::new()), Some(alloc::vec::Vec::new())];
     for list in lists.iter_mut().skip(held as usize) {
@@ -839,6 +843,11 @@ mod tests {
         assert_eq!(names(&whole[..NAME_AT as usize]), [Err(Malformed)]);
         let past = output_signature(NAME_AT + 64, b"SV_Target\0");
         assert_eq!(names(&past), [Err(Malformed)]);
+        // A count past the elements the chunk holds: nothing follows the first malformed one.
+        let mut counted = output_signature(0, b"");
+        counted[..TOKEN_BYTES].copy_from_slice(&u32::MAX.to_le_bytes());
+        let ended: Vec<_> = signature_elements(&counted, OSGN).skip(1).take(2).collect();
+        assert_eq!(ended, [Err(Malformed)]);
         // The converters' list keeps the elements before a malformed one, here none.
         let mut cut_container = container(OSGN, cut);
         cut_container.extend(b"rget\0");
@@ -923,6 +932,36 @@ mod tests {
             dxil_views_cached(&mut loaded, dxbc).unwrap(),
             (None, Vec::new())
         );
+    }
+
+    /// A list the module does not hold, and one with a view whose fields cannot be read, are none; the other list keeps
+    /// its views.
+    #[test]
+    fn a_list_not_held_or_not_readable_is_none() {
+        use crate::ir::{view_shape, view_word};
+        let view = |list: u32, readable: u32, register: u32| {
+            let mut words = [0; view_word::COUNT];
+            words[view_word::LIST] = list;
+            words[view_word::READABLE] = readable;
+            words[view_word::SHAPE] = view_shape::TYPED_BUFFER;
+            words[view_word::LOWER_BOUND] = register;
+            words
+        };
+        let registers = |held: u32, views: &[[u32; view_word::COUNT]]| {
+            let words = [&[held], views.as_flattened()].concat();
+            let lists = view_lists(&words).expect("lists");
+            [lists.views, lists.storage]
+                .map(|list| list.map(|views| views.iter().map(|v| v.register).collect::<Vec<_>>()))
+        };
+        let whole = [view(0, 1, 3), view(1, 1, 4), view(0, 1, 5)];
+        let [views, storage] = [Some(alloc::vec![3, 5]), Some(alloc::vec![4])];
+        assert_eq!(registers(2, &whole), [views.clone(), storage.clone()]);
+        assert_eq!(registers(1, &[whole[0], whole[2]]), [views.clone(), None]);
+        assert_eq!(registers(0, &[]), [None, None]);
+        let unread = [whole[0], view(1, 0, 4), whole[2]];
+        assert_eq!(registers(2, &unread), [views, None]);
+        let unread = [view(0, 0, 3), whole[1], whole[2]];
+        assert_eq!(registers(2, &unread), [None, storage]);
     }
 
     #[test]

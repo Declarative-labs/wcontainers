@@ -27,6 +27,7 @@ const NO_STREAM: u32 = stage::STREAMS as u32;
 
 /// Why a DXIL geometry shader is malformed.
 const STREAM_NOT_CONSTANT: &str = "a geometry stream that is no constant";
+const NO_PRIMITIVE: &str = "a geometry shader without its primitives";
 const LOCATION_BEFORE_STREAM: &str = "an output located before its stream's first row";
 
 /// What a geometry shader declares, read from its SPIR-V before the reader takes it.
@@ -35,7 +36,7 @@ pub(crate) struct Declared {
     output: u64,
     max_vertices: u32,
     instances: u32,
-    stream_mask: u64,
+    streams: u32,
     entry: Entry,
 }
 
@@ -70,36 +71,27 @@ pub(crate) fn prepare(
     let Some(entry) = staged::entry(spirv, ExecutionModel::Geometry) else {
         return Ok(None);
     };
+    let patch = crate::container::geometry_input_primitive(dxil)
+        .and_then(|p| p.checked_sub(crate::container::FIRST_PATCH_PRIMITIVE))
+        .map(|p| primitive::PATCH + 1 + u64::from(p));
+    let undeclared = || ConvertError::Malformed(NO_PRIMITIVE.into());
     let mut declared = Declared {
-        input: 0,
-        output: 0,
-        max_vertices: entry
-            .mode_literal(ExecutionMode::OutputVertices)
-            .unwrap_or(0),
-        instances: entry.mode_literal(ExecutionMode::Invocations).unwrap_or(1),
-        stream_mask: 0,
+        input: patch
+            .or_else(|| entry.mode_of(input_primitive))
+            .ok_or_else(undeclared)?,
+        output: entry.mode_of(output_primitive).ok_or_else(undeclared)?,
+        max_vertices: entry.mode_literal(ExecutionMode::OutputVertices)?,
+        instances: entry.mode_literal(ExecutionMode::Invocations)?,
+        streams: 1,
         entry,
     };
-    for &(mode, _) in &declared.entry.modes {
-        if let Some(p) = input_primitive(mode) {
-            declared.input = p;
-        }
-        if let Some(p) = output_primitive(mode) {
-            declared.output = p;
-        }
-    }
-    if let Some(p) = crate::container::geometry_input_primitive(dxil)
-        .and_then(|p| p.checked_sub(crate::container::FIRST_PATCH_PRIMITIVE))
-    {
-        declared.input = primitive::PATCH + 1 + u64::from(p);
-    }
     let within = |stream: u32| match (stream as usize) < stage::STREAMS {
         true => Ok(stream),
         false => Err(ConvertError::Malformed(STREAM_PAST_DIRECT3D.into())),
     };
     for v in &declared.entry.values {
         if v.side == Side::Output {
-            declared.stream_mask |= 1 << within(v.stream)?;
+            declared.streams = declared.streams.max(within(v.stream)? + 1);
         }
     }
     // Streams emitted into, which the declarations may leave undecorated.
@@ -114,13 +106,11 @@ pub(crate) fn prepare(
             i.class.opcode,
             Op::EmitStreamVertex | Op::EndStreamPrimitive
         ) {
-            declared.stream_mask |= 1 << stream(i)?;
+            declared.streams = declared.streams.max(stream(i)? + 1);
         }
     }
-    declared.stream_mask = declared.stream_mask.max(1);
-    let streams = u64::BITS - declared.stream_mask.leading_zeros();
     let mut ids = Ids::of(spirv);
-    let emits: Vec<u32> = (0..streams).map(|_| ids.next()).collect();
+    let emits: Vec<u32> = (0..declared.streams).map(|_| ids.next()).collect();
     let cut = ids.next();
     let stand_ins: Vec<(u32, String)> = emits
         .iter()
@@ -238,7 +228,8 @@ pub(crate) fn finish(
                 let (register, component) = staged::location(encoded);
                 let first = match v.side {
                     Side::Input => 0,
-                    Side::Output => first_rows.get(v.stream as usize).copied().unwrap_or(0),
+                    // A stream [`prepare`] held within Direct3D's.
+                    Side::Output => first_rows[v.stream as usize],
                 };
                 register
                     .checked_sub(first)
@@ -281,7 +272,7 @@ pub(crate) fn finish(
         declared.output,
         declared.max_vertices,
         declared.instances,
-        declared.stream_mask,
+        declared.streams,
     )?;
     geometry.emit = (0..geometry.streams() as usize)
         .map(|s| staged::function(module, &emit_name(s)))
@@ -342,7 +333,7 @@ mod tests {
             for mut module in [emits, declares] {
                 match prepare(&mut module, dxil) {
                     Err(ConvertError::Malformed(why)) => assert_eq!(why, STREAM_PAST_DIRECT3D),
-                    other => panic!("{past}: {:?}", other.map(|d| d.map(|d| d.stream_mask))),
+                    other => panic!("{past}: {:?}", other.map(|d| d.map(|d| d.streams))),
                 }
             }
         }
@@ -408,12 +399,12 @@ mod tests {
         }
         let candidates: Vec<String> = (0..2 * u64::BITS as usize).map(emit_name).collect();
         for (what, mut module) in [("both", spirv), ("declared", emits), ("emitted", declares)] {
-            let mask = match prepare(&mut module, dxil) {
-                Ok(Some(d)) => d.stream_mask,
+            let streams = match prepare(&mut module, dxil) {
+                Ok(Some(d)) => d.streams,
                 Ok(None) => panic!("{what}: no geometry shader"),
                 Err(e) => panic!("{what}: {e:?}"),
             };
-            assert_eq!(mask, 0b111, "{what}");
+            assert_eq!(streams, 3, "{what}");
             let stand_ins: Vec<&str> = module
                 .debug_names
                 .iter()
@@ -424,6 +415,22 @@ mod tests {
                 .collect();
             assert_eq!(stand_ins, ["gs_emit", "gs_emit1", "gs_emit2"], "{what}");
         }
+    }
+
+    /// Each stream's first register is after those of every stream before it, a stream of no output having none.
+    #[test]
+    fn a_streams_registers_follow_those_of_the_streams_before() {
+        let at = |stream, register| Element {
+            semantic: Default::default(),
+            index: 0,
+            register,
+            mask: 1,
+            stream,
+            system: 0,
+            component: 0,
+        };
+        let outputs = [at(3, 0), at(1, 1), at(1, 0), at(2, 4)];
+        assert_eq!(stream_first_rows(&outputs), [0, 0, 2, 7]);
     }
 
     /// The SPIR-V built-ins a geometry shader takes (`BuiltIn`'s numbers, from the SPIR-V

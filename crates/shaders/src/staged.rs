@@ -167,15 +167,13 @@ pub fn geometry(
         let (mut module, mut reflection) = (module, reflection);
         crate::unbuilt(variant, None)?;
         let mut values = Vec::new();
-        // Every stream with an emit function, and every stream an output names.
-        let mut stream_mask = 1u64
-            .checked_shl(program.emit.len() as u32)
-            .map_or(u64::MAX, |past| past - 1);
+        // The streams up to the last with an emit function or that an output names, one at least.
+        let mut streams = (program.emit.len() as u32).max(1);
         for v in &program.values {
             let builtin = v.place_builtin();
             let side = v.side();
             if side == Side::Output {
-                stream_mask |= 1u64.checked_shl(v.stream).unwrap_or(u64::MAX);
+                streams = streams.max(v.stream.saturating_add(1));
             }
             values.push(GeometryValue {
                 var: v.variable,
@@ -191,7 +189,7 @@ pub fn geometry(
             geometry_output(program.output),
             program.max_vertices,
             program.instances,
-            stream_mask,
+            streams,
         )?;
         geometry.emit = program.emit.clone();
         geometry.cut = Some(program.cut);

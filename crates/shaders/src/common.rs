@@ -27,13 +27,6 @@ pub(crate) const GATHER_OFFSET_BITS: u32 = 6;
 /// `k` bound at the array's binding plus `k` (the consecutive slots its reflected `count` names).
 /// Returns whether any array was split.
 pub(crate) fn split_arrays(module: &mut Module) -> Result<bool> {
-    let any = module
-        .global_variables
-        .iter()
-        .any(|(_, g)| matches!(module.types[g.ty].inner, TypeInner::BindingArray { .. }));
-    if !any {
-        return Ok(false);
-    }
     split_with(
         module,
         |module, binding, base, size| {
@@ -68,8 +61,7 @@ pub(crate) fn split_arrays(module: &mut Module) -> Result<bool> {
                 .collect())
         },
         |_, f| Ok(f.clone()),
-    )?;
-    Ok(true)
+    )
 }
 
 /// The (texture slot, sampler slot) pairs the program samples with, in the order its code first uses

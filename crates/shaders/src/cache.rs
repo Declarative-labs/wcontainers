@@ -252,7 +252,7 @@ fn entry(bytes: &[u8], at: usize) -> Option<(u8, [u8; KEY_BYTES], core::ops::Ran
     })
 }
 
-/// What a content key was made from, its first byte.
+/// What a converted shader's key was made from.
 #[repr(u8)]
 enum KeyedFrom {
     Dxbc,
@@ -260,8 +260,6 @@ enum KeyedFrom {
     SpirV,
     /// A program another route brought into the common form, named by that route's own key.
     Rewritten,
-    /// A DXIL module's view lists.
-    DxilViews,
 }
 
 /// The content key of a converted shader: the source bytes, the converter version and the variant.
@@ -280,16 +278,13 @@ pub fn rewritten_key(route_key: &[u8; KEY_BYTES], variant: &VariantKey) -> [u8; 
 }
 
 fn keyed(from: KeyedFrom, bytes: &[u8], variant: &VariantKey) -> [u8; KEY_BYTES] {
-    let tag = from as u8;
-    let variant = postcard::to_allocvec(variant).expect("a variant key serialises");
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&[tag]);
-    hasher.update(&(bytes.len() as u64).to_le_bytes());
-    hasher.update(bytes);
-    hasher.update(&(CONVERTER_VERSION.len() as u64).to_le_bytes());
-    hasher.update(CONVERTER_VERSION.as_bytes());
-    hasher.update(&variant);
-    *hasher.finalize().as_bytes()
+    key_of(&(from as u8, bytes, CONVERTER_VERSION, variant))
+}
+
+/// The hash of `content`'s record, which says where each of its parts ends.
+fn key_of(content: &impl Serialize) -> [u8; KEY_BYTES] {
+    let record = postcard::to_allocvec(content).expect("a key's content serialises");
+    *blake3::hash(&record).as_bytes()
 }
 
 /// The record of a converted shader: each module with its entry point and stage, and the reflection.
@@ -371,12 +366,7 @@ pub fn convert_cached(
 /// The content key of the views a DXIL container's module declares: its bytes and the converter
 /// version.
 pub fn views_key(container: &[u8]) -> [u8; KEY_BYTES] {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(&[KeyedFrom::DxilViews as u8]);
-    hasher.update(&(container.len() as u64).to_le_bytes());
-    hasher.update(container);
-    hasher.update(CONVERTER_VERSION.as_bytes());
-    *hasher.finalize().as_bytes()
+    key_of(&(container, CONVERTER_VERSION))
 }
 
 /// [`crate::container::dxil_views`] through the cache: a recorded reading is decoded, anything else

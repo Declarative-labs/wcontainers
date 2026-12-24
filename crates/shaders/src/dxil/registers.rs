@@ -596,6 +596,17 @@ mod tests {
             lay_out(&mut reading_from(COMPONENTS - WIDTH + 1)).map(|_| ()),
             Err(ConvertError::Malformed(PAST_REGISTER.into()))
         );
+        let writing = |component: u32| {
+            laid_out(&alloc::format!(
+                "struct Out {{ @builtin(position) p: vec4f, @location({component}) v: vec{WIDTH}f }}
+                 @vertex fn ENTRY() -> Out {{ return Out(); }}"
+            ))
+        };
+        assert!(writing(COMPONENTS - WIDTH).is_ok());
+        assert_eq!(
+            writing(COMPONENTS - WIDTH + 1).map(|_| ()),
+            Err(ConvertError::Malformed(PAST_REGISTER.into()))
+        );
     }
 
     /// A program giving a struct with a member bound to nothing is refused by name, where its
@@ -1046,7 +1057,7 @@ mod tests {
         };
         let m = laid_out(
             "@fragment fn ENTRY(@builtin(front_facing) front: bool, @location(4) b: vec4f,
-                                @builtin(position) p: vec4f, @location(0) a: vec4f) -> @location(0) vec4f {
+                                @location(0) a: vec4f, @builtin(position) p: vec4f) -> @location(0) vec4f {
                  return a + 10.0 * b + 100.0 * p + vec4f(select(0.0, 1000.0, front));
              }",
         )
@@ -1063,7 +1074,7 @@ mod tests {
         let m = laid_out(
             "enable clip_distances;
              struct Out { @builtin(clip_distances) d: array<f32, 1>, @location(4) b: vec4f,
-                          @builtin(position) p: vec4f, @location(0) a: vec4f }
+                          @location(0) a: vec4f, @builtin(position) p: vec4f }
              @vertex fn ENTRY() -> Out { var o: Out; return o; }",
         )
         .expect("laid out");

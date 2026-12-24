@@ -331,13 +331,30 @@ fn state_combinations_are_recorded_once_and_read_back() {
 
 /// A file shorter than the header is an empty cache only where it is the start of one, and the
 /// header alone is an empty cache with nothing dropped; an entry makes a cache not empty.
+/// A recorded conversion is what the file holds, not made again: here under the key of bytes that are no shader.
+#[test]
+fn a_recorded_conversion_is_not_converted_again() {
+    let (bytes, variant) = (own("ps_negate.dxil"), VariantKey::default());
+    let mut c = Cache::default();
+    let (converted, _) =
+        cache::convert_cached(&mut c, Source::Dxil(&bytes), &variant, None).unwrap();
+    let source = Source::Dxbc(b"no shader");
+    assert!(cache::convert_cached(&mut c, source, &variant, None).is_err());
+    let record = cache::encode(&converted);
+    c.insert(Kind::Shader, cache::shader_key(source, &variant), &record);
+    let (read, appended) = cache::convert_cached(&mut c, source, &variant, None).unwrap();
+    assert_eq!((cache::encode(&read), appended), (record, Vec::new()));
+}
+
 #[test]
 fn a_short_file_is_empty_only_where_it_starts_a_cache() {
     assert_eq!(
         Cache::load(vec![0xff, 0xfe, 0xfd]).unwrap_err(),
         LoadError::NotACache
     );
+    // The magic, format version 1 and four reserved zeros.
     let header = Cache::default().bytes().to_vec();
+    assert_eq!(header, b"WCGPUCACHE\x01\0\0\0\0\0");
     let (mut c, dropped) = Cache::load(header.clone()).unwrap();
     assert_eq!((c.bytes(), dropped, c.is_empty()), (&header[..], 0, true));
     c.insert(Kind::Shader, [1; 32], b"payload");

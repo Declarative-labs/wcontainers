@@ -43,7 +43,7 @@ impl Geometry {
         output: u64,
         max_vertices: u32,
         instances: u32,
-        stream_mask: u64,
+        streams: u32,
     ) -> Result<Geometry> {
         let mut g = Geometry {
             input,
@@ -51,13 +51,13 @@ impl Geometry {
             instances,
             ..Geometry::default()
         };
-        g.output_declared(output, stream_mask)?;
+        g.output_declared(output, streams)?;
         Ok(g)
     }
 
-    fn output_declared(&mut self, output: u64, stream_mask: u64) -> Result<()> {
+    fn output_declared(&mut self, output: u64, streams: u32) -> Result<()> {
         self.output = output;
-        self.streams = (u64::BITS - stream_mask.leading_zeros()).max(1);
+        self.streams = streams;
         if self.streams as usize > stage::STREAMS {
             return Err(malformed(STREAM_PAST_DIRECT3D.into()));
         }
@@ -298,7 +298,11 @@ impl Lowering<'_> {
             code::SET_GS_INSTANCES => g.instances = within(value, MOST_INSTANCES)?,
             code::SET_GS_INPUT_PRIMITIVE => g.input = value,
             code::SET_GS_OUTPUT_VERTICES => g.max_vertices = within(value, MOST_OUTPUT_VERTICES)?,
-            _ => g.output_declared(value, op.lits.get(1).copied().unwrap_or(1))?,
+            _ => {
+                // The streams up to the last the mask names, the first where it names none.
+                let mask = op.lits.get(1).copied().unwrap_or_default();
+                g.output_declared(value, (u64::BITS - mask.leading_zeros()).max(1))?
+            }
         }
         Ok(())
     }
