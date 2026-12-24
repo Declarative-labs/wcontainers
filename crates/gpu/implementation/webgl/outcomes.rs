@@ -2587,6 +2587,25 @@ fn compressed_textures_are_decoded_without_their_extension_or_in_3d() {
     );
 }
 
+/// A BC6H block, which holds no alpha, decodes to half floats whose alpha is one: a block of zeros, signed and not, to black.
+#[test]
+fn half_float_blocks_decode_with_an_alpha_of_one() {
+    for format in [Format::Bc6hRgbUfloat, Format::Bc6hRgbFloat] {
+        let texels = crate::host::decode(format, &[0; 16], 1);
+        let black = [0u16, 0, 0, half::f16::ONE.to_bits()];
+        let want: Vec<u8> = black.iter().flat_map(|h| h.to_le_bytes()).collect();
+        assert_eq!(texels, want.repeat(16), "{format:?}");
+    }
+}
+
+/// No copy program reads 24-bit depth, which has no colour format of its group.
+#[test]
+fn no_copy_program_reads_24_bit_depth() {
+    let from = |format| crate::convert::program(format, Format::R32Uint, "2D");
+    assert_eq!(from(Format::Depth24Plus), None);
+    assert!(from(Format::Depth32Float).is_some());
+}
+
 /// WebGL 2 binds a buffer as indices only if it is used as nothing else, so a buffer used as both
 /// indices and anything else (but copies and reads back) is two GL buffers (`IndexBufferTwin`); a
 /// buffer of indices alone, with or without copies, or of vertices alone, is one.
