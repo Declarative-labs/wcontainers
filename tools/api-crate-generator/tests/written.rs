@@ -259,6 +259,10 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     // Map's memory is the system's own: the calling glue asks the system for it, and the serving glue lends C none.
     let map: Vec<&str> = section(&report, "  ID3D12Resource::Map: ", "  ID3D12Resource::ReadFromSubresource: ").iter().map(|line| line.trim()).collect();
     assert_eq!(map, ["serving: refused by the Mapped line: reads nothing, writes null through the address it would lend, answers E_NOTIMPL; the implementation is never asked", "calling: glued: calls the system"]);
+    // Direct3D's common interfaces make no object, so that no suite is written of them; every other is run four ways.
+    let suites: Vec<&str> = report.lines().filter(|line| line.starts_with("SUITE ")).collect();
+    let run = |api: &str| format!("SUITE {api}: written; run by hostile through both glues, hostile, recorder through both glues, recorder");
+    assert_eq!(suites, ["SUITE direct3d-common: makes no object, not written", &run("directx-graphics-infrastructure"), &run("direct3d-11"), &run("direct3d-12")]);
     // d3d11.h: the decoder's buffer is the driver's until ReleaseDecoderBuffer, so its address is lent, no object.
     let decoder = report.lines().find(|line| line.starts_with("  METHOD ID3D11VideoContext::GetDecoderBuffer ")).expect("the method's kinds");
     assert!(decoder.contains("ppBuffer=lent-until(an address the system writes (a 2-deep pointer)"), "{decoder}");
@@ -301,6 +305,18 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     // The suite makes one buffer, whose GPU addresses it passes, and every interface's crate lists its modules apart from its items.
     let suite = &texts["direct3d-12/conformance/suite.rs"];
     assert_eq!(["    b0: Option<<A as direct3d_12::Direct3D12>::Resource>,", "    b1: "].map(|field| suite.matches(field).count()), [1, 0]);
+    // A barrier's resource is one the suite holds.
+    assert_eq!(["ResourceTransitionBarrier { resource: o.k", "ResourceTransitionBarrier { resource: None"].map(|barrier| suite.contains(barrier)), [true, false]);
+    // The suite's runs, each a test of the implementation's own crate, and what the recorder's checks of answers never compared.
+    for api in &apis[1..] {
+        for (implementation, runs) in [("hostile", &["conformance_run", "conformance_through_glues"][..]), ("recorder", &["conformance_run", "conformance_through_glues", "interface_answers", "refusals_through_glues"][..])] {
+            let manifest = &texts[&format!("{api}/implementation/{implementation}/Cargo.toml")];
+            let written: Vec<&str> = texts.keys().filter_map(|file| file.strip_prefix(&format!("{api}/implementation/{implementation}/"))?.strip_suffix(".rs")).filter(|file| manifest.contains(&format!("\n[[test]]\nname = \"{file}\"\npath = \"{file}.rs\"\n"))).collect();
+            assert_eq!(written, runs, "{api}: {implementation}");
+        }
+    }
+    // Direct3D 12's Unmap returns nothing and its answer is compared nowhere (the Mapped line): its calls are held to the log.
+    assert!(of("direct3d-12", "recorder/conformance_run.rs").contains("let logged: &[&'static str] = &[wcontainers_direct3d_12::names::ID3D12_RESOURCE_UNMAP];"));
     let after_modules = |api: &str| texts[&format!("{api}/interface.rs")].lines().skip_while(|line| !line.starts_with("pub mod ")).find(|line| !line.starts_with("pub mod ")).map(str::to_string);
     assert_eq!(apis.map(after_modules), [const { Some(String::new()) }; 4]);
     // The fuzz of the methods taking a GPU address passes offsets past the end of the 256 bytes of the suite's buffers.
@@ -322,8 +338,8 @@ fn the_written_direct3d_crates_leave_nothing_out() {
 struct Trait {
     /// The traits it extends, by path.
     extends: Vec<String>,
-    /// Its methods, each with whether it returns anything.
-    methods: Vec<(String, bool)>,
+    /// Its methods, each with its declaration, no white space in it.
+    methods: Vec<(String, String)>,
     /// Its associated types, each with the traits bounding it, by path: a top-level trait's are its kinds of object.
     kinds: Vec<(String, Vec<String>)>,
 }
@@ -349,7 +365,7 @@ fn traits_of(alias: &str, interface: &str) -> BTreeMap<String, Trait> {
             }
             items
         });
-        let methods = items.iter().filter_map(|item| item.strip_prefix("fn ")).map(|item| (item.split(['(', '<']).next().unwrap_or_default().to_string(), item.contains("->"))).collect();
+        let methods = items.iter().filter_map(|item| item.strip_prefix("fn ")).map(|item| (item.split(['(', '<']).next().unwrap_or_default().to_string(), item.split_whitespace().collect())).collect();
         let kinds = items.iter().filter_map(|item| item.strip_prefix("type ")).filter_map(|item| item.trim_end_matches(';').split_once(':')).map(|(kind, bounds)| (kind.trim().to_string(), paths(bounds))).collect();
         traits.insert(format!("{alias}::{}", name.trim()), Trait { extends: paths(extends), methods, kinds });
     }
@@ -396,7 +412,7 @@ fn each_suite_calls_every_method_of_every_kind() {
             for (kind, bounds) in kinds.iter().filter(|(kind, _)| (api, kind.as_str()) != ("directx_graphics_infrastructure", "Buffer")) {
                 let mut answered = BTreeSet::new();
                 bounds.iter().for_each(|bound| extended(&traits, bound, &mut answered));
-                wanted.extend(answered.iter().flat_map(|path| traits[*path].methods.iter().map(move |(method, returns)| (format!("{api}::{kind}"), format!("{path}::{method}("), *returns))));
+                wanted.extend(answered.iter().flat_map(|path| traits[*path].methods.iter().map(move |(method, declared)| (format!("{api}::{kind}"), format!("{path}::{method}("), declared.contains("->")))));
             }
         }
         // Each call's block starts with `// Interface::Method on alias::Kind` and calls the trait's method once.
@@ -412,6 +428,11 @@ fn each_suite_calls_every_method_of_every_kind() {
             let named = block.split(" on ").next().and_then(|head| head.split("::").last()).unwrap_or_default().to_lowercase();
             let plain = |method: &str| method.trim_end_matches('(').rsplit("::").next().unwrap_or_default().replace('_', "");
             let called = wanted.iter().find(|(of, method, _)| *of == kind && plain(method) == named && squeezed.contains(method.as_str()));
+            // An object handed out alone by an interface's id is asked for by the id of one the implementation has, and an object
+            // of any kind passed in is one the suite holds.
+            let declared = called.and_then(|(_, path, _)| path.trim_end_matches('(').rsplit_once("::")).and_then(|(path, method)| traits[path].methods.iter().find(|(name, _)| name == method)).map_or("", |(_, declared)| declared.as_str());
+            assert!(!declared.contains("->Result<UnknownObject<") || !reaches.contains(place) || squeezed.contains("::constants::IID_"), "{folder}: {place} is asked for no interface: {squeezed}");
+            assert!(!declared.contains("Option<UnknownRef<") || squeezed.contains("UnknownRef::"), "{folder}: {place} is passed no object: {squeezed}");
             found.push((kind, called.map_or("no method".to_string(), |(_, method, _)| method.clone()), !nothing));
         }
         // (`Interface::Method for Kind`: one a creation hands out by the id of an interface of the kind.)
