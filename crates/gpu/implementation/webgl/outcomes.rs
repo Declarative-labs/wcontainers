@@ -6382,6 +6382,66 @@ fn levels_are_made_of_what_an_srgb_view_drew() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// What a view of the format's sRGB twin drew into a slice of a 3D texture is read from it, every level of it brought up to
+/// date with the depth it has: 4 slices, 2 and 1.
+#[test]
+fn a_3d_texture_holds_what_an_srgb_view_drew() {
+    let mut b = recorded();
+    let desc = TextureDesc {
+        dimension: TextureDimension::D3,
+        format: Format::Rgba8Unorm,
+        width: 4,
+        height: 4,
+        depth_or_layers: 4,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+        cube: false,
+        reinterpret: true,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    let seen = |mip| TextureViewDesc {
+        format: Format::Rgba8UnormSrgb,
+        dimension: ViewDimension::D3,
+        base_mip: mip,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    let clears = [
+        (0, 3, [0.0f32, 1.0, 1.0, 1.0]),
+        (2, 0, [1.0, 0.0, 0.0, 1.0]),
+    ];
+    for (mip, slice, colour) in clears {
+        let tv = b.create_view(&t, &seen(mip)).expect("create_view");
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.depth_slice = slice;
+            a.load = LoadOp::Clear(colour.map(f32::to_bits));
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
+    }
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    for (mip, slice, colour) in clears {
+        let mut region = region_at(&t, mip, 0);
+        region.origin.z = slice;
+        let source = ReadSource::Texture {
+            region,
+            extent: one,
+        };
+        let mut held = [0; 4];
+        b.read_back_now(&source, &mut held).expect("read_back_now");
+        assert_eq!(held, colour.map(|c| (c * 255.0) as u8), "level {mip}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A capture writes the vertices of whole primitives: of five, five points, four of lines and three of triangles, each into
 /// a target of just their size; one a vertex smaller is refused.
 #[test]
