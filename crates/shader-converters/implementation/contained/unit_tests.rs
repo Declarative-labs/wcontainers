@@ -121,8 +121,8 @@ fn an_instance_is_back_before_its_permit() {
                 })
             };
             waits.recv().unwrap();
-            let next = started(&pool, Function::DxilViews, TEXELS);
-            assert!(next.is_ok(), "round {round}");
+            let next = beside(move || started(&pool, Function::DxilViews, TEXELS).is_ok());
+            assert_eq!(next.recv_timeout(PATIENCE), Ok(true), "round {round}");
             assert_eq!(
                 holder.recv_timeout(PATIENCE),
                 Ok(shader.len() <= MEMORY_BOUND)
