@@ -297,6 +297,9 @@ fn the_written_direct3d_crates_leave_nothing_out() {
         }
         let unused: Vec<&str> = crate_text.split("fn ").skip(1).filter_map(|rest| rest.split(['(', '<']).next()).filter(|name| (name.starts_with("encode_") || name.starts_with("decode_")) && words[name] == 1).collect();
         assert_eq!(unused, Vec::<&str>::new(), "{api}");
+        // An entry that keeps its object's record relates it to an object it makes.
+        let kept: Vec<&str> = of(api, "direct/serve.rs").split("extern \"system\" fn ").skip(1).filter(|entry| entry.matches("this_weak").count() == 1).filter_map(|entry| entry.split(['(', '<']).next()).collect();
+        assert_eq!(kept, Vec::<&str>::new(), "{api}");
         // A method that returns nothing ends with what it does.
         assert_eq!([of(api, "recorder/recorder.rs"), of(api, "hostile/hostile.rs")].map(|text| text.lines().filter(|line| line.trim() == "()").count()), [0, 0], "{api}");
         // Every kind each API serves is asked for every interface.
@@ -438,6 +441,15 @@ fn each_suite_calls_every_method_of_every_kind() {
         // (`Interface::Method for Kind`: one a creation hands out by the id of an interface of the kind.)
         for again in suite.lines().filter_map(|line| line.trim().strip_prefix("// ")?.strip_suffix(", a second time")) {
             assert!(reaches.contains(again.split(" for ").next().unwrap_or_default()), "{folder}: {again} makes no object through both glues");
+        }
+        // The same call with C's null for each list and element that may be none passes none where the first passes something.
+        let called_with = |block: &str| -> String {
+            let squeezed: String = block.split_whitespace().collect();
+            squeezed.split("(this,").nth(1).and_then(|rest| rest.split("answers.every").next()).unwrap_or_default().to_string()
+        };
+        let calls: BTreeMap<&str, String> = suite.split("\n    // ").skip(1).map(|block| (block.lines().next().unwrap_or_default(), called_with(block))).collect();
+        for (nulled, call) in calls.iter().filter_map(|(head, call)| Some((head.strip_suffix(" with every object element and optional list none")?, call))) {
+            assert!((call.contains("[None]") || call.contains(",None")) && *call != calls[nulled], "{folder}: {nulled} is passed no null: {call}");
         }
         wanted.sort();
         found.sort();
