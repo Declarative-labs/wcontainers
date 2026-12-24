@@ -4829,9 +4829,6 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let Some(buffer) = held(&self.objects.buffers, buffer.0) else {
             return invalid(self, GpuError::GONE.into());
         };
-        if size == 0 {
-            return;
-        }
         if !matches!(pattern.len(), 1 | 2 | 4 | 8 | 16)
             || !size.is_multiple_of(pattern.len() as u64)
             || offset + size > buffer.size

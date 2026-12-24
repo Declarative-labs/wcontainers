@@ -5732,3 +5732,739 @@ fn a_folder_without_the_egl_library_gives_none() {
     let opened = [None, Some(empty), None].map(|folder| library(folder).is_ok());
     assert_eq!(opened, [true, false, true]);
 }
+
+/// Rows are read and written without gaps between them, whatever their bytes come to: three texels of one byte a row.
+#[test]
+fn rows_of_three_bytes_move_without_gaps() {
+    let mut b = recorded();
+    let both = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::R8Unorm, 3, 1, 1, both);
+    let whole = Extent {
+        width: 3,
+        height: 3,
+        depth_or_layers: 1,
+    };
+    let texels = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    b.write_texture(
+        &region_at(&t, 0, 0),
+        whole,
+        &texels,
+        3,
+        3,
+        WriteMode::Ordered,
+    );
+    assert_eq!(read_now(&mut b, region_at(&t, 0, 0), whole, 9), texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A clear longer than the block its pattern is written in reaches the vertices and the indices of a twin alike.
+#[test]
+fn a_long_clear_reaches_both_buffers_of_a_twin() {
+    let mut b = recorded();
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let twin = buffer(
+        &mut b,
+        &[0xee; 640],
+        copies | BufferUsage::INDEX | BufferUsage::VERTEX,
+    );
+    let mut want = vec![0xee; 640];
+    b.clear_buffer(&twin, 8, 600, &[1, 2, 3, 4]);
+    for (at, byte) in want[8..608].iter_mut().enumerate() {
+        *byte = [1, 2, 3, 4][at % 4];
+    }
+    for kind in [BufferUsage::INDEX, BufferUsage::VERTEX] {
+        let into = buffer(&mut b, &[0; 640], copies | kind);
+        b.copy_buffer(&twin, 0, &into, 0, 640);
+        let mut got = vec![0; 640];
+        let source = ReadSource::Buffer {
+            buffer: &into,
+            offset: 0,
+            size: 640,
+        };
+        b.read_back_now(&source, &mut got).expect("read_back_now");
+        assert_eq!(got, want, "{kind:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Indices copied into a twin from a buffer of vertices are the ones its next draw takes; a read of the twin's vertices,
+/// which the copy reached, waits for nothing. Once brought up to date nothing is behind, nor once the twin is gone.
+#[test]
+fn a_draw_from_a_twin_takes_the_indices_copied_into_its_vertices() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut c = Capture::new(&COVERING);
+    let indices = |of: [u32; 3]| -> Vec<u8> { of.iter().flat_map(|i| i.to_le_bytes()).collect() };
+    let twin = buffer(
+        &mut c.b,
+        &indices([0; 3]),
+        BufferUsage::INDEX | BufferUsage::VERTEX | BufferUsage::COPY_SRC,
+    );
+    let source = buffer(
+        &mut c.b,
+        &indices([0, 1, 2]),
+        BufferUsage::VERTEX | BufferUsage::COPY_SRC,
+    );
+    c.b.copy_buffer(&source, 0, &twin, 0, 12);
+    assert_eq!(c.b.stale_buffers, 1);
+    let refreshed = SlowPath::IndexTwinReadBack as usize;
+    let before = c.b.slow_paths().counts[refreshed];
+    let mut held = [0; 12];
+    let read = ReadSource::Buffer {
+        buffer: &twin,
+        offset: 0,
+        size: 12,
+    };
+    c.b.read_back_now(&read, &mut held).expect("read_back_now");
+    assert_eq!(held[..], indices([0, 1, 2])[..]);
+    assert_eq!(c.b.slow_paths().counts[refreshed], before);
+    c.clear();
+    let Capture {
+        b,
+        program,
+        blocks,
+        layout,
+        vertices,
+        tv,
+        ..
+    } = &mut c;
+    let streams = [Some(VertexBinding {
+        buffer: &*vertices,
+        offset: 0,
+    })];
+    let range = DrawRange::Indexed {
+        first: 0,
+        count: 3,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    let drawn = DrawCall {
+        index: Some(IndexBinding {
+            buffer: &twin,
+            offset: 0,
+            format: IndexFormat::U32,
+        }),
+        ..call(
+            program,
+            blocks,
+            layout,
+            &streams,
+            Topology::TriangleList,
+            range,
+        )
+    };
+    b.begin_pass(&colour_pass(tv, None));
+    b.draw(&drawn);
+    b.end_pass();
+    assert_eq!(c.picture(), [255, 0, 0, 255]);
+    assert_eq!(c.b.slow_paths().counts[refreshed], before + 1);
+    assert_eq!(c.b.stale_buffers, 0);
+    c.b.copy_buffer(&source, 0, &twin, 0, 12);
+    assert_eq!(c.b.stale_buffers, 1);
+    c.b.destroy(wcontainers_gpu::Object::Buffer(twin));
+    assert_eq!(c.b.stale_buffers, 0);
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// A capture into a twin whose vertices are behind its indices keeps the bytes past what it writes: those copied in.
+#[test]
+fn a_capture_into_a_twin_keeps_the_bytes_copied_before_it() {
+    let mut c = Capture::new(&COVERING);
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let both = BufferUsage::INDEX | BufferUsage::VERTEX;
+    c.out = buffer(&mut c.b, &[0; 256], copies | both | BufferUsage::CAPTURE);
+    let source = buffer(&mut c.b, &[7; 256], copies | BufferUsage::INDEX);
+    c.b.copy_buffer(&source, 0, &c.out, 0, 256);
+    assert_eq!(c.b.stale_buffers, 1);
+    c.capture(Topology::PointList, 1, 16, false);
+    let mut held = [0; 256];
+    let read = ReadSource::Buffer {
+        buffer: &c.out,
+        offset: 0,
+        size: 256,
+    };
+    c.b.read_back_now(&read, &mut held).expect("read_back_now");
+    let captured = floats(&[COVERING[0], COVERING[1]]);
+    assert!(
+        held[..16].windows(4).any(|w| w == &captured[..4]),
+        "{held:?}"
+    );
+    assert_eq!(held[16..], [7; 240]);
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// Indices past the end of their buffer are refused by name where the back end reads them itself.
+#[test]
+fn indices_read_past_their_buffers_end_are_refused() {
+    let mut c = Capture::new(&COVERING);
+    let index = buffer(&mut c.b, &[0; 6], BufferUsage::INDEX);
+    let range = |count| DrawRange::Indexed {
+        first: 0,
+        count,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    let mut taken =
+        |count| capture_with(&mut c, Topology::PointList, Some(&index), range(count), 256);
+    assert_eq!(taken(3), Ok(()));
+    let past = GpuError::Invalid("indices past the end of the index buffer");
+    assert_eq!(taken(4), Err(past));
+    c.b.lost = Some(LossReason::Reset);
+    let lost = capture_with(&mut c, Topology::PointList, None, range(3), 256);
+    assert_eq!(lost, Err(GpuError::DeviceLost));
+}
+
+/// Without stencil texturing every stencil view of a texture reads one copy of its stencil, made at the first and gone
+/// with the texture.
+#[test]
+fn stencil_views_of_a_texture_share_one_copy() {
+    let mut b = recorded_without(&["WEBGL_stencil_texturing"]);
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+    let t = texture(&mut b, Format::Depth24PlusStencil8, 2, 1, 1, usage);
+    let seen = TextureViewDesc {
+        format: Format::Depth24PlusStencil8,
+        dimension: ViewDimension::D2,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: true,
+    };
+    let made = |b: &mut Recorded| {
+        let calls = calls_of(b, |b| {
+            b.create_view(&t, &seen).expect("create_view");
+        });
+        (count(&calls, "gen_textures("), b.twins)
+    };
+    assert_eq!(made(&mut b), (1, 1));
+    assert_eq!(made(&mut b), (0, 1));
+    b.destroy(wcontainers_gpu::Object::Texture(t));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Depth written by a draw is written over the whole range, which the draw before it had narrowed.
+#[test]
+fn depth_written_by_a_draw_takes_the_whole_range() {
+    let mut c = Capture::new(&COVERING);
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let depth = texture(&mut c.b, Format::Depth32Float, 1, 1, 1, usage);
+    let from = buffer(&mut c.b, &floats(&[0.75]), BufferUsage::COPY_SRC);
+    let narrow = [Viewport {
+        min_depth: 0.25f32.to_bits(),
+        max_depth: 0.5f32.to_bits(),
+        ..ONE_TEXEL[0]
+    }];
+    let Capture {
+        b,
+        program,
+        blocks,
+        layout,
+        vertices,
+        tv,
+        ..
+    } = &mut c;
+    let streams = [Some(VertexBinding {
+        buffer: &*vertices,
+        offset: 0,
+    })];
+    let range = DrawRange::Vertices {
+        first: 0,
+        count: 3,
+        first_instance: 0,
+        instances: 1,
+    };
+    let drawn = DrawCall {
+        viewports: &narrow,
+        ..call(
+            program,
+            blocks,
+            layout,
+            &streams,
+            Topology::TriangleList,
+            range,
+        )
+    };
+    b.begin_pass(&colour_pass(tv, None));
+    b.draw(&drawn);
+    b.end_pass();
+    let place = CopyBufferTexture {
+        buffer: &from,
+        offset: 0,
+        row_pitch: 4,
+        rows_per_layer: 1,
+    };
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    let calls = calls_of(b, |b| {
+        b.copy_buffer_to_texture(&place, &region_at(&depth, 0, 0), one);
+    });
+    assert_eq!(count(&calls, "draw_arrays("), 1, "{calls:?}");
+    assert_eq!(count(&calls, "depth_rangef(0.0, 1.0)"), 1, "{calls:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// What breaks a rule loses the device, by a name that says which: a copy between formats of blocks of two sizes, a pass
+/// ended while its query runs, and a write past a buffer's end.
+#[test]
+fn a_broken_rule_loses_the_device_by_its_name() {
+    let both = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    type Broken = fn(&mut Recorded, Extent, TextureUsage);
+    let cases: [(&str, Broken); 3] = [
+        ("whose blocks differ in size", |b, one, both| {
+            let half = texture(b, Format::Rgba16Float, 1, 1, 1, both);
+            let bytes = texture(b, Format::Rgba8Unorm, 1, 1, 1, both);
+            b.copy_texture(&region_at(&half, 0, 0), &region_at(&bytes, 0, 0), one);
+        }),
+        (
+            "a pass ended with its occlusion query running",
+            |b, _, both| {
+                let t = texture(b, Format::Rgba8Unorm, 1, 1, 1, both | TextureUsage::RENDER);
+                let v = view(b, &t, Format::Rgba8Unorm, (0, 1));
+                let set = b
+                    .create_query_set(QueryKind::OcclusionAny, 1)
+                    .expect("create_query_set");
+                b.begin_pass(&query_pass(&set, &v));
+                b.begin_query(0);
+                b.end_pass();
+            },
+        ),
+        ("past a buffer of 4", |b, _, _| {
+            let bytes = buffer(b, &[0; 4], BufferUsage::COPY_DST);
+            b.write_buffer(&bytes, 1, &[1; 4], WriteMode::Ordered);
+        }),
+    ];
+    for (why, broken) in cases {
+        let mut b = recorded();
+        broken(&mut b, one, both);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error), "{why}");
+        assert!(b.last_log().contains(why), "{why}: {}", b.last_log());
+    }
+}
+
+/// A vertex layout is refused where an attribute reads a stream it lacks, or lies past the locations a program has.
+#[test]
+fn a_layout_is_refused_for_a_stream_or_a_location_it_lacks() {
+    let mut b = recorded();
+    let mut layout = |stream, location| {
+        let mut desc = VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        };
+        desc.streams[0] = Some(VertexStream {
+            stride: 8,
+            step: StepMode::Vertex,
+        });
+        desc.attributes[0] = Some(VertexAttribute {
+            location,
+            stream,
+            offset: 0,
+            format: VertexFormat::Float32x2,
+        });
+        b.create_vertex_layout(&desc).map(|_| ())
+    };
+    assert_eq!(layout(0, 15), Ok(()));
+    let lacks = "an attribute names a stream the layout lacks";
+    assert_eq!(layout(1, 0), Err(GpuError::Invalid(lacks)));
+    let past = "an attribute at a location past the limit";
+    assert_eq!(layout(0, 16), Err(GpuError::Invalid(past)));
+}
+
+/// A texture of a format the caps give no use is refused by name.
+#[test]
+fn a_texture_of_no_use_is_refused() {
+    let mut b = recorded();
+    b.caps.formats.uses[Format::R8Unorm as usize] = FormatUse::empty();
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::R8Unorm,
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    };
+    let none = GpuError::Invalid("webgl: the format has no capabilities here");
+    assert_eq!(b.create_texture(&desc).map(|_| ()), Err(none));
+}
+
+/// One blend block draws into a target that lacks alpha, whose stored one it keeps at one, and then into one that has it.
+#[test]
+fn a_blend_block_writes_the_channels_each_target_has() {
+    let mut b = recorded();
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let clear = [0.0f32, 0.0, 0.0, 0.0].map(f32::to_bits);
+    for (format, want) in [
+        (Format::Bgrx8Unorm, [0, 0, 255, 255]),
+        (Format::Rgba8Unorm, [255, 0, 0, 255]),
+        (Format::Bgrx8Unorm, [0, 0, 255, 255]),
+    ] {
+        let (target, tv) = layer_target(&mut b, format, 1);
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear(clear);
+        }
+        let calls = calls_of(&mut b, |b| {
+            b.begin_pass(&pass);
+            crate::kept::draw(
+                b,
+                &crate::kept::Draw {
+                    program: &p,
+                    blocks: &blocks,
+                    layout: &layout,
+                    vertices: &vertices,
+                    set: None,
+                    size: 2,
+                },
+            );
+            b.end_pass();
+        });
+        // The last mask before the draw: alpha is written only where the target has it.
+        let masks: Vec<&String> = calls.iter().filter(|c| c.contains("color_mask")).collect();
+        let alpha = format == Format::Rgba8Unorm;
+        let last = masks
+            .last()
+            .unwrap_or_else(|| panic!("{format:?}: {calls:?}"));
+        assert!(last.ends_with(&format!("{alpha})")), "{format:?}: {last}");
+        assert_eq!(texel(&mut b, &target, 0, false, 4), want, "{format:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// What is recorded is sent to the GPU at a submit and where queries are read, so that it is done without another call; a
+/// fence once waited for is done without asking GL again; and a read back's wait asks GL.
+#[test]
+fn work_is_sent_where_it_is_waited_for() {
+    let mut b = recorded();
+    let mut fence = None;
+    let submitted = calls_of(&mut b, |b| fence = Some(b.submit()));
+    assert_eq!(count(&submitted, "flush("), 1, "{submitted:?}");
+    let fence = fence.expect("a fence");
+    b.wait_fence(&fence);
+    let asked = calls_of(&mut b, |b| assert!(b.fence_done(&fence)));
+    assert_eq!(asked, Vec::<String>::new());
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 1)
+        .expect("create_query_set");
+    let read = calls_of(&mut b, |b| {
+        b.read_queries(&set, 0, 1).expect("read_queries");
+    });
+    assert_eq!(count(&read, "flush("), 1, "{read:?}");
+    let bytes = buffer(&mut b, &[1; 4], BufferUsage::COPY_SRC);
+    let source = ReadSource::Buffer {
+        buffer: &bytes,
+        offset: 0,
+        size: 4,
+    };
+    let back = b.read_back(&source).expect("read_back");
+    let waited = calls_of(&mut b, |b| b.wait_read(&back));
+    assert_eq!(count(&waited, "client_wait_sync("), 1, "{waited:?}");
+}
+
+/// A clear of no rectangle, or of no aspect its view has, asks nothing of GL; one of a rectangle leaves no pass open.
+#[test]
+fn a_clear_of_rectangles_is_a_pass_of_its_own() {
+    let mut b = recorded();
+    let (_, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let rect = [ScissorRect {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+    }];
+    let green = ClearValue::Color([0.0f32, 1.0, 0.0, 1.0].map(f32::to_bits));
+    let none = calls_of(&mut b, |b| {
+        b.clear_rects(&tv, Format::Rgba8Unorm, green, &[])
+            .expect("clear_rects");
+    });
+    assert_eq!(none, Vec::<String>::new());
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let depth = texture(&mut b, Format::Depth32Float, 1, 1, 1, usage);
+    let dv = view(&mut b, &depth, Format::Depth32Float, (0, 1));
+    let stencil = ClearValue::DepthStencil {
+        depth: None,
+        stencil: Some(1),
+    };
+    let none = calls_of(&mut b, |b| {
+        b.clear_rects(&dv, Format::Depth32Float, stencil, &rect)
+            .expect("clear_rects");
+    });
+    assert_eq!(none, Vec::<String>::new());
+    b.clear_rects(&tv, Format::Rgba8Unorm, green, &rect)
+        .expect("clear_rects");
+    assert!(b.pass.is_none());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The time GL says it lost count of is told once GL is asked.
+#[test]
+fn disjoint_timestamps_are_asked_of_gl() {
+    let mut b = recorded();
+    b.caps.features |= Features::TIMESTAMPS;
+    let asked = calls_of(&mut b, |b| {
+        let _ = b.timestamps_disjoint().expect("an answer");
+    });
+    assert_eq!(asked, [format!("get_booleanv({})", gles::GPU_DISJOINT_EXT)]);
+}
+
+/// A write mask of one channel, or of each but one, changes those channels alone.
+#[test]
+fn a_write_mask_names_its_own_channels() {
+    let mut b = recorded();
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let own = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let channels = [
+        ColorWrites::R,
+        ColorWrites::G,
+        ColorWrites::B,
+        ColorWrites::A,
+    ];
+    let ground = [51u8, 102, 153, 204];
+    // `red` is (1, 0, 0, 1).
+    let drawn = [255u8, 0, 0, 255];
+    for writes in channels
+        .into_iter()
+        .chain(channels.map(|c| ColorWrites::all() - c))
+    {
+        let blend = b
+            .create_blend(&BlendDesc {
+                targets: [RenderTargetBlend {
+                    blend: None,
+                    writes,
+                }; wcontainers_gpu::MAX_COLOR_TARGETS],
+                same_for_all: true,
+                alpha_to_coverage: false,
+                logic_op: None,
+            })
+            .expect("create_blend");
+        let (target, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear(ground.map(|c| (f32::from(c) / 255.0).to_bits()));
+        }
+        b.begin_pass(&pass);
+        let streams = [Some(VertexBinding {
+            buffer: &vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        b.draw(&DrawCall {
+            blend: &blend,
+            ..call(&p, &own, &layout, &streams, Topology::TriangleList, range)
+        });
+        b.end_pass();
+        let want: [u8; 4] = std::array::from_fn(|c| match writes.contains(channels[c]) {
+            true => drawn[c],
+            false => ground[c],
+        });
+        assert_eq!(texel(&mut b, &target, 0, false, 4), want, "{writes:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Rows and layers lie where the write or the copy says: two layers of two rows of depth, with a gap after each row and
+/// each layer, and of colours copied into the integers of their bits.
+#[test]
+fn layers_of_rows_are_taken_from_their_places() {
+    let mut b = recorded();
+    let all = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 2,
+    };
+    let mut layered = |format, usage| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 2,
+            height: 2,
+            depth_or_layers: 2,
+            mip_levels: 1,
+            samples: 1,
+            usage,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    let both = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let depth = layered(
+        Format::Depth32Float,
+        both | TextureUsage::SAMPLE | TextureUsage::RENDER,
+    );
+    let colour = layered(Format::Rgba8Unorm, both | TextureUsage::RENDER);
+    let bits = layered(Format::Rgba8Uint, both | TextureUsage::RENDER);
+    // Texel n is n / 8; a row is three texels long, a layer three rows.
+    let depths: Vec<f32> = (0..8).map(|n| n as f32 / 8.0).collect();
+    let mut given = vec![1.0f32; 2 * 3 * 3];
+    for (n, d) in depths.iter().enumerate() {
+        given[(n / 4 * 3 + n / 2 % 2) * 3 + n % 2] = *d;
+    }
+    let at = region_at(&depth, 0, 0);
+    b.write_texture(&at, all, &floats(&given), 12, 3, WriteMode::Ordered);
+    assert_eq!(read_now(&mut b, at, all, 32), floats(&depths));
+    let texels: Vec<u8> = (1..=32).collect();
+    let at = region_at(&colour, 0, 0);
+    b.write_texture(&at, all, &texels, 8, 2, WriteMode::Ordered);
+    b.copy_texture(&at, &region_at(&bits, 0, 0), all);
+    assert_eq!(read_now(&mut b, region_at(&bits, 0, 0), all, 32), texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// What WebGL 2 has in every context, what its extensions add, and its limits: a stage's textures are bounded by the
+/// units of the stage that has fewer, and a buffer by the largest signed 32-bit number.
+#[test]
+fn the_caps_are_what_the_context_says() {
+    let mut b = recorded_with(
+        &[],
+        &[
+            (gles::MAX_VERTEX_TEXTURE_IMAGE_UNITS, 32),
+            (gles::MAX_TEXTURE_IMAGE_UNITS, 20),
+        ],
+    );
+    let always = Features::READ_BACK_NOW
+        | Features::PROVOKING_VERTEX_LAST
+        | Features::FAN_AND_LOOP
+        | Features::CLIP_DEPTH_MINUS_ONE
+        | Features::INDEX_U8
+        | Features::TRANSFORM_FEEDBACK
+        | Features::INSTANCE_STEP_RATE
+        | Features::POINT_SIZE
+        | Features::BLEND_CONSTANT_ALPHA;
+    let first = b.extensions.contains("WEBGL_provoking_vertex");
+    let caps = b.caps();
+    assert!(caps.features.contains(always), "{:?}", caps.features);
+    assert_eq!(
+        caps.features.contains(Features::PROVOKING_VERTEX_FIRST),
+        first
+    );
+    let limits = caps.limits;
+    assert_eq!(
+        (limits.textures_per_stage, limits.samplers_per_stage),
+        (20, 20)
+    );
+    assert_eq!(limits.max_buffer_size, 0x7fff_ffff);
+    assert_eq!(
+        limits.min_storage_offset_alignment,
+        limits.min_uniform_offset_alignment
+    );
+    // What it has not is refused as that feature absent.
+    let absent = |f| Some(GpuError::Absent(f));
+    let set = b.create_resource_table(1).err();
+    assert_eq!(set, absent(Features::RESOURCE_TABLES));
+    let mut c = Capture::new(&COVERING);
+    let args = buffer(&mut c.b, &[0; 16], BufferUsage::INDIRECT);
+    let range = DrawRange::Indirect {
+        args: &args,
+        offset: 0,
+    };
+    let captured = capture_with(&mut c, Topology::PointList, None, range, 256);
+    assert_eq!(captured.err(), absent(Features::INDIRECT));
+    let p = &c.program;
+    let ran = c.b.dispatch(&DispatchCall {
+        program: p,
+        bindings: [None; MAX_BINDING_SETS],
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    });
+    assert_eq!(ran.err(), absent(Features::COMPUTE));
+}
+
+/// Every parameter a sampler has is set on the sampler made, its anisotropy too.
+#[test]
+fn a_samplers_parameters_are_its_own() {
+    let mut b = recorded();
+    let desc = SamplerDesc {
+        min: Filter::Linear,
+        mag: Filter::Linear,
+        mip: Filter::Linear,
+        address: [AddressMode::Repeat; 3],
+        lod_range: [0f32.to_bits(), 8f32.to_bits()],
+        anisotropy: 4,
+        compare: None,
+        border: BorderColor::TransparentBlack,
+    };
+    let calls = calls_of(&mut b, |b| {
+        b.create_sampler(&desc).expect("create_sampler");
+    });
+    let mut named: Vec<&str> = calls
+        .iter()
+        .filter_map(|c| c.strip_prefix("sampler_parameter"))
+        .map(|c| c.split(['(', ',']).nth(1).expect("a name"))
+        .collect();
+    assert!(named.len() >= 8, "{calls:?}");
+    named.dedup();
+    assert_eq!(named.len(), 1, "{calls:?}");
+}
+
+/// A viewport past WebGPU's bounds is refused on either axis.
+#[test]
+fn a_viewport_past_the_bounds_is_refused_on_either_axis() {
+    for (x, y, taken) in [(0.0f32, 0.0f32, true), (1e6, 0.0, false), (0.0, 1e6, false)] {
+        let mut c = Capture::new(&COVERING);
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [Some(VertexBinding {
+            buffer: &*vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        let moved = [Viewport {
+            x: x.to_bits(),
+            y: y.to_bits(),
+            ..ONE_TEXEL[0]
+        }];
+        let drawn = DrawCall {
+            viewports: &moved,
+            ..call(
+                program,
+                blocks,
+                layout,
+                &streams,
+                Topology::TriangleList,
+                range,
+            )
+        };
+        b.begin_pass(&colour_pass(tv, None));
+        b.draw(&drawn);
+        b.end_pass();
+        assert_eq!(c.b.status() == DeviceStatus::Ok, taken, "{x} {y}");
+    }
+}

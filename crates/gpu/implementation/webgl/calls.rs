@@ -644,7 +644,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn create_program(&self) -> u32 {
         self.note("create_program", vec![]);
-        self.inner.create_program()
+        let program = self.inner.create_program();
+        self.given("programs", &[program]);
+        program
     }
 
     fn create_shader(&self, type_: u32) -> u32 {
@@ -652,7 +654,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
         if self.no_shaders.get() {
             return 0;
         }
-        self.inner.create_shader(type_)
+        let shader = self.inner.create_shader(type_);
+        self.given("shaders", &[shader]);
+        shader
     }
 
     fn cull_face(&self, mode: u32) {
@@ -678,6 +682,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn delete_program(&self, program: u32) {
         self.note("delete_program", vec![format!("{program:?}")]);
+        self.gone("programs", &[program]);
         self.inner.delete_program(program)
     }
 
@@ -701,6 +706,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn delete_shader(&self, shader: u32) {
         self.note("delete_shader", vec![format!("{shader:?}")]);
+        self.gone("shaders", &[shader]);
         self.inner.delete_shader(shader)
     }
 
@@ -3816,6 +3822,7 @@ mod each_call {
             let program = 256u32;
             let passed = format!("delete_program({:?})", program);
             let noted = format!("delete_program({})", [format!("{program:?}")].join(", "));
+            recording.given("programs", &[program]);
             recording.delete_program(program);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_program");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_program");
@@ -3863,6 +3870,7 @@ mod each_call {
             let shader = 256u32;
             let passed = format!("delete_shader({:?})", shader);
             let noted = format!("delete_shader({})", [format!("{shader:?}")].join(", "));
+            recording.given("shaders", &[shader]);
             recording.delete_shader(shader);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_shader");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_shader");
