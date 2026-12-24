@@ -57,6 +57,9 @@ const CARRIAGE_RETURN: u8 = b'\r';
 /// sources; whichever is set is the converters' hash.
 const CONVERTER_SOURCES: [&str; 2] = ["DEP_WCS_LINKED_SOURCES", "DEP_WCS_CONTAINED_SOURCES"];
 
+/// The sources of the types a reflection is made of.
+const REFLECTION: [&str; 3] = ["../gpu/reflect.rs", "../gpu/format.rs", "../gpu/state.rs"];
+
 fn main() {
     let converters = Path::new(CONVERTERS);
     let root = converters.join("dxbc-spirv");
@@ -86,13 +89,17 @@ fn main() {
             (PathBuf::from("src"), true),
             (PathBuf::from("build.rs"), false),
             (naga.into(), true),
+            // What a cached shader's record holds beside its modules.
+            (REFLECTION[0].into(), false),
+            (REFLECTION[1].into(), false),
+            (REFLECTION[2].into(), false),
         ],
     );
     println!(
         "cargo:rustc-env=WCS_CONVERTER_SOURCES={}",
         converter.finalize().to_hex()
     );
-    for watched in [CONVERTERS, "src"] {
+    for watched in [CONVERTERS, "src"].iter().chain(&REFLECTION) {
         println!("cargo:rerun-if-changed={watched}");
     }
     if naga.exists() {
