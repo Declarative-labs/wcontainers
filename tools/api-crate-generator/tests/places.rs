@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use windows_metadata::Type;
+use windows_metadata::{ParamAttributes, Type};
 use windows_metadata::reader::{HasAttributes, TypeCategory, TypeIndex};
 
 /// Each API's folder, the alias its code names its crate by, and the prefix of its interfaces' names before its traits'.
@@ -38,6 +38,12 @@ struct Metadata {
     held: BTreeMap<(String, usize), Vec<String>>,
     /// Each parameter that points at a pointer, by the method's place and the parameter's place in it.
     deep: BTreeSet<(String, usize)>,
+    /// The parameters each method and export writes through (`Out`), by its place: bit n for parameter n.
+    written: BTreeMap<String, u32>,
+    /// The names the type each method answers holds, by its place.
+    answered: BTreeMap<String, Vec<String>>,
+    /// The structures of fields of their own: none that is a C typedef of a number or a handle.
+    of_fields: BTreeSet<String>,
     /// Each parameter marked as an interface pointer handed out (`ComOutPtr`), by the method's place and its name.
     handed_out: BTreeSet<(String, String)>,
     /// The names the fields of each structure hold.
@@ -52,6 +58,7 @@ impl Metadata {
         let mut interfaces = BTreeMap::new();
         let mut exports = Vec::new();
         let (mut held, mut deep, mut handed_out, mut structures) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
+        let (mut written, mut answered, mut of_fields) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
         for def in index.types() {
             let namespace = def.namespace();
             if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
@@ -64,7 +71,11 @@ impl Metadata {
             let library = def.name() == "Apis";
             for method in def.methods() {
                 let place = if library { method.name().to_string() } else { format!("{}::{}", def.name(), method.name()) };
-                let types = method.signature(&[]).types;
+                let signature = method.signature(&[]);
+                answered.insert(place.clone(), names_in(&signature.return_type));
+                let types = signature.types;
+                let marked = method.params().filter(|param| param.sequence() > 0 && param.flags().contains(ParamAttributes::Out)).map(|param| 1 << (param.sequence() - 1));
+                written.insert(place.clone(), marked.sum());
                 handed_out.extend(method.params().filter(|param| param.has_attribute("ComOutPtrAttribute")).map(|param| (place.clone(), param.name().to_string())));
                 deep.extend(types.iter().enumerate().filter(|(_, ty)| matches!(ty, Type::PtrMut(_, 2) | Type::PtrConst(_, 2))).map(|(at, _)| (place.clone(), at)));
                 held.extend(types.iter().enumerate().map(|(at, ty)| ((place.clone(), at), names_in(ty))));
@@ -72,6 +83,9 @@ impl Metadata {
             if library {
                 exports.extend::<Vec<MetadataMethod>>(methods);
                 continue;
+            }
+            if def.category() == TypeCategory::Struct && !def.has_attribute("NativeTypedefAttribute") {
+                of_fields.insert(def.name().to_string());
             }
             if def.category() != TypeCategory::Interface {
                 structures.insert(def.name().to_string(), def.fields().flat_map(|field| names_in(&field.ty())).collect());
@@ -83,7 +97,7 @@ impl Metadata {
             });
             interfaces.entry(def.name().to_string()).or_insert((base, methods));
         }
-        Metadata { interfaces, exports, held, deep, handed_out, structures, documented: BTreeMap::new() }
+        Metadata { interfaces, exports, held, deep, written, answered, of_fields, handed_out, structures, documented: BTreeMap::new() }
     }
 
     /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
@@ -149,6 +163,15 @@ impl Metadata {
         let wanted: Vec<&String> = named.iter().chain(fields).collect();
         let base = |name: &String| self.interfaces.get(name).and_then(|(base, _)| base.clone());
         std::iter::successors(Some(interface.to_string()), base).any(|name| wanted.contains(&&name))
+    }
+
+    /// Returns the parameters the C form of the method or export at `place` writes through: bit n for parameter n.
+    ///
+    /// A structure a method answers is written through a pointer the caller passes before every other parameter.
+    fn written(&self, place: &str) -> Option<u32> {
+        let written = *self.written.get(place)?;
+        let by_pointer = self.answered.get(place).is_some_and(|names| names.iter().any(|name| self.of_fields.contains(name)));
+        Some(if by_pointer { written << 1 | 1 } else { written })
     }
 
     /// Returns how many entries of a COM table the bases of `interface` take before its own methods.
@@ -571,13 +594,57 @@ fn names_in(ty: &Type) -> Vec<String> {
     }
 }
 
+/// Returns the interfaces of caller.c's table of interface ids, whose rows note each interface's name, in order.
+fn interfaces_listed(c: &str) -> Vec<&str> {
+    let ids = c.split("static const uint8_t IIDS[INTERFACES][16] = {").nth(1).and_then(|rest| rest.split("};").next()).unwrap_or_default();
+    ids.lines().filter_map(|line| line.split("/* ").nth(1)?.strip_suffix(" */")).collect()
+}
+
+/// Holds the C caller to asking for each interface of each API it asks for any of, and to a case for each of its own methods.
+///
+/// `called` is the methods caller.c's cases note.
+fn hold_reached(metadata: &Metadata, c: &str, called: &BTreeSet<&str>, shown: &str, found: &mut Found) {
+    let asked = interfaces_listed(c);
+    for ((alias, _), interface) in &metadata.documented {
+        if !metadata.documented.iter().any(|((of, _), interface)| of == alias && asked.contains(&interface.as_str())) {
+            continue;
+        }
+        found.hold("caller: an interface asked for", asked.contains(&interface.as_str()), || format!("{shown}: {interface} is never asked for"));
+        for (method, _) in metadata.interfaces.get(interface).map(|(_, methods)| methods.as_slice()).unwrap_or_default() {
+            found.hold("caller: a method's case", called.contains(format!("{interface}::{method}").as_str()), || format!("{shown}: {interface}::{method} is never called"));
+        }
+    }
+}
+
+/// Holds the pointers each case and export is passed null at to those the header says it writes through.
+///
+/// They are caller.c's masks (`CASE_OUTS`, `EXPORT_OUTS`), each of a call the glue serves (caller.rs `GLUED`), and none of any other.
+fn hold_outs(metadata: &Metadata, rust: &str, c: &str, cases: &[Option<String>], shown: &str, found: &mut Found) {
+    let words = |text: &str, table: &str, opened: &str, closed: char| -> Vec<String> {
+        let row = text.split(table).nth(1).and_then(|rest| rest.split_once(opened)).and_then(|(_, rest)| rest.split(closed).next()).unwrap_or_default();
+        row.split(',').map(|word| word.trim().to_string()).filter(|word| !word.is_empty()).collect()
+    };
+    let glued: Vec<bool> = words(rust, "pub const GLUED: [bool; ", "= [", ']').iter().map(|word| word == "true").collect();
+    let masks: Vec<Option<u32>> = ["static const uint32_t CASE_OUTS[", "static const uint32_t EXPORT_OUTS["]
+        .iter()
+        .flat_map(|table| words(c, table, "= {", '}'))
+        .map(|word| u32::from_str_radix(word.trim_start_matches("0x").trim_end_matches('u'), 16).ok())
+        .collect();
+    let exports = c.split("static void call_export(").nth(1).unwrap_or_default().lines().filter_map(|line| Some(line.trim().strip_prefix("case ")?.split_once(": { /* ")?.1.trim_end_matches(" */").to_string()));
+    let places: Vec<String> = cases.iter().map(|case| case.clone().unwrap_or_default()).chain(exports).collect();
+    found.hold("caller: a mask of outs for each call", places.len() == glued.len() && masks.len() == glued.len(), || format!("{shown}: {} calls, {} masks, {} glued or not", places.len(), masks.len(), glued.len()));
+    for ((place, mask), glued) in places.iter().zip(masks).zip(glued) {
+        let written = if glued { metadata.written(place) } else { Some(0) };
+        found.hold("caller: a call's outs", mask.is_some() && written == mask, || format!("{shown}: {place} is passed null at {mask:x?}, and writes through {written:x?}"));
+    }
+}
+
 /// Holds each object caller.c passes, or takes back, to an interface the parameter it stands at is of.
 ///
 /// `held_kind(s, N)`, `held_kind_polite(s, N, ..)` and `adopt(s, .., N)` name an interface by its number: its place in caller.c's
 /// table of interface ids, whose rows note each interface's name. Each stands in a line of the argument `aP`, parameter P.
 fn hold_objects(metadata: &Metadata, c: &str, shown: &str, found: &mut Found) {
-    let ids = c.split("static const uint8_t IIDS[INTERFACES][16] = {").nth(1).and_then(|rest| rest.split("};").next()).unwrap_or_default();
-    let interfaces: Vec<&str> = ids.lines().filter_map(|line| line.split("/* ").nth(1)?.strip_suffix(" */")).collect();
+    let interfaces = interfaces_listed(c);
     let digits = |text: &str| -> Option<usize> { text[..text.find(|character: char| !character.is_ascii_digit()).unwrap_or(text.len())].parse().ok() };
     let mut place = "";
     for line in c.lines().map(str::trim) {
@@ -598,7 +665,8 @@ fn hold_objects(metadata: &Metadata, c: &str, shown: &str, found: &mut Found) {
 /// Holds each case of the hostile C caller to the table entry caller.c's case of that number calls.
 ///
 /// A case (`CASES`, by its place in caller.rs) names the method at that entry of the COM table of the interface it names,
-/// and caller.c's own note of it. Each case `UNREACHABLE` names is a case.
+/// and caller.c's own note of it. Each case `UNREACHABLE` names is a case. The interfaces, methods and outs left out are held by
+/// `hold_reached` and `hold_outs`.
 fn hold_caller(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, folder: &Path, found: &mut Found) {
     let (Ok(rust), Ok(c)) = (std::fs::read_to_string(folder.join("caller.rs")), std::fs::read_to_string(folder.join("caller.c"))) else { return };
     let shown = folder.display().to_string();
@@ -629,6 +697,9 @@ fn hold_caller(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, St
         }
     }
     hold_objects(metadata, &c, &shown, found);
+    let called: BTreeSet<&str> = entries.values().map(|(note, _): &(String, usize)| note.as_str()).collect();
+    hold_reached(metadata, &c, &called, &shown, found);
+    hold_outs(metadata, &rust, &c, &cases, &shown, found);
     for (number, (note, entry)) in &entries {
         let named = cases.get(*number).cloned().flatten().unwrap_or_default();
         found.hold("caller: a case's name", &named == note, || format!("{shown}: case {number} is named {named}, caller.c notes {note}"));
@@ -676,7 +747,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");
