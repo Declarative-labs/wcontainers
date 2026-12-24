@@ -255,6 +255,7 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
         section(&report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
     assert_eq!((glued.len(), refused.len()), (number_after(&report, "GLUED "), number_after(&report, "NOT GLUED ")), "each list holds as many as its count");
     assert_eq!(glued.intersection(&refused).count(), 0, "none is glued and not");
+    assert!(!report.contains("no reason recorded"), "each method a glue does not carry says why");
     assert!(!report.contains("UNDECLARED DEPENDENCY"), "each crate names only the crates src/api.rs says it is built on");
     // Each crate's traits but its library's, their methods, and the kinds of object its library declares.
     for (folder, library) in [("direct3d-common", "Direct3DCommon"), ("directx-graphics-infrastructure", "DirectXGraphicsInfrastructure"), ("direct3d-11", "Direct3D11"), ("direct3d-12", "Direct3D12")] {

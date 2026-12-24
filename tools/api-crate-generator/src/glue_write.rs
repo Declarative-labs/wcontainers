@@ -2624,6 +2624,15 @@ mod checked_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
+    /// Checks what a GPU address needs of its buffer: a byte, a structure's size widened where it is no UINT64, or a number of bytes.
+    #[test]
+    fn what_an_address_needs_is_a_uint64() {
+        use crate::api::Need;
+        let need = |need: Need, wide: bool| super::Writer::need_of(need, "value", wide);
+        assert_eq!([need(Need::Field("SizeInBytes"), true), need(Need::Field("SizeInBytes"), false)], ["value.size_in_bytes", "u64::from(value.size_in_bytes)"]);
+        assert_eq!([need(Need::Within, false), need(Need::Bytes(8), true)], ["1_u64", "8_u64"]);
+    }
+
     /// Checks that a value of a list of defaults is the header's constant, and that one the header does not name fails.
     ///
     /// d3dcommon.h: D3D_FEATURE_LEVEL_11_0 is 0xb000, and 1 is no feature level.

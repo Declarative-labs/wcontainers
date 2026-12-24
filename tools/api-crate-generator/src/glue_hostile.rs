@@ -1690,13 +1690,11 @@ impl Writer<'_, '_> {
         if let Some((prelude, made)) = &driven {
             driving.calls.push((label.clone(), prelude.clone(), made.clone()));
         }
-        if let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, false, codecs) {
-            driving.fuzzed.push((call.place.to_string(), label.clone(), prelude, made));
-        }
-        if crate::api::SUITE_ARGUMENTS.iter().any(|(place, ..)| *place == call.place)
-            && let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, true, codecs)
-        {
-            driving.fuzzed.push((call.place.to_string(), format!("{label}, those the suite passes as it passes them"), prelude, made));
+        // Of random arguments, and where src/api.rs gives the suite's for some, those as the suite passes them.
+        let random = self.fuzzed_call(call, receiver_type, false, codecs);
+        let suited = self.fuzzed_call(call, receiver_type, true, codecs).filter(|suited| random.as_ref() != Some(suited));
+        for (label, fuzzed) in [(label.clone(), random), (format!("{label}, those the suite passes as it passes them"), suited)] {
+            driving.fuzzed.extend(fuzzed.map(|(prelude, made)| (call.place.to_string(), label, prelude, made)));
         }
         driving.makers.extend(self.makers_of(call, driven.as_ref(), result, glued, codecs));
     }
