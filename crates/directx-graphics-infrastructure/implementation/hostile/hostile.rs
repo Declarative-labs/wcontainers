@@ -14136,433 +14136,6 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
     for &by_id in by_ids {
         for _ in 0..6 {
             let before = o.kinds_held();
-            // IDXGIFactory2::CreateSwapChainForHwnd
-            if o.k74.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k74.is_none() {
-                        o.k74 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactory2::CreateSwapChainForCoreWindow
-            if o.k74.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let Some(v2) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k74.is_none() {
-                        o.k74 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactory2::CreateSwapChainForComposition
-            if o.k74.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k74.is_none() {
-                        o.k74 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactory::CreateSwapChain
-            if o.k74.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k74.is_none() {
-                        o.k74 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle
-            if o.k74.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k67.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k74.is_none() {
-                        o.k74 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle
-            if o.k63.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k67.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let Some(v2) = o.k72.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k63.is_none() {
-                        o.k63 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIResource1::CreateSubresourceSurface
-            if o.k73.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k72.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer =
-                            directx_graphics_infrastructure::Resource1::create_subresource_surface(
-                                this,
-                                drawn.draw::<u32>(),
-                            );
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k73.is_none() {
-                        o.k73 = Some(p0);
-                    }
-                }
-            }
             // IDXGIAdapter::EnumOutputs
             if o.k70.is_none() {
                 let answer = {
@@ -14576,249 +14149,6 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                             this,
                             drawn.draw::<u32>(),
                         );
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k70.is_none() {
-                        o.k70 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIDevice::GetAdapter
-            if o.k61.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let Some(this) = o.k64.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Device::get_adapter(this);
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k61.is_none() {
-                        o.k61 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactory1::EnumAdapters1
-            if o.k61.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
-                            this,
-                            drawn.draw::<u32>(),
-                        );
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k61.is_none() {
-                        o.k61 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIFactory::EnumAdapters
-            if o.k61.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k66.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Factory::enum_adapters(
-                            this,
-                            drawn.draw::<u32>(),
-                        );
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k61.is_none() {
-                        o.k61 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIOutput5::DuplicateOutput1
-            if o.k71.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k70.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k71.is_none() {
-                        o.k71 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIOutput1::DuplicateOutput
-            if o.k71.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let Some(this) = o.k70.as_ref() else {
-                            return Default::default();
-                        };
-                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-                        } else if let Some(x) = o.k62.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-                        } else if let Some(x) = o.k63.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-                        } else if let Some(x) = o.k64.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-                        } else if let Some(x) = o.k65.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k66.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-                        } else if let Some(x) = o.k67.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-                        } else if let Some(x) = o.k68.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-                        } else if let Some(x) = o.k69.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-                        } else if let Some(x) = o.k70.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-                        } else if let Some(x) = o.k71.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-                        } else if let Some(x) = o.k72.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-                        } else if let Some(x) = o.k73.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-                        } else if let Some(x) = o.k74.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-                        } else if let Some(x) = o.k75.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                                x,
-                            ))
-                        } else if let Some(x) = o.k76.as_ref() {
-                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-                        } else {
-                            None
-                        }) else {
-                            return Default::default();
-                        };
-                        let answer =
-                            directx_graphics_infrastructure::Output1::duplicate_output(this, v1);
-                        answer.ok()
-                    })
-                };
-                if let Some(p0) = answer {
-                    if o.k71.is_none() {
-                        o.k71 = Some(p0);
-                    }
-                }
-            }
-            // IDXGIOutputDuplication::AcquireNextFrame
-            if o.k72.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let mut drawn = KnownValues::new();
-                        let Some(this) = o.k71.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer =
-                            directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
-                                this,
-                                drawn.draw::<u32>(),
-                            );
-                        answer.ok()
-                    })
-                };
-                if let Some((p0, p1)) = answer {
-                    if o.k72.is_none() {
-                        o.k72 = Some(p1);
-                    }
-                }
-            }
-            // IDXGISwapChain::GetFullscreenState
-            if o.k70.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let Some(this) = o.k74.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer =
-                            directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this);
-                        answer.ok()
-                    })
-                };
-                if let Some((p0, p1)) = answer {
-                    if o.k70.is_none() {
-                        o.k70 = Some(p1);
-                    }
-                }
-            }
-            // IDXGISwapChain::GetContainingOutput
-            if o.k70.is_none() {
-                let answer = {
-                    let o = &*o;
-                    made(|| {
-                        let Some(this) = o.k74.as_ref() else {
-                            return Default::default();
-                        };
-                        let answer =
-                            directx_graphics_infrastructure::SwapChain::get_containing_output(this);
                         answer.ok()
                     })
                 };
@@ -15170,6 +14500,24 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 {
                     if o.k76.is_none() {
                         o.k76 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIDevice::GetAdapter
+            if o.k61.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let Some(this) = o.k64.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Device::get_adapter(this);
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
                     }
                 }
             }
@@ -16182,6 +15530,331 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                     }
                 }
             }
+            // IDXGIFactory2::CreateSwapChainForHwnd
+            if o.k74.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactory2::CreateSwapChainForCoreWindow
+            if o.k74.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let Some(v2) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactory2::CreateSwapChainForComposition
+            if o.k74.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactory1::EnumAdapters1
+            if o.k61.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(
+                            this,
+                            drawn.draw::<u32>(),
+                        );
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactory::EnumAdapters
+            if o.k61.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory::enum_adapters(
+                            this,
+                            drawn.draw::<u32>(),
+                        );
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactory::CreateSwapChain
+            if o.k74.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k66.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
+                }
+            }
             // IDXGIObject::GetParent for Adapter
             if by_id && (o.k61.is_none()) {
                 let answer = {
@@ -16524,6 +16197,129 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 {
                     if o.k76.is_none() {
                         o.k76 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle
+            if o.k74.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k67.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle
+            if o.k63.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k67.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let Some(v2) = o.k72.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_decode_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::DecodeSwapChainDesc { flags: drawn.draw::<u32>() }, v2, o.k70.as_ref());
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
                     }
                 }
             }
@@ -17217,6 +17013,126 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                     }
                 }
             }
+            // IDXGIOutput5::DuplicateOutput1
+            if o.k71.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k70.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIOutput1::DuplicateOutput
+            if o.k71.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let Some(this) = o.k70.as_ref() else {
+                            return Default::default();
+                        };
+                        let Some(v1) = (if let Some(x) = o.k61.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
+                        } else if let Some(x) = o.k62.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
+                        } else if let Some(x) = o.k63.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
+                        } else if let Some(x) = o.k64.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Device(x))
+                        } else if let Some(x) = o.k65.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k66.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
+                        } else if let Some(x) = o.k67.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
+                        } else if let Some(x) = o.k68.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
+                        } else if let Some(x) = o.k69.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
+                        } else if let Some(x) = o.k70.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Output(x))
+                        } else if let Some(x) = o.k71.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
+                        } else if let Some(x) = o.k72.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
+                        } else if let Some(x) = o.k73.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
+                        } else if let Some(x) = o.k74.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
+                        } else if let Some(x) = o.k75.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
+                                x,
+                            ))
+                        } else if let Some(x) = o.k76.as_ref() {
+                            Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
+                        } else {
+                            None
+                        }) else {
+                            return Default::default();
+                        };
+                        let answer =
+                            directx_graphics_infrastructure::Output1::duplicate_output(this, v1);
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
+                }
+            }
             // IDXGIObject::GetParent for Adapter
             if by_id && (o.k61.is_none()) {
                 let answer = {
@@ -17562,6 +17478,29 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                     }
                 }
             }
+            // IDXGIOutputDuplication::AcquireNextFrame
+            if o.k72.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k71.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer =
+                            directx_graphics_infrastructure::OutputDuplication::acquire_next_frame(
+                                this,
+                                drawn.draw::<u32>(),
+                            );
+                        answer.ok()
+                    })
+                };
+                if let Some((p0, p1)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p1);
+                    }
+                }
+            }
             // IDXGIObject::GetParent for Adapter
             if by_id && (o.k61.is_none()) {
                 let answer = {
@@ -17904,6 +17843,29 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 {
                     if o.k76.is_none() {
                         o.k76 = Some(p0);
+                    }
+                }
+            }
+            // IDXGIResource1::CreateSubresourceSurface
+            if o.k73.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let mut drawn = KnownValues::new();
+                        let Some(this) = o.k72.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer =
+                            directx_graphics_infrastructure::Resource1::create_subresource_surface(
+                                this,
+                                drawn.draw::<u32>(),
+                            );
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
                     }
                 }
             }
@@ -19629,6 +19591,44 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 {
                     if o.k76.is_none() {
                         o.k76 = Some(p0);
+                    }
+                }
+            }
+            // IDXGISwapChain::GetFullscreenState
+            if o.k70.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let Some(this) = o.k74.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer =
+                            directx_graphics_infrastructure::SwapChain::get_fullscreen_state(this);
+                        answer.ok()
+                    })
+                };
+                if let Some((p0, p1)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p1);
+                    }
+                }
+            }
+            // IDXGISwapChain::GetContainingOutput
+            if o.k70.is_none() {
+                let answer = {
+                    let o = &*o;
+                    made(|| {
+                        let Some(this) = o.k74.as_ref() else {
+                            return Default::default();
+                        };
+                        let answer =
+                            directx_graphics_infrastructure::SwapChain::get_containing_output(this);
+                        answer.ok()
+                    })
+                };
+                if let Some(p0) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
                     }
                 }
             }

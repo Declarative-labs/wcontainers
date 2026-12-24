@@ -134,15 +134,16 @@ mod modules_tests {
         for library in libraries {
             {
                 let place_0 = [<u8>::default(); ROOM];
-                let mut place_1: Raw = core::ptr::null_mut();
+                let mut place_1 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `CreateDXGIFactory`"
                 )]
                 // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
                 // that outlives the call.
-                let answer =
-                    unsafe { (library.create_dxgi_factory)(place_0.as_ptr(), &raw mut place_1) };
+                let answer = unsafe {
+                    (library.create_dxgi_factory)(place_0.as_ptr(), place_1.as_mut_ptr())
+                };
                 answers.push((
                     wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
                     answer,
@@ -154,15 +155,16 @@ mod modules_tests {
             }
             {
                 let place_0 = [<u8>::default(); ROOM];
-                let mut place_1: Raw = core::ptr::null_mut();
+                let mut place_1 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `CreateDXGIFactory1`"
                 )]
                 // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours
                 // that outlives the call.
-                let answer =
-                    unsafe { (library.create_dxgi_factory1)(place_0.as_ptr(), &raw mut place_1) };
+                let answer = unsafe {
+                    (library.create_dxgi_factory1)(place_0.as_ptr(), place_1.as_mut_ptr())
+                };
                 answers.push((
                     wcontainers_directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
                     answer,
@@ -174,7 +176,7 @@ mod modules_tests {
             }
             {
                 let place_1 = [<u8>::default(); ROOM];
-                let mut place_2: Raw = core::ptr::null_mut();
+                let mut place_2 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `CreateDXGIFactory2`"
@@ -185,7 +187,7 @@ mod modules_tests {
                     (library.create_dxgi_factory2)(
                         Default::default(),
                         place_1.as_ptr(),
-                        &raw mut place_2,
+                        place_2.as_mut_ptr(),
                     )
                 };
                 answers.push((
@@ -221,7 +223,7 @@ mod modules_tests {
             }
             {
                 let place_1 = [<u8>::default(); ROOM];
-                let mut place_2: Raw = core::ptr::null_mut();
+                let mut place_2 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `DXGIGetDebugInterface1`"
@@ -232,7 +234,7 @@ mod modules_tests {
                     (library.dxgi_get_debug_interface1)(
                         Default::default(),
                         place_1.as_ptr(),
-                        &raw mut place_2,
+                        place_2.as_mut_ptr(),
                     )
                 };
                 answers.push((

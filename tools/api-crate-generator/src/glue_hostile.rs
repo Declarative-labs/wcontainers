@@ -1625,7 +1625,7 @@ impl Writer<'_, '_> {
 
     /// Returns the makers of one method: what it hands out (an object, objects of a tuple, or an interface by id, one maker per kind it can name).
     ///
-    /// `call` is the method's call asking no interface by id, and `driven` its driven call (`driven_call`), none where an
+    /// `call` is the method's call, whatever interface it asks for by id, and `driven` its driven call (`driven_call`), none where an
     /// argument cannot be made: an object it hands out is made by that call, or by no maker.
     fn makers_of(&self, call: &DrivenCall<'_>, driven: Option<&(String, String)>, result: &str, glued: &super::Glued, codecs: &Codecs) -> Vec<Maker> {
         let g = self.g;
@@ -1765,8 +1765,7 @@ impl Writer<'_, '_> {
             let call = DrivenCall { place: &function.name, bind: None, trait_path: &top_trait, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
             self.drive_one(function.name.clone(), &call, "Api", &result, &glued, codecs, &mut driving);
         }
-        let Driving { calls, fuzzed, mut makers } = driving;
-        makers.sort_by_key(maker_order);
+        let Driving { calls, fuzzed, makers } = driving;
         let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new; returns how many\n/// kinds hold one.\n///\n/// Most are handed out by an interface id, so that the serving glue recorded no description of them.\npub fn make_all(o: &mut Objects) -> usize {{\n    make_in(o, &[true])\n}}\n\n/// `make_all`, by an interface id only what no other method makes: each object a creation makes is of the description it was\n/// given.\npub fn make_created(o: &mut Objects) -> usize {{\n    make_in(o, &[false, true])\n}}\n\n/// Makes the objects in rounds until none is new, once for each of `by_ids`: whether an interface id may be asked for.\nfn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {{\n{}{}{}    o.kinds_held()\n}}\n", made_in_rounds(&makers, "&by_id in by_ids"), self.descriptor_heaps_made(api), self.address_buffers_made(api, &DRIVER_BUFFERS));
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
@@ -1873,13 +1872,6 @@ fn made_in_rounds(makers: &[Maker], stages: &str) -> String {
     }
     text.push_str("        if o.kinds_held() == before {\n            break;\n        }\n    }\n    }\n");
     text
-}
-
-/// Returns where a maker comes among the others: the methods that create an object first, those asked by an interface id last.
-///
-/// An object a creation made carries the description the serving glue recorded, which the length rules read.
-fn maker_order(maker: &Maker) -> (bool, bool) {
-    (maker.place.contains(" for "), !maker.place.contains("::Create"))
 }
 
 /// Returns the values src/api.rs lists as valid for the argument `name` of `place`: the suite's, and the fuzz's own.
@@ -2238,19 +2230,15 @@ impl Shapes {
         let (fields, _) = self.structs.get(ty)?;
         let (size, _) = self.layout(ty)?;
         let mut bytes: Vec<u8> = (0..size).map(|at| u8::try_from(1 + (salt + at) % KNOWN_SPAN).unwrap_or(1)).collect();
-        let mut read = vec![false; size];
-        for (_, field) in fields {
-            let mut by_it = vec![false; size];
-            self.read_value(field, &bytes, 0, &mut by_it)?;
-            let count = |read: &[bool]| read.iter().filter(|read| **read).count();
-            if count(&by_it) > count(&read) {
-                read = by_it;
-            }
-        }
-        for (byte, was_read) in bytes.iter_mut().zip(&read) {
-            if !was_read {
-                *byte = 0;
-            }
+        let read_by = |field: &str| -> Option<Vec<bool>> {
+            let mut read = vec![false; size];
+            self.read_value(field, &bytes, 0, &mut read)?;
+            Some(read)
+        };
+        // (The first of those that read the most.)
+        let read = fields.iter().rev().map(|(_, field)| read_by(field)).collect::<Option<Vec<_>>>()?.into_iter().max_by_key(|read| read.iter().filter(|read| **read).count())?;
+        for (byte, _) in bytes.iter_mut().zip(&read).filter(|(_, was_read)| !**was_read) {
+            *byte = 0;
         }
         let mut ignored = vec![false; size];
         let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.read_value(field, &bytes, 0, &mut ignored).map(|value| format!("{name}: {value}"))).collect();
@@ -3243,10 +3231,6 @@ impl Writer<'_, '_> {
     fn limit_calls(&self, drive: &DrivenCall<'_>, method: &crate::metadata::Method, glued: &super::Glued, result: &str, codecs: &Codecs, compared: &dyn Fn(&str, bool, &str, &str, &str) -> String) -> Vec<LimitCall> {
         let mut calls = Vec::new();
         for LimitedPart { what, limited, most, asked_first } in limited_parts(method, glued) {
-            let carried = !limited.is_empty() || asked_first;
-            if !carried || !limited.iter().all(|(name, _)| drive.inputs.iter().any(|(input, _)| input == name)) {
-                continue;
-            }
             *self.suite_limit.borrow_mut() = limited;
             let driven = self.call_of_two(drive, codecs);
             let limited = std::mem::take(&mut *self.suite_limit.borrow_mut());
@@ -3400,7 +3384,7 @@ impl Writer<'_, '_> {
                     limit_calls.extend(self.limit_calls(&drive, method, glued, &result, codecs, &compared));
                 }
                 if let Some(glued) = glued {
-                    makers.extend(self.makers_with_arguments(&DrivenCall { riid: None, ..drive }, &result, &glued, codecs));
+                    makers.extend(self.makers_with_arguments(&drive, &result, &glued, codecs));
                 }
             }
         }
@@ -3409,21 +3393,19 @@ impl Writer<'_, '_> {
             let (rust_name, inputs, result) = self.export_signature(function, api);
             let glued = self.glue_of(function, &function.name).ok();
             let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, None));
-            let call = DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
-            let drive = DrivenCall { riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())), ..call };
+            let drive = DrivenCall { place: &function.name, bind: None, trait_path: &top, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: asked.as_ref().map(|(riid, iid)| (riid.as_str(), iid.as_str())) };
             if let Some((prelude, call)) = self.call_of_two(&drive, codecs) {
                 let logged = compared(&function.name, glued.is_some(), &result, &prelude, &every_noted(&result, &call));
                 calls.push((function.name.clone(), format!("{}.to_string()", self.text_constant(&function.name)), prelude, check(&result, &logged, &scope)));
             }
             if let Some(glued) = &glued {
                 limit_calls.extend(self.limit_calls(&drive, function, glued, &result, codecs, &compared));
-                makers.extend(self.makers_with_arguments(&call, &result, glued, codecs));
+                makers.extend(self.makers_with_arguments(&drive, &result, glued, codecs));
             }
         }
-        // The methods that create an object first, then the others that hand out an object of their own kind; only when
-        // none of those makes a new one, those that hand out an interface by id: an object a creation made carries the
-        // description the serving glue recorded, which the length rules read.
-        makers.sort_by_key(maker_order);
+        // The methods that hand out an object of their own kind first; only when none of those makes a new one, those that hand
+        // out an interface by id: an object its own method made carries the description the serving glue recorded, which the
+        // length rules read.
         *self.suite_made.borrow_mut() = makers.iter().flat_map(|maker| maker.stores.iter().map(|(kind, _)| *kind)).collect();
         let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new: first by\n/// the methods that hand out an object of their own kind, then by those too that hand out an interface by id.\nfn make_all<A: {top}>(o: &mut Objects<A>) -> usize {{\n{}", made_in_rounds(&makers, "by_id in [false, true]"));
         // A second object of each kind a creation both glues carry to the implementation makes, by the same creation (one a

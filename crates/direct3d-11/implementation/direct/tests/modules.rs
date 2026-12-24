@@ -115,9 +115,9 @@ mod modules_tests {
         let mut wanted = Vec::new();
         for library in libraries {
             {
-                let mut place_7: Raw = core::ptr::null_mut();
+                let mut place_7 = [<Raw>::default(); ROOM];
                 let mut place_8 = [<u8>::default(); ROOM];
-                let mut place_9: Raw = core::ptr::null_mut();
+                let mut place_9 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `D3D11CreateDevice`"
@@ -133,19 +133,19 @@ mod modules_tests {
                         core::ptr::null(),
                         Default::default(),
                         Default::default(),
-                        &raw mut place_7,
+                        place_7.as_mut_ptr(),
                         place_8.as_mut_ptr(),
-                        &raw mut place_9,
+                        place_9.as_mut_ptr(),
                     )
                 };
                 answers.push((wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, answer));
                 wanted.push((wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, FIRST.0));
             }
             {
-                let mut place_8: Raw = core::ptr::null_mut();
-                let mut place_9: Raw = core::ptr::null_mut();
+                let mut place_8 = [<Raw>::default(); ROOM];
+                let mut place_9 = [<Raw>::default(); ROOM];
                 let mut place_10 = [<u8>::default(); ROOM];
-                let mut place_11: Raw = core::ptr::null_mut();
+                let mut place_11 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `D3D11CreateDeviceAndSwapChain`"
@@ -162,10 +162,10 @@ mod modules_tests {
                         Default::default(),
                         Default::default(),
                         core::ptr::null(),
-                        &raw mut place_8,
-                        &raw mut place_9,
+                        place_8.as_mut_ptr(),
+                        place_9.as_mut_ptr(),
                         place_10.as_mut_ptr(),
-                        &raw mut place_11,
+                        place_11.as_mut_ptr(),
                     )
                 };
                 answers.push((

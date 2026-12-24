@@ -66,7 +66,7 @@ mod modules_tests {
         for library in libraries {
             {
                 let place_2 = [<u8>::default(); ROOM];
-                let mut place_3: Raw = core::ptr::null_mut();
+                let mut place_3 = [<Raw>::default(); ROOM];
                 #[expect(
                     unsafe_code,
                     reason = "our own serving glue's exports: `D3D12CreateDevice`"
@@ -78,7 +78,7 @@ mod modules_tests {
                         core::ptr::null_mut(),
                         Default::default(),
                         place_2.as_ptr(),
-                        &raw mut place_3,
+                        place_3.as_mut_ptr(),
                     )
                 };
                 answers.push((wcontainers_direct3d_12::names::D3D12_CREATE_DEVICE, answer));

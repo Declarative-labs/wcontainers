@@ -1599,7 +1599,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             outcome.reason.get_or_insert_with(|| "the Mapped line's: the serving glue could lend C only a copy of its own as the mapped memory, which a program can tell apart (d3d12.h lets a resource stay mapped while the GPU uses it), so it refuses Map and Unmap; the calling glue lends a buffer's own memory".to_string());
             outcome.serving.insert(if glued.status { "refused by the Mapped line: reads nothing, writes null through the address it would lend, answers E_NOTIMPL; the implementation is never asked".to_string() } else { "refused by the Mapped line: reads nothing, does nothing; the implementation is never asked".to_string() });
         }
-        for slot in slots.iter().filter(|slot| slot.interface == *interface_key && slot.glued.is_none()) {
+        // (Each entry the glue carries is written above.)
+        for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
             let Ok(refusal) = writer.refusal(slot.method) else { continue };
             if !entries_written.insert(slot.name.clone()) {
                 continue;
@@ -2271,9 +2272,6 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
             let c = c.trim();
             if c == "Raw" || (c.starts_with("*const ") && absent.get(at).copied().unwrap_or(false)) {
                 arguments.push(if c == "Raw" { NULL_POINTER } else { "core::ptr::null()" }.to_string());
-            } else if c == "*mut Raw" || c == "*const Raw" {
-                let _ = writeln!(text, "                let mut place_{at}: Raw = core::ptr::null_mut();");
-                arguments.push(format!("&raw mut place_{at}"));
             } else if let Some(element) = c.strip_prefix("*mut ") {
                 let _ = writeln!(text, "                let mut place_{at} = [<{element}>::default(); ROOM];");
                 arguments.push(format!("place_{at}.as_mut_ptr()"));
