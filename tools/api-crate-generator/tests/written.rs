@@ -373,6 +373,8 @@ fn each_crate_is_held_to_the_interfaces_by_its_own_tests() {
                 assert!(text.is_some_and(|text| text.contains(&format!("#[test]\nfn {test}() {{"))), "{folder}: {file} holds {test}");
             }
         }
+        // Each library is tested on Windows itself, where there is one.
+        assert_eq!(texts.get(&format!("{folder}/implementation/direct/tests/system.rs")).is_some_and(|text| text.contains("#[test]")), folder != "direct3d-common", "{folder}: tests/system.rs");
         // The bytes a suite or a recorder lends are tested where they are written: every read and write, inside and past the end.
         for (of, bytes) in [("conformance/suite.rs", "struct SuiteBytes("), ("implementation/recorder/recorder.rs", "struct RecordedBytes(")] {
             let lends = texts.get(&format!("{folder}/{of}")).is_some_and(|text| text.contains(bytes));

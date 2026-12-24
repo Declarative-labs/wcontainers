@@ -36,6 +36,8 @@ struct Metadata {
     exports: Vec<MetadataMethod>,
     /// The names each parameter's type holds, by the method's place and the parameter's place in it.
     held: BTreeMap<(String, usize), Vec<String>>,
+    /// Each parameter that points at a pointer, by the method's place and the parameter's place in it.
+    deep: BTreeSet<(String, usize)>,
     /// Each parameter marked as an interface pointer handed out (`ComOutPtr`), by the method's place and its name.
     handed_out: BTreeSet<(String, String)>,
     /// The names the fields of each structure hold.
@@ -49,7 +51,7 @@ impl Metadata {
         let index = TypeIndex::read(winmd).expect("the pinned metadata reads");
         let mut interfaces = BTreeMap::new();
         let mut exports = Vec::new();
-        let (mut held, mut handed_out, mut structures) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
+        let (mut held, mut deep, mut handed_out, mut structures) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new(), BTreeMap::new());
         for def in index.types() {
             let namespace = def.namespace();
             if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
@@ -64,6 +66,7 @@ impl Metadata {
                 let place = if library { method.name().to_string() } else { format!("{}::{}", def.name(), method.name()) };
                 let types = method.signature(&[]).types;
                 handed_out.extend(method.params().filter(|param| param.has_attribute("ComOutPtrAttribute")).map(|param| (place.clone(), param.name().to_string())));
+                deep.extend(types.iter().enumerate().filter(|(_, ty)| matches!(ty, Type::PtrMut(_, 2) | Type::PtrConst(_, 2))).map(|(at, _)| (place.clone(), at)));
                 held.extend(types.iter().enumerate().map(|(at, ty)| ((place.clone(), at), names_in(ty))));
             }
             if library {
@@ -80,7 +83,7 @@ impl Metadata {
             });
             interfaces.entry(def.name().to_string()).or_insert((base, methods));
         }
-        Metadata { interfaces, exports, held, handed_out, structures, documented: BTreeMap::new() }
+        Metadata { interfaces, exports, held, deep, handed_out, structures, documented: BTreeMap::new() }
     }
 
     /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
@@ -388,8 +391,8 @@ fn hold_adoptions(metadata: &Metadata, tree: &Path, own: &str, file: &Path, foun
 
 /// Holds what the serving glue says the header promises of each pointer it writes one value through.
 ///
-/// `ComOutPtr`, where it says so and only there; and one interface pointer where the parameter is so marked or its type names
-/// an interface, else a value.
+/// `ComOutPtr`, where it says so and only there (an entry that only refuses, which writes null, claims no more than `Out`);
+/// and a pointer where the parameter is so marked, names an interface or points at a pointer, else a value.
 fn hold_promises(metadata: &Metadata, file: &Path, found: &mut Found) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let mut place = ("", "");
@@ -398,14 +401,14 @@ fn hold_promises(metadata: &Metadata, file: &Path, found: &mut Found) {
             place = reason.split_once(", as the header").and_then(|(of, _)| of.split_once(": ")).unwrap_or_default();
         }
         let Some((marks, holds)) = line.strip_prefix("// SAFETY: the metadata's `").and_then(|rest| rest.split_once("` is ")).filter(|(param, _)| *param == place.1).and_then(|(_, rest)| rest.split_once(": one ")) else { continue };
-        let Some(pointer) = holds.strip_suffix(" to write, or null, for the call.") else { continue };
+        let Some((pointer, _)) = holds.split_once(" to write") else { continue };
         let (of, param) = (place.0.to_string(), place.1.to_string());
         let marked = metadata.handed_out.contains(&(of.clone(), param.clone()));
         let method = of.split_once("::").map_or_else(|| metadata.export(&of), |(interface, method)| metadata.method(interface, method));
         let at = method.and_then(|(_, params)| params.iter().position(|name| *name == param)).unwrap_or(usize::MAX);
-        let object = metadata.held.get(&(of.clone(), at)).is_some_and(|names| names.iter().any(|name| metadata.interfaces.contains_key(name)));
-        found.hold("serving glue: a promise's marks", marks == if marked { "`Out` and `ComOutPtr`" } else { "`Out`" }, || format!("{of}: {param} is said to be {marks}"));
-        found.hold("serving glue: a promise's value", (pointer == "interface pointer") == (marked || object) && ["interface pointer", "value of this size", "descriptor handle (a SIZE_T)", "GPU descriptor handle (a UINT64)"].contains(&pointer), || format!("{of}: {param} is said to be one {pointer}"));
+        let object = metadata.held.get(&(of.clone(), at)).is_some_and(|names| names.iter().any(|name| metadata.interfaces.contains_key(name))) || metadata.deep.contains(&(of.clone(), at));
+        found.hold("serving glue: a promise's marks", marks == if marked && pointer != "pointer" { "`Out` and `ComOutPtr`" } else { "`Out`" }, || format!("{of}: {param} is said to be {marks}"));
+        found.hold("serving glue: a promise's value", pointer.ends_with("pointer") == (marked || object) && ["interface pointer", "pointer", "value of this size", "descriptor handle (a SIZE_T)", "GPU descriptor handle (a UINT64)"].contains(&pointer), || format!("{of}: {param} is said to be one {pointer}"));
     }
 }
 
