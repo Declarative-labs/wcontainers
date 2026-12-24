@@ -1119,7 +1119,7 @@ fn cast(x: &Value, kind: ScalarKind, convert: bool) -> Result<Value, Error> {
             (ScalarKind::Uint, &Value::F32(v)) => Value::U32(v as u32),
             (ScalarKind::Sint, v) => Value::I32(bits(v)? as i32),
             (ScalarKind::Uint, v) => Value::U32(bits(v)?),
-            (ScalarKind::Bool, v) => Value::Bool(bits(v)? != 0 && *v != Value::F32(-0.0)),
+            (ScalarKind::Bool, v) => Value::Bool(bits(v)? != 0 && *v != Value::F32(0.0)),
             (k, _) => return Err(format!("conversion to {k:?}")),
         }
     } else {
