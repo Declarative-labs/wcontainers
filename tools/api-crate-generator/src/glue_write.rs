@@ -309,7 +309,7 @@ impl Writer<'_, '_> {
                         // Its GPU addresses (the GPU address line): each judged as one by value is, then the structure as the
                         // trait holds it.
                         self.bind_call_device(&mut inner, place, &mut call_device);
-                        let judged = self.addresses_judged(coded, api_type, "value");
+                        let judged = self.addresses_judged(coded, "value");
                         let built = self.addresses_built(coded, "value", "held");
                         if *optional {
                             // (Read is false only for null, which is none: `read_bytes`.)
@@ -319,7 +319,7 @@ impl Writer<'_, '_> {
                         } else {
                             let (value, held) = (format!("{name}_value"), format!("{name}_held"));
                             let _ = writeln!(inner, "            let {value} = {};", fail(name, INVALID_ARGUMENT));
-                            let _ = writeln!(inner, "            let {held} = {};", fail(&self.addresses_judged(coded, api_type, &value), INVALID_ARGUMENT));
+                            let _ = writeln!(inner, "            let {held} = {};", fail(&self.addresses_judged(coded, &value), INVALID_ARGUMENT));
                             let _ = writeln!(inner, "            let {name} = {};", self.addresses_built(coded, &value, &held));
                             args.push(format!("&{name}"));
                         }
@@ -447,7 +447,7 @@ impl Writer<'_, '_> {
                         // element as the trait holds it. (No array of src/api.rs holding addresses is kept, optional as a
                         // whole or holds texts.)
                         self.bind_call_device(&mut inner, place, &mut call_device);
-                        let judged = self.addresses_judged(coded, api_type, "value");
+                        let judged = self.addresses_judged(coded, "value");
                         let _ = writeln!(inner, "            let {name}_held: Vec<_> = {};", fail(&format!("{name}.iter().map(|value| {judged}).collect::<Option<Vec<_>>>()"), INVALID_ARGUMENT));
                         let built = self.addresses_built(coded, "value", "held");
                         let _ = writeln!(inner, "            let {name}: Vec<_> = {name}.iter().zip(&{name}_held).map(|(value, held)| {built}).collect();");
@@ -634,7 +634,7 @@ impl Writer<'_, '_> {
                     // The descriptor line (src/api.rs): the C side's address decoded to (heap, index) of one of our heaps,
                     // alive, of the call's device and the type the method takes (a GPU descriptor: of a shader-visible heap),
                     // the index below its count; else refused.
-                    let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let descriptor = self.descriptor_path(&mut inner, place, &mut call_device);
                     let judged = if *gpu { String::new() } else { format!("{}, ", self.heap_type_value(*heap_type)) };
                     let served = if *gpu { "served_gpu_heap" } else { "served_heap" };
                     if *by_pointer {
@@ -644,7 +644,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "                // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.");
                         // Not null, it is read; were it not, its zero bytes would be no descriptor (address 0), refused.
                         let _ = writeln!(inner, "                let _ = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::{served}::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {judged}call_device.as_ref())"), INVALID_ARGUMENT));
+                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::{served}(get_usize(&{name}_bytes, usize::MIN), {judged}call_device.as_ref())"), INVALID_ARGUMENT));
                         if *optional {
                             args.push(format!("{name}_found.as_ref().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }})"));
                         } else {
@@ -652,7 +652,7 @@ impl Writer<'_, '_> {
                             args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                         }
                     } else {
-                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::{served}::<{heap}>(address, {judged}call_device.as_ref()))"), INVALID_ARGUMENT));
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::{served}(address, {judged}call_device.as_ref()))"), INVALID_ARGUMENT));
                         args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                     }
                 }
@@ -660,15 +660,14 @@ impl Writer<'_, '_> {
                     // The GPU address line (src/api.rs): the C side's address decoded to (buffer, offset) of one of our
                     // buffers, alive, of the call's device, the bytes the system reads within its width; else refused.
                     self.bind_call_device(&mut inner, place, &mut call_device);
-                    let resource = self.address_resource_type(api_type);
                     let need = Self::need_of(*need, "", false);
-                    let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("crate::buffers::served_buffer::<{resource}>({name}, {need}, call_device.as_ref())"), INVALID_ARGUMENT));
+                    let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("crate::buffers::served_buffer({name}, {need}, call_device.as_ref())"), INVALID_ARGUMENT));
                     args.push(format!("{} {{ resource: {name}_found.0.value(), offset: {name}_found.1 }}", self.address_path()));
                 }
                 Part::Descriptors { count, range, heap_type, most } => {
                     // A list of descriptors (the descriptor line): at most `most`; an array of that many addresses, or one
                     // and that many from it in its heap; each decoded and judged as one descriptor is.
-                    let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let descriptor = self.descriptor_path(&mut inner, place, &mut call_device);
                     let heap_type = self.heap_type_value(*heap_type);
                     let refused = refusal(status);
                     let (count_name, range_name) = (&glued.parts[*count].0, &glued.parts[*range].0);
@@ -680,7 +679,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                // SAFETY: the descriptor line (src/api.rs): `{metadata}` is one descriptor handle (a SIZE_T) when `{range_metadata}` is TRUE, else `{count_metadata}` of them, readable for the call, or null.");
                     let _ = writeln!(inner, "                let {name}_bytes = unsafe {{ read_only_at({name}, {name}_length * size_of::<usize>()) }};");
                     let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
-                    let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list::<{heap}>(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), INVALID_ARGUMENT));
+                    let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "            let {name}: Vec<{descriptor}<'_, {api_type}>> = {name}_found.iter().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }}).collect();");
                     args.push(format!("&{name}"));
                 }
@@ -1318,15 +1317,13 @@ impl Writer<'_, '_> {
         Some((owned, refused))
     }
 
-    /// Returns the heap kind's type and the trait's `Descriptor` path of a serving entry's descriptor.
+    /// Returns the path of the trait's `Descriptor` of a serving entry's descriptor.
     ///
     /// Once per entry it also writes the binding of `call_device`, the device the call is of: the object itself for a
     /// method of the device, else the device that made it (its record's relation).
-    fn descriptor_types(&self, api_type: &str, inner: &mut String, place: &str, bound: &mut bool) -> (String, String) {
-        let api = self.current.get();
+    fn descriptor_path(&self, inner: &mut String, place: &str, bound: &mut bool) -> String {
         self.bind_call_device(inner, place, bound);
-        let heap = self.descriptor_kinds(api).map_or_else(String::new, |(_, heap_kind)| self.kind_type(heap_kind, api_type));
-        (heap, format!("{}::Descriptor", alias(self.g.apis[api])))
+        format!("{}::Descriptor", alias(self.g.apis[self.current.get()]))
     }
 
     /// Binds `call_device`, the device a serving entry's call is of, once per entry (the descriptor and GPU address lines).
@@ -1353,11 +1350,6 @@ impl Writer<'_, '_> {
         let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
         if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
-    }
-
-    /// Returns the type of the GPU address line's resource kind, of the API typed `api_type`.
-    fn address_resource_type(&self, api_type: &str) -> String {
-        self.address_kinds(self.current.get()).map_or_else(String::new, |(_, resource)| self.kind_type(resource, api_type))
     }
 
     /// Returns the path of the trait's `GpuAddress`, named from this API's direct crate.
@@ -1425,19 +1417,14 @@ impl Writer<'_, '_> {
             }
             let Some((_, _, count_type, count_label)) = &item.count else { continue };
             let count_at = format!("{offsets}.1");
-            let size = match &item.what {
-                super::Pointed::Bytes => 1,
-                super::Pointed::Values { size, .. } => *size,
-                super::Pointed::Records { coded, .. } => coded.size,
-                super::Pointed::Object { .. } => 0,
+            // The element's size, and as the generated text names it: from its type (`super::size_text`).
+            let (size, sized) = match &item.what {
+                super::Pointed::Bytes => (1, "1".to_string()),
+                super::Pointed::Values { rust, size } => (*size, super::size_text(&Part::Value { c: (*rust).to_string(), rust: (*rust).to_string(), form: ValueForm::Same }, *size)),
+                super::Pointed::Records { coded } => (coded.size, super::size_text(&Part::StructIn { optional: false, coded: (**coded).clone() }, coded.size)),
+                super::Pointed::Object { .. } => continue,
             };
-            // The element's size as the generated text names it: from its type (`super::size_text`).
-            let sized = match &item.what {
-                super::Pointed::Values { rust, size } => super::size_text(&Part::Value { c: (*rust).to_string(), rust: (*rust).to_string(), form: ValueForm::Same }, *size),
-                super::Pointed::Records { coded } => super::size_text(&Part::StructIn { optional: false, coded: (**coded).clone() }, coded.size),
-                _ => size.to_string(),
-            };
-            let chunk = if sized.starts_with("size_of") { format!("{{ {sized} }}") } else { sized.clone() };
+            let chunk = format!("{{ {sized} }}");
             let count = if *count_type == rust_types::USIZE { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
             let most = super::most_of(&item.what);
             let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {most})")));
@@ -1481,13 +1468,12 @@ impl Writer<'_, '_> {
     ///
     /// An `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for an address
     /// a field leaves unused, none when unused); none when any is refused.
-    fn addresses_judged(&self, coded: &super::Coded, api_type: &str, value: &str) -> String {
-        let resource = self.address_resource_type(api_type);
+    fn addresses_judged(&self, coded: &super::Coded, value: &str) -> String {
         let each: Vec<String> = coded
             .addresses
             .iter()
             .map(|(field, need, unused_when, _, wide)| {
-                let judged = format!("crate::buffers::served_buffer::<{resource}>({value}.{field}, {}, call_device.as_ref())", Self::need_of(*need, value, *wide));
+                let judged = format!("crate::buffers::served_buffer({value}.{field}, {}, call_device.as_ref())", Self::need_of(*need, value, *wide));
                 match unused_when {
                     // Unused (any value) when the field is zero: none, and nothing judged.
                     Some(unused) => format!("if {value}.{unused} == 0 {{ Some(None) }} else {{ {judged}.map(Some) }}"),

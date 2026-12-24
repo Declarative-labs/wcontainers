@@ -3230,7 +3230,14 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
                 )
             });
             let call_device = crate::heaps::identity_of(&found);
-            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0, call_device.as_ref()))?;
+            let dest_descriptor_found =
+                usize::try_from(dest_descriptor).ok().and_then(|address| {
+                    crate::heaps::served_heap(
+                        address,
+                        direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0,
+                        call_device.as_ref(),
+                    )
+                })?;
             let () = found.value().create_shader_resource_view(
                 resource_found.as_ref().map(|held| held.value()),
                 desc.as_ref(),
@@ -3292,7 +3299,14 @@ pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3
                 )
             });
             let call_device = crate::heaps::identity_of(&found);
-            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0, call_device.as_ref()))?;
+            let dest_descriptor_found =
+                usize::try_from(dest_descriptor).ok().and_then(|address| {
+                    crate::heaps::served_heap(
+                        address,
+                        direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+                        call_device.as_ref(),
+                    )
+                })?;
             let () = found.value().create_render_target_view(
                 resource_found.as_ref().map(|held| held.value()),
                 desc.as_ref(),
@@ -5464,12 +5478,9 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_des
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            let base_descriptor_found =
-                usize::try_from(base_descriptor).ok().and_then(|address| {
-                    crate::heaps::served_gpu_heap::<
-                        <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
-                    >(address, call_device.as_ref())
-                })?;
+            let base_descriptor_found = usize::try_from(base_descriptor)
+                .ok()
+                .and_then(|address| crate::heaps::served_gpu_heap(address, call_device.as_ref()))?;
             let () = found.value().set_graphics_root_descriptor_table(
                 root_parameter_index,
                 direct3d_12::Descriptor {
@@ -5506,9 +5517,8 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_cons
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            let buffer_location_found = crate::buffers::served_buffer::<
-                <V::Api as direct3d_12::Direct3D12>::Resource,
-            >(buffer_location, 1_u64, call_device.as_ref())?;
+            let buffer_location_found =
+                crate::buffers::served_buffer(buffer_location, 1_u64, call_device.as_ref())?;
             let () = found.value().set_compute_root_constant_buffer_view(
                 root_parameter_index,
                 direct3d_12::GpuAddress {
@@ -5545,9 +5555,8 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_con
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            let buffer_location_found = crate::buffers::served_buffer::<
-                <V::Api as direct3d_12::Direct3D12>::Resource,
-            >(buffer_location, 1_u64, call_device.as_ref())?;
+            let buffer_location_found =
+                crate::buffers::served_buffer(buffer_location, 1_u64, call_device.as_ref())?;
             let () = found.value().set_graphics_root_constant_buffer_view(
                 root_parameter_index,
                 direct3d_12::GpuAddress {
@@ -5584,9 +5593,8 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_unor
             let found = object::<V>(KEY, this.addr())?;
             let root_parameter_index = root_parameter_index;
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            let buffer_location_found = crate::buffers::served_buffer::<
-                <V::Api as direct3d_12::Direct3D12>::Resource,
-            >(buffer_location, 1_u64, call_device.as_ref())?;
+            let buffer_location_found =
+                crate::buffers::served_buffer(buffer_location, 1_u64, call_device.as_ref())?;
             let () = found.value().set_compute_root_unordered_access_view(
                 root_parameter_index,
                 direct3d_12::GpuAddress {
@@ -5632,20 +5640,17 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
                 decode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(&view_bytes)
             });
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN);
-            let view_held =
-                match &view {
-                    None => None,
-                    Some(value) => Some(
-                        (crate::buffers::served_buffer::<
-                            <V::Api as direct3d_12::Direct3D12>::Resource,
-                        >(
-                            value.buffer_location,
-                            u64::from(value.size_in_bytes),
-                            call_device.as_ref(),
-                        ))
-                        .map(|a0| (a0,))?,
-                    ),
-                };
+            let view_held = match &view {
+                None => None,
+                Some(value) => Some(
+                    (crate::buffers::served_buffer(
+                        value.buffer_location,
+                        u64::from(value.size_in_bytes),
+                        call_device.as_ref(),
+                    ))
+                    .map(|a0| (a0,))?,
+                ),
+            };
             let view = view.as_ref().zip(view_held.as_ref()).map(|(value, held)| {
                 direct3d_12::structures::IndexBufferView {
                     buffer_location: direct3d_12::GpuAddress {
@@ -5712,7 +5717,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers
             let views_held: Vec<_> = views
                 .iter()
                 .map(|value| {
-                    (crate::buffers::served_buffer::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                    (crate::buffers::served_buffer(
                         value.buffer_location,
                         u64::from(value.size_in_bytes),
                         call_device.as_ref(),
@@ -5793,9 +5798,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
                         if value.size_in_bytes == 0 {
                             Some(None)
                         } else {
-                            crate::buffers::served_buffer::<
-                                <V::Api as direct3d_12::Direct3D12>::Resource,
-                            >(
+                            crate::buffers::served_buffer(
                                 value.buffer_location,
                                 value.size_in_bytes,
                                 call_device.as_ref(),
@@ -5805,9 +5808,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
                         if value.size_in_bytes == 0 {
                             Some(None)
                         } else {
-                            crate::buffers::served_buffer::<
-                                <V::Api as direct3d_12::Direct3D12>::Resource,
-                            >(
+                            crate::buffers::served_buffer(
                                 value.buffer_filled_size_location,
                                 4_u64,
                                 call_device.as_ref(),
@@ -5904,7 +5905,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
                         .iter()
                         .map(|element| get_usize(element, usize::MIN))
                         .collect();
-                crate::heaps::served_list::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
+                crate::heaps::served_list(
                     &render_target_descriptors_addresses,
                     r_ts_single_handle_to_descriptor_range != 0,
                     num_render_target_descriptors,
@@ -5935,9 +5936,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
                         &mut depth_stencil_descriptor_bytes,
                     )
                 };
-                Some(crate::heaps::served_heap::<
-                    <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
-                >(
+                Some(crate::heaps::served_heap(
                     get_usize(&depth_stencil_descriptor_bytes, usize::MIN),
                     direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_DSV.0,
                     call_device.as_ref(),
@@ -5986,9 +5985,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
                 usize::try_from(render_target_view)
                     .ok()
                     .and_then(|address| {
-                        crate::heaps::served_heap::<
-                            <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
-                        >(
+                        crate::heaps::served_heap(
                             address,
                             direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
                             call_device.as_ref(),
