@@ -6053,7 +6053,8 @@ fn a_broken_rule_loses_the_device_by_its_name() {
 /// A vertex layout is refused where an attribute reads a stream it lacks, or lies past the locations a program has.
 #[test]
 fn a_layout_is_refused_for_a_stream_or_a_location_it_lacks() {
-    let mut b = recorded();
+    // GL may have more: the back end's programs have sixteen.
+    let mut b = recorded_with(&[], &[(gles::MAX_VERTEX_ATTRIBS, 32)]);
     let mut layout = |stream, location| {
         let mut desc = VertexLayoutDesc {
             streams: [None; MAX_VERTEX_STREAMS],
@@ -6370,6 +6371,22 @@ fn the_caps_are_what_the_context_says() {
     );
     assert_eq!(limits.max_buffer_size, 0x7fff_ffff);
     assert_eq!(
+        (limits.buffer_copy_alignment, limits.immediate_bytes),
+        (1, 256)
+    );
+    // No storage and no compute.
+    assert_eq!(limits.max_storage_buffer_size, 0);
+    let stage = (
+        limits.storage_buffers_per_stage,
+        limits.storage_textures_per_stage,
+    );
+    assert_eq!(stage, (0, 0));
+    assert_eq!(
+        (limits.compute_workgroup_storage, limits.compute_invocations),
+        (0, 0)
+    );
+    assert_eq!((limits.compute_size, limits.max_dispatch), ([0; 3], 0));
+    assert_eq!(
         limits.min_storage_offset_alignment,
         limits.min_uniform_offset_alignment
     );
@@ -6422,10 +6439,70 @@ fn a_samplers_parameters_are_its_own() {
     assert_eq!(named.len(), 1, "{calls:?}");
 }
 
-/// A viewport past WebGPU's bounds is refused on either axis.
+/// A pass into a level of one texel draws that texel, and nothing past such a level is written.
+#[test]
+fn a_level_of_one_texel_is_drawn_and_bounded() {
+    let mut b = recorded();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::Rgba8Unorm, 4, 3, 1, usage);
+    let tv = view(&mut b, &t, Format::Rgba8Unorm, (2, 1));
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let own = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    b.begin_pass(&colour_pass(&tv, None));
+    let streams = [Some(VertexBinding {
+        buffer: &vertices,
+        offset: 0,
+    })];
+    let range = DrawRange::Vertices {
+        first: 0,
+        count: 3,
+        first_instance: 0,
+        instances: 1,
+    };
+    b.draw(&call(
+        &p,
+        &own,
+        &layout,
+        &streams,
+        Topology::TriangleList,
+        range,
+    ));
+    b.end_pass();
+    assert_eq!(texel(&mut b, &t, 2, false, 4), [255, 0, 0, 255]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    for (width, height) in [(2, 1), (1, 2)] {
+        let mut b = recorded();
+        let t = texture(&mut b, Format::Rgba8Unorm, 4, 3, 1, usage);
+        let past = Extent {
+            width,
+            height,
+            depth_or_layers: 1,
+        };
+        b.write_texture(
+            &region_at(&t, 2, 0),
+            past,
+            &[7; 8],
+            4 * width,
+            height,
+            WriteMode::Ordered,
+        );
+        assert!(b.last_log().contains("outside its level"));
+    }
+}
+
+/// A viewport past WebGPU's bounds is refused on either axis; one of no size is taken.
 #[test]
 fn a_viewport_past_the_bounds_is_refused_on_either_axis() {
-    for (x, y, taken) in [(0.0f32, 0.0f32, true), (1e6, 0.0, false), (0.0, 1e6, false)] {
+    for (width, x, y, taken) in [
+        (1.0f32, 0.0f32, 0.0f32, true),
+        (0.0, 0.0, 0.0, true),
+        (1.0, 1e6, 0.0, false),
+        (1.0, 0.0, 1e6, false),
+    ] {
         let mut c = Capture::new(&COVERING);
         let Capture {
             b,
@@ -6449,6 +6526,7 @@ fn a_viewport_past_the_bounds_is_refused_on_either_axis() {
         let moved = [Viewport {
             x: x.to_bits(),
             y: y.to_bits(),
+            width: width.to_bits(),
             ..ONE_TEXEL[0]
         }];
         let drawn = DrawCall {
