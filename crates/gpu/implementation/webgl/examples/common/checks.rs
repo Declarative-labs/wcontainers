@@ -3668,8 +3668,8 @@ fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
     let o = offset_of(i);
     let c = count_of(i);
     let v = vec3<i32>(bitcast<i32>(y), 0, bitcast<i32>(x));
-    return vec4<u32>(extractBits(vec2<u32>(y, x), o, c).y,
-        bitcast<u32>(countOneBits(v).z),
+    return vec4<u32>(extractBits(vec2<u32>(y, x), o, c).y ^ reverseBits(vec2<u32>(y, x)).y,
+        bitcast<u32>(countOneBits(v).z ^ reverseBits(v).z),
         firstTrailingBit(vec4<u32>(y, 1u, x, 0u)).z,
         bitcast<u32>(insertBits(v, v.zxy, o, c).x));
 }
@@ -3748,7 +3748,12 @@ fn bits_expected(i: u32, s: [u32; 3], entry: &str) -> [u32; 4] {
             x.trailing_zeros(),
             if (x as i32) < 0 { 0 } else { x.leading_zeros() },
         ],
-        _ => [extract(x), x.count_ones(), trailing(x), insert(y, x)],
+        _ => [
+            extract(x) ^ x.reverse_bits(),
+            x.count_ones() ^ x.reverse_bits(),
+            trailing(x),
+            insert(y, x),
+        ],
     }
 }
 

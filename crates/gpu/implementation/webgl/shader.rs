@@ -3029,6 +3029,36 @@ mod tests {
         );
     }
 
+    /// Linear values interpolated at the centroid, and those at the sample, are each divided by one w beside them: it is
+    /// declared once a place, whatever the order the values come in.
+    #[test]
+    fn linear_values_of_one_place_share_its_w() {
+        let sampled = |location, sampling| Qualified {
+            location,
+            linear: true,
+            sampling: Some(sampling),
+        };
+        use naga::Sampling::{Centroid, Sample};
+        let linear = [
+            sampled(1, Centroid),
+            sampled(2, Sample),
+            sampled(3, Centroid),
+        ];
+        for (stage, direction) in [
+            (naga::ShaderStage::Vertex, OUT),
+            (naga::ShaderStage::Fragment, IN),
+        ] {
+            let declared =
+                |q: &Qualified| format!("smooth {direction} float {VARYING}{};\n", q.location);
+            let source: String = linear.iter().map(declared).collect();
+            let out = linear_by_w(format!("{source}{MAIN}\n}}\n"), stage, &linear);
+            for place in ["centroid", "sample"] {
+                let w = format!("{place} {direction} float {CARRIED_W}{place};");
+                assert_eq!(out.matches(&w).count(), 1, "{w} in {out}");
+            }
+        }
+    }
+
     /// With NV_shader_noperspective_interpolation linear values are declared `noperspective` and
     /// read as they are; values sampled per sample are declared `sample` on both sides, under
     /// their directives, carried times w beside a per-sample w where they are linear too.
@@ -3304,14 +3334,15 @@ mod tests {
     }
 
     /// A program's own functions follow the plain depth reads' helpers, and every call of them moves
-    /// with them, in whatever block it is made: a call in a block, in each arm of an if, in a switch's
-    /// case and in a loop's body and continuing. A call left behind would name a helper, whose
+    /// with them, in whatever block it is made: a call in one of those functions, in a block, in each arm of
+    /// an if, in a switch's case and in a loop's body and continuing. A call left behind would name a helper, whose
     /// arguments it does not give, and the module would not validate.
     #[test]
     fn calls_in_every_kind_of_block_follow_the_functions_they_call() {
         let wgsl = "
             @group(0) @binding(1) var t: texture_depth_2d;
-            fn half() -> f32 { return 0.5; }
+            fn quarter() -> f32 { return 0.25; }
+            fn half() -> f32 { return quarter() * 2.0; }
             @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
                 var sum = textureLoad(t, vec2<i32>(p.xy), 0);
                 {
