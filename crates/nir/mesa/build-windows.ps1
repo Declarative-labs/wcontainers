@@ -150,7 +150,7 @@ $driverTarget = Join-Path $Root 'opengl-target'
 $nativeLibs = Join-Path $build 'wcontainers-native-libs'
 # Windows PowerShell stops on a native command's standard error once it is redirected.
 $ErrorActionPreference = 'Continue'
-$printed = & cargo rustc --quiet -p wcontainers-opengl --release --lib --target-dir $driverTarget `
+$printed = & cargo rustc --quiet -p wcontainers-opengl --features mesa --release --lib --target-dir $driverTarget `
     --manifest-path (Join-Path $repository 'Cargo.toml') -- --print native-static-libs 2>&1
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { $printed | ForEach-Object { "$_" }; throw "build-windows: cargo rustc wcontainers-opengl failed ($LASTEXITCODE)" }
