@@ -5920,6 +5920,42 @@ fn a_capture_into_a_twin_keeps_the_bytes_copied_before_it() {
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
 
+/// A read back of a twin whose indices alone a copy reached gives the bytes copied, each read as they are then: at once, and
+/// recorded for later.
+#[test]
+fn a_read_of_a_twin_gives_the_bytes_copied_into_its_indices() {
+    let mut b = recorded();
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let both = BufferUsage::INDEX | BufferUsage::VERTEX;
+    for (n, at_once) in [true, false].into_iter().enumerate() {
+        let twin = buffer(&mut b, &[1; 16], copies | both);
+        let source = buffer(&mut b, &[5; 16], copies | BufferUsage::INDEX);
+        b.copy_buffer(&source, 0, &twin, 4, 8);
+        assert_eq!(b.stale_buffers, 1, "{n}");
+        let read = ReadSource::Buffer {
+            buffer: &twin,
+            offset: 0,
+            size: 16,
+        };
+        let mut held = [0; 16];
+        if at_once {
+            b.read_back_now(&read, &mut held).expect("read_back_now");
+        } else {
+            let later = b.read_back(&read).expect("read_back");
+            b.submit();
+            b.wait_read(&later);
+            b.finish_read(later, &mut held);
+        }
+        assert_eq!(
+            held,
+            [1, 1, 1, 1, 5, 5, 5, 5, 5, 5, 5, 5, 1, 1, 1, 1],
+            "{n}"
+        );
+        assert_eq!(b.stale_buffers, 0, "{n}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Indices past the end of their buffer are refused by name where the back end reads them itself.
 #[test]
 fn indices_read_past_their_buffers_end_are_refused() {
