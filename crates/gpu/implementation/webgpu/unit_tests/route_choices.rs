@@ -636,3 +636,47 @@ fn formats_with_stencil_are_the_stencil_and_combined_formats() {
         assert_eq!(crate::has_stencil(format), has, "{format:?}");
     }
 }
+
+/// A window is configured in the format presented where it shows that one, else in the 8-bit format it shows, the order
+/// `rgba8unorm` holds first; in none where it shows neither.
+#[test]
+fn a_window_shows_a_format_or_the_8_bit_one_it_takes() {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm, Rgba16Float};
+    type F = wgpu::TextureFormat;
+    let cases: [(F, &[F], Option<F>); 8] = [
+        (
+            Rgba16Float,
+            &[Bgra8Unorm, Rgba16Float, Rgba8Unorm],
+            Some(Rgba16Float),
+        ),
+        (Rgba16Float, &[Bgra8Unorm, Rgba8Unorm], Some(Rgba8Unorm)),
+        (Rgba16Float, &[Bgra8Unorm], Some(Bgra8Unorm)),
+        (Rgba8Unorm, &[Bgra8Unorm, Rgba8Unorm], Some(Rgba8Unorm)),
+        (Rgba8Unorm, &[Bgra8Unorm], Some(Bgra8Unorm)),
+        (Bgra8Unorm, &[Rgba8Unorm, Bgra8Unorm], Some(Bgra8Unorm)),
+        (Bgra8Unorm, &[Rgba8Unorm], Some(Rgba8Unorm)),
+        (Bgra8Unorm, &[Rgba16Float], None),
+    ];
+    for (format, taken, shown) in cases {
+        let got = crate::shown_as(format, |f| taken.contains(f));
+        assert_eq!(got, shown, "{format:?} in a window of {taken:?}");
+    }
+}
+
+/// Frames go through a texture of their own only where the window shows another format: of the format presented and the
+/// window's size, for what frames are used for and to be read by a program.
+#[test]
+fn frames_go_through_a_texture_where_the_window_shows_another_format() {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba16Float};
+    use wgpu::TextureUsages as U;
+    let frames = U::RENDER_ATTACHMENT.union(U::COPY_DST);
+    assert_eq!(
+        crate::stand_in_of(Bgra8Unorm, Bgra8Unorm, (5, 3), frames),
+        None
+    );
+    let own = crate::stand_in_of(Rgba16Float, Bgra8Unorm, (5, 3), frames).expect("a texture");
+    assert_eq!((own.size.width, own.size.height), (5, 3));
+    assert_eq!(own.format, Rgba16Float);
+    let read = frames.union(U::TEXTURE_BINDING);
+    assert_eq!(own.usage, read);
+}
