@@ -2299,6 +2299,18 @@ mod tests {
         assert_eq!(null_answered(&glued(vec![value(); 33]), &method(thirty_three_in), "I::M"), Ok(0), "a value past 32 bits is no out-pointer");
     }
 
+    /// Checks that a limit the header names by a constant is that constant's number, and that none is where it names no integer.
+    ///
+    /// d3d12.h: D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT is 8 and D3D12_FLOAT32_MAX a float.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_limit_named_by_a_constant_is_the_headers_number() {
+        super::super::with_writer_of(crate::api::by_name("direct3d-glue").expect("the set"), |writer| {
+            let numbers = ["direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT", "direct3d_12::constants::D3D12_FLOAT32_MAX", "direct3d_12::constants::NONE_OF_THAT_NAME"].map(|path| writer.constant_number(path));
+            assert_eq!(numbers, [Some(8), None, None]);
+        });
+    }
+
     /// Checks that the kinds a call's parts make.
     ///
     /// An array of objects out its one kind, a bound object out the kind its API's line binds, and nothing for a name

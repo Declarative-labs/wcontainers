@@ -807,10 +807,10 @@ impl Writer<'_, '_> {
                 names_out.push("returned".to_string());
             }
             names_out.extend(outs.iter().filter(|(_, part, _)| !matches!(part, Part::CountByPointer)).map(|(name, _, _)| format!("{name}_value")));
-            let pattern = match names_out.len() {
+            let pattern = match (names_out.as_slice(), glued.not_yet) {
                 // A not-yet exception line: whether the implementation's answer is ready.
-                0 if glued.not_yet.is_some() => "ready".to_string(),
-                1 => names_out[0].clone(),
+                ([], Some(_)) => "ready".to_string(),
+                ([name], _) => name.clone(),
                 _ => format!("({})", names_out.join(NAME_LIST_SEPARATOR)),
             };
             // A bound object found again: the one served for this index while it lives, asked for the interface.
