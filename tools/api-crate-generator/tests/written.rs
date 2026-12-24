@@ -315,6 +315,101 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert!(of("direct3d-12", "direct/tests/modules.rs").contains("place_2.as_ptr(),"));
 }
 
+/// A trait of the written interfaces, by its path from outside its crate (`direct3d_11::Device`).
+struct Trait {
+    /// The traits it extends, by path.
+    extends: Vec<String>,
+    /// Its methods, each with whether it returns anything.
+    methods: Vec<(String, bool)>,
+    /// Its associated types, each with the traits bounding it, by path: a top-level trait's are its kinds of object.
+    kinds: Vec<(String, Vec<String>)>,
+}
+
+/// Returns the traits of the interface.rs of the API `alias` names, read from its formatted text line by line.
+fn traits_of(alias: &str, interface: &str) -> BTreeMap<String, Trait> {
+    let path = |bound: &str| -> String {
+        let bound = bound.trim().split('<').next().unwrap_or_default();
+        if bound.contains("::") { bound.to_string() } else { format!("{alias}::{bound}") }
+    };
+    // (A bound's own parameters, `<Api = Self>`, hold no `+`.)
+    let paths = |bounds: &str| -> Vec<String> { bounds.split('+').map(path).collect() };
+    let mut traits = BTreeMap::new();
+    for text in interface.split("\npub trait ").skip(1) {
+        let (head, body) = text.split_once('{').expect("a trait's body");
+        let (name, extends) = head.split_once(':').unwrap_or((head, ""));
+        // Its items, each a line of four spaces and its continuations, to the closing brace.
+        let body = body.split("\n}").next().unwrap_or_default();
+        let items: Vec<String> = body.split("\n    ").fold(Vec::new(), |mut items: Vec<String>, line| {
+            match items.last_mut() {
+                Some(last) if line.starts_with([' ', ')', '+', '-']) => last.push_str(line),
+                _ => items.push(line.to_string()),
+            }
+            items
+        });
+        let methods = items.iter().filter_map(|item| item.strip_prefix("fn ")).map(|item| (item.split(['(', '<']).next().unwrap_or_default().to_string(), item.contains("->"))).collect();
+        let kinds = items.iter().filter_map(|item| item.strip_prefix("type ")).filter_map(|item| item.trim_end_matches(';').split_once(':')).map(|(kind, bounds)| (kind.trim().to_string(), paths(bounds))).collect();
+        traits.insert(format!("{alias}::{}", name.trim()), Trait { extends: paths(extends), methods, kinds });
+    }
+    traits
+}
+
+/// Adds the traits `path` extends, itself first, to `found`.
+fn extended<'t>(traits: &'t BTreeMap<String, Trait>, path: &'t str, found: &mut BTreeSet<&'t str>) {
+    if let Some(of) = traits.get(path)
+        && found.insert(path)
+    {
+        of.extends.iter().for_each(|extended_path| extended(traits, extended_path, found));
+    }
+}
+
+/// Checks that each suite calls every method of every interface each kind of object answers, once, and says what it answered.
+///
+/// The methods and the kinds are read from the written interface.rs files alone: a kind answers the traits bounding it and
+/// those they extend. A method that returns nothing is said to answer nothing, and no other is. DXGI's `Buffer` is no kind: the
+/// object GetBuffer hands out, which the hostile and the recording implementations make only when a test asks.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_suite_calls_every_method_of_every_kind() {
+    let (_, texts) = direct3d_set("suites");
+    let apis = [("direct3d_common", "direct3d-common", "Direct3DCommon"), ("directx_graphics_infrastructure", "directx-graphics-infrastructure", "DirectXGraphicsInfrastructure"), ("direct3d_11", "direct3d-11", "Direct3D11"), ("direct3d_12", "direct3d-12", "Direct3D12")];
+    let traits: BTreeMap<String, Trait> = apis.iter().flat_map(|(alias, folder, _)| traits_of(alias, &texts[&format!("{folder}/interface.rs")])).collect();
+    let counts = apis[1..].iter().map(|(alias, folder, top)| {
+        let mut within = BTreeSet::new();
+        let top = format!("{alias}::{top}");
+        extended(&traits, &top, &mut within);
+        let mut wanted: Vec<(String, String, bool)> = Vec::new();
+        for (api, kinds) in within.iter().map(|path| (path.split("::").next().unwrap_or_default(), &traits[*path].kinds)) {
+            for (kind, bounds) in kinds.iter().filter(|(kind, _)| (api, kind.as_str()) != ("directx_graphics_infrastructure", "Buffer")) {
+                let mut answered = BTreeSet::new();
+                bounds.iter().for_each(|bound| extended(&traits, bound, &mut answered));
+                wanted.extend(answered.iter().flat_map(|path| traits[*path].methods.iter().map(move |(method, returns)| (format!("{api}::{kind}"), format!("{path}::{method}("), *returns))));
+            }
+        }
+        // Each call's block starts with `// Interface::Method on alias::Kind` and calls the trait's method once.
+        let suite = &texts[&format!("{folder}/conformance/suite.rs")];
+        let mut found: Vec<(String, String, bool)> = Vec::new();
+        for block in suite.split("\n    // ").skip(1).filter(|block| block.lines().next().is_some_and(|head| head.contains(" on ") && head.contains("::") && head.split(' ').count() == 3)) {
+            let kind = block.lines().next().and_then(|head| head.split(" on ").nth(1)).unwrap_or_default().to_string();
+            let squeezed: String = block.split("\n    }\n").next().unwrap_or_default().split_whitespace().collect();
+            let nothing = squeezed.contains("->nothing");
+            // The method the head names in C, whichever others its arguments are made with (a view's texture).
+            let named = block.split(" on ").next().and_then(|head| head.split("::").last()).unwrap_or_default().to_lowercase();
+            let plain = |method: &str| method.trim_end_matches('(').rsplit("::").next().unwrap_or_default().replace('_', "");
+            let called = wanted.iter().find(|(of, method, _)| *of == kind && plain(method) == named && squeezed.contains(method.as_str()));
+            found.push((kind, called.map_or("no method".to_string(), |(_, method, _)| method.clone()), !nothing));
+        }
+        wanted.sort();
+        found.sort();
+        let missing: Vec<_> = wanted.iter().filter(|call| !found.contains(call)).collect();
+        let more: Vec<_> = found.iter().filter(|call| !wanted.contains(call)).collect();
+        assert!(missing.is_empty() && more.is_empty(), "{folder}: not called, or its answer misstated: {missing:?}; called of no kind: {more:?}");
+        assert_eq!(found.len(), wanted.len(), "{folder}: a call is made twice");
+        found.len()
+    });
+    // The methods each API's kinds answer, counted from the traits by a reader of another language.
+    assert_eq!(counts.collect::<Vec<_>>(), [226, 1009, 51]);
+}
+
 /// Checks a few lines of Gallium's plan, each stated from Mesa's own headers (p_state.h, p_defines.h).
 ///
 /// `pipe_color_union` is a union of three arrays and `pipe_query_result` one of eight members; `pipe_blend_color` is a
