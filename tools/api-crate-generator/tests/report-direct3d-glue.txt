@@ -414,7 +414,6 @@ NOT GLUED 127 (each refused by its form, as each glue wrote it):
       serving: refused: reads nothing, writes nothing, answers E_NOTIMPL
       calling: refused by its form: the system is not called; answers E_NOTIMPL
 NULL ENTRIES 0 (a table entry the generator could not write fails it)
-CALLING GLUE METHODS THAT DO NOT CALL THE SYSTEM 73 (refused by kinds, by form, or pinned; each answer above)
 NOT GLUED BY ENTRY:
      1  serving answered: the serving glue answers its own value (the GPU address line), never asking the implementation
      3  serving answered: the serving glue answers its own value (the descriptor line), never asking the implementation

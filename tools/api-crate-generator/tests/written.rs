@@ -5,6 +5,7 @@
 //! (`--include-ignored`), and fails when asked for without them: it never passes having checked nothing. It is the
 //! mutation run's oracle for the generator: any change of what it writes is seen.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -209,6 +210,87 @@ fn the_names_are_the_documented_texts() {
         .collect();
     let _ = std::fs::remove_dir_all(&out);
     assert!(missing.is_empty(), "not in the names modules: {missing:?}");
+}
+
+/// Returns the number after `start` in the first line of `report` that starts with it.
+fn number_after(report: &str, start: &str) -> usize {
+    let line = report.lines().find_map(|line| line.strip_prefix(start)).unwrap_or_else(|| panic!("no line {start}"));
+    line.split(|c: char| !c.is_ascii_digit()).next().and_then(|digits| digits.parse().ok()).unwrap_or_else(|| panic!("no number after {start}"))
+}
+
+/// Returns the lines of `report` after the first that starts with `first`, up to the next that starts with `end`.
+fn section<'r>(report: &'r str, first: &str, end: &str) -> Vec<&'r str> {
+    report.lines().skip_while(|line| !line.starts_with(first)).skip(1).take_while(|line| !line.starts_with(end)).collect()
+}
+
+/// Checks the Direct3D report's counts against each other and against the files written.
+///
+/// Each entry of every table and each export is glued or not, once; each one not glued is listed, counted by its entry and by
+/// its form; and the files read for calls asked twice are the direct crates' own, not their tests. Needs `GAC_WINMD`.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn the_direct3d_report_counts_each_entry_and_each_file_once() {
+    let Some(winmd) = std::env::var_os("GAC_WINMD") else {
+        panic!("GAC_WINMD (the pinned metadata) must be set");
+    };
+    let out = std::env::temp_dir().join(format!("gac-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg("direct3d-glue").arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let report = String::from_utf8(run.stdout).expect("text");
+    let direct: usize = FOLDERS
+        .iter()
+        .flat_map(|folder| files(&out.join("crates").join(folder).join("implementation").join("direct")))
+        .filter(|file| file.extension().is_some_and(|extension| extension == "rs") && !file.starts_with("tests") && !file.components().any(|part| part.as_os_str() == "harness" || part.as_os_str() == "tests"))
+        .count();
+    let common = std::fs::read_to_string(out.join("crates").join("direct3d-common").join("implementation").join("direct").join("call.rs"));
+    let _ = std::fs::remove_dir_all(&out);
+    let glued: BTreeSet<&str> = report.lines().find(|line| line.starts_with("GLUED ")).and_then(|line| line.split_once("): ")).expect("the glued list").1.split(", ").collect();
+    let refused: BTreeSet<&str> =
+        section(&report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
+    assert_eq!((glued.len(), refused.len()), (number_after(&report, "GLUED "), number_after(&report, "NOT GLUED ")), "each list holds as many as its count");
+    assert_eq!(glued.intersection(&refused).count(), 0, "none is glued and not");
+    let entries = report.lines().find(|line| line.starts_with("C CALLER: ")).and_then(|line| line.split_once("written (")).map(|(_, rest)| number_after(rest, ""));
+    assert_eq!(entries, Some(glued.len() + refused.len()), "the C caller calls each entry and export, glued or not");
+    let counted = |lines: Vec<&str>| -> usize { lines.iter().filter_map(|line| line.split_whitespace().next()?.parse::<usize>().ok()).sum() };
+    assert_eq!(counted(section(&report, "NOT GLUED BY ENTRY:", "NOT GLUED BY FORM:")), refused.len());
+    assert_eq!(counted(section(&report, "NOT GLUED BY FORM:", "ROWS (")), refused.len());
+    assert_eq!(number_after(&report, "ASKED ONCE (text, cross-check): "), direct, "each Rust file of the direct crates but their tests");
+    // d3d11.h: the decoder's buffer is the driver's until ReleaseDecoderBuffer, so its address is lent, no object.
+    let decoder = report.lines().find(|line| line.starts_with("  METHOD ID3D11VideoContext::GetDecoderBuffer ")).expect("the method's kinds");
+    assert!(decoder.contains("ppBuffer=lent-until(an address the system writes (a 2-deep pointer)"), "{decoder}");
+    // The implementation a crate exports stays public, though no other crate of the set names it.
+    assert!(common.expect("the calling glue").lines().any(|line| line == "pub struct SystemDirect3DCommon;"));
+}
+
+/// Checks what the Khronos generation writes, and EGL's lines of its report, each counted by hand from the set (src/khronos/sets.rs).
+///
+/// EGL offers 15 commands and calls two more itself; eglGetDisplay, eglCreateContext and eglCreatePbufferSurface return a
+/// handle, eglQueryString a text and eglGetError a number, and the other ten an EGLBoolean. It needs `GAC_KHRONOS`.
+#[test]
+#[ignore = "needs GAC_KHRONOS"]
+fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
+    let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
+    let out = std::env::temp_dir().join(format!("gac-khronos-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("khronos").args(&registries).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let written: Vec<String> = files(&out).iter().map(|file| file.to_string_lossy().into_owned()).collect();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let mut expected: Vec<String> = ["egl", "opengl-es"].iter().flat_map(|api| ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/calls.rs", "implementation/direct/implementation.rs", "interface.rs"].map(|file| format!("crates/{api}/{file}"))).collect();
+    expected.extend(["crates/opengl-es/conformance/Cargo.toml", "crates/opengl-es/conformance/suite.rs", "crates/opengl-es/implementation/direct/tests/conformance.rs", "crates/opengl-es/implementation/direct/tests/kept.rs", "fakes/opengl-es/fake_egl.c"].map(str::to_string));
+    expected.sort();
+    let mut sorted = written;
+    sorted.sort();
+    assert_eq!(sorted, expected);
+    let report = String::from_utf8(run.stdout).expect("text");
+    let egl = section(&report, "CRATE egl: methods 15 (+0 composed), inside 2, marks ", "VALUES opengl-es: ");
+    for line in ["  return Handle: 3", "  return Success: 10", "  return Text: 1", "  return Value: 1", "  part HandlesOut: 1", "  part NullOnly: 1"] {
+        assert_eq!(egl.iter().filter(|counted| **counted == line).count(), 1, "{line}");
+    }
+    assert_eq!(egl.iter().filter(|line| line.starts_with("  NOT OFFERED ")).count(), 4);
+    assert!(egl.iter().any(|line| line.starts_with("  FORCED eglCreateContext EGL_CONTEXT_OPENGL_ROBUST_ACCESS=EGL_TRUE: ")));
+    assert!(report.lines().any(|line| line.starts_with("CRATE opengl-es: methods 156 (+1 composed), inside 2, marks ")));
 }
 
 /// Checks that every file the generator writes for OpenGL ES and EGL (`khronos`), its manifests too, is the tree's, and

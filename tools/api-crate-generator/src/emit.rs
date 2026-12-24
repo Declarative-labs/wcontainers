@@ -2435,9 +2435,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             }
             *reasons.entry(reason.rsplit(": ").next().unwrap_or("").to_string()).or_default() += 1;
         }
-        let calling_refusals = outcomes.values().filter(|outcome| outcome.calling.iter().any(|what| !what.starts_with(glue::GLUED))).count();
         let _ = writeln!(report, "NULL ENTRIES {} (a table entry the generator could not write fails it)", writer.failures.borrow().iter().filter(|f| f.starts_with("NULL ENTRY")).count());
-        let _ = writeln!(report, "CALLING GLUE METHODS THAT DO NOT CALL THE SYSTEM {calling_refusals} (refused by kinds, by form, or pinned; each answer above)");
         let _ = writeln!(report, "NOT GLUED BY ENTRY:");
         for (what, count) in &by_answer {
             let _ = writeln!(report, "  {count:>4}  {what}");
