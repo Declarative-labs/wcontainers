@@ -1570,9 +1570,9 @@ fn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {
     }
 }
 
-/// The number of the trait's methods `call_one` calls (154 of 156: glClientWaitSync and glFinish are called by the
+/// The number of the trait's methods `call_one` calls (155 of 157: glClientWaitSync and glFinish are called by the
 /// scenarios, never with a picked timeout, which could wait for ever).
-pub const METHODS: usize = 156;
+pub const METHODS: usize = 157;
 
 /// Calls the trait's method numbered `which`, with arguments picked by `seed`.
 fn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {
@@ -2221,6 +2221,10 @@ fn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {
         }
         155 => {
             let _ = gl.query_counter_ext(pick(&WORDS, seed.wrapping_add(0)), pick(&WORDS, seed.wrapping_add(1)));
+        }
+        156 => {
+            let mut data = vec![0_u8; length(seed.wrapping_add(2))];
+            let _ = gl.map_buffer_range_read(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);
         }
         _ => {}
     }

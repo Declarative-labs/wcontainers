@@ -893,7 +893,12 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
             method_name(set, &method.command.name)
         );
     }
-    let count = classified.methods.len();
+    // Each method composed of several commands, which reads a buffer's bytes into the caller's.
+    let count = classified.methods.len() + set.composed.len();
+    for (index, composed) in (classified.methods.len()..count).zip(set.composed) {
+        let _ = writeln!(calls, "        {index} => {{\n            let mut data = vec![0_u8; length(seed.wrapping_add(2))];\n            let _ = gl.{}(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);\n        }}", composed.name);
+        called += 1;
+    }
     let mut text = header(set);
     text.push_str(template);
     let _ = writeln!(
