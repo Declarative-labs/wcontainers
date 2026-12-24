@@ -472,12 +472,15 @@ impl<B: Gpu> OcclusionCounter<B> {
             .map(|t| (t.width, t.height, t.samples))
             .or(targets.empty.map(|e| (e.width, e.height, e.samples)))
             .ok_or(GpuError::Invalid("a counted draw with no targets"))?;
-        let float32 = FormatUse::RENDER | FormatUse::BLEND;
-        let (format, bound) = if b.caps().formats.uses[Format::R32Float as usize].contains(float32)
-        {
-            (Format::R32Float, 16_777_216.0)
-        } else {
-            (Format::R16Float, 2048.0)
+        let float32 = b.caps().formats.uses[Format::R32Float as usize]
+            .contains(FormatUse::RENDER | FormatUse::BLEND);
+        // Alpha to coverage takes a first target that holds alpha (WebGPU's rule), and of those that count, only the
+        // 16-bit float one can have several samples.
+        let coverage = draws.iter().any(|k| k.alpha_to_coverage);
+        let (format, bound, texel) = match (coverage, float32) {
+            (true, _) => (Format::Rgba16Float, 2048.0, 8),
+            (false, true) => (Format::R32Float, 16_777_216.0, 4),
+            (false, false) => (Format::R16Float, 2048.0, 2),
         };
         let key = (size.0, size.1, format, size.2);
         let on_gpu = b
@@ -489,11 +492,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         let usage = TextureUsage::RENDER
             .union(TextureUsage::COPY_SRC)
             .union(TextureUsage::SAMPLE);
-        // Every counting target is of the device's one counting format, so the pool is looked up by
-        // size and sample count alone.
-        let same = |t: &PooledTexture<B>, samples: u32| {
-            (t.key.0, t.key.1, t.key.3) == (key.0, key.1, samples)
-        };
+        let same = |t: &PooledTexture<B>, samples: u32| t.key == (key.0, key.1, format, samples);
         let t = match self.targets.iter().position(|t| same(t, key.3)) {
             Some(i) => i,
             None => self.counting_target(b, key, usage, None)?,
@@ -674,7 +673,6 @@ impl<B: Gpu> OcclusionCounter<B> {
             b.resolve(&at(&read.texture), &at(&single.texture), format);
             read = single;
         }
-        let texel = if format == Format::R32Float { 4 } else { 2 };
         let mut bytes = vec![0u8; (size.0 * size.1) as usize * texel];
         b.read_back_now(
             &ReadSource::Texture {
@@ -696,7 +694,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         let mut sum = 0f64;
         let mut full = false;
         for c in bytes.chunks_exact(texel) {
-            let v = if texel == 4 {
+            let v = if format == Format::R32Float {
                 f64::from(f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             } else {
                 f64::from(half::f16::from_le_bytes([c[0], c[1]]).to_f32())

@@ -3450,6 +3450,61 @@ fn draws_blend_only_into_formats_that_blend_target_by_target() {
     d.refused("blending into Rgba8Unorm, which this back end does not blend");
 }
 
+/// Alpha to coverage is drawn into a first target that holds alpha: into one that holds none, and into none at all, it is
+/// refused, as WebGPU refuses it.
+#[test]
+fn alpha_to_coverage_takes_a_first_target_that_holds_alpha() {
+    for (slot, format, refused) in [
+        (0, Format::Rgba8Unorm, None),
+        (0, Format::Rgba16Float, None),
+        (
+            0,
+            Format::R8Unorm,
+            Some("alpha to coverage into R8Unorm, which holds no alpha"),
+        ),
+        (
+            0,
+            Format::Rg8Unorm,
+            Some("alpha to coverage into Rg8Unorm, which holds no alpha"),
+        ),
+        (
+            1,
+            Format::Rgba8Unorm,
+            Some("alpha to coverage without a first target"),
+        ),
+    ] {
+        let mut d = Drawing::new();
+        d.blend =
+            d.r.create_blend(&BlendDesc {
+                alpha_to_coverage: true,
+                ..blend_desc(None)
+            })
+            .unwrap();
+        let t = texture(&mut d.r, format, 2, ALL);
+        let v = view(&mut d.r, &t, format);
+        let p = d.program("plain");
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[slot] = Some(ColorAttachment {
+            view: &v,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        d.r.begin_pass(&pass);
+        d.draw(&p, None, Topology::TriangleList, false);
+        match refused {
+            Some(why) => d.refused(why),
+            None => assert_eq!(d.r.violations, Vec::<String>::new(), "{format:?}"),
+        }
+    }
+}
+
 #[test]
 fn draws_filter_only_formats_that_filter() {
     let mut d =

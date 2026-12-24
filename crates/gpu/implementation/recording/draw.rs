@@ -1240,7 +1240,8 @@ fn read_subresources(
 /// Checks what WebGPU checks of a draw's state when it is encoded, whatever the draw then covers
 /// or fetches: every vertex input the program reads has an attribute in a stream with a buffer,
 /// no read-only aspect of the depth attachment is written, a program runs per sample only with
-/// [`Features::SAMPLE_SHADING`], and blending goes only into formats that blend.
+/// [`Features::SAMPLE_SHADING`], alpha to coverage takes a first target that holds alpha, and blending
+/// goes only into formats that blend.
 fn state_rules(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -1294,6 +1295,18 @@ fn state_rules(
         && !rec.caps().features.contains(Features::SAMPLE_SHADING)
     {
         return Err("a program run per sample without SAMPLE_SHADING".into());
+    }
+    if state.blend.alpha_to_coverage {
+        let (view, _, _) = pass.colors[0]
+            .as_ref()
+            .ok_or("alpha to coverage without a first target")?;
+        let format = view_obj(rec, *view)?.desc.format;
+        // The components are bits from red.
+        if FORMAT_FACTS[format as usize].components >> 3 & 1 == 0 {
+            return Err(format!(
+                "alpha to coverage into {format:?}, which holds no alpha"
+            ));
+        }
     }
     for (i, color) in pass.colors.iter().enumerate() {
         let Some((view, _, _)) = color else { continue };
