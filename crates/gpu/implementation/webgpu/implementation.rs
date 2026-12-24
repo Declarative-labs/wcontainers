@@ -936,6 +936,14 @@ impl WebGpu {
         &self.counters
     }
 
+    /// Counts a frame as presented; at each power of two of them the line to print.
+    fn count_frame(&mut self) -> Option<String> {
+        self.presented += 1;
+        self.presented
+            .is_power_of_two()
+            .then(|| self.frame_report())
+    }
+
     /// The line printed at each power of two frames presented ([`FRAME_REPORT`]).
     fn frame_report(&self) -> String {
         let mut line = format!("{FRAME_REPORT}{}", self.presented);
@@ -2522,9 +2530,8 @@ impl Gpu for WebGpu {
         if let Frame::Shown(texture) = frame {
             self.queue.present(texture);
         }
-        self.presented += 1;
-        if self.presented.is_power_of_two() {
-            eprintln!("{}", self.frame_report());
+        if let Some(line) = self.count_frame() {
+            eprintln!("{line}");
         }
         Ok(())
     }
