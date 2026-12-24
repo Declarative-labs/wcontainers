@@ -106,8 +106,8 @@ fn a_permit_past_the_last_instance_waits_for_one_dropped() {
 fn an_instance_is_back_before_its_permit() {
     let large = Arc::new(vec![0u8; MEMORY_BOUND + 1]);
     for shader in [Arc::new(TEXELS.to_vec()), large] {
+        let pool = pool(1);
         for round in 0..200 {
-            let pool = pool(1);
             let (taken, waits) = mpsc::channel();
             let holder = {
                 let (pool, shader) = (pool.clone(), shader.clone());
@@ -121,7 +121,8 @@ fn an_instance_is_back_before_its_permit() {
                 })
             };
             waits.recv().unwrap();
-            let next = beside(move || started(&pool, Function::DxilViews, TEXELS).is_ok());
+            let after = pool.clone();
+            let next = beside(move || started(&after, Function::DxilViews, TEXELS).is_ok());
             assert_eq!(next.recv_timeout(PATIENCE), Ok(true), "round {round}");
             assert_eq!(
                 holder.recv_timeout(PATIENCE),

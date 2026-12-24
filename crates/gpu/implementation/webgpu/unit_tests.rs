@@ -106,6 +106,7 @@ mod fills;
 mod first_draws;
 mod format_caps;
 mod layout_kinds;
+mod ordering;
 mod packed_blend;
 mod pieces;
 mod pipeline_rules;
