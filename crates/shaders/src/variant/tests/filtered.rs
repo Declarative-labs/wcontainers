@@ -495,6 +495,10 @@ fn a_mip_filter_blends_two_levels_and_a_gather_gives_four_texels() {
     let value = "textureSampleLevel(t, s, vec2<f32>(0.6, 0.7), 1.25)";
     let got = taken(value, T, false, &state, &VariantKey::default());
     assert_eq!(got, [3.5, 1.75, 0.0, 1.25]);
+    // At a level itself nothing of the next is read: a texel of it that is no number would be blended in.
+    let whole = value.replace("1.25", "1.0");
+    let (got, loads) = ran(&whole, T, false, &state, &VariantKey::default());
+    assert_eq!((got, loads), ([4.0, 2.0, 0.0, 1.0], vec![([4, 2], 1)]));
     // (0.6, 0.7) is at (9.6, 5.6): the texels 9 and 10, 5 and 6.
     let gathered =
         |value: &str, slot, deep| taken(value, slot, deep, &PLAIN, &VariantKey::default());

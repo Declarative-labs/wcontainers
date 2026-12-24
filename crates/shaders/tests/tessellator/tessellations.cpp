@@ -127,6 +127,25 @@ int main(int, char** argv) {
         patch(f, 1, partitioning, output, v);
       }
     }
+    // Each factor in turn at the bound past one that cuts a patch apart from the others, and at the next float, which
+    // rounds up, the others one.
+    for (uint32_t past : { 0x3f800040u, 0x3f800041u }) {
+      for (int k = 0; k < 6; k++) {
+        float v[6] = { 1, 1, 1, 1, 1, 1 };
+        std::memcpy(&v[k], &past, 4);
+        patch(f, 1, partitioning, 2, v);
+        if (k == 3 || k == 5) continue;
+        v[3] = v[5] = 0;
+        patch(f, 0, partitioning, 2, v);
+      }
+    }
+    // A ring of about 40 segments inside edges of the most: each split of an edge past the first comes between two of
+    // the ring's.
+    const float wide[6] = { 64, 63, 64, 0, 40, 0 };
+    patch(f, 0, partitioning, 2, wide);
   }
+  // An inner factor past the most.
+  const float past[6] = { 2, 2, 2, 0, 65, 0 };
+  patch(f, 0, 0, 2, past);
   return fclose(f);
 }

@@ -47,6 +47,6 @@ fn clamped_gradients(size: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, s1: vec4<u32
         let scale = exp2(shift + up);
         return mat2x3<f32>(dx * scale, dy * scale);
     }
-    let texel = select(vec3<f32>(0.0), exp2(clamp - bias) / size, size > vec3<f32>(0.0));
+    let texel = exp2(clamp - bias) / size.xy;
     return mat2x3<f32>(vec3<f32>(texel.x, 0.0, 0.0), vec3<f32>(0.0, texel.y, 0.0));
 }

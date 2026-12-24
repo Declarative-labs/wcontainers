@@ -378,9 +378,9 @@ fn segment(i0: i32, i1: i32, base: i32) {
 
 fn dump_points() {
     for (var p = 0; p < num_points; p++) {
-        define_index(p, num_indices);
-        num_indices += 1;
+        define_index(p, p);
     }
+    num_indices = num_points;
 }
 
 fn dump_lines() {
@@ -406,11 +406,7 @@ fn stitch_regular(trapezoid: bool, diagonals: u32, base_offset: i32, inside_poin
     // the program small enough for fxc, which fails on one loop per shape.
     let half = inside_points / 2;
     let middle = max(half - 1, 0);
-    var quads = max(inside_points - 1, 0);
-    if diagonals == DIAGONALS_INSIDE_TO_OUTSIDE_EXCEPT_MIDDLE {
-        quads = middle + 1 + max(inside_points - middle - 2, 0);
-    }
-    for (var q = 0; q < quads; q++) {
+    for (var q = 0; q < inside_points - 1; q++) {
         var shape = 0u;
         if diagonals == DIAGONALS_INSIDE_TO_OUTSIDE_EXCEPT_MIDDLE {
             shape = select(1u, 2u, q == middle);
@@ -670,9 +666,6 @@ fn quad() {
         select(-1, rows[1] - 1, inner_parity[1] == EVEN),
         select(-1, rows[0] - 1, inner_parity[0] == EVEN),
     );
-    var half_points = array<i32, 4>(outer_ctx[0].num_half, outer_ctx[1].num_half,
-                                    outer_ctx[2].num_half, outer_ctx[3].num_half);
-    var edge_parity = outer_parity;
     var edge_points = outer_points;
     var inside_base_offset = inside_edge_base;
     var outside_base_offset = 0;
@@ -692,7 +685,6 @@ fn quad() {
                     corner_replacement = edge0_outside;
                     inversion_end = (base_to_invert << 1u) - 1;
                     inside_at = base_to_invert;
-                    outside_at = outside_base_offset;
                     patched2 = true;
                 } else {
                     inside_delta = inside_base_offset;
@@ -711,13 +703,11 @@ fn quad() {
                 corner_bad = -1;
                 corner_replacement = -1;
                 inversion_end = base_to_invert << 1u;
-                inside_at = base_to_invert;
-                outside_at = outside_base_offset;
                 patched2 = true;
             }
             if ring == 1 {
                 stitch_transition(num_indices, inside_at, inner_ctx[pa].num_half, inner_parity[pa],
-                                  outside_at, half_points[e], edge_parity[e]);
+                                  outside_at, outer_ctx[e].num_half, outer_parity[e]);
             } else {
                 stitch_regular(true, DIAGONALS_MIRRORED, num_indices, inside_points[pa], inside_at,
                                outside_at);
@@ -726,18 +716,8 @@ fn quad() {
             patched2 = false;
             num_indices += triangles * 3;
             outside_base_offset += edge_points[e] - 1;
-            if e == 2 && ring == degenerate[pa] {
-                inside_base_offset -= inside_points[pa] - 1;
-            } else {
-                inside_base_offset += inside_points[pa] - 1;
-            }
+            inside_base_offset += inside_points[pa] - 1;
             edge_points[e] = inside_points[pa];
-        }
-        if ring == 1 {
-            for (var e = 0; e < 4; e++) {
-                half_points[e] = inner_ctx[e & 1].num_half;
-                edge_parity[e] = inner_parity[e & 1];
-            }
         }
     }
     if inner_points[0] > inner_points[1] && inner_parity[1] == ODD {
@@ -750,7 +730,6 @@ fn quad() {
         inversion_end = base_to_invert + base_to_invert + quads;
         stitch_regular(false, DIAGONALS_INSIDE_TO_OUTSIDE, num_indices, quads + 1, base_to_invert,
                        outside_base_offset + 1);
-        patched2 = false;
         num_indices += quads * 6;
     } else if inner_points[1] >= inner_points[0] && inner_parity[0] == ODD {
         patched2 = true;
@@ -763,7 +742,6 @@ fn quad() {
                                inner_parity[1] == EVEN);
         stitch_regular(false, diagonals, num_indices, quads + 1, base_to_invert,
                        outside_base_offset);
-        patched2 = false;
         num_indices += quads * 6;
     }
 }
@@ -885,8 +863,6 @@ fn tri() {
     }
 
     let stitch_rings = (inner_points + 1) >> 1u;
-    var half_points = array<i32, 3>(outer_ctx[0].num_half, outer_ctx[1].num_half, outer_ctx[2].num_half);
-    var edge_parity = outer_parity;
     var edge_points = outer_points;
     var inside_base_offset = inside_edge_base;
     var outside_base_offset = 0;
@@ -912,7 +888,7 @@ fn tri() {
             }
             if ring == 1 {
                 stitch_transition(num_indices, inside_at, inner_ctx.num_half, inner_parity,
-                                  outside_at, half_points[e], edge_parity[e]);
+                                  outside_at, outer_ctx[e].num_half, outer_parity[e]);
             } else {
                 stitch_regular(true, DIAGONALS_MIRRORED, num_indices, inside_points, inside_at,
                                outside_at);
@@ -924,12 +900,6 @@ fn tri() {
             outside_base_offset += edge_points[e] - 1;
             inside_base_offset += inside_points - 1;
             edge_points[e] = inside_points;
-        }
-        if ring == 1 {
-            for (var e = 0; e < 3; e++) {
-                half_points[e] = inner_ctx.num_half;
-                edge_parity[e] = inner_parity;
-            }
         }
     }
     if odd() {
@@ -1055,7 +1025,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_
         index_base = counts[COUNTS_BASE + 2u * id.x + 1u];
     }
     original_parity = select(EVEN, ODD, tv.partitioning == 2u);
-    parity = original_parity;
     switch tv.domain {
         case 0u: {
             tri();

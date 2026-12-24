@@ -4,7 +4,6 @@
 
 fn blend_factor(code: u32, s: vec4<f32>, s1: vec4<f32>, d: vec4<f32>, k: vec4<f32>) -> vec4<f32> {
     switch code {
-        case FACTOR_ZERO: { return vec4<f32>(0.0); }
         case FACTOR_ONE: { return vec4<f32>(1.0); }
         case FACTOR_SRC: { return s; }
         case FACTOR_ONE_MINUS_SRC: { return 1.0 - s; }
@@ -23,7 +22,7 @@ fn blend_factor(code: u32, s: vec4<f32>, s1: vec4<f32>, d: vec4<f32>, k: vec4<f3
         case FACTOR_ONE_MINUS_SRC1: { return 1.0 - s1; }
         case FACTOR_SRC1_ALPHA: { return vec4<f32>(s1.a); }
         case FACTOR_ONE_MINUS_SRC1_ALPHA: { return vec4<f32>(1.0 - s1.a); }
-        default: { return vec4<f32>(0.0); }
+        case FACTOR_ZERO, default: { return vec4<f32>(0.0); }
     }
 }
 
@@ -51,7 +50,8 @@ fn blended(s: vec4<f32>, s1: vec4<f32>, d: vec4<f32>, k: vec4<f32>, color: vec3<
 fn logic_operation(code: u32, s: vec4<u32>, d: vec4<u32>, past: vec4<u32>, signed: bool) -> vec4<u32> {
     var r: vec4<u32>;
     switch code {
-        case LOGIC_CLEAR: { r = vec4<u32>(0u); }
+        // A variable starts at zero.
+        case LOGIC_CLEAR: {}
         case LOGIC_AND: { r = s & d; }
         case LOGIC_AND_REVERSE: { r = s & ~d; }
         case LOGIC_AND_INVERTED: { r = ~s & d; }

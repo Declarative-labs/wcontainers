@@ -3210,6 +3210,15 @@ fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
     };
     let got = taken(2.0, 0.0, 2, [[0.0; 3]; 2], &sampling);
     assert_eq!(got, [vec![4.0 / 64.0, 0.0], vec![0.0, 4.0 / 32.0]]);
+    // A footprint is made longer by up to two to the 64th, and past that is one texel along each axis.
+    let turned = [[0.0, 16.0, 0.0], [16.0, 0.0, 0.0]];
+    let texel = [16.0 / 64.0, 16.0 / 32.0];
+    for (shift, want) in [
+        (-64.0, [vec![0.0, texel[1]], vec![texel[0], 0.0]]),
+        (-64.5, [vec![texel[0], 0.0], vec![0.0, texel[1]]]),
+    ] {
+        assert_eq!(taken(4.0, shift, 2, turned, &sampling), want, "{shift}");
+    }
     // An axis one texel long has a texel too.
     let narrow = Sampling {
         size: [1, 32, 1],
