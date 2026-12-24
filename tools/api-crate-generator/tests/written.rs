@@ -330,6 +330,15 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(offsets, BTreeSet::from(["320"]));
     // Only the recorders whose tests name the next object answered let a test name it.
     assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
+    // A suite imports each API's crate it names and no other's.
+    let aliases = ["component_object_model", "direct3d_11", "direct3d_12", "direct3d_common", "directx_graphics_infrastructure"];
+    for api in &apis[1..] {
+        let suite = &texts[&format!("{api}/conformance/suite.rs")];
+        let imported: Vec<&str> = suite.lines().filter_map(|line| line.strip_prefix("use wcontainers_")?.strip_suffix(';')?.split(" as ").nth(1)).filter(|alias| aliases.contains(alias)).collect();
+        let code: String = suite.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        let named: Vec<&str> = aliases.into_iter().filter(|alias| code.contains(&format!("{alias}::"))).collect();
+        assert_eq!(imported, named, "{api}");
+    }
     // Of the three objects D3D11CreateDeviceAndSwapChain makes, only the swap chain answers its description (GetDesc), so only
     // its record holds it.
     let kept: Vec<&str> = of("direct3d-11", "direct/serve.rs").lines().map(str::trim).filter(|line| line.ends_with(".push(Box::new(Recorded(value)));")).filter(|line| ["swap_chain_record", "device_record", "immediate_context_record"].iter().any(|record| line.starts_with(record))).collect();
