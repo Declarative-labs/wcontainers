@@ -472,15 +472,20 @@ impl<B: Gpu> OcclusionCounter<B> {
             .map(|t| (t.width, t.height, t.samples))
             .or(targets.empty.map(|e| (e.width, e.height, e.samples)))
             .ok_or(GpuError::Invalid("a counted draw with no targets"))?;
-        let float32 = b.caps().formats.uses[Format::R32Float as usize]
-            .contains(FormatUse::RENDER | FormatUse::BLEND);
-        // Alpha to coverage takes a first target that holds alpha (WebGPU's rule), and of those that count, only the
-        // 16-bit float one can have several samples.
+        let formats = &b.caps().formats;
+        let counts = |format: Format| {
+            formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::BLEND)
+                && (size.2 == 1 || formats.takes_samples(format, size.2))
+        };
+        // Alpha to coverage takes a first target that holds alpha where the back end is as strict as WebGPU, which has
+        // several samples of the 16-bit float one alone.
         let coverage = draws.iter().any(|k| k.alpha_to_coverage);
-        let (format, bound, texel) = match (coverage, float32) {
-            (true, _) => (Format::Rgba16Float, 2048.0, 8),
-            (false, true) => (Format::R32Float, 16_777_216.0, 4),
-            (false, false) => (Format::R16Float, 2048.0, 2),
+        let (format, bound, texel) = if coverage && counts(Format::Rgba16Float) {
+            (Format::Rgba16Float, 2048.0, 8)
+        } else if counts(Format::R32Float) {
+            (Format::R32Float, 16_777_216.0, 4)
+        } else {
+            (Format::R16Float, 2048.0, 2)
         };
         let key = (size.0, size.1, format, size.2);
         let on_gpu = b
