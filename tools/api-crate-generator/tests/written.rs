@@ -259,6 +259,9 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     // Map's memory is the system's own: the calling glue asks the system for it, and the serving glue lends C none.
     let map: Vec<&str> = section(&report, "  ID3D12Resource::Map: ", "  ID3D12Resource::ReadFromSubresource: ").iter().map(|line| line.trim()).collect();
     assert_eq!(map, ["serving: refused by the Mapped line: reads nothing, writes null through the address it would lend, answers E_NOTIMPL; the implementation is never asked", "calling: glued: calls the system"]);
+    // GetInstanceName's length is read and written (d3d11.h: `_Inout_`): the serving glue, which refuses it, writes nothing there.
+    let name: Vec<&str> = section(&report, "  ID3D11ClassInstance::GetInstanceName: ", "  ID3D11ClassInstance::GetTypeName: ").iter().map(|line| line.trim()).collect();
+    assert_eq!(name, ["serving: refused: reads nothing, writes nothing, answers no result (nothing done)", "calling: refused by its form: the system is not called; answers no result (nothing done)"]);
     // Direct3D's common interfaces make no object, so that no suite is written of them; every other is run four ways.
     let suites: Vec<&str> = report.lines().filter(|line| line.starts_with("SUITE ")).collect();
     let run = |api: &str| format!("SUITE {api}: written; run by hostile through both glues, hostile, recorder through both glues, recorder");
