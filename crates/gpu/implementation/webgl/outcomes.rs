@@ -6280,11 +6280,15 @@ fn a_device_counts_the_uniform_blocks_a_program_can_use() {
         count[0]
     };
     let blocks = of(gles::MAX_VERTEX_UNIFORM_BLOCKS).min(of(gles::MAX_FRAGMENT_UNIFORM_BLOCKS));
-    let all = crate::caps::caps(&b.gl, 0, &b.extensions, &b.renderer);
-    let two = crate::caps::caps(&b.gl, 2, &b.extensions, &b.renderer);
+    let taken = |unusable| {
+        let caps = crate::caps::caps(&b.gl, unusable, &b.extensions, &b.renderer);
+        caps.limits.uniform_buffers_per_stage
+    };
+    // OpenGL ES 3.0 promises twelve.
+    let blocks = u32::try_from(blocks).expect("a count");
     assert!(blocks >= 12);
-    assert_ne!(all.limits, two.limits);
-    assert_eq!(b.caps.limits, two.limits);
+    assert_eq!([taken(0), taken(2)], [blocks, blocks - 2]);
+    assert_eq!(b.caps.limits.uniform_buffers_per_stage, blocks - 2);
 }
 
 /// What one draw found among its indices is known of those alone: after a draw of the last three, which hold no value GL
