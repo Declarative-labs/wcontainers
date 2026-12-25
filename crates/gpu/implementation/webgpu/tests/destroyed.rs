@@ -4,6 +4,7 @@
 //! its own hold on the object, so it still runs at the next submit and the device stays working.
 #![cfg(not(target_arch = "wasm32"))]
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
@@ -73,7 +74,11 @@ fn a_texture_written_ahead_and_destroyed_before_the_submit_leaves_the_device_wor
     let mut bytes: Vec<u8> = (0..64u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
     let expected = bytes.clone();
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
+    let guest = ExclusiveSlice::new(
+        bytes.as_mut_slice(),
+        Ghost::assume_new(),
+        &mut memory_writer,
+    );
     b.write_texture_from(
         &whole(&gone),
         EXTENT,

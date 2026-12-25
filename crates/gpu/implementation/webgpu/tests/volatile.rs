@@ -3,6 +3,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::time::Instant;
+use vstd::prelude::Ghost;
 use wcontainers_gpu::{HeldBytes, HeldBytesMut};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
@@ -108,7 +109,8 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
         .expect("create_buffer");
     let mut held: Vec<u8> = (0..PART).map(|i| i as u8).collect();
     let mut memory_writer = MemoryWriter::new();
-    let mut guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+    let mut guest =
+        ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
     // Warm both routes up once.
     b.write_buffer_from(
         &dst,
@@ -221,7 +223,11 @@ fn a_read_back_finished_into_shorter_bytes_fills_them_and_drops_the_rest() {
         b.finish_read_into(
             rb,
             HeldBytesMut {
-                bytes: &mut ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer),
+                bytes: &mut ExclusiveSlice::new(
+                    held.as_mut_slice(),
+                    Ghost::assume_new(),
+                    &mut memory_writer,
+                ),
                 memory_writer: &mut memory_writer,
             },
         );
@@ -245,7 +251,11 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
         &whole(&t),
         ALL,
         HeldBytes {
-            bytes: &ExclusiveSlice::new(whole_bytes.as_mut_slice(), &mut memory_writer),
+            bytes: &ExclusiveSlice::new(
+                whole_bytes.as_mut_slice(),
+                Ghost::assume_new(),
+                &mut memory_writer,
+            ),
             memory_writer: &mut memory_writer,
         },
         PITCH,
@@ -270,7 +280,11 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
         &whole(&t),
         ALL,
         HeldBytes {
-            bytes: &ExclusiveSlice::new(short.as_mut_slice(), &mut memory_writer),
+            bytes: &ExclusiveSlice::new(
+                short.as_mut_slice(),
+                Ghost::assume_new(),
+                &mut memory_writer,
+            ),
             memory_writer: &mut memory_writer,
         },
         PITCH,

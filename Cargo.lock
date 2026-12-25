@@ -3658,6 +3658,7 @@ dependencies = [
 name = "wcontainers-direct3d-11-hostile"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
@@ -3778,6 +3779,7 @@ dependencies = [
 name = "wcontainers-direct3d-12-hostile"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
@@ -3870,6 +3872,7 @@ dependencies = [
 name = "wcontainers-direct3d-common-hostile"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
@@ -3964,6 +3967,7 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-hostile"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
@@ -4196,6 +4200,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "vstd",
  "wasm-bindgen",
  "wcontainers-gpu",
  "wcontainers-gpu-conformance",

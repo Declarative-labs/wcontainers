@@ -6,6 +6,7 @@
 
 use super::draw;
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_gpu::{
     Gpu, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
@@ -103,7 +104,7 @@ fn read(b: &mut WebGpu, texture: &Tex) -> Vec<u8> {
 
 fn write_held(b: &mut WebGpu, texture: &Tex, bytes: &mut [u8], mode: WriteMode) {
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(bytes, &mut memory_writer);
+    let guest = ExclusiveSlice::new(bytes, Ghost::assume_new(), &mut memory_writer);
     b.write_texture_from(
         &whole(texture),
         EXTENT,
@@ -250,7 +251,11 @@ fn held_texels_of_a_converted_format_read_back_as_written() {
         }
     }
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
+    let guest = ExclusiveSlice::new(
+        bytes.as_mut_slice(),
+        Ghost::assume_new(),
+        &mut memory_writer,
+    );
     b.write_texture_from(
         &whole(&t),
         extent,
@@ -356,7 +361,11 @@ fn held_rows_longer_than_a_part_land_whole() {
         }
     }
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
+    let guest = ExclusiveSlice::new(
+        bytes.as_mut_slice(),
+        Ghost::assume_new(),
+        &mut memory_writer,
+    );
     b.write_texture_from(
         &whole(&t),
         extent,

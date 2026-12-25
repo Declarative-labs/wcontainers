@@ -4,15 +4,15 @@
 
 use core::ffi::{c_int, c_void};
 
+use vstd::prelude::Ghost;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_shader_converters::{
     BUFFER_SLOTS, Buffers, CONVERTER_NAMES, ELEMENT_SIZES, Failure, Function, NO_BUFFER,
     SLOT_COUNT, SLOT_REASON, SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters,
     StandaloneShaderConverters,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
-use vstd::prelude::Ghost;
-use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The boundary's one signature: `(data, size, flags, slots) -> status`.
@@ -114,7 +114,8 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     let mut copied = vec![0; length];
     // The view is a new allocation whose one memory writer is the one it is made with, which then reads it.
     let mut memory_writer = MemoryWriter::new();
-    PointerBytes::new(config, &mut memory_writer).read(&mut memory_writer, &mut copied);
+    PointerBytes::new(config, Ghost::assume_new(), &mut memory_writer)
+        .read(&mut memory_writer, &mut copied);
     #[expect(
         unsafe_code,
         reason = "the call that frees a buffer the converters allocated"

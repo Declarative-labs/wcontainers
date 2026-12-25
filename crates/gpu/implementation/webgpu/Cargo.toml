@@ -34,6 +34,8 @@ naga = { workspace = true, features = ["wgsl-in"] }
 pdb = "0.8.0"
 png = "0.18.1"
 wcontainers-gpu-conformance = { path = "../../conformance" }
+# The proof-only wrapper that an access turn is handed over in.
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 # Bytes another party holds, and the memory writer that reaches them (the guest-copy tests).
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }

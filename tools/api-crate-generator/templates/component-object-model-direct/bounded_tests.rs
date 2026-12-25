@@ -185,7 +185,7 @@ fn guarded() -> (BoundedBytes<PointerBytes>, usize) {
     // SAFETY: `Box::into_raw` gave up the block, which is never freed and over which no reference is formed while the
     // view lives, so its first `SIDE` bytes are readable and writable from any thread for life.
     let config = unsafe { PointerAndLength::new(block, SIDE, Ghost::assume_new()) };
-    (BoundedBytes::new(PointerBytes::new(config, &mut MemoryWriter::new())), block.expose_provenance())
+    (BoundedBytes::new(PointerBytes::new(config, Ghost::assume_new(), &mut MemoryWriter::new())), block.expose_provenance())
 }
 
 /// The bytes of the block at `address` past the view's end.

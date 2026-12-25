@@ -6,6 +6,7 @@
 //! lets a process reset it.
 #![cfg(target_os = "linux")]
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::{HeldBytes, HeldBytesMut};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
@@ -86,7 +87,8 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
     let owned = pattern();
     let mut held = pattern();
     let mut memory_writer = MemoryWriter::new();
-    let mut guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+    let mut guest =
+        ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);
@@ -207,7 +209,7 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
     let owned = pattern();
     let mut held: Vec<u8> = pattern().into_iter().map(|v| v ^ 0xff).collect();
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+    let guest = ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);

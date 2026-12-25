@@ -948,6 +948,7 @@ pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProte
 
 #[cfg(test)]
 mod touch_tests {
+    use vstd::prelude::Ghost;
     use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
     use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
@@ -961,6 +962,7 @@ mod touch_tests {
         let mut bytes = wcontainers_component_object_model_direct::BoundedBytes::new(
             wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(
                 &mut held,
+                Ghost::assume_new(),
                 &mut MemoryWriter::new(),
             ),
         );

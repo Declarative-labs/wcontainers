@@ -12,6 +12,7 @@
 
 use super::{draw, scene};
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, draw::ColorAttachment, draw::DispatchCall, draw::DispatchGroups,
@@ -273,7 +274,7 @@ fn every_write_into_a_buffer_counts_for_its_shadows() {
     step(&mut b, "a write from held bytes", 1, &|b| {
         let mut bytes = [4u8; 4];
         let mut memory_writer = MemoryWriter::new();
-        let guest = ExclusiveSlice::new(&mut bytes[..], &mut memory_writer);
+        let guest = ExclusiveSlice::new(&mut bytes[..], Ghost::assume_new(), &mut memory_writer);
         b.write_buffer_from(
             &x,
             8,
@@ -468,7 +469,7 @@ fn writes_staged_through_a_buffer_are_counted() {
     let before = b.counters().staged_writes;
     let mut bytes = [1u8, 2, 3, 4];
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(&mut bytes[..], &mut memory_writer);
+    let guest = ExclusiveSlice::new(&mut bytes[..], Ghost::assume_new(), &mut memory_writer);
     b.write_texture_from(
         &region(&t, 0, 0, 0),
         extent(4, 1, 1),

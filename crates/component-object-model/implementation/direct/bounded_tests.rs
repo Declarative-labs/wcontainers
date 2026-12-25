@@ -229,7 +229,11 @@ fn guarded() -> (BoundedBytes<PointerBytes>, usize) {
     // view lives, so its first `SIDE` bytes are readable and writable from any thread for life.
     let config = unsafe { PointerAndLength::new(block, SIDE, Ghost::assume_new()) };
     (
-        BoundedBytes::new(PointerBytes::new(config, &mut MemoryWriter::new())),
+        BoundedBytes::new(PointerBytes::new(
+            config,
+            Ghost::assume_new(),
+            &mut MemoryWriter::new(),
+        )),
         block.expose_provenance(),
     )
 }

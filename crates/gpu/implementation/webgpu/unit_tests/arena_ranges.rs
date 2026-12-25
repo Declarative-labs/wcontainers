@@ -25,6 +25,7 @@
 
 use super::{draw, scene};
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_gpu::{
     Gpu, caps::FormatUse, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
@@ -510,7 +511,11 @@ fn call(
         Path::WriteFrom(n) => {
             let mut bytes = vec![NEW; n as usize];
             let mut memory_writer = MemoryWriter::new();
-            let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
+            let guest = ExclusiveSlice::new(
+                bytes.as_mut_slice(),
+                Ghost::assume_new(),
+                &mut memory_writer,
+            );
             b.write_buffer_from(
                 middle,
                 offset,
@@ -604,7 +609,11 @@ fn call(
                 let at = region(&t, f.stencil);
                 if from {
                     let mut memory_writer = MemoryWriter::new();
-                    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
+                    let guest = ExclusiveSlice::new(
+                        bytes.as_mut_slice(),
+                        Ghost::assume_new(),
+                        &mut memory_writer,
+                    );
                     b.write_texture_from(
                         &at,
                         extent,

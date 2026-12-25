@@ -141,6 +141,7 @@ pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<BoundedByte
         let config = unsafe { PointerAndLength::new(pointer, length, Ghost::assume_new()) };
         Some(BoundedBytes::new(PointerBytes::new(
             config,
+            Ghost::assume_new(),
             &mut MemoryWriter::new(),
         )))
     };

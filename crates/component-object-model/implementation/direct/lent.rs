@@ -62,7 +62,11 @@ impl ForeignLent {
             #[expect(unsafe_code, reason = "memory the system lends us")]
             // SAFETY: the caller's promise; `keep` goes into the block, so the objects live as long as any clone.
             let config = unsafe { PointerAndLength::new(pointer, length, Ghost::assume_new()) };
-            let view = BoundedBytes::new(PointerBytes::new(config, &mut MemoryWriter::new()));
+            let view = BoundedBytes::new(PointerBytes::new(
+                config,
+                Ghost::assume_new(),
+                &mut MemoryWriter::new(),
+            ));
             ForeignLent(Arc::new(ForeignBlock {
                 view: RwLock::new(Some(view)),
                 length,
@@ -268,7 +272,7 @@ impl Shadow {
                 // SAFETY: `Box::into_raw` gave up the block, so no reference covers it; the pool keeps it for life.
                 let config = unsafe { PointerAndLength::new(block, class, Ghost::assume_new()) };
                 PoolBlock {
-                    view: PointerBytes::new(config, &mut MemoryWriter::new()),
+                    view: PointerBytes::new(config, Ghost::assume_new(), &mut MemoryWriter::new()),
                     address: block.expose_provenance(),
                     class,
                 }

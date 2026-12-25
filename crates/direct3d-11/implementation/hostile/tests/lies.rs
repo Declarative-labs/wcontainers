@@ -978,6 +978,7 @@ fn data_not_yet_available_crosses_both_glues_as_not_ready_and_leaves_the_callers
     let ready = {
         let mut bytes = wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(
             &mut held[..],
+            vstd::prelude::Ghost::assume_new(),
             &mut MemoryWriter::new(),
         );
         context.get_data(
