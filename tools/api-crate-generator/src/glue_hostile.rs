@@ -1058,12 +1058,12 @@ impl Writer<'_, '_> {
         wanted.most = wanted.most.max(count);
     }
 
-    /// Returns the place in the field `field` of the object an element of a list at a limit names next, if one is written: past
-    /// those the arguments before the list name, and past those every element named before.
+    /// Returns the place in the field `field` of the object an element of a list at a limit names next, if one is written.
+    ///
+    /// It is past those every element named before. (No call names an object of a list's kind before the list.)
     fn place_at_limit(&self, passed: &mut Passed, field: &str) -> Option<String> {
         let named = passed.each.as_mut()?.entry(field.to_string()).or_default();
-        let before = passed.named.get(field).copied().unwrap_or_default();
-        let place = [(before > 0).then(|| before.to_string()), Some(EACH.to_string()), (*named > 0).then(|| format!("{named} * at"))];
+        let place = [Some(EACH.to_string()), (*named > 0).then(|| format!("{named} * at"))];
         *named += 1;
         let mut wanted = self.wanted.borrow_mut();
         let most = wanted.entry(field.to_string()).or_default().limits.entry(self.suite_most.borrow().clone()).or_default();
@@ -1390,16 +1390,8 @@ impl Writer<'_, '_> {
     }
 
     /// Returns the argument `name` as src/api.rs gives it (`values`, one for each round): at a glue's limit its elements come again and again.
-    ///
-    /// Each object it names of the suite's (`o.k36.as_ref()`) is one the call's other arguments then do not name.
     fn given_argument(&self, name: &str, values: &[&str]) -> String {
         let value = &in_turn(values);
-        if let Some(passed) = self.passed.borrow_mut().as_mut() {
-            for named in value.split("o.k").skip(1) {
-                let kind: String = named.chars().take_while(char::is_ascii_digit).collect();
-                *passed.named.entry(format!("k{kind}")).or_default() += 1;
-            }
-        }
         if self.limit_of(name) == Some(super::Limited::Array)
             && let Some(elements) = value.strip_prefix(REFERENCE)
         {
@@ -2200,7 +2192,7 @@ impl Lists {
 #[derive(Default)]
 pub(super) struct Drawn {
     numbers: usize,
-    truths: usize,
+    truth: bool,
     lists: Lists,
 }
 
@@ -2217,8 +2209,8 @@ impl Drawn {
 
     /// Returns the next Boolean in the first round: every other one is true, the first among them.
     fn truth(&mut self) -> bool {
-        self.truths += 1;
-        !self.truths.is_multiple_of(2)
+        self.truth = !self.truth;
+        self.truth
     }
 }
 

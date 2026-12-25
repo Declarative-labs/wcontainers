@@ -615,13 +615,13 @@ fn each_list_is_of_a_length_of_its_own() {
 #[test]
 fn a_part_of_some_rounds_is_told_by_those() {
     let place = "ID3D11VideoContext::VideoProcessorSetStreamPalette";
-    let of = |rounds: &[&str]| {
+    let noted = |rounds: &[&str]| -> Vec<String> {
         let line = |entries: &&str| {
             logged(&format!(
                 "{place}(video_processor=\"#direct3d_11::VideoProcessor@0\", stream_index=9, entries=[{entries}]) on #direct3d_11::VideoContext@0"
             ))
         };
-        let rounds: Vec<String> = rounds
+        rounds
             .iter()
             .flat_map(|entries| {
                 lines(
@@ -630,9 +630,9 @@ fn a_part_of_some_rounds_is_told_by_those() {
                     &line(entries),
                 )
             })
-            .collect();
-        held_of("direct3d_11", place, &rounds)
+            .collect()
     };
+    let of = |rounds: &[&str]| held_of("direct3d_11", place, &noted(rounds));
     assert_eq!(of(&["2", "2, 3"]), []);
     assert_eq!(of(&["2", "3"]), [("entries".to_string(), ONE_ELEMENT)]);
     assert!(
@@ -651,6 +651,18 @@ fn a_part_of_some_rounds_is_told_by_those() {
         of(&["2, 3", "2, 3, 3"]),
         [("entries[1] and entries[2]".to_string(), SAME_VALUE)]
     );
+    // The rounds of a drive's one call are one call's.
+    let alone = |rounds: &[&str]| {
+        differences(
+            "direct3d_11",
+            &noted(rounds),
+            &[],
+            &[("direct3d_11::VideoContext", 1, "")],
+        )
+        .iter()
+        .any(|told| told.starts_with(&format!("{} entries {ONE_ELEMENT}", key_of(place))))
+    };
+    assert_eq!([alone(&["2"]), alone(&["2", "2, 3"])], [true, false]);
 }
 
 #[test]
