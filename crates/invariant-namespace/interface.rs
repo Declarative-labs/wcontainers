@@ -11,6 +11,7 @@ pub ghost enum InvariantNamespace {
     VstdAtomics,
     MemoryWriteLogs,
     AllocationAccounting,
+    SchedulerLog,
 }
 
 } // verus!

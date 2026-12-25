@@ -8,6 +8,7 @@ extern crate alloc;
 
 mod common;
 mod map;
+mod waiting_wakers;
 
 use alloc::sync::Arc;
 use core::task::Poll;
@@ -30,7 +31,7 @@ use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError}
 
 use crate::common::{
     CommonAddressSpace, Making, Membership, add_table, begin_change, drop_address_space,
-    end_change, fill_storage, make_storage,
+    end_change, fill_storage, keep_waker_during_change, make_storage,
 };
 use crate::map::BTreeMap;
 
@@ -893,12 +894,33 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
         }
     }
 
-    // TODO: register the context's waker in the storage and answer `Pending` while another table's change is in progress.
-    /// Returns `Ready` and reads nothing, since a hint with no waker to wake would lose a wake-up.
-    #[allow(unused_variables, reason = "nothing is read until the waker is registered")]
     fn poll_changeable(&self, identifier: &u64, context: &mut InfallibleContext<'_>) -> (changeable:
         Poll<()>) {
-        Poll::Ready(())
+        proof {
+            use_type_invariant(&self.table);
+        }
+        let inner = match &self.table.inner {
+            Some(inner) => inner,
+            None => return Poll::Ready(()),
+        };
+        if inner.changing.is_some() {
+            return Poll::Ready(());
+        }
+        match inner.entries.get(identifier) {
+            Some(entry) => match entry.address_space.borrow(
+                Tracked(inner.permissions.borrow().tracked_borrow(*identifier)),
+            ) {
+                Kept::Common(storage) => keep_waker_during_change(
+                    storage,
+                    context,
+                    Tracked(inner.memberships.borrow().tracked_borrow(*identifier)),
+                    Tracked(self.table.dropped.borrow()),
+                ),
+                // No other table has the address space, so none changes it.
+                Kept::Inside(_) => Poll::Ready(()),
+            },
+            None => Poll::Ready(()),
+        }
     }
 
     proof fn lemma_config_fraction_is_bounded(&self, identifier: u64) {

@@ -6,12 +6,13 @@ use wcontainers_address_space::{
     AddressRange, AddressSpace, AddressSpaceCapability as _, PlacedMemoryShards,
 };
 use wcontainers_infallible_closure::InfallibleClosure;
+use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory::{MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
 use wcontainers_memory_write_logs::allocation_ownership::AllocationAttachment;
-use wcontainers_memory_write_logs::memory_allocation::{AccessOrdering, ByteValue};
+use wcontainers_memory_write_logs::memory_allocation::{AccessTurnLoc, ByteValue};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriterState;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -77,6 +78,21 @@ pub trait LogicalCore<
         no_unwind
     ;
 
+    /// Borrows the waker to wake when there is work for this logical core.
+    #[allow(reviewable::method_without_clause, reason = "no clause can say whom a waker wakes")]
+    fn waker(&self) -> &InfallibleWaker
+        no_unwind
+    ;
+
+    /// Blocks until there may be work for this logical core.
+    #[allow(
+        reviewable::method_without_clause,
+        reason = "it may return early, and no clause can say when a method returns"
+    )]
+    fn park(&self)
+        no_unwind
+    ;
+
     type RunError: Send;
 
     /// Moves the calling thread onto this core for as long as the work runs on the input, and returns what the work returned or else the input.
@@ -108,9 +124,11 @@ pub trait LogicalCore<
     >;
 
     /// Makes an allocation of `length` bytes of this machine's memory, which is attached to no address space yet.
-    #[allow(reviewable::proof_only_argument, reason = "an access ordering exists only in proofs")]
-    fn allocate(&mut self, length: u64, access_ordering: Ghost<AccessOrdering>) -> (allocated:
-        Result<Memory::UnattachedAllocation, Memory::AllocateError>)
+    #[allow(reviewable::proof_only_argument, reason = "an access turn exists only in proofs")]
+    fn allocate(&mut self, length: u64, access_turn: Ghost<AccessTurnLoc>) -> (allocated: Result<
+        Memory::UnattachedAllocation,
+        Memory::AllocateError,
+    >)
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
@@ -127,7 +145,7 @@ pub trait LogicalCore<
                 &&& allocation.identifier.initial_contents.len() == length
                 &&& allocation.policy == (WriterPolicy {
                     allows: |write: ByteValue| true,
-                    access_ordering: access_ordering@,
+                    access_turn: access_turn@,
                 })
                 &&& allocation.policy_epoch == 0
                 &&& allocation.policy_starting_values == allocation.identifier.initial_values()
@@ -446,6 +464,7 @@ pub open spec fn keeps_memory_shards_and_capability<
     &&& after.account() == before.account()
     &&& after.kept_membership_fraction() == before.kept_membership_fraction()
     &&& after.relevant_turns() == before.relevant_turns()
+    &&& after.is_unchanged_since_last_accounting() == before.is_unchanged_since_last_accounting()
 }
 
 pub type AddressSpaceCapability<Memory, MemoryCapabilities> =

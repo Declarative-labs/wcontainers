@@ -29,15 +29,13 @@ pub ghost struct MemoryViewTarget {
     pub length: u64,
 }
 
-/// Whether the memory writer belongs to the bytes' address space, with a fraction of the turn's ownership when their allocation is `Serial`.
+/// Whether the memory writer belongs to the bytes' address space and has a fraction of the ownership of their allocation's access turn.
 pub open spec fn may_access(
     writer_state: MemoryWriterState,
     attachment: AllocationAttachmentFraction,
 ) -> bool {
     &&& writer_state.belongs_to(attachment.identifier.address_space)
-    &&& attachment.ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
-        turn,
-    } ==> writer_state.owned_turns.contains_key(turn)
+    &&& writer_state.owned_turns.contains_key(attachment.ownership.allocation.policy.access_turn)
 }
 
 /// Whether the memory writer may access the bytes, and the policy allows each of its writes of the values from the offset on.

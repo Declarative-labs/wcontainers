@@ -8,7 +8,8 @@ verus! {
 pub ghost struct WriterPolicy {
     /// Whether the write may be made while this policy is active.
     pub allows: spec_fn(ByteValue) -> bool,
-    pub access_ordering: AccessOrdering,
+    /// The access turn whose ownership a memory writer needs a fraction of to access the allocation.
+    pub access_turn: AccessTurnLoc,
 }
 
 } // verus!

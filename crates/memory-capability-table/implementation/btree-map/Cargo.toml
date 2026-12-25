@@ -26,6 +26,9 @@ wcontainers-standard-library-assumptions = { path = "../../../standard-library-a
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
+[dev-dependencies]
+loom = "0.7.3"
+
 [package.metadata.verus]
 verify = true
 

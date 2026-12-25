@@ -3511,6 +3511,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-core-preempter"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-interrupter",
+]
+
+[[package]]
+name = "wcontainers-core-preempter-conformance"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "wcontainers-core-preempter",
+ "wcontainers-interrupter",
+]
+
+[[package]]
 name = "wcontainers-delivery-count"
 version = "0.1.0"
 dependencies = [
@@ -4347,6 +4364,7 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-infallible-clone",
 ]
 
 [[package]]
@@ -4355,6 +4373,7 @@ version = "0.1.0"
 dependencies = [
  "loom",
  "vstd",
+ "wcontainers-infallible-clone",
  "wcontainers-interrupter",
  "wcontainers-standard-library-assumptions",
 ]
@@ -4376,6 +4395,7 @@ dependencies = [
  "wcontainers-capability-table",
  "wcontainers-core-account",
  "wcontainers-guest-executor",
+ "wcontainers-infallible-waker",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
  "wcontainers-machine",
@@ -4399,6 +4419,7 @@ dependencies = [
  "wcontainers-capability-table",
  "wcontainers-core-account",
  "wcontainers-guest-executor",
+ "wcontainers-infallible-waker",
  "wcontainers-interrupter",
  "wcontainers-kernel-core",
  "wcontainers-logical-core",
@@ -4424,6 +4445,7 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-infallible-closure",
+ "wcontainers-infallible-waker",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4479,6 +4501,7 @@ dependencies = [
 name = "wcontainers-memory-capability-table-btree-map"
 version = "0.1.0"
 dependencies = [
+ "loom",
  "thiserror",
  "vstd",
  "wcontainers-address-space",
@@ -4711,6 +4734,8 @@ dependencies = [
 name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
+ "rustix",
+ "wcontainers-infallible-clone",
  "wcontainers-infallible-closure",
  "wcontainers-logical-core",
  "wcontainers-memory",
@@ -4827,6 +4852,63 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-standard-library-assumptions",
+]
+
+[[package]]
+name = "wcontainers-task-scheduler"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-core-account",
+ "wcontainers-core-preempter",
+ "wcontainers-guest-executor",
+ "wcontainers-infallible-waker",
+ "wcontainers-interrupter",
+ "wcontainers-invariant-namespace",
+ "wcontainers-kernel-core",
+ "wcontainers-logical-core",
+ "wcontainers-machine",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-write-logs",
+ "wcontainers-precise-instruction-set",
+ "wcontainers-processor-architecture",
+]
+
+[[package]]
+name = "wcontainers-task-scheduler-line-of-cells"
+version = "0.1.0"
+dependencies = [
+ "loom",
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-core-preempter",
+ "wcontainers-guest-executor",
+ "wcontainers-infallible-clone",
+ "wcontainers-infallible-closure",
+ "wcontainers-infallible-partial-eq",
+ "wcontainers-infallible-waker",
+ "wcontainers-interrupter",
+ "wcontainers-invariant-namespace",
+ "wcontainers-kernel-core",
+ "wcontainers-logical-core",
+ "wcontainers-machine",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
+ "wcontainers-precise-instruction-set",
+ "wcontainers-processor",
+ "wcontainers-processor-architecture",
+ "wcontainers-standard-library-assumptions",
+ "wcontainers-task-scheduler",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]

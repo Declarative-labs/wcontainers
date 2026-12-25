@@ -1,0 +1,34 @@
+[package]
+name = "wcontainers-task-scheduler"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+wcontainers-core-preempter = { path = "../core-preempter" }
+wcontainers-address-space = { path = "../address-space" }
+wcontainers-core-account = { path = "../core-account" }
+wcontainers-capability-table = { path = "../capability-table" }
+wcontainers-guest-executor = { path = "../guest-executor" }
+wcontainers-infallible-waker = { path = "../infallible-waker" }
+wcontainers-interrupter = { path = "../interrupter" }
+wcontainers-invariant-namespace = { path = "../invariant-namespace" }
+wcontainers-kernel-core = { path = "../kernel-core" }
+wcontainers-logical-core = { path = "../logical-core" }
+wcontainers-machine = { path = "../machine" }
+wcontainers-machine-owned = { path = "../machine-owned" }
+wcontainers-memory = { path = "../memory" }
+wcontainers-memory-capability-table = { path = "../memory-capability-table" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
+wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
+wcontainers-processor-architecture = { path = "../processor-architecture" }
+thiserror = { version = "2.0.21", default-features = false }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
