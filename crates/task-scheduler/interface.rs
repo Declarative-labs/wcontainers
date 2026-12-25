@@ -14,13 +14,14 @@ use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_interrupter::{InterruptFlag, Interrupter};
 use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_kernel_core::{Task, TaskRunner as _};
-use wcontainers_logical_core::LogicalCore as _;
+use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::{CoreIndex, MachineIdentifier, MachineOwned as _};
 use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_write_logs::memory_allocation::AccessTurnLoc;
 use wcontainers_memory_write_logs::memory_writer::{MemoryWriter as _, MemoryWriterState};
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
+use wcontainers_processor::Processor;
 use wcontainers_processor_architecture::{InstructionBehavior, ProcessorArchitecture};
 
 verus! {
@@ -67,10 +68,7 @@ pub trait TaskScheduler<
     /// Runs a runnable task on the logical core until it stops.
     fn run_next(
         &mut self,
-        core: &mut PreemptibleTaskRunner<
-            KernelCore::TaskRunner,
-            impl CorePreempter<Interrupter = Preempter::Interrupter, Quantum = Self::Quantum>,
-        >,
+        task_runner: &mut KernelCore::TaskRunner,
         guest_executor: &mut impl GuestExecutor<
             Architecture,
             Machine::Memory,
@@ -84,10 +82,19 @@ pub trait TaskScheduler<
             Preempter,
         >,
         Preempter::Interrupter,
-    >)
+    >) where
+        <<Machine::Processor as Processor<
+            Machine::Memory,
+            KernelCore::MemoryCapabilities,
+        >>::Core as LogicalCore<Machine::Memory, KernelCore::MemoryCapabilities>>::Preempter:
+            CorePreempter<Interrupter = Preempter::Interrupter, Quantum = Self::Quantum>,
+
         requires
-            old(core).task_runner.logical_core().machine() == old(self).state().machine,
-            has_accounted_for_every_allocation(old(core).task_runner),
+            old(task_runner).logical_core().machine() == old(self).state().machine,
+            old(task_runner).logical_core().preempter().bound_core_index() == old(
+                task_runner,
+            ).logical_core().index(),
+            has_accounted_for_every_allocation(*old(task_runner)),
             forall|instruction: Architecture::Instruction|
                 old(guest_executor).supported_instructions().contains(
                     #[trigger] precise_instruction_set.pinned_behavior(instruction),
@@ -99,8 +106,8 @@ pub trait TaskScheduler<
             is_after_run_next(
                 final(self).state(),
                 old(self).state(),
-                *final(core),
-                *old(core),
+                *final(task_runner),
+                *old(task_runner),
                 *precise_instruction_set,
                 next,
             ),
@@ -306,13 +313,6 @@ pub type KernelTaskOf<Architecture, Machine, KernelCore> = Task<
 pub struct SchedulableTask<KernelTask, Parameters, Preempter> {
     pub kernel_task: KernelTask,
     pub scheduling_parameters: Parameters,
-    pub preempter: Preempter,
-}
-
-// TODO: this pair goes once the logical core owns its preempter and hands it out; that change is in progress.
-/// A task runner with the preempter of its logical core.
-pub struct PreemptibleTaskRunner<TaskRunner, Preempter> {
-    pub task_runner: TaskRunner,
     pub preempter: Preempter,
 }
 
@@ -552,7 +552,6 @@ pub open spec fn is_after_run_next<
     Runner: wcontainers_kernel_core::TaskRunner<Memory, MemoryCapabilities, Core>,
     Parameters: SchedulingParameters,
     Preempter: TaskPreempter,
-    PreempterOfCore: CorePreempter<Interrupter = Preempter::Interrupter>,
 >(
     after: SchedulerState<
         SchedulableTask<
@@ -568,8 +567,8 @@ pub open spec fn is_after_run_next<
             Preempter,
         >,
     >,
-    core_after: PreemptibleTaskRunner<Runner, PreempterOfCore>,
-    core_before: PreemptibleTaskRunner<Runner, PreempterOfCore>,
+    runner_after: Runner,
+    runner_before: Runner,
     precise_instruction_set: impl PreciseInstructionSet<Architecture>,
     next: RunNextOutcome<
         SchedulableTask<
@@ -579,9 +578,10 @@ pub open spec fn is_after_run_next<
         >,
         Preempter::Interrupter,
     >,
-) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
-    let runner_after = core_after.task_runner;
-    let runner_before = core_before.task_runner;
+) -> bool where
+    Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+    Core::Preempter: CorePreempter<Interrupter = Preempter::Interrupter>,
+ {
     let core = runner_after.logical_core();
     let copies = core.translation_lookaside_buffer();
     let last = after.events.last();
@@ -594,7 +594,7 @@ pub open spec fn is_after_run_next<
         RunNextOutcome::NothingRunnable => {
             let skipped_tasks = last.event->NothingDequeued_skipped_tasks;
             &&& runner_after.past_uses() == runner_before.past_uses()
-            &&& core_after.preempter == core_before.preempter
+            &&& core.preempter() == runner_before.logical_core().preempter()
             &&& last.event == (SchedulerEvent::NothingDequeued {
                 core_index: core.index(),
                 skipped_tasks,
@@ -638,7 +638,7 @@ pub open spec fn is_after_run_next<
             &&& exists|
                 interrupter: Preempter::Interrupter,
                 core_interrupter: Preempter::Interrupter,
-                quantum: PreempterOfCore::Quantum,
+                quantum: <Core::Preempter as CorePreempter>::Quantum,
                 interrupt_flag: <Preempter::Interrupter as Interrupter>::InterruptFlag,
                 memory_writer: MemoryWriterOf<Memory>,
             |
@@ -646,7 +646,8 @@ pub open spec fn is_after_run_next<
                     &&& #[trigger] interrupter.is_paired_with(interrupt_flag)
                     &&& task.preempter == enqueued.preempter.after_arm(interrupter)
                     &&& core_interrupter.is_paired_with(interrupt_flag)
-                    &&& core_after.preempter == #[trigger] core_before.preempter.after_arm(
+                    &&& core.preempter()
+                        == #[trigger] runner_before.logical_core().preempter().after_arm(
                         core_interrupter,
                         quantum,
                     )

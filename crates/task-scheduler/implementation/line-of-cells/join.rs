@@ -32,6 +32,7 @@ pub(crate) open spec fn is_same_runner<
     &&& after.address_space_source() == before.address_space_source()
     &&& after.logical_core().index() == before.logical_core().index()
     &&& after.logical_core().machine() == before.logical_core().machine()
+    &&& after.logical_core().preempter() == before.logical_core().preempter()
     &&& after.logical_core().allocation_log_sequence()
         == before.logical_core().allocation_log_sequence()
 }

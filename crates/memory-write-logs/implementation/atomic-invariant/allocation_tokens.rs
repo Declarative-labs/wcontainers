@@ -2,14 +2,14 @@
 // record, a fraction of its ownership, a fraction of one of its attachments, a destroyed attachment, a memory writer and
 // a membership no memory writer holds. Each wraps the evidence of `allocation_logs.rs` and says it as plain data.
 use vstd::prelude::*;
+use vstd::resource::Loc;
 use vstd::resource::frac_opt::{Empty, Frac};
 use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
-use vstd::resource::Loc;
+use wcontainers_memory_write_logs::Coherence;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::memory_allocation::*;
 use wcontainers_memory_write_logs::memory_writer::*;
 use wcontainers_memory_write_logs::writer_policy::*;
-use wcontainers_memory_write_logs::Coherence;
 
 use crate::allocation_logs::*;
 use crate::allocation_logs::{
@@ -740,7 +740,7 @@ impl AttachmentToken {
     ) -> (tracked attachment: Self)
         requires
             old(central).is_kept(),
-            needed.shows(turn_of(ownership@.allocation.policy), address_space.0),
+            needed.shows(ownership@.allocation.policy.access_turn, address_space.0),
             old(central).id() == ownership@.allocation.identifier.location,
         ensures
             final(central).is_kept(),
@@ -1765,7 +1765,7 @@ impl MemberState {
     ) -> (tracked attachment: AttachmentToken)
         requires
             old(central).is_kept(),
-            needed.shows(turn_of(ownership@.allocation.policy), old(self).address_space().0),
+            needed.shows(ownership@.allocation.policy.access_turn, old(self).address_space().0),
             old(central).id() == ownership@.allocation.identifier.location,
             ownership@.is_whole_and_never_attached(),
         ensures
@@ -2554,7 +2554,7 @@ impl MemberState {
             attachment@.owns_its_allocation(),
             attachment@.attachment_fraction == 1real,
             self.address_space() == attachment@.identifier.address_space,
-            turn_of(policy) matches Some(turn) ==> self@.relevant_turns.contains(turn),
+            self@.relevant_turns.contains(policy.access_turn),
             member_has_exclusive_access_since_checkpoint(
                 self@,
                 attachment@.ownership,
@@ -2644,24 +2644,21 @@ impl MemberState {
             attachment@.owns_its_allocation(),
             self.address_space() == attachment@.identifier.address_space,
         ensures
-            turn_of(attachment@.ownership.allocation.policy) matches Some(turn)
-                ==> self@.relevant_turns.contains(turn),
+            self@.relevant_turns.contains(attachment@.ownership.allocation.policy.access_turn),
     {
         use_type_invariant(self);
         use_type_invariant(&attachment.hold);
         attachment.lemma_is_kept();
         let tracked live = attachment.hold.fraction.borrow();
         let tracked share = &attachment.ownership.token.share;
-        let named = turn_of(share.data().policy);
-        if named is Some {
-            // The turn was named when the attachment was made, or by a policy put in place in the one address space with live attachments.
-            share.lemma_allows_attachment(live);
-            if live.name().tag.turn == named {
-                self.writer.lemma_turn_is_needed(&attachment.hold.needed, named->Some_0);
-            } else {
-                share.lemma_replacement_needs_turn();
-                self.writer.lemma_turn_is_needed(&share.needed, named->Some_0);
-            }
+        let named = share.data().policy.access_turn;
+        // The turn was named when the attachment was made, or by a policy put in place in the one address space with live attachments.
+        share.lemma_allows_attachment(live);
+        if live.name().tag.turn == named {
+            self.writer.lemma_turn_is_needed(&attachment.hold.needed, named);
+        } else {
+            share.lemma_replacement_needs_turn();
+            self.writer.lemma_turn_is_needed(share.needed.tracked_borrow(), named);
         }
     }
 

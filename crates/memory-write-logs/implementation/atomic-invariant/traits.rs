@@ -173,7 +173,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         use_type_invariant(&address_space.kept);
         let tracked OwnershipFractionToken { token } = ownership;
         let tracked needed = address_space.kept.anchor.show_relevant_turn(
-            crate::allocation_logs::turn_of(token@.allocation.policy),
+            token@.allocation.policy.access_turn,
         );
         AttachmentFractionToken {
             token: AttachmentToken::attach_subsequent(
@@ -301,7 +301,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         use_type_invariant(&address_space.kept);
         let tracked OwnershipFractionToken { token } = ownership;
         let tracked needed = address_space.kept.anchor.show_relevant_turn(
-            crate::allocation_logs::turn_of(token@.allocation.policy),
+            token@.allocation.policy.access_turn,
         );
         AttachmentFractionToken {
             token: self.state.borrow_mut().attach_first(

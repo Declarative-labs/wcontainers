@@ -2,8 +2,8 @@ use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 
 use vstd::prelude::*;
-use wcontainers_standard_library_assumptions::try_resize_byte_vector;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_standard_library_assumptions::try_resize_byte_vector;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::ByteSink;
@@ -108,7 +108,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             vector.write_volatile(
-                &ExclusiveSlice::new(&mut appended[..], &mut memory_writer),
+                &ExclusiveSlice::new(&mut appended[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer
             ),
             Ok(bytes.len())

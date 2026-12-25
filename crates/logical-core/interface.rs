@@ -5,6 +5,7 @@ use vstd::prelude::*;
 use wcontainers_address_space::{
     AddressRange, AddressSpace, AddressSpaceCapability as _, PlacedMemoryShards,
 };
+use wcontainers_core_preempter::CorePreempter;
 use wcontainers_infallible_closure::InfallibleClosure;
 use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
@@ -93,6 +94,23 @@ pub trait LogicalCore<
         no_unwind
     ;
 
+    type Preempter: CorePreempter;
+
+    spec fn preempter(&self) -> Self::Preempter;
+
+    /// Borrows the preempter of this logical core to arm it for the next run.
+    fn borrow_preempter_mut(&mut self) -> (preempter: &mut Self::Preempter)
+        ensures
+            *preempter == old(self).preempter(),
+            *final(preempter) == final(self).preempter(),
+            final(self).index() == old(self).index(),
+            final(self).machine() == old(self).machine(),
+            final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
+            final(self).memory_capabilities() == old(self).memory_capabilities(),
+            final(self).translation_lookaside_buffer() == old(self).translation_lookaside_buffer(),
+        no_unwind
+    ;
+
     type RunError: Send;
 
     /// Moves the calling thread onto this core for as long as the work runs on the input, and returns what the work returned or else the input.
@@ -132,6 +150,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             final(self).translation_lookaside_buffer() == old(self).translation_lookaside_buffer(),
             allocated matches Ok(unattached) ==> {
@@ -174,6 +193,7 @@ pub trait LogicalCore<
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             final(self).translation_lookaside_buffer() == old(self).translation_lookaside_buffer(),
             final(self).allocation_log_sequence() == old(self).allocation_log_sequence().push(
@@ -197,6 +217,7 @@ pub trait LogicalCore<
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == *memory_capabilities,
             reconciles(
                 old(address_spaces)@,
@@ -234,6 +255,7 @@ pub trait LogicalCore<
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             copies_only_through(
                 old(self).translation_lookaside_buffer(),
@@ -272,6 +294,7 @@ pub trait LogicalCore<
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             copies_only_through(
                 old(self).translation_lookaside_buffer(),
@@ -316,6 +339,7 @@ pub trait LogicalCore<
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
             final(self).allocation_log_sequence() == old(self).allocation_log_sequence(),
+            final(self).preempter() == old(self).preempter(),
             final(self).memory_capabilities() == old(self).memory_capabilities(),
             final(self).translation_lookaside_buffer().dom() == old(
                 self,

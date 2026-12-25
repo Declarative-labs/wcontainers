@@ -1,15 +1,15 @@
 // The tokens each party has in hand: a fraction of an allocation's ownership, an attachment, an ended attachment, a memory
 // writer, and memory writers that ended. Each is a real `vstd` resource; nothing here is a plain fact.
 use vstd::prelude::*;
+use vstd::resource::Loc;
 use vstd::resource::algebra::ResourceAlgebra;
 use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
 use vstd::resource::pcm::Resource;
 use vstd::resource::relations::*;
-use vstd::resource::Loc;
+use wcontainers_memory_write_logs::Coherence;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::memory_allocation::*;
 use wcontainers_memory_write_logs::writer_policy::*;
-use wcontainers_memory_write_logs::Coherence;
 
 use crate::log_core::*;
 use crate::memory_allocation::*;
@@ -64,21 +64,13 @@ pub(crate) ghost struct AttachmentFacts {
     pub(crate) fractions: Loc,
     /// The attachment's own identity, where the record that names the attachment is.
     pub(crate) identity: Loc,
-    /// The turn that the allocation's policy named when the attachment was made.
-    pub(crate) turn: Option<AccessTurnLoc>,
+    /// The access turn that the allocation's policy named when the attachment was made.
+    pub(crate) turn: AccessTurnLoc,
 }
 
 /// The name of one attachment of an allocation, from the attach to the end of time.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type AttachmentName = Name<AttachmentFacts>;
-
-/// The turn that a writer needs a fraction of under the policy, none when the policy lets writers access in parallel.
-pub(crate) open spec fn turn_of(policy: WriterPolicy) -> Option<AccessTurnLoc> {
-    match policy.access_ordering {
-        AccessOrdering::Serial { turn } => Some(turn),
-        AccessOrdering::Parallel => None,
-    }
-}
 
 /// Where the policy of an allocation was put in place of an earlier one.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
@@ -100,7 +92,7 @@ pub(crate) ghost struct OwnershipFacts {
 impl OwnershipFacts {
     /// An attachment was made under the turn of the policy as it is, or was there when the policy was replaced: destroyed, or in the one address space.
     pub(crate) open spec fn allows_name(self, name: AttachmentName) -> bool {
-        ||| name.tag.turn == turn_of(self.policy.policy)
+        ||| name.tag.turn == self.policy.policy.access_turn
         ||| self.replacement matches Some(replacement) && (name.tag.address_space
             == replacement.address_space || replacement.destroyed.contains(name))
     }
@@ -119,50 +111,39 @@ impl OwnershipFacts {
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type OwnershipShares = Shares<AttachmentFacts, OwnershipFacts>;
 
-/// The evidence that a turn, when there is one, is among those needed in an address space, which holds for as long as the address space exists.
+/// The evidence that a turn is among those needed in an address space, which holds for as long as the address space exists.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct RelevantTurn {
-    pub(crate) tracked seen: Option<Resource<MembershipShares>>,
+    pub(crate) tracked seen: Resource<MembershipShares>,
 }
 
 impl RelevantTurn {
     /// Whether this is the evidence of the turn in the address space.
-    pub(crate) closed spec fn shows(
-        &self,
-        turn: Option<AccessTurnLoc>,
-        address_space: Loc,
-    ) -> bool {
-        turn matches Some(turn) ==> self.seen matches Some(seen) && seen.loc() == address_space
-            && seen.value() == MembershipShares::saw(turn)
+    pub(crate) closed spec fn shows(&self, turn: AccessTurnLoc, address_space: Loc) -> bool {
+        self.seen.loc() == address_space && self.seen.value() == MembershipShares::saw(turn)
     }
 
     /// Makes the evidence with a reference to a share that agrees on the relevant turns with every other.
     pub(crate) proof fn new(
         tracked share: &Resource<MembershipShares>,
-        turn: Option<AccessTurnLoc>,
+        turn: AccessTurnLoc,
     ) -> (tracked needed: Self)
         requires
             share.value() is Value,
             share.value()->data is Some,
-            turn matches Some(turn) ==> share.value()->data->Some_0.turns.contains(turn),
+            share.value()->data->Some_0.turns.contains(turn),
         ensures
             needed.shows(turn, share.loc()),
     {
-        if turn is Some {
-            share.validate();
-            lemma_seen_turn_keeps_every_other_holder(share.value(), turn->Some_0);
-            RelevantTurn {
-                seen: Some(share.duplicate_previous(MembershipShares::saw(turn->Some_0))),
-            }
-        } else {
-            RelevantTurn { seen: None }
-        }
+        share.validate();
+        lemma_seen_turn_keeps_every_other_holder(share.value(), turn);
+        RelevantTurn { seen: share.duplicate_previous(MembershipShares::saw(turn)) }
     }
 
     /// Returns a copy of the evidence.
     pub(crate) proof fn duplicate(
         tracked &self,
-        turn: Option<AccessTurnLoc>,
+        turn: AccessTurnLoc,
         address_space: Loc,
     ) -> (tracked copy: Self)
         requires
@@ -170,18 +151,13 @@ impl RelevantTurn {
         ensures
             copy.shows(turn, address_space),
     {
-        if turn is Some {
-            let tracked seen = self.seen.tracked_borrow();
-            let evidence = MembershipShares::saw(turn->Some_0);
-            assert(evidence.is_sound());
-            assert(MembershipShares::op(evidence, evidence)->names =~= evidence->names);
-            assert(MembershipShares::op(evidence, evidence)->known =~= evidence->known);
-            assert(MembershipShares::op(evidence, evidence)->seen =~= evidence->seen);
-            assert(MembershipShares::op(evidence, evidence) == evidence);
-            RelevantTurn { seen: Some(seen.duplicate_previous(evidence)) }
-        } else {
-            RelevantTurn { seen: None }
-        }
+        let evidence = MembershipShares::saw(turn);
+        assert(evidence.is_sound());
+        assert(MembershipShares::op(evidence, evidence)->names =~= evidence->names);
+        assert(MembershipShares::op(evidence, evidence)->known =~= evidence->known);
+        assert(MembershipShares::op(evidence, evidence)->seen =~= evidence->seen);
+        assert(MembershipShares::op(evidence, evidence) == evidence);
+        RelevantTurn { seen: self.seen.duplicate_previous(evidence) }
     }
 
     /// Shows that the turn is among the relevant turns of every share of the address space's membership.
@@ -191,13 +167,13 @@ impl RelevantTurn {
         turn: AccessTurnLoc,
     )
         requires
-            self.shows(Some(turn), share.loc()),
+            self.shows(turn, share.loc()),
             share.value() is Value,
             share.value()->data is Some,
         ensures
             share.value()->data->Some_0.turns.contains(turn),
     {
-        let tracked both = share.join_shared(self.seen.tracked_borrow());
+        let tracked both = share.join_shared(&self.seen);
         both.validate();
         lemma_seen_turn_is_agreed(share.value(), turn, both.value());
     }
@@ -233,7 +209,7 @@ pub(crate) tracked struct OwnershipShare {
     /// The attachments made with this fraction that were destroyed, each with the evidence that it was destroyed.
     pub(crate) tracked ended: Map<AttachmentName, DestroyedAttachment>,
     /// The evidence of the policy's turn in the address space that the policy was replaced in, when it was.
-    pub(crate) tracked needed: RelevantTurn,
+    pub(crate) tracked needed: Option<RelevantTurn>,
     /// The attachments that had been destroyed when the policy was replaced, each with the evidence that it was destroyed.
     pub(crate) tracked destroyed_before_policy: Map<AttachmentName, DestroyedAttachment>,
 }
@@ -279,7 +255,10 @@ impl OwnershipShare {
                 name,
             ).name() == name
         &&& self.replacement() matches Some(replacement) ==> {
-            &&& self.needed.shows(turn_of(self.data().policy), replacement.address_space)
+            &&& self.needed matches Some(needed) && needed.shows(
+                self.data().policy.access_turn,
+                replacement.address_space,
+            )
             &&& destroyed_cover(self.destroyed_before_policy, replacement.destroyed)
         }
     }
@@ -360,25 +339,33 @@ impl OwnershipShare {
 
     /// Returns a copy of the evidence of how the policy came to be in place of an earlier one.
     proof fn copy_replacement(tracked &self) -> (tracked copy: (
-        RelevantTurn,
+        Option<RelevantTurn>,
         Map<AttachmentName, DestroyedAttachment>,
     ))
         requires
             self.is_kept(),
         ensures
             self.replacement() matches Some(replacement) ==> {
-                &&& copy.0.shows(turn_of(self.data().policy), replacement.address_space)
+                &&& copy.0 matches Some(needed) && needed.shows(
+                    self.data().policy.access_turn,
+                    replacement.address_space,
+                )
                 &&& destroyed_cover(copy.1, replacement.destroyed)
             },
     {
         if self.replacement() is Some {
             let replacement = self.replacement()->Some_0;
             (
-                self.needed.duplicate(turn_of(self.data().policy), replacement.address_space),
+                Some(
+                    self.needed.tracked_borrow().duplicate(
+                        self.data().policy.access_turn,
+                        replacement.address_space,
+                    ),
+                ),
                 copy_destroyed(&self.destroyed_before_policy, replacement.destroyed),
             )
         } else {
-            (RelevantTurn { seen: None }, Map::tracked_empty())
+            (None, Map::tracked_empty())
         }
     }
 
@@ -387,10 +374,8 @@ impl OwnershipShare {
         requires
             self.is_kept(),
         ensures
-            self.replacement() matches Some(replacement) ==> self.needed.shows(
-                turn_of(self.data().policy),
-                replacement.address_space,
-            ),
+            self.replacement() matches Some(replacement) ==> self.needed matches Some(needed)
+                && needed.shows(self.data().policy.access_turn, replacement.address_space),
     {
     }
 
@@ -401,7 +386,7 @@ impl OwnershipShare {
             attachment.is_kept(),
             attachment.allocation().ownership == self.id(),
         ensures
-            attachment.name().tag.turn == turn_of(self.data().policy) || (
+            attachment.name().tag.turn == self.data().policy.access_turn || (
             self.replacement() matches Some(replacement) && attachment.address_space()
                 == replacement.address_space),
     {
@@ -641,14 +626,12 @@ impl AddressSpaceAnchor {
         self.anchor.value() == Self::anchor_value(self.relevant_turns())
     }
 
-    /// Makes the evidence that a turn, when there is one, is among the relevant turns.
-    pub(crate) proof fn show_relevant_turn(
-        tracked &self,
-        turn: Option<AccessTurnLoc>,
-    ) -> (tracked needed: RelevantTurn)
+    /// Makes the evidence that a turn is among the relevant turns.
+    pub(crate) proof fn show_relevant_turn(tracked &self, turn: AccessTurnLoc) -> (tracked needed:
+        RelevantTurn)
         requires
             self.is_kept(),
-            turn matches Some(turn) ==> self.relevant_turns().contains(turn),
+            self.relevant_turns().contains(turn),
         ensures
             needed.shows(turn, self.address_space()),
     {
@@ -1417,7 +1400,7 @@ impl MemoryWriter {
     )
         requires
             self.is_kept(),
-            needed.shows(Some(turn), self.address_space()),
+            needed.shows(turn, self.address_space()),
         ensures
             self.relevant_turns().contains(turn),
     {
@@ -2111,7 +2094,7 @@ impl AllocationLogs {
         let tracked made = OwnershipShare {
             share,
             ended: Map::tracked_empty(),
-            needed: RelevantTurn { seen: None },
+            needed: None,
             destroyed_before_policy: Map::tracked_empty(),
         };
         assert(made.ended() =~= Set::<AttachmentName>::empty());
@@ -2189,7 +2172,7 @@ impl AllocationLogs {
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
             attachment.name().tag.identifier == old(ownership).data().identifier,
-            attachment.name().tag.turn == turn_of(old(ownership).data().policy),
+            attachment.name().tag.turn == old(ownership).data().policy.access_turn,
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -2215,7 +2198,7 @@ impl AllocationLogs {
             serial: self.next_attachment,
             fractions,
             identity,
-            turn: turn_of(ownership.data().policy),
+            turn: ownership.data().policy.access_turn,
         };
         // The fraction of the ownership becomes one of one more attachment, under a name nobody has.
         let before = ownership.share.value();
@@ -2319,7 +2302,7 @@ impl AllocationLogs {
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
             attachment.name().tag.identifier == old(ownership).data().identifier,
-            attachment.name().tag.turn == turn_of(old(ownership).data().policy),
+            attachment.name().tag.turn == old(ownership).data().policy.access_turn,
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -4926,7 +4909,7 @@ impl AllocationLogs {
         requires
             old(self).is_kept(),
             writer.is_kept(),
-            turn_of(policy) matches Some(turn) ==> writer.relevant_turns().contains(turn),
+            writer.relevant_turns().contains(policy.access_turn),
             old(ownership).is_kept(),
             old(ownership).id() == old(self).id().ownership,
             has_exclusive_access_with(*writer, *old(ownership)),
@@ -4999,9 +4982,11 @@ impl AllocationLogs {
                 },
             ),
         };
-        ownership.needed = RelevantTurn::new(
-            &writer.bundles.tracked_borrow(writer.home).piece,
-            turn_of(policy),
+        ownership.needed = Some(
+            RelevantTurn::new(
+                &writer.bundles.tracked_borrow(writer.home).piece,
+                policy.access_turn,
+            ),
         );
         ownership.destroyed_before_policy = copy_destroyed(&ownership.ended, ownership.ended());
         // All of the ownership resource is in one hand for this step: the half of the logs and the caller's half.

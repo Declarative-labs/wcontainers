@@ -51,7 +51,7 @@ use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_interrupter::Interrupter;
 use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_kernel_core::{Task, TaskRunner as _};
-use wcontainers_logical_core::LogicalCore as _;
+use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::{CoreIndex, MachineIdentifier, MachineOwned};
 use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
@@ -169,7 +169,7 @@ struct Line<
     credits: Tracked<GhostMapAuth<nat, CellTurns>>,
     free_credits: Tracked<Map<nat, GhostPointsTo<nat, CellTurns>>>,
     made_turns: Tracked<GhostMapAuth<nat, AccessTurnLoc>>,
-    /// The access turns whose mode is `Serial`.
+    /// The access turns whose access ordering is `Serial`.
     serial_turns: Ghost<Set<AccessTurnLoc>>,
     constant: Ghost<LineConstant>,
     /// The tasks that logical cores have taken out of their cells for a moment, as they were in there.
@@ -247,7 +247,7 @@ impl<
             ) ==> self.relevant_indices@[self.given_cells@[entry] as int]@ == seq![index])
     }
 
-    /// Whether the line knows of each access turn whether it is exclusive and what given tasks have of it, when the line keeps these fractions.
+    /// Whether the line knows of each access turn whether it is serial and what given tasks have of it, when the line keeps these fractions.
     spec fn knows_each_turn(self, kept_turns: Map<AccessTurnLoc, real>) -> bool {
         forall|index: nat| #[trigger]
             self.made_turns@@.contains_key(index) ==> self.turns@[index as int].is_known_of(
@@ -343,7 +343,7 @@ impl<
     }
 }
 
-/// The positions of a task's enqueue and of its dequeue in the scheduler's log, with the task as it was scheduled and its exclusive access turns.
+/// The positions of a task's enqueue and of its dequeue in the scheduler's log, with the task as it was scheduled and its serial access turns.
 struct Dequeue<Task> {
     enqueued_position: Ghost<nat>,
     dequeued_position: Ghost<nat>,
@@ -1239,14 +1239,17 @@ impl<
         {
             let entry = self.given_index[index];
             let last = self.given_count - 1;
-            let moved_cell = self.given_cells[last];
-            let moved_turn = self.turn_lease[last];
-            self.turn_lease[entry] = moved_turn;
-            self.given_cells[entry] = moved_cell;
+            // The last entry takes the place of the task's entry, unless that is the last one.
+            if entry != last {
+                let moved_cell = self.given_cells[last];
+                let moved_turn = self.turn_lease[last];
+                self.turn_lease[entry] = moved_turn;
+                self.given_cells[entry] = moved_cell;
+                self.given_index[moved_cell] = entry;
+            }
             self.given_tasks = Ghost(
                 before.given_tasks@.update(entry as int, before.given_tasks@[last as int]),
             );
-            self.given_index[moved_cell] = entry;
             self.given_count = last;
             let ghost moved_at = before.given_positions@[last as int];
             self.given_positions = Ghost(before.given_positions@.update(entry as int, moved_at));
@@ -1519,7 +1522,7 @@ impl<
                     core_index,
                     serial_turns,
                 };
-                // No given task has an exclusive access turn of the task, so the line has all of it. Of each other one it gives half of what it has.
+                // No given task has a serial access turn of the task, so the line has all of it. Of each other one it gives half of what it has.
                 proof {
                     assert(before.model().waits_in_cell(cell as int));
                     assert(before.kept_turns().dom() == before.kept_turns@.dom());
@@ -1656,7 +1659,7 @@ impl<
         }
     }
 
-    /// Shows that the line knows of each access turn whether it is exclusive and given whole after a dequeue of the cell's task.
+    /// Shows that the line knows of each access turn whether it is serial and given whole after a dequeue of the cell's task.
     proof fn lemma_indices_after_dequeue(
         self,
         before: Self,
@@ -1669,7 +1672,7 @@ impl<
             0 <= cell < before.cells_made,
             before.credits@@.index(cell as nat).relevant_turns
                 == scheduled.scheduling_parameters.state().relevant_turns,
-            // The line has all of each exclusive access turn of the task.
+            // The line has all of each serial access turn of the task.
             forall|turn: AccessTurnLoc| #[trigger]
                 before.credits@@.index(cell as nat).relevant_turns.contains(turn)
                     && before.serial_turns@.contains(turn) ==> before.kept_turns().index(turn)
@@ -2179,6 +2182,7 @@ impl<
     fn update_relevant_turns(&mut self, scheduling_parameters: &mut LineParameters)
         requires
             old(self).is_consistent(),
+            old(scheduling_parameters).needed.is_to_be_given(),
             is_of_line(*old(scheduling_parameters), old(self).constant@),
             is_idle_cell(old(self).constant@.credits, old(scheduling_parameters).cell),
         ensures
@@ -2206,20 +2210,11 @@ impl<
         proof {
             assert(before.model().has_consistent_sizes());
         }
-        let given = scheduling_parameters.needed.give_to_line(
+        scheduling_parameters.needed.give_to_line(
             &mut self.relevant_indices[index],
             Tracked(self.made_turns.borrow()),
             Ghost(before.credits@@.index(index as nat).relevant_turns),
         );
-        if !given {
-            proof {
-                assert(self.relevant_indices@ =~= before.relevant_indices@);
-                assert(self.model() =~= before.model());
-                self.lemma_groups_stay_without_cell(before, index as int);
-                self.lemma_given_turns_stay(before);
-            }
-            return;
-        }
         self.may_need_a_turn = Ghost(
             before.may_need_a_turn@.update(
                 index as int,
@@ -2251,7 +2246,7 @@ impl<
         }
     }
 
-    /// Makes a new access turn, keeps all of it for the scheduler's tasks, and returns its index, or nothing when no memory is left for its mode.
+    /// Makes a new access turn, keeps all of it for the scheduler's tasks, and returns its index, or nothing when no memory is left for its access ordering.
     fn make_turn(
         &mut self,
         log: &LineLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
@@ -2433,7 +2428,7 @@ impl<
         }
     }
 
-    /// Sets the mode of the access turn with the index, and returns whether a task may be runnable now that was not.
+    /// Sets the access ordering of the access turn with the index, and returns whether a task may be runnable now that was not.
     #[allow(reviewable::proof_only_argument, reason = "which access turn has the index is known only to proofs")]
     #[verifier::spinoff_prover]
     fn set_turn_mode(
@@ -2464,7 +2459,7 @@ impl<
             AccessOrdering::Parallel => false,
         };
         let known = self.turns[index as usize];
-        // A given task with a part of the turn keeps others waiting only while the turn is exclusive.
+        // A given task with a part of the turn keeps others waiting only while the turn is serial.
         let is_one_released = !is_exclusive && known.awaits_parts;
         if is_one_released {
             self.release_groups_of_turn(index);
@@ -3356,7 +3351,7 @@ impl<
         let shared = &*self.caller.shared;
         let mut guard = shared.line.lock();
         let line = shared.line.value_mut(&mut guard);
-        if task.scheduling_parameters.needed.has_list() {
+        if task.scheduling_parameters.needed.check_to_be_given() {
             line.update_relevant_turns(&mut task.scheduling_parameters);
         }
         line.add_task(&shared.log, &mut self.caller.call_log, task, Ghost(scheduled));
@@ -3370,28 +3365,30 @@ impl<
 
     fn run_next(
         &mut self,
-        core: &mut PreemptibleTaskRunner<
-            KernelCore::TaskRunner,
-            impl CorePreempter<Interrupter = Preempter::Interrupter, Quantum = Self::Quantum>,
-        >,
+        task_runner: &mut KernelCore::TaskRunner,
         guest_executor: &mut impl GuestExecutor<Architecture, Memory, Preempter::Interrupter>,
         precise_instruction_set: &impl PreciseInstructionSet<Architecture>,
     ) -> (next: RunNextOutcome<
         LineTask<Memory, Tables, ProcessorState, Preempter>,
         Preempter::Interrupter,
-    >) {
+    >) where
+        <CoreOf<Machine, Tables> as LogicalCore<Memory, Tables>>::Preempter: CorePreempter<
+            Interrupter = Preempter::Interrupter,
+            Quantum = Self::Quantum,
+        >,
+     {
         proof {
             use_type_invariant(&self.caller);
             use_type_invariant(&*self.caller.shared);
         }
         let ghost constant = self.caller.shared.constant();
-        let ghost core_before = *core;
+        let ghost runner_before = *task_runner;
         // The task is moved from its cell to here and then to the caller, and nowhere else.
         let mut place = None;
         let dequeued = dequeue_and_join::<Machine, Tables, _, _, _>(
             &self.caller.shared,
             &mut self.caller.call_log,
-            &mut core.task_runner,
+            task_runner,
             &mut place,
         );
         let ghost scheduled = dequeued.scheduled@;
@@ -3404,7 +3401,7 @@ impl<
         // The task has a fraction of each turn's ownership that it needs, which the line kept for it.
         let ghost given = task.kernel_task.memory_writer.writer_state().owned_turns;
         let ghost joined = task.kernel_task;
-        let ghost runner_joined = core.task_runner;
+        let ghost runner_joined = *task_runner;
         proof {
             reveal(can_run);
             reveal(is_same_but_joins_and_turns);
@@ -3420,11 +3417,16 @@ impl<
         let core_interrupter = interrupter.clone();
         task.preempter.arm(interrupter);
         let nanoseconds = self.caller.shared.time_slice_nanoseconds;
-        core.preempter.arm(core_interrupter, nanoseconds);
         proof {
             lemma_may_access_address_spaces::<Memory, _, _>(joined);
         }
-        let stop = core.task_runner.run(&mut task.kernel_task, execution, precise_instruction_set);
+        let stop = task_runner.run(
+            &mut task.kernel_task,
+            execution,
+            core_interrupter,
+            nanoseconds,
+            precise_instruction_set,
+        );
         proof {
             // The task ran as it was scheduled, but for the joins and its access turns.
             assert(joined == Task {
@@ -3435,7 +3437,7 @@ impl<
             lemma_run_keeps_memberships_and_turns::<Architecture, Memory, _, _, _>(
                 task.kernel_task,
                 joined,
-                core.task_runner.logical_core().translation_lookaside_buffer(),
+                task_runner.logical_core().translation_lookaside_buffer(),
                 *precise_instruction_set,
                 run_flag,
                 stop,
@@ -3444,15 +3446,15 @@ impl<
             assert(task.preempter == scheduled.preempter.after_arm(run_interrupter));
             assert(task.kernel_task.memory_capabilities == joined.memory_capabilities);
             assert(wcontainers_logical_core::has_joined_every_address_space(
-                core.task_runner.logical_core().translation_lookaside_buffer(),
+                task_runner.logical_core().translation_lookaside_buffer(),
                 joined.memory_capabilities,
             )) by {
-                assert(core.task_runner.logical_core().translation_lookaside_buffer().dom()
+                assert(task_runner.logical_core().translation_lookaside_buffer().dom()
                     == runner_joined.logical_core().translation_lookaside_buffer().dom());
                 assert forall|start: u64| #[trigger]
                     joined.memory_capabilities.state().contains_key(
                         start,
-                    ) implies core.task_runner.logical_core().translation_lookaside_buffer().contains_key(
+                    ) implies task_runner.logical_core().translation_lookaside_buffer().contains_key(
                 joined.memory_capabilities.state().index(start)) by {
                     assert(runner_joined.logical_core().translation_lookaside_buffer().contains_key(
                         joined.memory_capabilities.state().index(start),
@@ -3513,12 +3515,16 @@ impl<
                 table,
                 scheduled.kernel_task.memory_capabilities,
             ));
-            assert(has_accounted_for_every_allocation(core.task_runner));
+            assert(has_accounted_for_every_allocation(*task_runner));
         }
         proof {
             // The witnesses of the run: its interrupter, its flag, and the memory writer that it began with.
             assert(run_interrupter.is_paired_with(run_flag));
-            assert(core.preempter == core_before.preempter.after_arm(run_interrupter, nanoseconds));
+            assert(task_runner.logical_core().preempter()
+                == runner_before.logical_core().preempter().after_arm(
+                run_interrupter,
+                nanoseconds,
+            ));
             assert(wcontainers_kernel_core::is_after_run::<Architecture, Memory, _, _>(
                 task.kernel_task,
                 Task {
@@ -3526,7 +3532,7 @@ impl<
                     memory_writer: joined.memory_writer,
                     ..scheduled.kernel_task
                 },
-                core.task_runner.logical_core().translation_lookaside_buffer(),
+                task_runner.logical_core().translation_lookaside_buffer(),
                 *precise_instruction_set,
                 run_flag,
                 stop,
@@ -3817,7 +3823,7 @@ impl<
         );
         shared.line.unlock(guard);
         if is_one_released {
-            // A task that only lacked the turn while it was exclusive may be runnable now, on each core that found such a task.
+            // A task that only lacked the turn while it was serial may be runnable now, on each core that found such a task.
             shared.waiting_cores.wake_cores_that_await_turns();
         }
     }

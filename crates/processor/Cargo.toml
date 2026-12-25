@@ -8,6 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
+wcontainers-core-preempter = { path = "../core-preempter" }
 wcontainers-logical-core = { path = "../logical-core" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }

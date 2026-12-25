@@ -57,8 +57,8 @@ impl PointerAndLength {
     ///   one forms a reference or a slice over any of them, and every party reaches them as ordinary cached memory;
     /// - when `PointerBytes::new` makes them an allocation they hold `contents`, one value per byte;
     /// - every party that reads or writes them from then on is a memory writer of that allocation, in an address space
-    ///   one of the views is attached to, with a fraction of its turn while its policy is `Serial`, and writes only what
-    ///   the policy allows; so while a memory writer has exclusive access no other party writes them;
+    ///   one of the views is attached to, with a fraction of the ownership of its access turn, and writes only what the
+    ///   policy allows; so while a memory writer has exclusive access no other party writes them;
     /// - no other allocation covers any of these bytes (no other `PointerAndLength`, slice or reference of this program),
     ///   so the logs that `PointerBytes::new` makes, which only the views hold, are the only logs of them.
     #[expect(unsafe_code, reason = "the promise each pointer and length makes, on which every copy relies")]
@@ -185,8 +185,13 @@ impl PointerBytes {
     }
 
     /// Makes the volatile bytes of the memory the pointer and length give, a new allocation in a new address space the memory writer is all of.
-    #[allow(unused_variables, reason = "only proof code uses the memory writer, and the plain build has none")]
-    pub fn new(config: PointerAndLength, memory_writer: &mut MemoryWriter) -> (bytes: PointerBytes)
+    #[allow(unused_variables, reason = "only proof code uses the access turn and the memory writer, and the plain build has none")]
+    #[allow(reviewable::proof_only_argument, reason = "an access turn exists only in proofs")]
+    pub fn new(
+        config: PointerAndLength,
+        access_turn: Ghost<AccessTurnLoc>,
+        memory_writer: &mut MemoryWriter,
+    ) -> (bytes: PointerBytes)
         ensures
             bytes.spec_view_target().start == 0,
             bytes.spec_view_target().length == config.length(),
@@ -203,9 +208,13 @@ impl PointerBytes {
             ),
             forall|write: ByteValue| #[trigger]
                 (bytes.spec_view_target().attachment.ownership.allocation.policy.allows)(write),
+            bytes.spec_view_target().attachment.ownership.allocation.policy.access_turn
+                == access_turn@,
             ({
                 let address_space = bytes.spec_view_target().attachment.identifier.address_space;
                 &&& !old(memory_writer).writer_state().belongs_to(address_space)
+                &&& final(memory_writer).writer_state().membership(address_space).relevant_turns
+                    == set![access_turn@]
                 &&& final(memory_writer).writer_state() == (MemoryWriterState {
                     memberships: old(memory_writer).writer_state().memberships.insert(
                         address_space,
@@ -225,11 +234,12 @@ impl PointerBytes {
         let tracked proof;
         proof {
             assert(usize::MAX <= u64::MAX);
-            let tracked (token, membership) = MemoryWriter::new_address_space();
+            let tracked (mut token, membership) = MemoryWriter::new_address_space();
             let address_space = token.identity();
             let unjoined = memory_writer.writer_state();
             memory_writer.lemma_membership_fraction_is_bounded(&membership);
             memory_writer.combine_membership(address_space, membership);
+            memory_writer.add_relevant_turn(&mut token, access_turn@);
             let initial_contents = Seq::new(length as nat, |position: int| contents@[position]);
             let identifier = MemoryAllocationIdentifier {
                 location: arbitrary(),
@@ -239,7 +249,7 @@ impl PointerBytes {
             };
             let policy = WriterPolicy {
                 allows: |write: ByteValue| true,
-                access_ordering: AccessOrdering::Parallel,
+                access_turn: access_turn@,
             };
             let tracked (ownership, mut logs) = MemoryWriter::new_allocation(identifier, policy);
             let tracked attachment = memory_writer.attach_first(

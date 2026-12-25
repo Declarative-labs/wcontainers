@@ -430,10 +430,7 @@ impl WriterState {
     ) -> (tracked attachment: AttachmentToken)
         requires
             old(central).is_kept(),
-            needed.shows(
-                crate::allocation_logs::turn_of(ownership@.allocation.policy),
-                address_space.0,
-            ),
+            needed.shows(ownership@.allocation.policy.access_turn, address_space.0),
             old(central).id() == ownership@.allocation.identifier.location,
             ownership@.is_whole_and_never_attached(),
             old(self)@.belongs_to(address_space),
@@ -788,9 +785,9 @@ impl WriterState {
             attachment@.owns_its_allocation(),
             attachment@.attachment_fraction == 1real,
             may_replace_policy(self@, attachment@),
-            crate::allocation_logs::turn_of(policy) matches Some(turn) ==> self@.membership(
-                attachment@.identifier.address_space,
-            ).relevant_turns.contains(turn),
+            self@.membership(attachment@.identifier.address_space).relevant_turns.contains(
+                policy.access_turn,
+            ),
         ensures
             final(central).is_kept(),
             final(central).id() == old(central).id(),

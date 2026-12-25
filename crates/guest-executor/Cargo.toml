@@ -7,6 +7,7 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+wcontainers-core-preempter = { path = "../core-preempter" }
 wcontainers-interrupter = { path = "../interrupter" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
