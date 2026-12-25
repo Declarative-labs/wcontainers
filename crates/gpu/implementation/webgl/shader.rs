@@ -3188,6 +3188,12 @@ mod tests {
             out.contains("_wc_gather_offset(t, textureSize(t, 0), q, ivec2(1, 0), 2)"),
             "{out}"
         );
+        // A longer name that starts like the gather's is left as it is, the gather after it taken.
+        let source =
+            "#version 300 es\nvoid main() { textureGathers(1); v = textureGather(t, p, 0); }\n";
+        let out = gathers_by_samples(source.into());
+        let taken = "{ textureGathers(1); v = _wc_gather(t, textureSize(t, 0), p, 0); }";
+        assert!(out.contains(taken), "{out}");
     }
 
     /// One expression of a texture sampled through two samplers, as naga's SPIR-V reader leaves a

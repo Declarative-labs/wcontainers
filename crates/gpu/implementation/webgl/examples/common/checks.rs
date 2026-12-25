@@ -7813,7 +7813,8 @@ pub fn a_minimum_past_the_first_row_or_layer_is_found() {
 /// holds no -128, so after the pass it reads back exactly. B: level 1 holds -128 at texels (1, 0)
 /// and (1, 1), then texel (1, 1) is written without it: (1, 0) still holds -128, so after the pass
 /// its read is refused and the device is lost. C: level 1 holds -128 at (1, 1), the pass loads it,
-/// then level 1 is written whole without -128: it reads back exactly.
+/// then level 1 is written whole without -128: it reads back exactly. D: level 1 is made from level 0,
+/// neither holding -128: level 2 still reads back as written.
 pub fn each_level_keeps_its_own_smallest_value_mark() {
     use crate::kit;
     let usage = TextureUsage::RENDER
@@ -7916,6 +7917,37 @@ pub fn each_level_keeps_its_own_smallest_value_mark() {
         kit::read(&mut b, &t, 1, 0, [2, 2, 1], 4, false),
         whole,
         "C: level 1 written whole after the pass"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    // D.
+    let mut b = host::make();
+    let t = made(&mut b, &[]);
+    b.write_texture(
+        &at(&t, 0, 0, 0),
+        side(4),
+        &kept.repeat(16),
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: snorm,
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+        mip_levels: 3,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    b.generate_mips(&t, &desc, snorm, 1..2, 0..1)
+        .expect("generate_mips");
+    assert_eq!(
+        kit::read(&mut b, &t, 2, 0, [1, 1, 1], 4, false),
+        lowest,
+        "D: level 2 after the one before it was made"
     );
     assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
 }
@@ -8774,6 +8806,29 @@ pub fn vertices_captured_with_and_without_rasterising() {
         &[0, 0, 0, 0],
         "the bottom right texel not drawn"
     );
+    // Separate, drawing too.
+    let call = kit::call(&k, &program, None, &whole, Topology::TriangleList, 6);
+    let apart = [
+        BufferRange {
+            buffer: &a,
+            offset: 0,
+            size: 6 * 16,
+        },
+        BufferRange {
+            buffer: &n,
+            offset: 0,
+            size: 6 * 4,
+        },
+    ];
+    b.begin_pass(&kit::pass(&v, [0; 4], None));
+    b.capture_vertices(&call, &apart, true)
+        .expect("capture_vertices");
+    b.end_pass();
+    let (want_a, want_n): (Vec<_>, Vec<_>) = (0..6).map(captured).unzip();
+    assert_eq!(read_buffer(&mut b, &a, 6 * 16), want_a.concat());
+    assert_eq!(read_buffer(&mut b, &n, 6 * 4), want_n.concat());
+    let again = kit::read(&mut b, &t, 0, 0, [4, 4, 1], 4, false);
+    assert_eq!(again, picture, "drawn beside a separate capture");
     // Drawing while capturing outside a pass breaks the interface's rule.
     let call = kit::call(&k, &program, None, &whole, Topology::TriangleList, 6);
     assert!(matches!(

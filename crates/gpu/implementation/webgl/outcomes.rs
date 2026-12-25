@@ -1577,6 +1577,12 @@ fn a_draw_masks_the_targets_its_program_has_no_output_for() {
     );
     assert_eq!(masks(&mut b, first), ["color_mask(true, true, true, true)"]);
     b.end_pass();
+    // With its only target in slot 1 a program with an output there leaves every mask open.
+    let mut apart = colour_pass(&a, None);
+    apart.colors.swap(0, 1);
+    b.begin_pass(&apart);
+    assert!(masks(&mut b, second).is_empty());
+    b.end_pass();
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -6056,6 +6062,206 @@ fn a_capture_into_a_twin_keeps_the_bytes_copied_before_it() {
     );
     assert_eq!(held[16..], [7; 240]);
     assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// Draws WebGL cannot place lose the device with the reason and draw nothing: 32-bit indices lowered by one below the
+/// largest base vertex, and a base vertex before the stream's first byte. So does one whose indices, to be read first
+/// for the value GL restarts at, GL does not give back.
+#[test]
+fn a_draw_webgl_cannot_place_loses_the_device() {
+    let words = |of: [u32; 3]| -> Vec<u8> { of.iter().flat_map(|i| i.to_le_bytes()).collect() };
+    for (indices, base_vertex, unread, reason) in [
+        (
+            [u32::MAX, 1, 2],
+            i32::MAX,
+            false,
+            "webgl: not built yet: a draw without restart whose lowered 32-bit indices need a base vertex past \
+             2^31 - 1",
+        ),
+        (
+            [1, 2, 3],
+            -1,
+            false,
+            "webgl: not built yet: negative stream offsets after the base vertex",
+        ),
+        ([u32::MAX, 1, 2], 1, true, ""),
+    ] {
+        let mut c = Capture::new(&COVERING);
+        let held = buffer(&mut c.b, &words(indices), BufferUsage::INDEX);
+        c.b.gl.no_reads.set(unread);
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [Some(VertexBinding {
+            buffer: &*vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex,
+            first_instance: 0,
+            instances: 1,
+        };
+        let topology = Topology::TriangleList;
+        let drawn = DrawCall {
+            index: Some(IndexBinding {
+                buffer: &held,
+                offset: 0,
+                format: IndexFormat::U32,
+            }),
+            ..call(program, blocks, layout, &streams, topology, range)
+        };
+        b.begin_pass(&colour_pass(tv, None));
+        let calls = calls_of(b, |b| b.draw(&drawn));
+        assert_eq!(count(&calls, "draw_elements"), 0, "{reason}");
+        assert_eq!(b.last_log(), reason);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    }
+}
+
+/// A stream no buffer is bound to reads the same for every vertex, so nothing is drawn, whatever the draw before it read.
+#[test]
+fn a_draw_without_its_stream_draws_nothing() {
+    let mut c = Capture::new(&COVERING);
+    for bound in [true, false] {
+        let Capture {
+            b,
+            program,
+            blocks,
+            layout,
+            vertices,
+            tv,
+            ..
+        } = &mut c;
+        let streams = [bound.then_some(VertexBinding {
+            buffer: &*vertices,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        let topology = Topology::TriangleList;
+        b.begin_pass(&colour_pass(tv, None));
+        b.draw(&call(program, blocks, layout, &streams, topology, range));
+        b.end_pass();
+        let red = if bound { 255 } else { 0 };
+        assert_eq!(c.picture(), [red, 0, 0, 255]);
+    }
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
+/// A call that names an object already destroyed loses the device.
+#[test]
+fn a_call_on_a_destroyed_object_loses_the_device() {
+    let gone = |b: &mut Recorded| {
+        assert_eq!(b.last_log(), format!("webgl: invalid: {}", GpuError::GONE));
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    };
+    let mut b = recorded();
+    let (t, _) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    b.destroy(wcontainers_gpu::Object::Texture(t.clone()));
+    let region = TextureRegion {
+        texture: &t,
+        mip: 0,
+        layer: 0,
+        origin: Origin { x: 0, y: 0, z: 0 },
+        stencil: false,
+    };
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    b.write_texture(&region, one, &[0; 4], 4, 1, WriteMode::Ordered);
+    gone(&mut b);
+    let mut b = recorded();
+    let held = buffer(&mut b, &[7; 4], BufferUsage::COPY_SRC);
+    let bytes = ReadSource::Buffer {
+        buffer: &held,
+        offset: 0,
+        size: 4,
+    };
+    let back = b.read_back(&bytes).expect("read_back");
+    let again = back.clone();
+    b.finish_read(back, &mut [0; 4]);
+    b.wait_read(&again);
+    gone(&mut b);
+}
+
+/// Without `noperspective` a picture still has its first row at the top.
+#[test]
+fn a_picture_is_upright_without_noperspective() {
+    let mut b = recorded_with(&[crate::platform::NOPERSPECTIVE_INTERPOLATION], &[]);
+    // Above the middle of a 2 by 2 target's first column.
+    let top = floats(&[-1.0, 1.0, 3.0, 1.0, -1.0, -0.2]);
+    let vertices = buffer(&mut b, &top, BufferUsage::VERTEX);
+    let (t, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    b.begin_pass(&colour_pass(&tv, None));
+    crate::kept::draw(
+        &mut b,
+        &crate::kept::Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: None,
+            size: 2,
+        },
+    );
+    b.end_pass();
+    assert_eq!(texel(&mut b, &t, 0, false, 4), [255, 0, 0, 255]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A program GL has no name for is not made, for want of memory; so is the variant of one that captures.
+#[test]
+fn a_program_gl_has_no_name_for_is_not_made() {
+    let mut b = recorded();
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    b.gl.none_of.set(Some("programs"));
+    let made = b.create_program(&wcontainers_gpu::shader::Program::Render {
+        vertex: &vs,
+        fragment: None,
+    });
+    assert_eq!(made.err(), Some(GpuError::OutOfMemory));
+    let mut b = recorded();
+    let p = passed_on_program(&mut b);
+    b.gl.none_of.set(Some("programs"));
+    let (answer, _) = passed_on(&mut b, &p, VertexFormat::Unorm8x4);
+    assert_eq!(answer, Err(GpuError::OutOfMemory));
+}
+
+/// A device keeps back the uniform blocks its programs cannot use: two of those GL counts a stage.
+#[test]
+fn a_device_counts_the_uniform_blocks_a_program_can_use() {
+    use wcontainers_opengl_es::OpenGlEs;
+    let b = crate::kept::device();
+    let of = |name| {
+        let mut count = [0];
+        b.gl.get_integerv(name, &mut count);
+        count[0]
+    };
+    let blocks = of(gles::MAX_VERTEX_UNIFORM_BLOCKS).min(of(gles::MAX_FRAGMENT_UNIFORM_BLOCKS));
+    let all = crate::caps::caps(&b.gl, 0, &b.extensions, &b.renderer);
+    let two = crate::caps::caps(&b.gl, 2, &b.extensions, &b.renderer);
+    assert!(blocks >= 12);
+    assert_ne!(all.limits, two.limits);
+    assert_eq!(b.caps.limits, two.limits);
 }
 
 /// What one draw found among its indices is known of those alone: after a draw of the last three, which hold no value GL

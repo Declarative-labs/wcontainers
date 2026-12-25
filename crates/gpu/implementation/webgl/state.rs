@@ -770,6 +770,34 @@ mod tests {
     };
     use wcontainers_opengl_es::constants as gl;
 
+    /// A raster block names the vertex flat values come from, as it was made.
+    #[test]
+    fn a_raster_block_keeps_its_provoking_vertex() {
+        use wcontainers_gpu::state::{
+            CullMode, FillMode, FrontFace, ProvokingVertex as P, RasterDesc,
+        };
+        for provoking in [P::First, P::Last] {
+            let made = super::GlRaster::new(
+                &RasterDesc {
+                    fill: FillMode::Solid,
+                    cull: CullMode::None,
+                    front: FrontFace::CounterClockwise,
+                    depth_bias: 0,
+                    depth_bias_slope: 0,
+                    depth_bias_clamp: 0,
+                    depth_clip: true,
+                    scissor: false,
+                    line_width: 1.0f32.to_bits(),
+                    provoking,
+                    depth_minus_one: false,
+                    sample_mask: !0,
+                },
+                false,
+            );
+            assert_eq!(made.provoking(), provoking);
+        }
+    }
+
     /// The channels a draw leaves, four bits a target: with an output for each of the pass's targets,
     /// or with no target, only those its formats lack; else also each target without an output, and
     /// each slot without a target as the pass's first.

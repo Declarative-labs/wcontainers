@@ -661,6 +661,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn create_program(&self) -> u32 {
         self.note("create_program", vec![]);
+        if self.none_of.get() == Some("programs") {
+            return 0;
+        }
         let program = self.inner.create_program();
         self.given("programs", &[program]);
         program
