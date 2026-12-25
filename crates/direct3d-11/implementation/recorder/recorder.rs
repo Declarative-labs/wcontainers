@@ -98,7 +98,6 @@ pub fn answer_failures(failing: bool) {
 }
 
 /// Whether every method that may fail fails (`answer_failures`).
-#[allow(dead_code, reason = "a recorder whose methods never fail reads none")]
 fn answering_failures() -> bool {
     ANSWER_FAILURES.load(Ordering::SeqCst)
 }
@@ -108,7 +107,6 @@ const FAILURE_BITS: u64 = 0x7fff_ffff;
 
 /// Returns the failure of the method `place`: a code of its own, so that a glue answering another method's, or one of its
 /// own, is seen.
-#[allow(dead_code, reason = "a recorder whose methods never fail makes none")]
 fn failure_of(place: &str) -> wcontainers_component_object_model::structures::HResult {
     wcontainers_component_object_model::structures::HResult(
         i32::MIN | i32::try_from(digest(place) & FAILURE_BITS).unwrap_or_default(),
@@ -125,15 +123,6 @@ pub fn answer_one_of(value: Option<i32>) {
     ONE_OF.store(value.map_or(i64::MIN, i64::from), Ordering::SeqCst);
 }
 
-/// The value set by `answer_one_of`, if any.
-#[allow(
-    dead_code,
-    reason = "a recorder with no answer that must be one of a list reads none"
-)]
-fn answered_one_of() -> Option<i32> {
-    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
-}
-
 /// Whether a getter of a bound object (src/api.rs `Exception::BoundObject`: a swap chain's buffer) answers one made by
 /// the API value that binds it (`answer_bound`).
 static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
@@ -142,15 +131,6 @@ static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
 /// as before any test set it), so that a test drives the glues' serving of an object of another API's tables.
 pub fn answer_bound(bound: bool) {
     ANSWER_BOUND.store(bound, Ordering::SeqCst);
-}
-
-/// Whether a getter of a bound object answers one (`answer_bound`).
-#[allow(
-    dead_code,
-    reason = "a recorder binding no other API's bound object reads none"
-)]
-fn answering_bound() -> bool {
-    ANSWER_BOUND.load(Ordering::SeqCst)
 }
 
 /// Whether every list of objects asked for by a count answers one object fewer (`answer_one_short`).
@@ -172,13 +152,11 @@ pub fn answer_last_none(none: bool) {
 }
 
 /// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
-#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answering_last_none() -> bool {
     ANSWER_LAST_NONE.load(Ordering::SeqCst)
 }
 
 /// One when every list of objects answers one fewer (`answer_one_short`), else zero.
-#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answered_short_by() -> u32 {
     u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
 }
@@ -189,10 +167,6 @@ fn answering_none() -> bool {
 }
 
 /// How many elements a list asked how many of first holds now (`answer_lists_of`).
-#[allow(
-    dead_code,
-    reason = "a recorder with no list asked how many of first reads none"
-)]
 fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
@@ -239,43 +213,12 @@ fn record_arguments(call: String) {
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
-#[allow(
-    dead_code,
-    reason = "a recorder whose every method passes a value by value writes none"
-)]
 fn called(place: &str) -> String {
     format!("{place}()")
 }
 
-/// The caller's bytes as the log of arguments shows them: how many there are.
-#[allow(
-    dead_code,
-    reason = "a recorder whose methods take no bytes shows none"
-)]
-fn lent(
-    held: &wcontainers_component_object_model::structures::HeldBytesMut<
-        '_,
-        impl wcontainers_volatile_bytes::VolatileBytesMut,
-    >,
-) -> String {
-    format!("{} bytes", held.bytes.len())
-}
-
 /// The mark an object's kind starts with in the log of arguments.
 const IDENTITY_MARK: char = '#';
-
-/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
-#[allow(
-    dead_code,
-    reason = "a recorder whose methods take no object names none"
-)]
-fn named(kind: &str, identity: u64) -> String {
-    let mut name = String::from(IDENTITY_MARK);
-    name.push_str(kind);
-    name.push('@');
-    name.push_str(&identity.to_string());
-    name
-}
 
 /// Returns how many calls' arguments were logged so far.
 pub fn arguments_logged() -> usize {
@@ -375,7 +318,7 @@ impl Drop for Live {
 #[cfg(test)]
 mod shortened_tests {
     use super::{
-        LONGEST_LOGGED, arguments_logged, arguments_since, digest, named, record_arguments,
+        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, record_arguments,
     };
 
     /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
@@ -416,7 +359,7 @@ mod shortened_tests {
             logged(format!("{whole}c")),
             [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]
         );
-        let named = format!("{whole}{}", named("Kind", 7));
+        let named = format!("{whole}{IDENTITY_MARK}Kind@7");
         assert_eq!(logged(named.clone()), [named]);
     }
 }
@@ -3436,7 +3379,7 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
         <A as Recorded>::record_arguments(format!(
             "{}(certificate={:?})",
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
-            lent(&certificate)
+            byte_count(&certificate)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -3494,7 +3437,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -3684,7 +3627,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedAuthenticated
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -3802,7 +3745,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -3992,7 +3935,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBlendState<A>
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -4106,7 +4049,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -4416,7 +4359,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -4962,7 +4905,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBuffer<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5083,7 +5026,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5273,7 +5216,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassInstance
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5410,7 +5353,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5600,7 +5543,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassLinkage<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5679,7 +5622,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5869,7 +5812,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCommandList<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -5937,7 +5880,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6127,7 +6070,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedComputeShader
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6218,7 +6161,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6408,7 +6351,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCounter<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6502,7 +6445,7 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
         <A as Recorded>::record_arguments(format!(
             "{}(certificate={:?})",
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
-            lent(&certificate)
+            byte_count(&certificate)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6560,7 +6503,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6750,7 +6693,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCryptoSession
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -6962,7 +6905,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDebug<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -7060,7 +7003,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -7250,7 +7193,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilS
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -7390,7 +7333,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -7580,7 +7523,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilV
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -8705,7 +8648,7 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
             },
             dst_subresource,
             dst_box,
-            lent(&src_data),
+            byte_count(&src_data),
             src_row_pitch,
             src_depth_pitch
         ));
@@ -8734,7 +8677,7 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         <A as Recorded>::record_arguments(format!(
             "{}(dst_data={:?}, dst_row_pitch={:?}, dst_depth_pitch={:?}, src_resource={:?}, src_subresource={:?}, src_box={:?})",
             direct3d_11::names::ID3D11_DEVICE3_READ_FROM_SUBRESOURCE,
-            lent(&dst_data),
+            byte_count(&dst_data),
             dst_row_pitch,
             dst_depth_pitch,
             match &src_resource {
@@ -10945,7 +10888,7 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
             "{}(feature={:?}, feature_support_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_FEATURE_SUPPORT,
             feature,
-            lent(&feature_support_data)
+            byte_count(&feature_support_data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -10975,7 +10918,7 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -11358,7 +11301,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -12021,7 +11964,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDevice<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -12337,7 +12280,7 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
             },
             dest_tile_region_start_coordinate,
             dest_tile_region_size,
-            lent(&source_tile_data),
+            byte_count(&source_tile_data),
             flags
         ));
     }
@@ -13889,7 +13832,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
                 direct3d_11::AsynchronousRef::Query(x) =>
                     named(direct3d_11::names::QUERY_KIND, x.identity()),
             },
-            data.as_ref().map(|held| lent(held)),
+            data.as_ref().map(|held| byte_count(held)),
             get_data_flags
         ));
         if <A as Recorded>::answering_failures() {
@@ -16051,7 +15994,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16324,7 +16267,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16392,7 +16335,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16582,7 +16525,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDomainShader<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16714,7 +16657,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16904,7 +16847,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedFence<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -16972,7 +16915,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17162,7 +17105,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedGeometryShade
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17230,7 +17173,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17420,7 +17363,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedHullShader<A>
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17501,7 +17444,7 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
             "{}(message_index={:?}, message={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE,
             message_index,
-            message.as_ref().map(|held| lent(held))
+            message.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17602,7 +17545,7 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER,
-            filter.as_ref().map(|held| lent(held))
+            filter.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -17723,7 +17666,7 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER,
-            filter.as_ref().map(|held| lent(held))
+            filter.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18034,7 +17977,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInfoQueue<A> 
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18102,7 +18045,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18292,7 +18235,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInputLayout<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18379,7 +18322,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedMultithread<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18447,7 +18390,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18637,7 +18580,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPixelShader<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18730,7 +18673,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -18920,7 +18863,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPredicate<A> 
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19024,7 +18967,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19214,7 +19157,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedQuery<A> {
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19355,7 +19298,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19545,7 +19488,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRasterizerSta
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19625,7 +19568,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefDefaultTra
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19701,7 +19644,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefTrackingOp
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -19971,7 +19914,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -20161,7 +20104,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRenderTargetV
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -20249,7 +20192,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -20439,7 +20382,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSamplerState<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -20787,7 +20730,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -20977,7 +20920,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderResourc
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -21343,7 +21286,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTrace<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -21537,7 +21480,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTraceFa
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -21614,7 +21557,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSwitchToRef<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -21730,7 +21673,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -22040,7 +21983,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -22586,7 +22529,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture1D<A> 
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -22731,7 +22674,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -23041,7 +22984,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -23895,7 +23838,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture2D<A> 
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -24032,7 +23975,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -24342,7 +24285,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
             name,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -24888,7 +24831,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture3D<A> 
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25107,7 +25050,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTracingDevice
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25329,7 +25272,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25519,7 +25462,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUnorderedAcce
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25587,7 +25530,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25777,7 +25720,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVertexShader<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -25926,7 +25869,7 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
             ),
-            meta_data.as_ref().map(|held| lent(held))
+            meta_data.as_ref().map(|held| byte_count(held))
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -25994,7 +25937,7 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
                 video_processor.identity()
             ),
             stream_index,
-            meta_data.as_ref().map(|held| lent(held))
+            meta_data.as_ref().map(|held| byte_count(held))
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -26393,7 +26336,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
             type_,
-            lent(&buffer)
+            byte_count(&buffer)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -26683,7 +26626,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             ),
             extension_guid,
             data_size,
-            lent(&data)
+            byte_count(&data)
         ));
         Default::default()
     }
@@ -26879,7 +26822,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 video_processor.identity()
             ),
             extension_guid,
-            lent(&data)
+            byte_count(&data)
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -27271,7 +27214,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             stream_index,
             extension_guid,
             data_size,
-            lent(&data)
+            byte_count(&data)
         ));
         Default::default()
     }
@@ -27649,7 +27592,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             ),
             stream_index,
             extension_guid,
-            lent(&data)
+            byte_count(&data)
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -27712,7 +27655,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
             ),
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -27754,7 +27697,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             ),
             named(direct3d_11::names::TEXTURE_2D_KIND, src_surface.identity()),
             named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity()),
-            iv.as_ref().map(|held| lent(held))
+            iv.as_ref().map(|held| byte_count(held))
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -27799,7 +27742,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity()),
             encrypted_block_info,
             content_key,
-            iv.as_ref().map(|held| lent(held))
+            iv.as_ref().map(|held| byte_count(held))
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -27830,7 +27773,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
             ),
-            lent(&random_number)
+            byte_count(&random_number)
         ));
         if drawn.truth() {
             let mut filled = KnownValues::new();
@@ -27875,7 +27818,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
             ),
-            lent(&readback_key)
+            byte_count(&readback_key)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -27909,7 +27852,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::AUTHENTICATED_CHANNEL_KIND,
                 channel.identity()
             ),
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE));
@@ -27944,7 +27887,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 channel.identity()
             ),
             input,
-            lent(&output)
+            byte_count(&output)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28092,7 +28035,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28282,7 +28225,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoContext<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28440,7 +28383,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28630,7 +28573,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoder<
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28738,7 +28681,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28928,7 +28871,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoderO
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -28982,7 +28925,7 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
             "{}(feature={:?}, feature_support_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT,
             feature,
-            lent(&feature_support_data)
+            byte_count(&feature_support_data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -29021,7 +28964,7 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
                 crypto_session.identity()
             ),
             flags,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -29829,7 +29772,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDevice<A
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -29941,7 +29884,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30131,7 +30074,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30395,7 +30338,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30585,7 +30528,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30690,7 +30633,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30880,7 +30823,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -30990,7 +30933,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -31180,7 +31123,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -31248,7 +31191,7 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
             guid,
-            data.as_ref().map(|held| lent(held))
+            data.as_ref().map(|held| byte_count(held))
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -31438,7 +31381,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -31536,7 +31479,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUserDefinedAn
             "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
             callback_fn,
-            lent(&data)
+            byte_count(&data)
         ));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
@@ -32648,6 +32591,35 @@ impl directx_graphics_infrastructure_recorder::Recorded for Recorder {
     fn made_buffer() -> Option<RecordedTexture2D<Self>> {
         answering_bound().then(RecordedTexture2D::new)
     }
+}
+
+/// The value set by `answer_one_of`, if any.
+fn answered_one_of() -> Option<i32> {
+    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
+}
+
+/// Whether a getter of a bound object answers one (`answer_bound`).
+fn answering_bound() -> bool {
+    ANSWER_BOUND.load(Ordering::SeqCst)
+}
+
+/// Returns the caller's bytes as the log of arguments shows them: how many there are.
+fn byte_count(
+    held: &wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) -> String {
+    format!("{} bytes", held.bytes.len())
+}
+
+/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from(IDENTITY_MARK);
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
 }
 
 #[cfg(test)]

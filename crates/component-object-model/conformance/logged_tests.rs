@@ -168,13 +168,13 @@ fn each_form_of_argument_is_shown_as_its_type_says() {
     );
     assert_eq!(
         shown("component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>"),
-        Some("lent(&a)".to_string())
+        Some("byte_count(&a)".to_string())
     );
     assert_eq!(
         shown(
             "Option<component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>>"
         ),
-        Some("a.as_ref().map(|held|lent(held))".to_string())
+        Some("a.as_ref().map(|held|byte_count(held))".to_string())
     );
     let objects = [
         "&<Self::Api as Direct3D12>::Resource",

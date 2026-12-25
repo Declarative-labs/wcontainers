@@ -28,7 +28,7 @@ const ESCAPE: char = '\\';
 const BETWEEN: char = ',';
 const BEFORE_A_NAME: [char; 2] = ['(', BETWEEN];
 /// How bytes a call lends are logged and used, those always given first, then those that may be none; `@` is the parameter.
-const LENT: [&str; 2] = ["lent(&@)", "@.as_ref().map(|held|lent(held))"];
+const LENT: [&str; 2] = ["byte_count(&@)", "@.as_ref().map(|held|byte_count(held))"];
 const TOUCHED: [&str; 2] = ["touch(@);", "ifletSome(bytes)=@{touch(bytes);}"];
 const PARAMETER: &str = "@";
 

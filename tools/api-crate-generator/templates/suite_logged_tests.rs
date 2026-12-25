@@ -103,8 +103,8 @@ fn each_form_of_argument_is_shown_as_its_type_says() {
     let shown = |ty: &str| shown_whole(&interfaces, "a", &typed(ty));
     let whole = Some("a".to_string());
     assert_eq!(["u32", "Option<&core::ffi::CStr>", "&[directx_graphics_infrastructure::structures::ModeDesc]", "component_object_model::structures::Foreign"].map(shown), [const { None::<String> }; 4].map(|_| whole.clone()));
-    assert_eq!(shown("component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>"), Some("lent(&a)".to_string()));
-    assert_eq!(shown("Option<component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>>"), Some("a.as_ref().map(|held|lent(held))".to_string()));
+    assert_eq!(shown("component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>"), Some("byte_count(&a)".to_string()));
+    assert_eq!(shown("Option<component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>>"), Some("a.as_ref().map(|held|byte_count(held))".to_string()));
     let objects = ["&<Self::Api as Direct3D12>::Resource", "Option<UnknownRef<'_, Self::Api>>", "&[Option<&<Self::Api as Direct3D12>::Resource>]", "&[structures::ResourceBarrier<'_, Self::Api>]", "GpuAddress<'_, Self::Api>"];
     assert_eq!(objects.map(shown), [const { None::<String> }; 5]);
 }

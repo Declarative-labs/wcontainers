@@ -355,7 +355,6 @@ pub fn reached(place: &str) -> u64 {
 }
 
 /// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
-#[allow(dead_code, reason = "a hostile implementation whose methods take no list of objects names none")]
 fn named(kind: &str, identity: u64) -> String {
     let mut name = String::from('#');
     name.push_str(kind);
@@ -395,7 +394,6 @@ fn record(call: String) {
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
-#[allow(dead_code, reason = "a hostile crate whose every method passes a value by value writes none")]
 fn called(place: &str) -> String {
     format!("{place}()")
 }

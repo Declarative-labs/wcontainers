@@ -97,7 +97,6 @@ pub fn answer_failures(failing: bool) {
 }
 
 /// Whether every method that may fail fails (`answer_failures`).
-#[allow(dead_code, reason = "a recorder whose methods never fail reads none")]
 fn answering_failures() -> bool {
     ANSWER_FAILURES.load(Ordering::SeqCst)
 }
@@ -107,7 +106,6 @@ const FAILURE_BITS: u64 = 0x7fff_ffff;
 
 /// Returns the failure of the method `place`: a code of its own, so that a glue answering another method's, or one of its
 /// own, is seen.
-#[allow(dead_code, reason = "a recorder whose methods never fail makes none")]
 fn failure_of(place: &str) -> wcontainers_component_object_model::structures::HResult {
     wcontainers_component_object_model::structures::HResult(
         i32::MIN | i32::try_from(digest(place) & FAILURE_BITS).unwrap_or_default(),
@@ -124,15 +122,6 @@ pub fn answer_one_of(value: Option<i32>) {
     ONE_OF.store(value.map_or(i64::MIN, i64::from), Ordering::SeqCst);
 }
 
-/// The value set by `answer_one_of`, if any.
-#[allow(
-    dead_code,
-    reason = "a recorder with no answer that must be one of a list reads none"
-)]
-fn answered_one_of() -> Option<i32> {
-    i32::try_from(ONE_OF.load(Ordering::SeqCst)).ok()
-}
-
 /// Whether a getter of a bound object (src/api.rs `Exception::BoundObject`: a swap chain's buffer) answers one made by
 /// the API value that binds it (`answer_bound`).
 static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
@@ -141,15 +130,6 @@ static ANSWER_BOUND: AtomicBool = AtomicBool::new(false);
 /// as before any test set it), so that a test drives the glues' serving of an object of another API's tables.
 pub fn answer_bound(bound: bool) {
     ANSWER_BOUND.store(bound, Ordering::SeqCst);
-}
-
-/// Whether a getter of a bound object answers one (`answer_bound`).
-#[allow(
-    dead_code,
-    reason = "a recorder binding no other API's bound object reads none"
-)]
-fn answering_bound() -> bool {
-    ANSWER_BOUND.load(Ordering::SeqCst)
 }
 
 /// Whether every list of objects asked for by a count answers one object fewer (`answer_one_short`).
@@ -171,13 +151,11 @@ pub fn answer_last_none(none: bool) {
 }
 
 /// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
-#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answering_last_none() -> bool {
     ANSWER_LAST_NONE.load(Ordering::SeqCst)
 }
 
 /// One when every list of objects answers one fewer (`answer_one_short`), else zero.
-#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answered_short_by() -> u32 {
     u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
 }
@@ -188,10 +166,6 @@ fn answering_none() -> bool {
 }
 
 /// How many elements a list asked how many of first holds now (`answer_lists_of`).
-#[allow(
-    dead_code,
-    reason = "a recorder with no list asked how many of first reads none"
-)]
 fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
@@ -238,43 +212,12 @@ fn record_arguments(call: String) {
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
-#[allow(
-    dead_code,
-    reason = "a recorder whose every method passes a value by value writes none"
-)]
 fn called(place: &str) -> String {
     format!("{place}()")
 }
 
-/// The caller's bytes as the log of arguments shows them: how many there are.
-#[allow(
-    dead_code,
-    reason = "a recorder whose methods take no bytes shows none"
-)]
-fn lent(
-    held: &wcontainers_component_object_model::structures::HeldBytesMut<
-        '_,
-        impl wcontainers_volatile_bytes::VolatileBytesMut,
-    >,
-) -> String {
-    format!("{} bytes", held.bytes.len())
-}
-
 /// The mark an object's kind starts with in the log of arguments.
 const IDENTITY_MARK: char = '#';
-
-/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
-#[allow(
-    dead_code,
-    reason = "a recorder whose methods take no object names none"
-)]
-fn named(kind: &str, identity: u64) -> String {
-    let mut name = String::from(IDENTITY_MARK);
-    name.push_str(kind);
-    name.push('@');
-    name.push_str(&identity.to_string());
-    name
-}
 
 /// Returns how many calls' arguments were logged so far.
 pub fn arguments_logged() -> usize {
@@ -374,7 +317,7 @@ impl Drop for Live {
 #[cfg(test)]
 mod shortened_tests {
     use super::{
-        LONGEST_LOGGED, arguments_logged, arguments_since, digest, named, record_arguments,
+        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, record_arguments,
     };
 
     /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
@@ -415,7 +358,7 @@ mod shortened_tests {
             logged(format!("{whole}c")),
             [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]
         );
-        let named = format!("{whole}{}", named("Kind", 7));
+        let named = format!("{whole}{IDENTITY_MARK}Kind@7");
         assert_eq!(logged(named.clone()), [named]);
     }
 }
@@ -3757,6 +3700,15 @@ impl direct3d_common_recorder::Recorded for Recorder {
     fn answered_short_by() -> u32 {
         answered_short_by()
     }
+}
+
+/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from(IDENTITY_MARK);
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
 }
 
 #[cfg(test)]
