@@ -37,7 +37,6 @@ fn a_number_of_a_small_type_that_comes_again_differs_in_another_round() {
     assert_eq!(drawn(|values| (0..70_000).map(|_| values.draw::<i32>()).last()), [Some(70_001)]);
 }
 
-/// Each Boolean is true in one round and false in another, and no two are the same in every round.
 #[test]
 fn each_boolean_is_both_and_differs_from_every_other() {
     assert_eq!(drawn(|values| values.truth()), [true, false]);
@@ -52,7 +51,6 @@ fn each_boolean_is_both_and_differs_from_every_other() {
     assert_eq!(drawn(|values| values.either(["a", "b"])), ["a", "b"]);
 }
 
-/// A choice counts on through its values, and where they come again another round tells them apart.
 #[test]
 fn a_choice_counts_through_its_values() {
     let of_three = |count: usize| drawn(|values| (0..count).map(|_| values.one_of(&['a', 'b', 'c'])).collect::<String>());
@@ -70,7 +68,6 @@ fn bytes_hold_a_number_where_they_are_read() {
     assert_eq!(drawn(|values| values.laid([true, false, true, true]).bytes), [[2, 0, 3, 4]]);
 }
 
-/// A source of nothing gives zeros, false and empty texts, and is no source of known values.
 #[test]
 fn a_source_of_nothing_gives_nothing() {
     let mut nothing = KnownValues::answering(true);
@@ -93,7 +90,6 @@ fn a_call_is_made_in_the_rounds_its_values_need() {
     assert_eq!(round(), 0);
 }
 
-/// Each type's number is read from bytes of its own, the lowest first, at the next place aligned for it.
 #[test]
 fn numbers_are_read_where_c_lays_them() {
     let of = |count: u8| Laid { bytes: core::array::from_fn::<u8, 24, _>(|at| if at < usize::from(count) { u8::try_from(at + 1).unwrap_or(0) } else { 0 }), next: 0 };

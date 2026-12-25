@@ -195,7 +195,6 @@ pub enum Type {
     Object(String),
 }
 
-/// What a type an API declares holds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     /// One number: an enumeration or a handle.
@@ -206,7 +205,6 @@ pub enum Shape {
     Members(Vec<(String, Type)>),
 }
 
-/// One method of a trait.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Method {
     pub name: String,
@@ -214,7 +212,6 @@ pub struct Method {
     pub answer: Type,
 }
 
-/// One trait of an API.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Trait {
     /// The traits it extends.
@@ -351,7 +348,6 @@ impl Reader<'_> {
         types
     }
 
-    /// Reads a type.
     fn read_type(&mut self) -> Type {
         let first = self.next();
         if first == REFERENCE || BEFORE_A_TYPE.contains(&first.as_str()) {
@@ -430,7 +426,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads a trait from after its name.
     fn read_trait(&mut self) -> Trait {
         self.passed(COLON);
         let mut read = Trait {
@@ -502,7 +497,6 @@ impl Reader<'_> {
 }
 
 impl Interfaces {
-    /// Reads the declarations of each source, by its crate's name.
     pub fn read<'a>(sources: impl IntoIterator<Item = (&'a str, &'a str)>) -> Interfaces {
         let mut interfaces = Interfaces::default();
         for (alias, text) in sources {
@@ -519,7 +513,6 @@ impl Interfaces {
         interfaces
     }
 
-    /// Reads the interfaces of every API.
     pub(crate) fn of_every_api() -> Interfaces {
         Interfaces::read(
             SOURCES

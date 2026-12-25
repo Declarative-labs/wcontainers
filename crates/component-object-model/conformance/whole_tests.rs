@@ -17,7 +17,6 @@ fn said(ty: &str, text: &str) -> Vec<(String, &'static str)> {
     short
 }
 
-/// Each form a value is shown in is whole where it holds more than nothing, and says each part that holds nothing.
 #[test]
 fn each_form_of_value_is_read_by_its_type() {
     let object = "&<Self::Api as Direct3D12>::Resource";
@@ -112,7 +111,6 @@ fn each_form_of_value_is_read_by_its_type() {
     }
 }
 
-/// A structure says each field its text leaves out, and reads the rest; a union picked by a field says its member's.
 #[test]
 fn a_structure_says_each_field_it_does_not_show() {
     let barrier = "structures::ResourceBarrier<'_, Self::Api>";
@@ -149,7 +147,6 @@ fn held(place: &str, lines: &[String]) -> Vec<(String, &'static str)> {
     held_of("direct3d_12", place, lines)
 }
 
-/// Returns `held` of a method of the API `alias`.
 fn held_of(alias: &str, place: &str, lines: &[String]) -> Vec<(String, &'static str)> {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
@@ -407,7 +404,6 @@ fn two_arguments_of_one_type_differ_in_some_round() {
     assert_eq!(another, [(ANSWER.to_string(), NOT_SHOWN)]);
 }
 
-/// What holds nothing in one round is told of its own place in a list, not of its neighbor's.
 #[test]
 fn nothing_is_told_of_the_element_that_holds_it() {
     let place = "ID3D11VideoContext::VideoProcessorSetStreamPalette";
@@ -433,7 +429,6 @@ fn nothing_is_told_of_the_element_that_holds_it() {
     assert_eq!(of(&["0, 3", "0, 2"]), [("entries[]".to_string(), ZERO)]);
 }
 
-/// A Boolean argument is false in some round, and true in another; one of an answer need only differ from the others.
 #[test]
 fn a_boolean_argument_is_both() {
     let place = "ID3D11VideoContext1::VideoProcessorSetStreamMirror";
@@ -479,7 +474,6 @@ fn a_boolean_argument_is_both() {
     );
 }
 
-/// The answer's parts differ as arguments do, and its Booleans need not be both.
 #[test]
 fn two_parts_of_an_answer_differ_in_some_round() {
     let place = "ID3D11VideoContext1::VideoProcessorGetStreamMirror";
@@ -506,7 +500,6 @@ fn two_parts_of_an_answer_differ_in_some_round() {
     );
 }
 
-/// Each object an answer holds is asked which it is: the implementation logs it after the call, of its kind and in its place.
 #[test]
 fn each_object_answered_is_asked_which_it_is() {
     let place = "ID3D11DeviceContext::PSGetSamplers";
@@ -562,7 +555,6 @@ fn each_object_answered_is_asked_which_it_is() {
     );
 }
 
-/// A list holds two elements at least, and one count is told from another by its length.
 #[test]
 fn each_list_is_of_a_length_of_its_own() {
     let place = "ID3D11Device::CreateInputLayout";
@@ -620,8 +612,6 @@ fn each_list_is_of_a_length_of_its_own() {
     );
 }
 
-/// What differs in one round of several is no twin, one element in one round of several no shortage, and a value of one round alone is
-/// compared there.
 #[test]
 fn a_part_of_some_rounds_is_told_by_those() {
     let place = "ID3D11VideoContext::VideoProcessorSetStreamPalette";
@@ -663,7 +653,6 @@ fn a_part_of_some_rounds_is_told_by_those() {
     );
 }
 
-/// The members of a C union are read from the same bytes: they may be the same, and what is beside them may not.
 #[test]
 fn the_members_of_a_union_share_their_bytes() {
     let interfaces = Interfaces::of_every_api();
@@ -707,7 +696,6 @@ fn the_members_of_a_union_share_their_bytes() {
     );
 }
 
-/// An interface's id is one value, whatever numbers it holds.
 #[test]
 fn an_id_is_one_value() {
     let interfaces = Interfaces::of_every_api();
@@ -802,7 +790,6 @@ fn the_null_element_drive_passes_each_list_none() {
     );
 }
 
-/// Two lists are of one length where the header counts both by one parameter alone.
 #[test]
 fn lists_counted_together_are_named() {
     let interfaces = Interfaces::of_every_api();
@@ -847,7 +834,6 @@ fn lists_counted_together_are_named() {
     );
 }
 
-/// The caller's bytes are written whole with known bytes, none zero, and logged by how many the suite lent.
 #[test]
 fn bytes_lent_are_written_with_known_bytes() {
     let interfaces = Interfaces::of_every_api();
@@ -927,7 +913,6 @@ fn each_list_of_a_value_is_named_by_its_part() {
     );
 }
 
-/// Each list of a line is told with how many elements it holds, in an answer or in what was received, whole or cut short by its digest.
 #[test]
 fn each_list_of_a_line_is_counted() {
     let interfaces = Interfaces::of_every_api();
@@ -1056,7 +1041,6 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
     );
 }
 
-/// What a suite's test asks: a drive that notes nothing leaves out each method and kind, but for what is named.
 #[test]
 fn a_drive_of_no_call_leaves_out_everything() {
     let told = differences(
@@ -1084,7 +1068,6 @@ fn a_drive_of_no_call_leaves_out_everything() {
     );
 }
 
-/// Each list of a value is found through each form that holds one: a structure's field, a member of several, a list's own elements.
 #[test]
 fn a_list_is_found_through_what_holds_it() {
     let mut interfaces = Interfaces::default();
@@ -1124,7 +1107,6 @@ fn a_list_is_found_through_what_holds_it() {
     assert_eq!(found, ["a", "a[].several.One", "a[].bytes"]);
 }
 
-/// What the calls of a drive leave out is told of the kinds the suite made alone, each kind by its name where only some are called.
 #[test]
 fn a_shortage_is_of_the_kinds_the_suite_made() {
     let place = "ID3D12Fence::GetCompletedValue";
@@ -1227,7 +1209,6 @@ fn a_list_is_long_where_the_limit_drive_shows_it_longer() {
     assert!(!told(&[], &[]), "never called, which is told of the method");
 }
 
-/// A kind some method creates has its second object from such a method; one no method creates, by its interface id.
 #[test]
 fn a_second_object_is_of_a_methods_own_making_where_there_is_one() {
     let made = [
@@ -1318,7 +1299,6 @@ fn every_interface_and_export_an_api_answers_is_named() {
     );
 }
 
-/// The methods no answer of is compared are those left out by name and those answered by the glue, of the API's own suite.
 #[test]
 fn a_method_no_answer_of_is_compared_is_told() {
     let answered = not_compared("direct3d_11");

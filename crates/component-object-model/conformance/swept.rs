@@ -39,7 +39,6 @@ fn swept(interfaces: &Interfaces) -> BTreeMap<String, &Method> {
         .collect()
 }
 
-/// Returns whether `ty` is a text a caller passes.
 fn is_a_text(ty: &Type) -> bool {
     match ty {
         Type::Named(name, given) => {

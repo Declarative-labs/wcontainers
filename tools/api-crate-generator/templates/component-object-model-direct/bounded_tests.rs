@@ -198,10 +198,10 @@ fn guards(address: usize) -> Vec<u8> {
     held.to_vec()
 }
 
-/// No request of any offset and length reaches the bytes past a pointer view's end, which a pointer view itself does
-/// not check in a release build.
 #[test]
 fn no_request_through_a_pointer_view_reaches_past_its_end() {
+    // No request of any offset and length reaches the bytes past a pointer view's end, which a pointer view itself does
+    // not check in a release build.
     let mut writer = MemoryWriter::new();
     let (mut view, address) = guarded();
     let (mut other, _) = guarded();

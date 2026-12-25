@@ -45,7 +45,6 @@ pub fn steps_run() -> Vec<String> {
 pub struct Held<T>(Vec<T>);
 
 impl<T> Held<T> {
-    /// Returns no object.
     pub fn none() -> Held<T> {
         Held(Vec::new())
     }
@@ -58,12 +57,10 @@ impl<T> Held<T> {
         self.0.len()
     }
 
-    /// Returns the first object, if any is held.
     pub fn as_ref(&self) -> Option<&T> {
         self.0.first()
     }
 
-    /// Returns each object, in the order made.
     pub fn iter(&self) -> std::slice::Iter<'_, T> {
         self.0.iter()
     }
@@ -173,7 +170,6 @@ pub fn compare_limits(wanted: &[String], got: &[String], past: &[String], limits
 /// The most characters of a line a report shows.
 const SHOWN: usize = 300;
 
-/// The line's first `SHOWN` characters.
 fn shortened(line: &str) -> String {
     line.chars().take(SHOWN).collect()
 }
@@ -183,7 +179,6 @@ pub(crate) fn of_place(line: &str, place: &str) -> bool {
     line.strip_prefix(place).is_some_and(|arguments| arguments.starts_with('('))
 }
 
-/// What the misplaced check finds of one call (`placement`).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Placement {
     /// The implementation logged no argument during the call: nothing to check.
@@ -538,7 +533,6 @@ pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     (written, other)
 }
 
-/// What `held_answers` found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct HeldReport {
     /// How many answers of the places were held: every line of one.
@@ -626,7 +620,6 @@ pub(crate) fn last_value_digit(line: &str) -> Option<(usize, char)> {
     Some((line.len() - arguments.len() + digit, arguments[digit..].chars().next()?))
 }
 
-/// Returns `lines` changed as `change` says.
 pub fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
     match change {
         Change::Unchanged => {}

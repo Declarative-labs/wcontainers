@@ -10,7 +10,6 @@ fn allowed(text: &str) -> (Vec<(String, String)>, Vec<String>) {
     (allowed.choices.into_iter().collect(), allowed.unknown)
 }
 
-/// Returns `rows` as `allowed` gives them, in their order.
 fn rows(rows: &[(&str, &[&str])]) -> Vec<(String, String)> {
     let set: BTreeSet<(String, String)> = rows.iter().flat_map(|(part, choices)| choices.iter().map(move |choice| (part.to_string(), choice.to_string()))).collect();
     set.into_iter().collect()
@@ -53,7 +52,6 @@ fn a_type_of_no_form_is_named() {
     assert_eq!(allowed("structures::Odd<u32>"), (rows(&[("a.address", &["0", "other"])]), vec!["a.at: direct3d_12::Absent".to_string()]));
 }
 
-/// The library's own methods, every trait's of the API, a kind's bases and what it answers of another API; no more.
 #[test]
 fn an_api_answers_its_own_traits_and_what_its_kinds_extend() {
     let mut read = made_up();
@@ -64,7 +62,6 @@ fn an_api_answers_its_own_traits_and_what_its_kinds_extend() {
     assert_eq!(methods["d3d12createdevice"].choices.iter().cloned().collect::<Vec<_>>(), rows(&[("", &["called"]), ("adapter", &["none", "given"]), ("level", &["0", "other"])]));
 }
 
-/// Each way a list differs from the interfaces is told, and a list that does not differ is told nothing.
 #[test]
 fn each_difference_is_told() {
     let methods = made_up().allowed("direct3d_12");
@@ -83,7 +80,6 @@ fn each_difference_is_told() {
     assert_eq!(differ(&left_out, &[draw[0], draw[2]], &never), ["(\"ID3D12Device::Draw\", \"count\", \"0\") is said never to cross in one list alone"]);
 }
 
-/// A method whose argument is of no form known here is told so.
 #[test]
 fn an_argument_of_no_form_is_told() {
     let mut read = Interfaces::default();
@@ -91,7 +87,6 @@ fn an_argument_of_no_form_is_told() {
     assert_eq!(differences_from(&read.allowed("direct3d_12"), &[], &[("ID3D12Device::Draw", "", "called"), ("ID3D12Device::Both", "", "called")], &[]), ["id3d12device::both pair: 2 values at once is of no form known here", "id3d12device::draw count: direct3d_12::Missing is of no form known here"]);
 }
 
-/// A choice said here never to cross is looked for in the crate whose API has the method, and in no other.
 #[test]
 fn a_choice_that_never_crosses_is_held_to_its_own_api() {
     let mut read = Interfaces::default();
@@ -118,7 +113,6 @@ fn every_method_and_choice_named_here_is_one_of_the_interfaces() {
     assert!(named.contains(&key_of(CALLED_BY_THE_GLUE)));
 }
 
-/// What a public caller asks: an API's lists that hold nothing differ at each of its methods that is not left out.
 #[test]
 fn an_empty_list_differs_at_every_method() {
     // d3dcommon.h's four methods, two of which are left out.

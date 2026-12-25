@@ -73,10 +73,10 @@ fn make(bytes: &[u8]) -> SuiteBytes {
     SuiteBytes(std::sync::Mutex::new(bytes.to_vec()))
 }
 
-/// Every copy of `COPIES`: the target holds the source's bytes there and its own everywhere else, and the source is
-/// unchanged.
 #[test]
 fn a_copy_moves_as_many_bytes_as_the_ask_and_both_views_hold() {
+    // Every copy of `COPIES`: the target holds the source's bytes there and its own everywhere else, and the source is
+    // unchanged.
     let mut writer = MemoryWriter::new();
     let numbered = numbered();
     for &(offset, source_offset, length, count) in COPIES {
@@ -111,10 +111,10 @@ fn the_length_is_the_bytes_held() {
     assert_eq!(make(&[]).len(), u64::MIN);
 }
 
-/// Every read of `ASKS` into a buffer of `BEFORE`: each byte of the buffer whose place lies inside holds the byte there;
-/// every other keeps `BEFORE`.
 #[test]
 fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
+    // Every read of `ASKS` into a buffer of `BEFORE`: each byte of the buffer whose place lies inside holds the byte there;
+    // every other keeps `BEFORE`.
     let mut writer = MemoryWriter::new();
     let numbered = numbered();
     let bytes = make(&numbered);
@@ -142,10 +142,10 @@ fn an_array_read_gives_zero_for_each_byte_outside() {
     }
 }
 
-/// Every write of `ASKS` of numbered bytes onto bytes of `BEFORE`: each byte written whose place lies inside lands
-/// there; every other byte held keeps `BEFORE`.
 #[test]
 fn a_write_keeps_the_bytes_that_land_inside() {
+    // Every write of `ASKS` of numbered bytes onto bytes of `BEFORE`: each byte written whose place lies inside lands
+    // there; every other byte held keeps `BEFORE`.
     let mut writer = MemoryWriter::new();
     let numbered = numbered();
     for &(offset, length) in ASKS {

@@ -13,7 +13,6 @@ fn of<'a>(told: &'a [String], place: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// A method's counts, the fields of its descriptions and its texts are each limited, by what d3d12.h's and d3d11.h's methods take.
 #[test]
 fn each_limit_a_method_draws_is_told_from_one_it_lacks() {
     let set = "ID3D12GraphicsCommandList::SetDescriptorHeaps";
@@ -82,7 +81,6 @@ fn a_text_is_told_from_a_list() {
     );
 }
 
-/// The entries passed an interface's id are those that answer an object of any kind, alone or beside another answer.
 #[test]
 fn an_entry_that_answers_any_object_takes_an_id() {
     let told = ids_differing(&[
@@ -106,7 +104,6 @@ fn an_entry_that_answers_any_object_takes_an_id() {
     );
 }
 
-/// Another out is compared only where a method answers several values, one of them of one size, and lets an out be null.
 #[test]
 fn an_entry_that_writes_several_outs_is_compared() {
     let footprints = "ID3D12Device::GetCopyableFootprints";
@@ -156,7 +153,6 @@ fn an_entry_that_writes_several_outs_is_compared() {
     );
 }
 
-/// A method left out by name is no sweep's to reach.
 #[test]
 fn a_method_left_out_is_swept_by_none() {
     let interfaces = Interfaces::of_every_api();

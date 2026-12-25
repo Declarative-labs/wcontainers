@@ -72,7 +72,6 @@ fn a_list_of_objects_ends_in_one_none() {
     assert_eq!(ended("([an object, None], None, [an object, an object])"), ["id3d11devicecontext::omgetrendertargetsandunorderedaccessviews the answer.2[] does not end in none, and nothing says why"]);
 }
 
-/// Each method a suite compares must be answered in each of the three drives; one no call of which is compared, in none.
 #[test]
 fn a_drive_that_leaves_a_method_out_says_so() {
     let answered = |place: &str| vec![format!("{place} -> Err(HResult(-3))")];

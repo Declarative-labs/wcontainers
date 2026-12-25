@@ -56,12 +56,10 @@ struct Written<'a> {
     body: String,
 }
 
-/// Returns the word `text` starts with.
 fn word(text: &str) -> &str {
     &text[..text.find(ends_a_word).unwrap_or(text.len())]
 }
 
-/// Returns each method the implementation's `text` writes.
 fn written(text: &str) -> Vec<Written<'_>> {
     let mut methods = Vec::new();
     for block in text.split(BLOCK) {

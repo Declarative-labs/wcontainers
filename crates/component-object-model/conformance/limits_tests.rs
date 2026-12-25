@@ -123,7 +123,6 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
     );
 }
 
-/// A count by pointer is no parameter of the trait: the implementation is asked how many first.
 #[test]
 fn a_count_no_parameter_carries_is_asked_first() {
     let place = "ID3D11DeviceContext::RSGetViewports";

@@ -390,10 +390,10 @@ fn a_method_named_may_answer_otherwise_and_no_other() {
     assert_eq!(compare_otherwise(&extra, &without, &[], &[(PLACE, "I::Get()")]), (Vec::new(), Vec::new()));
 }
 
-/// An object held is named by its place among those of its kind asked first, and one first met in a call by the order made, so that a
-/// reversed list differs.
 #[test]
 fn each_object_is_numbered_by_its_place_within_its_kind() {
+    // An object held is named by its place among those of its kind asked first, and one first met in a call by the order made, so that a
+    // reversed list differs.
     let mut met = Met::default();
     met.meet(&lines(&["I::Get() on #K@70", "I::Get(a=#L@9) on #K@50", "J::Get() on #L@70", "no object"]));
     assert_eq!(numbered(&mut met, &lines(&["I::M(a=#K@70, b=#K@50, c=#L@70, d=#K@70) on #L@9"])), ["I::M(a=#K@0, b=#K@1, c=#L@0, d=#K@0) on #L@new0"]);
@@ -416,7 +416,6 @@ fn a_line_that_names_no_object_is_kept() {
     assert_eq!(numbered(&mut met, &lines(&["#K@12y"])), ["#K@0y"]);
 }
 
-/// The objects held are the first made first, and past the last the last again.
 #[test]
 fn held_objects_are_given_in_the_order_made() {
     let mut held = Held::none();
@@ -489,7 +488,6 @@ fn each_change_changes_every_line_as_it_says() {
     assert_eq!(changed(Change::PlaceLengthened, lines(&["no bracket"])), lines(&["no bracket"]));
 }
 
-/// Only what the implementation received is changed, each line it logged, and one is added to none.
 #[test]
 fn what_was_received_is_changed_line_by_line() {
     let given = vec!["I::M -> 1".to_string(), received("[\"I::M(a=1)\", \"J::N(b=2)\"]"), received("[]")];
@@ -721,7 +719,6 @@ fn a_place_no_line_answers_is_unreached() {
     assert_eq!(unreached(&lines, &["I::M", "J::N", "K::O", "I::MN"]), vec!["I::M".to_string(), "K::O".to_string()]);
 }
 
-/// Checks that a call named as differing by design, or as the glue's own, is told where the drive calls it and it explains nothing.
 #[test]
 fn a_difference_named_and_not_there_is_told() {
     let received = |place: &str, calls: &str| format!("{place} on api::Kind: the implementation received [{calls}]");

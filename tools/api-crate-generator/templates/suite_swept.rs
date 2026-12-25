@@ -30,7 +30,6 @@ fn swept(interfaces: &Interfaces) -> BTreeMap<String, &Method> {
     every.filter(|(place, _)| !left_out.contains(place)).map(|(place, (method, _))| (place, method)).collect()
 }
 
-/// Returns whether `ty` is a text a caller passes.
 fn is_a_text(ty: &Type) -> bool {
     match ty {
         Type::Named(name, given) => TEXTS.contains(&name.as_str()) || given.first().is_some_and(is_a_text),

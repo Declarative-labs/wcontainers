@@ -121,7 +121,6 @@ pub struct GuidAbi {
 }
 
 impl GuidAbi {
-    /// Returns the GUID it holds.
     pub fn guid(self) -> Guid {
         Guid {
             data1: self.data1,

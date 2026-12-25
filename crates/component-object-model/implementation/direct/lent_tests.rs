@@ -57,10 +57,10 @@ const COPIES: &[(u64, u64, usize, usize)] = &[
     (0, 0, usize::MAX, 32),
 ];
 
-/// Every copy of `COPIES` between lent memory: the target holds the source's bytes there and its own everywhere else,
-/// and the source is unchanged.
 #[test]
 fn lent_memory_copies_as_many_bytes_as_the_ask_and_both_views_hold() {
+    // Every copy of `COPIES` between lent memory: the target holds the source's bytes there and its own everywhere else,
+    // and the source is unchanged.
     let mut writer = MemoryWriter::new();
     let numbered: Vec<u8> = (1..=SIDE)
         .map(|n| u8::try_from(n).unwrap_or(u8::MAX))
@@ -111,11 +111,11 @@ fn revoked_memory_copies_zeros_and_keeps_nothing() {
     assert_eq!(target.read_array_at::<4>(&mut writer, 0), [0; 4]);
 }
 
-/// Before the revoke a clone reads and writes the system's bytes, and a request past the end moves only the bytes
-/// inside; after it, the length stays, a read gives zeros as long as both hold and leaves the rest of the buffer, and a
-/// write is kept nowhere: the system's bytes are never reached again.
 #[test]
 fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
+    // Before the revoke a clone reads and writes the system's bytes, and a request past the end moves only the bytes
+    // inside; after it, the length stays, a read gives zeros as long as both hold and leaves the rest of the buffer, and a
+    // write is kept nowhere: the system's bytes are never reached again.
     let mut writer = MemoryWriter::new();
     let mut memory = lent();
     let kept = memory.clone();
@@ -195,10 +195,10 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
     assert_eq!(past, [BEFORE; 2], "nothing lies past the end");
 }
 
-/// The shadow copies an implementation's bytes in by one read and out by one write, of every byte lent when the
-/// implementation's bytes are as long.
 #[test]
 fn a_shadow_fills_from_one_read_and_empties_by_one_write() {
+    // The shadow copies an implementation's bytes in by one read and out by one write, of every byte lent when the
+    // implementation's bytes are as long.
     let mut writer = MemoryWriter::new();
     let mut source = lent();
     source.write_at(&mut writer, 0, &[1, 2, 3]);
@@ -290,11 +290,11 @@ impl VolatileBytesMut for Strict {
     }
 }
 
-/// An implementation's bytes shorter than the memory lent (a length the description's pitches make longer than what
-/// it answered): one read fills only as many as it holds, the rest of the shadow as it was, and one write gives back
-/// only as many; neither asks past its end.
 #[test]
 fn a_shadow_longer_than_the_implementations_bytes_reads_and_writes_only_theirs() {
+    // An implementation's bytes shorter than the memory lent (a length the description's pitches make longer than what
+    // it answered): one read fills only as many as it holds, the rest of the shadow as it was, and one write gives back
+    // only as many; neither asks past its end.
     let mut writer = MemoryWriter::new();
     let source = Strict::holding(&[1, 2, 3]);
     let mut shadow = Shadow::allocate(5, source.len()).expect("a small block");
@@ -324,10 +324,10 @@ fn a_shadow_shorter_than_the_implementations_bytes_reads_and_writes_the_bytes_le
     shadow.give_back();
 }
 
-/// An implementation's bytes of none, one, all but one and all of the 4 bytes lent: one read fills that many of the
-/// shadow, the rest as it was, and one write gives back that many; neither asks past their end.
 #[test]
 fn a_shadow_reads_and_writes_as_many_of_the_implementations_bytes_as_it_holds() {
+    // An implementation's bytes of none, one, all but one and all of the 4 bytes lent: one read fills that many of the
+    // shadow, the rest as it was, and one write gives back that many; neither asks past their end.
     let mut writer = MemoryWriter::new();
     let numbered = [1, 2, 3, 4];
     for held in [0, 1, 3, 4] {
@@ -351,10 +351,10 @@ fn a_shadow_reads_and_writes_as_many_of_the_implementations_bytes_as_it_holds() 
     }
 }
 
-/// `fill` copies as many bytes as both hold and returns how many: of 4 bytes lent, none of none, one of one, all but
-/// one of 3 (the last byte as it was), and all of 4 and of 5.
 #[test]
 fn a_shadow_fills_as_many_bytes_as_both_hold() {
+    // `fill` copies as many bytes as both hold and returns how many: of 4 bytes lent, none of none, one of one, all but
+    // one of 3 (the last byte as it was), and all of 4 and of 5.
     let mut shadow = Shadow::allocate(4, 4).expect("a small block");
     for (bytes, count, after) in [
         (vec![7; 4], 4, [7, 7, 7, 7]),
@@ -401,12 +401,12 @@ fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
     assert!(Shadow::allocate(usize::MAX, 0).is_none());
 }
 
-/// A block dropped while lent is lent again only once more than `ABANDONED_BYTES` (64 MiB) of blocks dropped later wait
-/// behind it: then the oldest goes back to the pool and a Map of its size class takes it. Blocks of 4 MiB, a class no
-/// other test lends: the block comes back after 16 of them (68 MiB), or after 15 when another test's small block
-/// dropped meanwhile also waits.
 #[test]
 fn a_block_dropped_while_lent_comes_back_after_64_mib_of_later_ones() {
+    // A block dropped while lent is lent again only once more than `ABANDONED_BYTES` (64 MiB) of blocks dropped later wait
+    // behind it: then the oldest goes back to the pool and a Map of its size class takes it. Blocks of 4 MiB, a class no
+    // other test lends: the block comes back after 16 of them (68 MiB), or after 15 when another test's small block
+    // dropped meanwhile also waits.
     const CLASS: usize = 4 << 20;
     let first = Shadow::allocate(CLASS, 0).expect("a block of 4 MiB");
     let address = first.address();
@@ -432,11 +432,11 @@ fn a_block_dropped_while_lent_comes_back_after_64_mib_of_later_ones() {
     again.give_back();
 }
 
-/// A discarding Map lends a block an earlier lending left full of its bytes: `clear` writes zeros over every byte lent,
-/// at lengths of one byte, one under, at and over the run of zeros it writes at a time, and two runs and a byte. (The
-/// block is the one given back, so it held the earlier bytes.)
 #[test]
 fn a_cleared_shadow_holds_zeros_in_every_byte_lent() {
+    // A discarding Map lends a block an earlier lending left full of its bytes: `clear` writes zeros over every byte lent,
+    // at lengths of one byte, one under, at and over the run of zeros it writes at a time, and two runs and a byte. (The
+    // block is the one given back, so it held the earlier bytes.)
     for length in [1, 4095, 4096, 4097, 8193] {
         let mut earlier = Shadow::allocate(length, length as u64).expect("a small block");
         assert_eq!(earlier.fill(&vec![FILL; length]), length);

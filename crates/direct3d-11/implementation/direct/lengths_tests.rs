@@ -478,11 +478,11 @@ fn query(kind: i32) -> direct3d_11::structures::QueryDesc {
     }
 }
 
-/// Each query kind's data size, as Microsoft's D3D11_QUERY page names its data and d3d11.h lays the structures out
-/// (https://learn.microsoft.com/windows/win32/api/d3d11/ne-d3d11-d3d11_query): written out kind by kind, not taken
-/// from lengths.rs.
 #[test]
 fn data_size_of_every_query_kind_is_its_documented_structure() {
+    // Each query kind's data size, as Microsoft's D3D11_QUERY page names its data and d3d11.h lays the structures out
+    // (https://learn.microsoft.com/windows/win32/api/d3d11/ne-d3d11-d3d11_query): written out kind by kind, not taken
+    // from lengths.rs.
     // D3D11_QUERY_EVENT: BOOL.
     assert_eq!(crate::lengths::data_size_of_query(&query(0)), 4);
     // D3D11_QUERY_OCCLUSION: UINT64.
@@ -526,11 +526,11 @@ fn data_size_of_every_query_kind_is_its_documented_structure() {
     }
 }
 
-/// A buffer is D3D11_RESOURCE_DIMENSION_BUFFER (1), and its description is within d3d11.h's ranges only with a byte
-/// width from 1 to the largest resource (2048 MiB) and one of the four declared usages (D3D11_USAGE_DEFAULT,
-/// _IMMUTABLE, _DYNAMIC, _STAGING: 0 to 3).
 #[test]
 fn a_buffer_is_of_the_buffer_dimension_and_checked_by_its_documented_ranges() {
+    // A buffer is D3D11_RESOURCE_DIMENSION_BUFFER (1), and its description is within d3d11.h's ranges only with a byte
+    // width from 1 to the largest resource (2048 MiB) and one of the four declared usages (D3D11_USAGE_DEFAULT,
+    // _IMMUTABLE, _DYNAMIC, _STAGING: 0 to 3).
     const MIB: u32 = 1 << 20;
     let desc = |width: u32, usage: i32| direct3d_11::structures::BufferDesc {
         byte_width: width,
@@ -589,11 +589,11 @@ fn each_texture_is_of_its_documented_dimension() {
     );
 }
 
-/// A description reads back with MipLevels 0 as the full chain (D3D11_TEXTURE*_DESC: "Use 1 for a multisampled
-/// texture; or 0 to generate a full set of subtextures"): log2 of the longest side, plus one; any other count as given,
-/// and every other field as given.
 #[test]
 fn a_description_reads_back_with_its_full_chain() {
+    // A description reads back with MipLevels 0 as the full chain (D3D11_TEXTURE*_DESC: "Use 1 for a multisampled
+    // texture; or 0 to generate a full set of subtextures"): log2 of the longest side, plus one; any other count as given,
+    // and every other field as given.
     // 512 texels: 10 levels (512 down to 1).
     let line = crate::lengths::resolved_texture_1d(&texture_1d_desc(512, 0, 3, RGBA8));
     assert_eq!(
@@ -644,10 +644,10 @@ fn a_description_reads_back_with_its_full_chain() {
     );
 }
 
-/// A side of `u32` holds 32 levels at most, so a count of 32 or more is no texture: 31 levels of one slice are 31
-/// subresources, 32 none.
 #[test]
 fn thirty_two_levels_are_no_texture() {
+    // A side of `u32` holds 32 levels at most, so a count of 32 or more is no texture: 31 levels of one slice are 31
+    // subresources, 32 none.
     assert_eq!(
         crate::lengths::subresources_texture_1d(&texture_1d_desc(1, 31, 1, RGBA8)),
         Some(31)
@@ -666,11 +666,11 @@ fn thirty_two_levels_are_no_texture() {
     );
 }
 
-/// D3D11_TEXTURE1D_DESC's ranges (d3d11.h): width 1 to D3D11_REQ_TEXTURE1D_U_DIMENSION (16384), array size 1 to
-/// D3D11_REQ_TEXTURE1D_ARRAY_AXIS_DIMENSION (2048), mip levels up to the full chain, a declared usage (0 to 3), a format
-/// the table covers. Each case breaks one range alone.
 #[test]
 fn a_texture_1d_is_checked_by_its_documented_ranges() {
+    // D3D11_TEXTURE1D_DESC's ranges (d3d11.h): width 1 to D3D11_REQ_TEXTURE1D_U_DIMENSION (16384), array size 1 to
+    // D3D11_REQ_TEXTURE1D_ARRAY_AXIS_DIMENSION (2048), mip levels up to the full chain, a declared usage (0 to 3), a format
+    // the table covers. Each case breaks one range alone.
     let with_usage = |usage: i32| direct3d_11::structures::Texture1DDesc {
         usage: direct3d_11::enumerations::Usage(usage),
         ..texture_1d_desc(512, 1, 1, RGBA8)
@@ -699,12 +699,12 @@ fn a_texture_1d_is_checked_by_its_documented_ranges() {
     }
 }
 
-/// D3D11_TEXTURE2D_DESC's ranges (d3d11.h): sides 1 to D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION (16384), array size 1 to
-/// 2048, sample count 1 to D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT (32), mip levels up to the full chain, a declared usage, a
-/// format the table covers, and no more bytes than the largest resource (2048 MiB): 16384 x 8192 texels of 16 bytes
-/// are exactly that, 16384 x 16384 twice it.
 #[test]
 fn a_texture_2d_is_checked_by_its_documented_ranges() {
+    // D3D11_TEXTURE2D_DESC's ranges (d3d11.h): sides 1 to D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION (16384), array size 1 to
+    // 2048, sample count 1 to D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT (32), mip levels up to the full chain, a declared usage, a
+    // format the table covers, and no more bytes than the largest resource (2048 MiB): 16384 x 8192 texels of 16 bytes
+    // are exactly that, 16384 x 16384 twice it.
     let with_usage = |usage: i32| direct3d_11::structures::Texture2DDesc {
         usage: direct3d_11::enumerations::Usage(usage),
         ..texture_2d_desc(64, 16, 1, 1, RGBA8)
@@ -742,11 +742,11 @@ fn a_texture_2d_is_checked_by_its_documented_ranges() {
     }
 }
 
-/// D3D11_TEXTURE3D_DESC's ranges (d3d11.h): sides 1 to D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION (2048), mip levels up to
-/// the full chain, a declared usage, a format the table covers, and no more bytes than the largest resource: 2048 x 2048
-/// x 2048 texels of 16 bytes are 64 times it.
 #[test]
 fn a_texture_3d_is_checked_by_its_documented_ranges() {
+    // D3D11_TEXTURE3D_DESC's ranges (d3d11.h): sides 1 to D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION (2048), mip levels up to
+    // the full chain, a declared usage, a format the table covers, and no more bytes than the largest resource: 2048 x 2048
+    // x 2048 texels of 16 bytes are 64 times it.
     let with_usage = |usage: i32| direct3d_11::structures::Texture3DDesc {
         usage: direct3d_11::enumerations::Usage(usage),
         ..texture_3d_desc(64, 64, 64, 1, RGBA8)
@@ -777,12 +777,12 @@ fn a_texture_3d_is_checked_by_its_documented_ranges() {
     }
 }
 
-/// The most subresources a texture description the documented ranges accept can have: a full chain of 15 mips (a side
-/// of 16384 texels) in each of 2048 slices, 30720, and 12 mips for a 3D texture (a side of 2048): under the glues' limit
-/// on elements (1 << 16), so the serving glue, which judges a description by its ranges as soon as it reads it, needs
-/// no limit of its own on the initial data records it then reads.
 #[test]
 fn a_texture_the_ranges_accept_has_fewer_subresources_than_the_glues_limit() {
+    // The most subresources a texture description the documented ranges accept can have: a full chain of 15 mips (a side
+    // of 16384 texels) in each of 2048 slices, 30720, and 12 mips for a 3D texture (a side of 2048): under the glues' limit
+    // on elements (1 << 16), so the serving glue, which judges a description by its ranges as soon as it reads it, needs
+    // no limit of its own on the initial data records it then reads.
     let widest_1d = texture_1d_desc(16384, 0, 2048, RGBA8);
     assert!(crate::lengths::checked_texture_1d(&widest_1d));
     assert_eq!(
@@ -846,11 +846,11 @@ fn swap_chain(
     }
 }
 
-/// DXGI_SWAP_CHAIN_DESC's ranges: BufferCount 1 to 16; sides up to 16384, 0 meaning the window's; a format the table
-/// covers or DXGI_FORMAT_UNKNOWN; a sample count of 1 to 32; and the buffers no more bytes than the largest resource:
-/// two of 16384 x 16384 texels of 4 bytes are exactly 2048 MiB, three are past it.
 #[test]
 fn a_swap_chain_is_checked_by_its_documented_ranges() {
+    // DXGI_SWAP_CHAIN_DESC's ranges: BufferCount 1 to 16; sides up to 16384, 0 meaning the window's; a format the table
+    // covers or DXGI_FORMAT_UNKNOWN; a sample count of 1 to 32; and the buffers no more bytes than the largest resource:
+    // two of 16384 x 16384 texels of 4 bytes are exactly 2048 MiB, three are past it.
     for (desc, checked) in [
         (swap_chain(800, 600, RGBA8, 1, 1), true),
         (swap_chain(0, 0, UNKNOWN, 1, 1), true),
@@ -894,10 +894,10 @@ fn the_memory_lent_for_a_buffer_is_bounded() {
     }
 }
 
-/// What the serving glue lends for a texture's subresource: its rows each padded to a page (4096 bytes), every row and
-/// slice, or 64 KiB for a small one; nothing for a subresource past the texture.
 #[test]
 fn the_memory_lent_for_a_texture_is_bounded() {
+    // What the serving glue lends for a texture's subresource: its rows each padded to a page (4096 bytes), every row and
+    // slice, or 64 KiB for a small one; nothing for a subresource past the texture.
     // 16384 texels of 16 bytes: one row of 262144 bytes, already a whole number of pages.
     let line = texture_1d_desc(16384, 1, 1, RGBA32F);
     assert!(crate::lengths::within_served_bound_texture_1d(

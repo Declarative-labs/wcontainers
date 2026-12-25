@@ -71,7 +71,6 @@ pub struct KnownValues {
 }
 
 impl KnownValues {
-    /// Returns a source that has drawn nothing yet.
     pub fn new() -> KnownValues {
         KnownValues::default()
     }
@@ -84,7 +83,6 @@ impl KnownValues {
         }
     }
 
-    /// Returns whether the source's values are known ones, not nothing.
     pub fn is_known(&self) -> bool {
         !self.nothing
     }
@@ -103,7 +101,6 @@ impl KnownValues {
         FIRST_NUMBER + (at + turned) % span
     }
 
-    /// Returns the next number, as an integer type.
     pub fn draw<T: TryFrom<usize> + Default>(&mut self) -> T {
         if self.nothing {
             return T::default();
@@ -149,7 +146,6 @@ impl KnownValues {
         if self.truth() { first } else { second }
     }
 
-    /// Returns the next text.
     pub fn text(&mut self) -> CString {
         let text = if self.nothing {
             String::new()

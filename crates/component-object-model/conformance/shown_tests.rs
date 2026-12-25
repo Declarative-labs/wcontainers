@@ -5,7 +5,6 @@
 use super::super::interfaces::interfaces_tests::typed;
 use super::*;
 
-/// Each form of answer is shown by its own parts, in order, each part's variable its own.
 #[test]
 fn each_answer_is_shown_by_its_type() {
     let interfaces = Interfaces::of_every_api();
@@ -41,7 +40,6 @@ fn suite(value: &str, object: &str) -> String {
     )
 }
 
-/// What rustfmt sets otherwise is the same; a part shown as another is not, nor a constant of no method.
 #[test]
 fn an_answer_shown_otherwise_than_its_type_says_is_told() {
     let plain = "format!(\"{:?}\", &answer)";

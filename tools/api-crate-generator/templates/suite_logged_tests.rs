@@ -122,7 +122,6 @@ fn an_object_is_named_by_its_identity_alone() {
     assert!(!names_its_objects("(named(K,a.identity()),named(K,5))", "a"), "an object named otherwise");
 }
 
-/// The bytes a hostile method is lent are used where its body touches them, given or not.
 #[test]
 fn bytes_lent_and_not_used_are_told() {
     let method = |parameter: &str, body: &str| format!("\nimpl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {{\n    fn get_data(&self, {parameter}) {{\n        {body}\n    }}\n}}\n");
@@ -133,7 +132,6 @@ fn bytes_lent_and_not_used_are_told() {
     assert_eq!(told(&used.replace(" = data", " = other")), ["id3d11devicecontext::getdata data is not used"]);
 }
 
-/// Each field a structure that holds an object is shown by is that field's own value, in a text, in a value and in a member of a union.
 #[test]
 fn a_field_shown_by_another_is_told() {
     let told = |expression: &str| fields_misnamed(&expression.split_whitespace().collect::<String>());
@@ -152,7 +150,6 @@ fn a_field_shown_by_another_is_told() {
     assert_eq!(told("named(K, a.identity())"), Vec::<String>::new());
 }
 
-/// An address is shown by its own buffer and offset, and a descriptor by its own heap and index.
 #[test]
 fn an_address_or_a_descriptor_shown_by_another_is_told() {
     let told = |expression: &str| places_misnamed(&expression.split_whitespace().collect::<String>());

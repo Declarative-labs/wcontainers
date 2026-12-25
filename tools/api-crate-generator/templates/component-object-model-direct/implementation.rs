@@ -107,7 +107,6 @@ pub struct GuidAbi {
 }
 
 impl GuidAbi {
-    /// Returns the GUID it holds.
     pub fn guid(self) -> Guid {
         Guid { data1: self.data1, data2: self.data2, data3: self.data3, data4: self.data4 }
     }
