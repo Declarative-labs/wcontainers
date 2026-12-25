@@ -6184,18 +6184,23 @@ fn a_call_on_a_destroyed_object_loses_the_device() {
     };
     b.write_texture(&region, one, &[0; 4], 4, 1, WriteMode::Ordered);
     gone(&mut b);
-    let mut b = recorded();
-    let held = buffer(&mut b, &[7; 4], BufferUsage::COPY_SRC);
-    let bytes = ReadSource::Buffer {
-        buffer: &held,
-        offset: 0,
-        size: 4,
-    };
-    let back = b.read_back(&bytes).expect("read_back");
-    let again = back.clone();
-    b.finish_read(back, &mut [0; 4]);
-    b.wait_read(&again);
-    gone(&mut b);
+    for asked in [false, true] {
+        let mut b = recorded();
+        let held = buffer(&mut b, &[7; 4], BufferUsage::COPY_SRC);
+        let bytes = ReadSource::Buffer {
+            buffer: &held,
+            offset: 0,
+            size: 4,
+        };
+        let back = b.read_back(&bytes).expect("read_back");
+        let again = back.clone();
+        b.finish_read(back, &mut [0; 4]);
+        match asked {
+            true => assert_eq!(b.read_state(&again), ReadState::Ready),
+            false => b.wait_read(&again),
+        }
+        gone(&mut b);
+    }
 }
 
 /// Without `noperspective` a picture still has its first row at the top.
