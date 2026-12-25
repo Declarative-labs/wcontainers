@@ -913,6 +913,7 @@ fn render_pipeline(
         })
         .collect();
     let blend = &blend.0.desc;
+    let outputs = fragment.as_ref().map_or(0, |f| f.0.targets);
     let mut targets: Vec<Option<wgpu::ColorTargetState>> = Vec::new();
     if key.own_target {
         targets.push(Some(wgpu::ColorTargetState {
@@ -933,9 +934,11 @@ fn render_pipeline(
                 continue;
             };
             let t = blend.targets[if blend.same_for_all { 0 } else { i }];
-            // Integer targets ignore blending, as in every API; any other format this device
-            // cannot blend is the front's to blend in the program (BlendInShader).
-            let blend = match t.blend {
+            // A target the program has no output for keeps what it holds, as in every API. Integer
+            // targets ignore blending, as there too; any other format this device cannot blend is
+            // the front's to blend in the program (BlendInShader).
+            let written = outputs >> i & 1 == 1;
+            let blend = match t.blend.filter(|_| written) {
                 Some(_)
                     if matches!(
                         FORMAT_FACTS[f as usize].kind,
@@ -955,7 +958,10 @@ fn render_pipeline(
                 }),
             };
             // Converted formats keep the channels they lack as they read.
-            let mut write_mask = convert::color_writes(t.writes);
+            let mut write_mask = match written {
+                true => convert::color_writes(t.writes),
+                false => wgpu::ColorWrites::empty(),
+            };
             if let Some(kept) = crate::packed::drawn(f) {
                 write_mask &= kept;
             }
@@ -969,15 +975,8 @@ fn render_pipeline(
     let fragment = match fragment {
         Some(f) => Some((f.0.raw.clone(), crate::ENTRY_POINT, targets)),
         None if targets.iter().all(Option::is_none) => None,
-        // WebGPU draws into colour targets only with a fragment stage: one writing nothing,
-        // so the targets keep what they hold, as with no fragment shader in other APIs.
-        None => {
-            for t in targets.iter_mut().flatten() {
-                t.write_mask = wgpu::ColorWrites::empty();
-                t.blend = None;
-            }
-            Some((no_fragment(gpu), crate::fill::NO_FRAGMENT, targets))
-        }
+        // WebGPU draws into colour targets only with a fragment stage: one writing nothing.
+        None => Some((no_fragment(gpu), crate::fill::NO_FRAGMENT, targets)),
     };
     let raster = &raster.0.desc;
     let ds = &depth_stencil.0.desc;

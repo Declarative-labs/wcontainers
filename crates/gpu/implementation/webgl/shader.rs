@@ -431,7 +431,7 @@ impl Qualified {
 /// The values the stage writes (vertex) or reads (fragment) that are linear or sampled per sample.
 fn qualified_values(module: &ShaderModule) -> Vec<Qualified> {
     let bindings: Vec<naga::Binding> = match module.stage {
-        ShaderStage::Vertex => results(module).map(|(b, _)| b).collect(),
+        ShaderStage::Vertex => module.outputs().map(|(b, _)| b).collect(),
         _ => arguments(module).collect(),
     };
     bindings
@@ -1560,15 +1560,6 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         ShaderStage::Vertex => outputs(module),
         _ => Vec::new(),
     };
-    let targets = match module.stage {
-        ShaderStage::Fragment => results(module)
-            .filter_map(|(b, _)| match b {
-                naga::Binding::Location { location, .. } => 1u8.checked_shl(location),
-                _ => None,
-            })
-            .fold(0, |all, slot| all | slot),
-        _ => 0,
-    };
     let immediates = reflection
         .immediates_items
         .iter()
@@ -1580,37 +1571,8 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         blocks,
         source,
         outputs,
-        targets,
+        targets: module.color_targets(),
         immediates,
-    })
-}
-
-/// The entry point's output bindings, each with its array length (1 for what is not an array).
-fn results(module: &ShaderModule) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
-    let m = &module.module;
-    let result = m
-        .entry_points
-        .iter()
-        .find(|e| e.name == module.entry_point)
-        .and_then(|e| e.function.result.as_ref());
-    let length = |ty: naga::Handle<naga::Type>| match m.types[ty].inner {
-        naga::TypeInner::Array {
-            size: naga::ArraySize::Constant(n),
-            ..
-        } => n.get(),
-        _ => 1,
-    };
-    result.into_iter().flat_map(move |r| {
-        let single = r.binding.clone().map(|b| (b, length(r.ty)));
-        let fields = match &m.types[r.ty].inner {
-            naga::TypeInner::Struct { members, .. } => &members[..],
-            _ => &[],
-        };
-        single.into_iter().chain(
-            fields
-                .iter()
-                .filter_map(move |f| Some((f.binding.clone()?, length(f.ty)))),
-        )
     })
 }
 
@@ -1668,7 +1630,7 @@ pub fn needs(module: &ShaderModule) -> Features {
         (false, _) => Features::FRAGMENT_STORAGE_WRITE,
     };
     let mut f = Features::empty();
-    for b in results(module).map(|(b, _)| b).chain(arguments(module)) {
+    for b in module.outputs().map(|(b, _)| b).chain(arguments(module)) {
         f |= match b {
             Binding::BuiltIn(BuiltIn::ClipDistances) => Features::CLIP_DISTANCE,
             Binding::BuiltIn(BuiltIn::CullDistance) => Features::CULL_DISTANCE,
@@ -2567,7 +2529,8 @@ mod tests {
             key: [0; 32],
         };
         assert_eq!(needs(&module), Features::CLIP_DISTANCE);
-        let distances: Vec<_> = results(&module)
+        let distances: Vec<_> = module
+            .outputs()
             .filter(|(b, _)| *b == naga::Binding::BuiltIn(naga::BuiltIn::ClipDistances))
             .collect();
         assert_eq!(distances.len(), 1);

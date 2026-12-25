@@ -620,18 +620,28 @@ pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// A colour target the fragment stage has no output for keeps what it holds, whichever of two it is; the other takes the
-/// fragment's colour.
+/// A colour target the fragment stage has no output for keeps what it holds, blended or not, whichever of two it is; the
+/// other takes the fragment's colour, or the sum of both.
 pub fn a_target_the_fragment_stage_has_no_output_for_keeps_its_colours<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
     let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
-    let bl = blend(&mut b, opaque());
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let blended = RenderTargetBlend {
+        blend: Some((add, add)),
+        ..opaque()
+    };
+    let blocks = [opaque(), blended].map(|target| blend(&mut b, target));
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions(&mut b);
     let vp = viewport(N, N);
-    for written in [0, 1] {
+    for (written, over) in [(0, false), (1, false), (0, true), (1, true)] {
+        let bl = &blocks[usize::from(over)];
         let source = format!(
             "@fragment fn fs() -> @location({written}) vec4<f32> {{ return vec4(1.0, 0.0, 0.0, 1.0); }}"
         );
@@ -664,22 +674,20 @@ pub fn a_target_the_fragment_stage_has_no_output_for_keeps_its_colours<B: Gpu>(m
             instances: 1,
         };
         let topology = Topology::TriangleList;
-        b.draw(&call(
-            &p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range,
-        ));
+        b.draw(&call(&p, bl, &ds, &rs, &vl, &streams, &vp, topology, range));
         b.end_pass();
         for (i, target) in [&first, &second].into_iter().enumerate() {
             let colours = read_texture(&mut b, region(target, 0, 0, 0, 0), extent(N, N, 1), 4);
-            let texel = if i == written {
-                [255, 0, 0, 255]
-            } else {
-                [51, 102, 153, 255]
+            let texel = match (i == written, over) {
+                (true, false) => [255, 0, 0, 255],
+                (true, true) => [255, 102, 153, 255],
+                (false, _) => [51, 102, 153, 255],
             };
             let texels = (N * N) as usize;
             assert_eq!(
                 colours,
                 texel.repeat(texels),
-                "target {i}, output {written}"
+                "target {i}, output {written}, blended {over}"
             );
         }
     }

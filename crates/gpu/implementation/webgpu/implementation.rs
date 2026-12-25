@@ -395,6 +395,8 @@ struct ShaderObj {
     raw: wgpu::ShaderModule,
     /// Per set, the texture bits of the textures it samples through a sampler.
     paired: [u128; MAX_BINDING_SETS],
+    /// The colour targets it has an output for, a bit a slot.
+    targets: u8,
 }
 
 #[derive(Debug)]
@@ -1763,6 +1765,7 @@ impl Gpu for WebGpu {
             entry_index,
             stage,
             raw,
+            targets: module.color_targets(),
         }));
         self.objects.shaders.insert(number, made);
         Ok(Shader(number))

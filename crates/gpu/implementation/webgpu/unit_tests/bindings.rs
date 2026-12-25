@@ -249,6 +249,39 @@ fn float_targets_blend_or_fail_loudly() {
     assert_eq!(got, [0.75, 0.125, 0.5, 0.5]);
 }
 
+/// A target the program has no output for keeps what it holds and is not blended, whatever its block says: its format need
+/// not blend.
+#[test]
+fn a_target_without_an_output_is_not_blended() {
+    const WITHOUT_OUTPUT_WGSL: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() {}
+";
+    let mut b = device();
+    b.caps.formats.uses[Format::Rgba8Unorm as usize].remove(FormatUse::BLEND);
+    let one = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let mut blend = draw::opaque();
+    blend.targets[0].blend = Some((one, one));
+    let k = Kit {
+        program: draw::program(&mut b, WITHOUT_OUTPUT_WGSL).unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, 1, &blend)
+    };
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let s = set(&mut b, &ub, 0);
+    begin(&mut b, &k, [1.0, 0.0, 0.0, 1.0]);
+    draw_at(&mut b, &k, &s, None);
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [255, 0, 0, 255]);
+}
+
 /// A texture the program only loads from is unfilterable whatever is bound: drawing it
 /// with a filterable view and then a depth view, which never filters, keeps one pipeline.
 #[test]
