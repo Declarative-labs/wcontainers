@@ -1639,6 +1639,66 @@ fn waiting_for_a_read_back_finishes_the_work_submitted_with_it_alone() {
     assert_eq!(s.r.violations.len(), 1, "{:?}", s.r.violations);
 }
 
+/// A draw of no index or of no instance reads none of the bytes of its indices or streams, whether a stream steps by vertex
+/// or by instance: they may be written without overwriting after it. After a draw of one triangle none of them may.
+#[test]
+fn a_draw_of_nothing_reads_no_byte_of_its_buffers() {
+    for (count, instances, reads) in [(3, 1, true), (0, 1, false), (3, 0, false)] {
+        for step in [StepMode::Vertex, StepMode::Instance(1)] {
+            let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+            let p = s.program("direct", "white");
+            let mut desc = VertexLayoutDesc {
+                streams: [None; MAX_VERTEX_STREAMS],
+                attributes: [None; MAX_VERTEX_STREAMS],
+            };
+            let stride = 16;
+            desc.streams[0] = Some(VertexStream { stride, step });
+            desc.attributes[0] = Some(VertexAttribute {
+                location: 0,
+                stream: 0,
+                offset: 0,
+                format: VertexFormat::Float32x4,
+            });
+            let layout = s.r.create_vertex_layout(&desc).unwrap();
+            let indices = buffer(&mut s.r, 12, BufferUsage::INDEX | BufferUsage::COPY_DST);
+            s.r.write_buffer(&indices, 0, &[0; 12], WriteMode::Discard);
+            let index = IndexBinding {
+                buffer: &indices,
+                offset: 0,
+                format: IndexFormat::U32,
+            };
+            let range = DrawRange::Indexed {
+                first: 0,
+                count,
+                base_vertex: 0,
+                first_instance: 0,
+                instances,
+            };
+            s.draw_with(
+                &p,
+                None,
+                With {
+                    layout: Some(&layout),
+                    index: Some(index),
+                    range: Some(range),
+                    ..With::default()
+                },
+            );
+            s.healthy();
+            let vertices = s.vertices;
+            for (n, read) in [vertices, indices].iter().enumerate() {
+                s.r.violations.clear();
+                s.r.write_buffer(read, 0, &[0; 4], WriteMode::NoOverwrite);
+                let refused = !s.r.violations.is_empty();
+                assert_eq!(
+                    refused, reads,
+                    "buffer {n}: {count} of {instances}, {step:?}"
+                );
+            }
+        }
+    }
+}
+
 /// The vertices of each whole primitive a topology makes, in the order drawn: a list's leftover
 /// vertices draw nothing, a strip's lines and triangles overlap, a restart starts a strip anew, and
 /// an odd triangle of a triangle strip keeps its provoking vertex where every API puts it: (i, i + 2,

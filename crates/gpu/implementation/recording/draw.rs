@@ -1143,8 +1143,8 @@ pub(crate) fn bound_subresources(
     Ok(subs)
 }
 
-/// The buffer bytes a draw reads or writes: its index range, the elements its vertex streams
-/// fetch and the ranges its binding sets bind.
+/// The buffer bytes a draw reads or writes: its index range and the elements its vertex streams
+/// fetch, neither for a draw of nothing, and the ranges its binding sets bind.
 pub(crate) fn draw_reads(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -1162,7 +1162,9 @@ pub(crate) fn draw_reads(
             reads.push((buffer, offset, offset + size));
         }
     }
-    if let (Some(i), DrawRange::Indexed { first, count, .. }) = (&call.index, &call.range) {
+    if let (Some(i), DrawRange::Indexed { first, count, .. }) = (&call.index, &call.range)
+        && !call.range.is_empty()
+    {
         let size = u64::from(INDEX_FORMATS[i.format as usize].size);
         let start = i.offset.saturating_add(u64::from(*first) * size);
         reads.push((
