@@ -1063,12 +1063,12 @@ impl Writer<'_, '_> {
     /// It is past those every element named before. (No call names an object of a list's kind before the list.)
     fn place_at_limit(&self, passed: &mut Passed, field: &str) -> Option<String> {
         let named = passed.each.as_mut()?.entry(field.to_string()).or_default();
-        let place = [Some(EACH.to_string()), (*named > 0).then(|| format!("{named} * at"))];
+        let place: Vec<&str> = std::iter::once(EACH).chain(std::iter::repeat_n("at", *named)).collect();
         *named += 1;
         let mut wanted = self.wanted.borrow_mut();
         let most = wanted.entry(field.to_string()).or_default().limits.entry(self.suite_most.borrow().clone()).or_default();
         *most = (*most).max(*named);
-        Some(place.into_iter().flatten().collect::<Vec<_>>().join(" + "))
+        Some(place.join(" + "))
     }
 
     /// Returns the list argument `name`: as many elements as the lists of its count hold, each as `element` writes it.
@@ -2347,16 +2347,12 @@ impl Shapes {
     fn union_known(&self, ty: &str) -> Option<String> {
         let (fields, _) = self.structs.get(ty)?;
         let (size, _) = self.layout(ty)?;
-        let mut most = vec![false; size];
-        // (The first of those that read the most.)
-        for (_, field) in fields {
+        let read_by = |(_, field): &(String, String)| {
             let mut read = vec![false; size];
-            self.read_value(field, 0, &mut 0, &mut read)?;
-            let count = |read: &[bool]| read.iter().filter(|read| **read).count();
-            if count(&read) > count(&most) {
-                most = read;
-            }
-        }
+            self.read_value(field, 0, &mut 0, &mut read).map(|_| read)
+        };
+        let read: Option<Vec<Vec<bool>>> = fields.iter().map(read_by).collect();
+        let most = read?.into_iter().max_by_key(|read| read.iter().filter(|read| **read).count())?;
         let read = if most.iter().all(|read| *read) { format!("[true; {size}]") } else { format!("{most:?}") };
         let value = self.read_value(ty, 0, &mut 0, &mut vec![false; size])?;
         Some(format!("{{ let mut laid = {KNOWN_SOURCE}.laid({read}); {value} }}"))

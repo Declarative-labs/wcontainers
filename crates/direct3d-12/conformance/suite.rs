@@ -9594,7 +9594,7 @@ fn drive_limits<A: direct3d_12::Direct3D12>(
                 if v1.len() < at {
                     return Default::default();
                 }
-                let v2: Vec<_> = (0..at).filter_map(|each| o.b0.get(each + 1 * at)).collect();
+                let v2: Vec<_> = (0..at).filter_map(|each| o.b0.get(each + at)).collect();
                 if v2.len() < at {
                     return Default::default();
                 }
