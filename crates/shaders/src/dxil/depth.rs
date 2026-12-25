@@ -238,3 +238,48 @@ pub(super) fn compared_gathers(module: &mut Module, channels: &[u32]) -> Result<
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where a program's expressions are typed, a plain read of a depth texture is four floats, a comparison and a read of
+    /// a colour texture what they were.
+    #[test]
+    fn a_plain_depth_read_is_typed_as_four_floats() {
+        let mut m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var d: texture_depth_2d;
+             @group(0) @binding(1) var c: texture_2d<f32>;
+             @group(0) @binding(2) var s: sampler_comparison;
+             @fragment fn main() -> @location(0) vec4<f32> {
+                 let plain = textureLoad(d, vec2<i32>(1, 2), 0);
+                 let compared = textureSampleCompareLevel(d, s, vec2<f32>(0.5), 0.5);
+                 return textureLoad(c, vec2<i32>(1, 2), 0) + plain + compared;
+             }",
+        )
+        .expect("parses");
+        let four = vec4(&mut m);
+        let f = &m.entry_points[0].function;
+        let typed = as_widened(&m, f, four).expect("typed");
+        let mut widened = 0;
+        for (h, e) in f.expressions.iter() {
+            let plain = match *e {
+                Expression::ImageLoad { image, .. } => {
+                    let Expression::GlobalVariable(g) = f.expressions[image] else {
+                        panic!("a global image");
+                    };
+                    m.global_variables[g].name.as_deref() == Some("d")
+                }
+                _ => false,
+            };
+            let want = if plain {
+                &Expression::ZeroValue(four)
+            } else {
+                e
+            };
+            assert_eq!(&typed.expressions[h], want, "{h:?}");
+            widened += u32::from(plain);
+        }
+        assert_eq!(widened, 1);
+    }
+}

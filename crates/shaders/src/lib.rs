@@ -545,6 +545,8 @@ mod tests {
                 false,
             ),
             ("var<uniform> u: vec4<f32>;", false),
+            ("var s: sampler;", false),
+            ("var t: texture_2d<f32>;", false),
         ];
         for (global, writes) in cases {
             let wgsl = format!("enable wgpu_binding_array;\n@group(0) @binding(0) {global}");

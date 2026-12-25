@@ -211,6 +211,8 @@ pub(crate) struct Machine<'m> {
     pub(crate) past: usize,
     /// Whether a pixel discarded runs on; its end is as any other's then.
     pub(crate) demotes: bool,
+    /// Whether a quotient of floats is one unit in the last place above the rounded one, as a device's may be.
+    pub(crate) coarse: bool,
     /// Its place among the invocations of a workgroup it runs with.
     turn: Option<(&'m Turns, u32)>,
 }
@@ -389,6 +391,7 @@ impl<'m> Machine<'m> {
             kept_inside: false,
             past: 0,
             demotes: false,
+            coarse: false,
             turn: None,
         };
         packed(module);
@@ -789,7 +792,15 @@ impl<'m> Machine<'m> {
                 .each(&|k, lanes| Value::Scalar(k, lanes.map(|x| unary(op, k, x)))),
             Expression::Binary { op, left, right } => {
                 let (left, right) = (self.value(frame, left), self.value(frame, right));
-                binary(op, &left, &right)
+                let value = binary(op, &left, &right);
+                match value {
+                    Value::Scalar(ScalarKind::Float, lanes)
+                        if self.coarse && op == BinaryOperator::Divide =>
+                    {
+                        Value::Scalar(ScalarKind::Float, lanes.map(|v| v + 1))
+                    }
+                    value => value,
+                }
             }
             Expression::Select {
                 condition,

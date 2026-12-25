@@ -439,6 +439,10 @@ mod tests {
     /// refused by that side.
     #[test]
     fn geometry_built_ins_are_taken_by_side() {
+        // Direct3D's `D3D_NAME_CLIP_DISTANCE` and `D3D_NAME_CULL_DISTANCE`; no other built-in is a distance.
+        assert_eq!(distance_system(builtin::CLIP_DISTANCE), Some(2));
+        assert_eq!(distance_system(builtin::CULL_DISTANCE), Some(3));
+        assert_eq!(distance_system(builtin::POSITION), None);
         use spirv::BuiltIn as B;
         let both = [
             (B::Position, builtin::POSITION),

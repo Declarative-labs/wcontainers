@@ -2317,10 +2317,11 @@ mod tests {
         for (ty, component, mask) in [(vec2, 1, 0b0110), (vec3, 0, 0b0111), (float, 3, 0b1000)] {
             let value = placed_value(&module, &placed(ty, component), false, &[]);
             assert_eq!(value.mask, mask, "component {component}");
+            assert_eq!((&*value.semantic, value.semantic_index), ("", 0));
         }
         let named = Element {
             semantic: "TEXCOORD".into(),
-            index: 0,
+            index: 5,
             system: crate::ir::sysval::NONE,
             component: 3,
             register: 2,
@@ -2329,6 +2330,36 @@ mod tests {
         };
         let value = placed_value(&module, &placed(vec2, 1), false, &[named]);
         assert_eq!(value.mask, 0b1110);
+        assert_eq!((&*value.semantic, value.semantic_index), ("TEXCOORD", 5));
+    }
+
+    /// A signed base instance no draw gives is the signed zero.
+    #[test]
+    fn a_signed_base_no_draw_gives_is_a_signed_zero() {
+        let mut m = naga::front::wgsl::parse_str(
+            "@vertex fn main(@location(0) n: i32) -> @builtin(position) vec4<f32> {
+                 return vec4<f32>(f32(n + 3)); }",
+        )
+        .expect("parses");
+        m.entry_points[0].function.arguments[0].binding =
+            Some(Binding::BuiltIn(BuiltIn::BaseInstance));
+        let mut reflection = Reflection {
+            stage: SourceStage::Vertex,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        draw_bases(&mut m, &VariantKey::default(), &mut reflection).expect("taken");
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        use crate::evaluator::{End, Machine, f, parts};
+        let end = Machine::new(&m).enter(Vec::new());
+        assert_eq!(end, End::Returned(Some(parts(f, &[3.0; 4]))));
+        assert!(reflection.helpers.is_empty());
     }
 
     /// The entry point of a vertex program writing the primitive number in its result structure is

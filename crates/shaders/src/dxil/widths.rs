@@ -708,6 +708,32 @@ mod tests {
         Ok(())
     }
 
+    /// The place of a 16-bit value's lowest set bit, all ones where it has none, is kept to 16 bits, and the value is read
+    /// as it is.
+    #[test]
+    fn a_found_bits_place_is_kept_to_16_bits() -> Result<(), dr::Error> {
+        let (mut given, mut made) = (0, 0);
+        let mut m = narrow_module(|b, short, glsl, _| {
+            given = b.undef(short, None);
+            let operands = [Operand::IdRef(given)];
+            made = b.ext_inst(short, None, glsl, GLOp::FindILsb as u32, operands)?;
+            Ok(())
+        })?;
+        assert_eq!(widen(&mut m), Ok(()));
+        let of = |id: Option<u32>| {
+            let mut found = body(&m).into_iter().filter(|i| i.result_id == id);
+            found.next().expect("a value").clone()
+        };
+        let and = of(Some(made));
+        assert_eq!(and.class.opcode, Op::BitwiseAnd);
+        let mask = global(&m, id(&and, 1).expect("a mask"));
+        assert_eq!(mask.operands, [Operand::LiteralBit32(0xFFFF)]);
+        let found = of(id(&and, 0));
+        assert_eq!(found.class.opcode, Op::ExtInst);
+        assert_eq!(id(&found, EXT_ARGUMENTS), Some(given));
+        Ok(())
+    }
+
     /// Bits seen as 16-bit integers from another type, or the other way, are refused by name; between two 16-bit types
     /// they are the same bits.
     #[test]

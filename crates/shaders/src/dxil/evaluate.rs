@@ -1463,6 +1463,54 @@ mod tests {
         assert!(matches!(arguments[6], Expression::ZeroValue(_)));
     }
 
+    /// A flat input of integers is evaluated as itself, without a place.
+    #[test]
+    fn a_flat_input_of_integers_is_evaluated_as_itself() {
+        let text = "
+            fn interpolate_at_centroid(x: vec4i) -> vec4i { return x; }
+            var<private> v: vec4i; var<private> r: vec4i;
+            fn shader() { r = interpolate_at_centroid(v); }
+            @fragment fn main(@location(0) @interpolate(flat) a: vec4i) -> @location(0) vec4i {
+                v = a; shader(); return r; }";
+        let (m, added) = run(text, 1).expect("evaluated");
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(call_arguments(&m).len(), 1);
+        assert!(added.is_empty(), "{added:?}");
+        use crate::evaluator::{End, Machine, i, parts};
+        let v = parts(i, &[5, -6, 7, 8]);
+        let end = Machine::new(&m).enter(alloc::vec![v.clone()]);
+        assert_eq!(end, End::Returned(Some(v)));
+    }
+
+    /// A matrix is not floats an input holds, nor is an array of them; rows of floats are.
+    #[test]
+    fn only_scalars_and_vectors_of_floats_are_interpolated() {
+        let m = naga::front::wgsl::parse_str(
+            "var<private> a: mat2x2f; var<private> b: array<mat2x2f, 2>; var<private> c: vec2f;
+             var<private> d: array<f32, 2>; var<private> e: vec2i;",
+        )
+        .expect("parses");
+        let floats: Vec<bool> = ["a", "b", "c", "d", "e"]
+            .map(|name| float(&m, m.global_variables[global(&m, name)].ty))
+            .into();
+        assert_eq!(floats, [false, false, true, true, false]);
+    }
+
+    /// Only a pixel program's inputs are evaluated at a place.
+    #[test]
+    fn an_evaluation_outside_a_pixel_program_is_refused() {
+        let text = "
+            fn interpolate_at_centroid(x: vec4f) -> vec4f { return x; }
+            var<private> v: vec4f; var<private> r: vec4f;
+            fn shader() { r = interpolate_at_centroid(v); }
+            @vertex fn main(@location(0) a: vec4f) -> @builtin(position) vec4f {
+                v = a; shader(); return r; }";
+        assert_eq!(
+            run(text, 1).map(|_| ()),
+            Err(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT))
+        );
+    }
+
     /// An input array of two rows evaluated in its row 1 has slopes of the array's type, stored row
     /// by row, and the evaluation reads row 1 of each.
     #[test]

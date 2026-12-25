@@ -2428,6 +2428,120 @@ mod tests {
         );
     }
 
+    /// A load of a layer as another kind loads that layer, and a texel atomic's function is still named by its handle
+    /// after the loads' functions are put before it.
+    #[test]
+    fn a_cast_load_takes_its_layer_and_moves_no_atomics_function() {
+        use super::{TexelAtomic, cast_kinds};
+        use crate::evaluator::{End, Machine, Texture, i, parts, u};
+        let mut m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var image: texture_storage_2d_array<r32uint, read_write>;
+             fn before() -> u32 { return 1u; }
+             fn add() -> u32 { return 2u; }
+             @compute @workgroup_size(1) fn main() {
+                 let x = textureLoad(image, vec2<i32>(3, 4), 5);
+             }",
+        )
+        .expect("parses");
+        let image = m.global_variables.iter().next().expect("a global").0;
+        let function = m.functions.iter().nth(1).expect("the operation's").0;
+        let mut atomics = [TexelAtomic {
+            function,
+            image,
+            fun: naga::AtomicFunction::Add,
+        }];
+        let casts = [(image, (ScalarKind::Sint, ScalarKind::Uint))];
+        cast_kinds(&mut m, &casts, &mut atomics).expect("converted");
+        let of = &m.functions[atomics[0].function];
+        assert_eq!(of.name.as_deref(), Some("add"));
+        let mut machine = Machine::new(&m).textured(move |t| {
+            let want = Texture::Load {
+                image,
+                coordinate: parts(i, &[3, 4]),
+                layer: Some(i(5)),
+                sample: None,
+                level: None,
+            };
+            assert_eq!(t, &want);
+            parts(u, &[9, 0, 0, 1])
+        });
+        assert_eq!(machine.enter(alloc::vec::Vec::new()), End::Returned(None));
+    }
+
+    /// A storage image takes the access its program needs of it; one neither read nor written is only written, which
+    /// every format can be.
+    #[test]
+    fn a_storage_image_has_the_access_its_uses_need() {
+        use super::{Declared, Uses, storage_image};
+        use naga::StorageAccess as A;
+        use wcontainers_gpu::{format::Format, reflect::VariantKey};
+        let variant = VariantKey {
+            storage_formats: alloc::vec![(0, Format::R32Uint)],
+            ..VariantKey::default()
+        };
+        for (load, store, want) in [
+            (true, false, A::LOAD),
+            (false, true, A::STORE),
+            (true, true, A::LOAD | A::STORE),
+            (false, false, A::STORE),
+        ] {
+            let (mut m, g) = parsed(&IMAGE.replace("binding(0)", "binding(160)"));
+            let binding = m.global_variables[g].binding.expect("bound");
+            let uses = Uses {
+                load,
+                store,
+                ..Uses::default()
+            };
+            let declared = Declared::storage_image(binding);
+            storage_image(&mut m, &variant, g, &declared, uses).expect("retyped");
+            let TypeInner::Image {
+                class: naga::ImageClass::Storage { format, access },
+                ..
+            } = m.types[m.global_variables[g].ty].inner
+            else {
+                panic!("no storage image");
+            };
+            assert_eq!(format, naga::StorageFormat::R32Uint);
+            assert_eq!(access, want, "load {load} store {store}");
+        }
+    }
+
+    /// The words of a typed view a program stores into are atomic for elements narrower than a word alone.
+    #[test]
+    fn a_stored_views_words_are_atomic_for_narrow_elements_alone() {
+        use super::{Declared, Uses, typed_buffer};
+        use wcontainers_gpu::reflect::{TexelBufferRoute, VariantKey};
+        use wcontainers_gpu::{format::Format, shader::ShaderStage};
+        for (format, atomic) in [
+            (Format::R16Uint, true),
+            (Format::R32Uint, false),
+            (Format::Rgba32Uint, false),
+        ] {
+            let (mut m, g) = parsed(&IMAGE.replace("binding(0)", "binding(160)"));
+            let variant = VariantKey {
+                texel_buffers: TexelBufferRoute::Storage,
+                storage_formats: alloc::vec![(0, format)],
+                ..VariantKey::default()
+            };
+            let binding = m.global_variables[g].binding.expect("bound");
+            let declared = Declared {
+                buffer: true,
+                ..Declared::storage_image(binding)
+            };
+            let uses = Uses {
+                store: true,
+                ..Uses::default()
+            };
+            let compute = ShaderStage::Compute;
+            typed_buffer(&mut m, &variant, g, &declared, uses, compute).expect("retyped");
+            let TypeInner::Array { base, .. } = m.types[m.global_variables[g].ty].inner else {
+                panic!("no words");
+            };
+            let held = matches!(m.types[base].inner, TypeInner::Atomic(_));
+            assert_eq!(held, atomic, "{format:?}");
+        }
+    }
+
     /// The entry point `body` beside an image of the declared `texel` at storage slot 0, changed by
     /// `edit`, finished with that slot read and written through a buffer of the view `format`.
     fn through_a_buffer(

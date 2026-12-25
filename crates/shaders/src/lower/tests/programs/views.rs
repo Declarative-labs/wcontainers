@@ -314,6 +314,7 @@ fn a_quotient_is_rounded_once() {
     let mut values: Vec<(f32, f32)> = (0..400).map(|_| (next(), next())).collect();
     values.extend([
         (0.0, 3.0),
+        (-0.0, 3.0),
         (3.0, 0.0),
         (1.0, 1.0),
         (f32::MAX, 0.5),
@@ -341,5 +342,15 @@ fn a_quotient_is_rounded_once() {
         machine.enter(Vec::new());
         let got = machine.global(&p.variable("o")).bits();
         assert_eq!(got, (x / y).to_bits(), "{x} over {y}");
+    }
+    // A device's quotient a unit off is refined to the rounded one.
+    for (x, y) in [(1.0, 3.0), (-10.0, 7.0), (5.0e-3, 11.0), (3.0e38, 1.5)] {
+        let mut machine = Machine::new(&m);
+        machine.coarse = true;
+        machine.set(&p.variable("a"), f(x));
+        machine.set(&p.variable("b"), f(y));
+        machine.enter(Vec::new());
+        let got = machine.global(&p.variable("o")).bits();
+        assert_eq!(got, (x / y).to_bits(), "{x} over {y}, a unit off");
     }
 }

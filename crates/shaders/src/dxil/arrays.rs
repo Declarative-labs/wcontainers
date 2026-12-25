@@ -1108,18 +1108,19 @@ mod tests {
 
     /// In the copy a function is typed in, each texel pointer (an access into an image, into an
     /// element of an array of images picked by a constant, or into one picked at run time) stands for
-    /// its image; the picks themselves and an access into an array of words stay.
+    /// its image; the picks themselves and an access into an array of words, however deep, stay.
     #[test]
     fn texel_pointers_stand_for_their_image_when_typed() {
         let m = naga::front::wgsl::parse_str(
             "enable wgpu_binding_array;
              @group(0) @binding(0) var one_image: texture_storage_2d<r32uint, read_write>;
              @group(0) @binding(1) var images: binding_array<texture_storage_2d<r32uint, read_write>, 4>;
-             var<private> words: array<u32, 4>;",
+             var<private> words: array<u32, 4>;
+             var<private> deep: array<array<array<u32, 2>, 2>, 2>;",
         )
         .expect("parses");
-        let [g_image, g_images, g_words] =
-            [0, 1, 2].map(|k| m.global_variables.iter().nth(k).expect("a global").0);
+        let [g_image, g_images, g_words, g_deep] =
+            [0, 1, 2, 3].map(|k| m.global_variables.iter().nth(k).expect("a global").0);
         let mut f = Function::default();
         let mut e = |x: Expression| f.expressions.append(x, Span::UNDEFINED);
         let one = e(Expression::Literal(Literal::U32(1)));
@@ -1148,6 +1149,17 @@ mod tests {
         });
         let word = e(Expression::Access {
             base: words,
+            index: one,
+        });
+        let mut within = e(Expression::GlobalVariable(g_deep));
+        for _ in 0..2 {
+            within = e(Expression::Access {
+                base: within,
+                index: one,
+            });
+        }
+        let deepest = e(Expression::Access {
+            base: within,
             index: one,
         });
         let typed = typing_copy(&m, &f, &|_: &Module, f: &Function| Ok(f.clone())).expect("typed");
@@ -1185,6 +1197,13 @@ mod tests {
                 word,
                 Expression::Access {
                     base: words,
+                    index: one,
+                },
+            ),
+            (
+                deepest,
+                Expression::Access {
+                    base: within,
                     index: one,
                 },
             ),
