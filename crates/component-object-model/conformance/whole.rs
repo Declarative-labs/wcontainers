@@ -26,6 +26,7 @@ pub const NOT_COMPARED: &str = "is not compared";
 const NOT_LOGGED: &str = "is not logged";
 pub const NOT_SHOWN: &str = "is not shown whole";
 const NOT_WRITTEN: &str = "is not written with known bytes";
+const ANOTHER_LENGTH: &str = "is not logged by the number of bytes lent";
 const FAILURE: &str = "is a failure";
 pub const NONE: &str = "is none";
 const NEVER_NONE: &str = "is never none";
@@ -752,27 +753,38 @@ fn hold(interfaces: &Interfaces, call: &Call<'_>, method: &Method, found: &mut F
             read_answer(interfaces, &bare(answer), &method.answer).short,
         ),
     }
-    let bytes = method.parameters.iter().filter(|(_, ty)| holds_bytes(ty));
-    for (at, (parameter, _)) in bytes.enumerate() {
-        let known = call.wrote.get(at).is_some_and(|wrote| {
+    // The suite reads its bytes back after the call: what they are, and how many it lent.
+    let mut lent = Vec::new();
+    for (at, (parameter, _)) in method
+        .parameters
+        .iter()
+        .filter(|(_, ty)| holds_bytes(ty))
+        .enumerate()
+    {
+        let known = call.wrote.get(at).and_then(|wrote| {
             let mut shown = Shown::new(interfaces, wrote);
-            shown
-                .read(
-                    parameter,
-                    &Type::List(Box::new(Type::Named(NUMBERS[0].to_string(), Vec::new()))),
-                    None,
-                )
-                .is_some()
-                && shown.short.is_empty()
+            shown.read(
+                parameter,
+                &Type::List(Box::new(Type::Named(NUMBERS[0].to_string(), Vec::new()))),
+                None,
+            )?;
+            shown.short.is_empty().then_some(shown.lists)
         });
-        if !known {
-            found.say(place, parameter, NOT_WRITTEN);
+        match known {
+            Some(lists) => lent.extend(lists),
+            None => found.say(place, parameter, NOT_WRITTEN),
         }
     }
     let received = bare(call.received);
     let Some(line) = own_line(&received, place) else {
         return found.say(place, "", NOT_LOGGED);
     };
+    for (parameter, count) in &lent {
+        let logged = |mark: &str| line.contains(&format!("{parameter}{GIVEN}{mark}{count}{BYTES}"));
+        if !logged("") && !logged(SOME) {
+            found.say(place, parameter, ANOTHER_LENGTH);
+        }
+    }
     let shown = read_arguments(interfaces, line, method);
     if call.nulled {
         for (parameter, _) in method.parameters.iter().filter(|(_, ty)| may_be_nulled(ty)) {

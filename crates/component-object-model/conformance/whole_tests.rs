@@ -340,7 +340,7 @@ fn the_null_element_drive_passes_each_list_none() {
     );
 }
 
-/// The caller's bytes are written whole with known bytes, none zero: a call that lends them and notes none is short.
+/// The caller's bytes are written whole with known bytes, none zero, and logged by how many the suite lent.
 #[test]
 fn bytes_lent_are_written_with_known_bytes() {
     let interfaces = Interfaces::of_every_api();
@@ -348,7 +348,7 @@ fn bytes_lent_are_written_with_known_bytes() {
     let (method, _) = methods["id3d11cryptosession::getcertificate"];
     let place = "ID3D11CryptoSession::GetCertificate";
     let label = "ID3D11CryptoSession::GetCertificate on direct3d_11::CryptoSession";
-    let of = |wrote: &[&str]| {
+    let logged_as = |wrote: &[&str], shown: &str| {
         let mut found = Found::default();
         let answers: Vec<String> = [format!("{place} -> Ok(())")]
             .into_iter()
@@ -357,7 +357,7 @@ fn bytes_lent_are_written_with_known_bytes() {
         let lines = lines(
             &answers.iter().map(String::as_str).collect::<Vec<_>>(),
             label,
-            &format!("[\"{place}(certificate=\\\"256 bytes\\\")\"]"),
+            &format!("[\"{place}(certificate={shown})\"]"),
         );
         calls(&lines)
             .iter()
@@ -368,11 +368,20 @@ fn bytes_lent_are_written_with_known_bytes() {
             .map(|(_, part, what)| (part, what))
             .collect::<Vec<_>>()
     };
+    let of = |wrote: &[&str]| logged_as(wrote, "\\\"2 bytes\\\"");
     let short = [("certificate".to_string(), NOT_WRITTEN)];
     assert_eq!(of(&["[2, 31]"]), []);
     assert_eq!(of(&[]), short);
     assert_eq!(of(&["[2, 0]"]), short);
     assert_eq!(of(&["[]"]), short);
+    let another = ("certificate".to_string(), ANOTHER_LENGTH);
+    for shown in ["1 bytes", "3 bytes", "12 bytes", "22 bytes"] {
+        assert_eq!(logged_as(&["[2, 31]"], shown), [another.clone()], "{shown}");
+    }
+    // (Bytes that may be none are shown as some: here of a parameter that is always given, so that they are not shown whole.)
+    let unread = ("certificate".to_string(), NOT_SHOWN);
+    assert_eq!(logged_as(&["[2, 31]"], "Some(2 bytes)"), [unread.clone()]);
+    assert_eq!(logged_as(&["[2, 31]"], "Some(3 bytes)"), [another, unread]);
 }
 
 /// Every list a value holds is looked for at a limit, each by its part.
