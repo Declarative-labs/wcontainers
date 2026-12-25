@@ -3775,7 +3775,7 @@ impl<
         self.caller.shared.line.unlock(guard);
     }
 
-    fn new_access_turn(&mut self) -> (made: Result<AccessTurnIndex, NewAccessTurnError>) {
+    fn create_access_turn(&mut self) -> (made: Result<AccessTurnIndex, NewAccessTurnError>) {
         proof {
             use_type_invariant(&self.caller);
             use_type_invariant(&*self.caller.shared);

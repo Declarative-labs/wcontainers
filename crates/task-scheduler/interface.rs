@@ -202,8 +202,8 @@ pub trait TaskScheduler<
         no_unwind
     ;
 
-    /// Makes a new access turn for the scheduler's tasks.
-    fn new_access_turn(&mut self) -> (made: Result<
+    /// Creates an access turn for the scheduler's tasks.
+    fn create_access_turn(&mut self) -> (made: Result<
         <Self::SchedulingParameters as SchedulingParameters>::AccessTurnIdentifier,
         NewAccessTurnError,
     >)
