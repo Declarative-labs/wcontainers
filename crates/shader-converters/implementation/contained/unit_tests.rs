@@ -104,31 +104,49 @@ fn a_permit_past_the_last_instance_waits_for_one_dropped() {
 /// from one that failed to start, to a conversion waiting for it on another thread.
 #[test]
 fn an_instance_is_back_before_its_permit() {
-    let large = Arc::new(vec![0u8; MEMORY_BOUND + 1]);
-    for shader in [Arc::new(TEXELS.to_vec()), large] {
+    let past = format!("dxil-spirv ran past its memory bound of {MEMORY_BOUND} bytes");
+    let failure = |started: Result<Session, Failure>| started.err().map(|e| format!("{e:?}"));
+    let past = failure(Err(Failure::Ended(past)));
+    for (shader, ended) in [
+        (Arc::new(TEXELS.to_vec()), None),
+        (Arc::new(vec![0u8; MEMORY_BOUND + 1]), past),
+    ] {
         let pool = pool(1);
         for round in 0..200 {
-            let (taken, waits) = mpsc::channel();
-            let holder = {
+            // Both wait for this one, and the first to have waited is the first to have it.
+            let held = pool.permit();
+            let first = {
                 let (pool, shader) = (pool.clone(), shader.clone());
-                beside(move || {
-                    let permit = pool.permit();
-                    taken.send(()).unwrap();
-                    let mut store = Store::new(&pool.engine, State::default());
-                    store.limiter(|state| state);
-                    store.set_fuel(FUEL_BOUND).unwrap();
-                    start(Held { store, permit }, &shader).is_ok()
-                })
+                beside(move || failure(started(&pool, Function::DxilViews, &shader)))
             };
-            waits.recv().unwrap();
-            let after = pool.clone();
-            let next = beside(move || started(&after, Function::DxilViews, TEXELS).is_ok());
-            assert_eq!(next.recv_timeout(PATIENCE), Ok(true), "round {round}");
-            assert_eq!(
-                holder.recv_timeout(PATIENCE),
-                Ok(shader.len() <= MEMORY_BOUND)
-            );
+            std::thread::sleep(Duration::from_millis(1));
+            let next = {
+                let pool = pool.clone();
+                beside(move || failure(started(&pool, Function::DxilViews, TEXELS)))
+            };
+            drop(held);
+            let got = [first, next].map(|answer| answer.recv_timeout(PATIENCE));
+            assert_eq!(got, [Ok(ended.clone()), Ok(None)], "round {round}");
         }
+    }
+}
+
+/// Each permit given back wakes a conversion that waits for one: two given back together, two.
+#[test]
+fn two_permits_given_back_together_wake_two_that_wait() {
+    let pool = pool(2);
+    for round in 0..50 {
+        let both = [pool.permit(), pool.permit()];
+        let waiting = [(); 2].map(|()| {
+            let pool = pool.clone();
+            beside(move || pool.permit())
+        });
+        // Long enough for both to wait, in most rounds.
+        std::thread::sleep(Duration::from_millis(10));
+        drop(both);
+        // The first permit is held here until the second has come.
+        let given = waiting.map(|permit| permit.recv_timeout(PATIENCE).ok());
+        assert!(given.iter().all(Option::is_some), "round {round}");
     }
 }
 
@@ -315,4 +333,39 @@ fn a_call_answers_for_itself_alone() {
     });
     let ended = converters.call(Function::DxilToSpirv, &changed, NO_FLAGS);
     assert_eq!(ended, stated());
+}
+
+/// Calls on one shader run in one instance, whose bound of instructions they share: a second call leaves less than the first,
+/// and one on another shader starts from the whole of it.
+#[test]
+fn calls_on_one_shader_run_in_one_instance() {
+    let converters = ContainedShaderConverters::of(&pool(2));
+    let left = || {
+        SESSION.with_borrow(|session| {
+            let held = &session.as_ref().expect("an instance kept").held;
+            held.store.get_fuel().unwrap()
+        })
+    };
+    let mut other = TEXELS.to_vec();
+    other.push(0);
+    let read = |shader: &[u8]| {
+        let _ = converters.call(Function::DxilDeclaredRegisters, shader, NO_FLAGS);
+        left()
+    };
+    let [first, second, third] = [(); 3].map(|()| read(TEXELS));
+    assert!(first > second && second > third, "{first} {second} {third}");
+    assert!(read(&other) > second);
+    assert_eq!(read(TEXELS), first);
+}
+
+/// What a conversion writes to standard error is kept up to 4 KiB in all, however many writes it comes in.
+#[test]
+fn what_a_conversion_writes_is_kept_to_its_bound() {
+    let pool = pool(1);
+    let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
+    let mut session = started(&pool, Function::DxilToSpirv, &changed).expect("a session");
+    session.held.store.data_mut().error = vec![b'x'; KEPT_ERROR_BYTES - 1];
+    let run = run(&mut session, Function::DxilToSpirv, NO_FLAGS);
+    assert!(matches!(run, Err(Run::Ended(_))));
+    assert_eq!(session.held.store.data().error.len(), KEPT_ERROR_BYTES);
 }
