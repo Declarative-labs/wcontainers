@@ -2968,14 +2968,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             Some(x) => x.0.push(SwitchValue::Default),
             None => targets.push((vec![SwitchValue::Default], default)),
         }
-        // The case with the default goes last, so naga's rule that the last case does not fall through
-        // holds whatever order the cases came in.
-        let d = targets
-            .iter()
-            .position(|x| x.0.contains(&SwitchValue::Default))
-            .unwrap();
-        let last = targets.remove(d);
-        targets.push(last);
         let exit = t.brk.map(|_| {
             let ty = self.l.scalar_ty(Scalar::BOOL);
             self.f.local_variables.append(

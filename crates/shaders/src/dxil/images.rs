@@ -744,9 +744,8 @@ fn typed_buffer(
             },
             Span::UNDEFINED,
         );
-        let global = &mut module.global_variables[var];
-        global.ty = ty;
-        global.space = AddressSpace::Handle;
+        // naga's reader gave it an image's space already.
+        module.global_variables[var].ty = ty;
         TexelPlace::Texture
     } else {
         as_words(module, var, uses, atomic);
@@ -2281,6 +2280,82 @@ mod tests {
         assert_eq!(found(&[2, 0], false), refused);
         assert_eq!(found(&[0, 2], false), refused);
         assert_eq!(found(&[1, 2], false), refused);
+        // The two operations of one pointer with another's between them.
+        let mut apart = function(&[1, 1, 0], false);
+        let first = apart.body[0].clone();
+        apart.body.push(first, Span::UNDEFINED);
+        assert_eq!(found_in(&m, &apart).map(|found| found.len()), refused);
+    }
+
+    /// A typed buffer or a storage image used in a way its texels in a buffer cannot serve is refused by name, as is a
+    /// multisampled image; a cube is no storage image.
+    #[test]
+    fn a_view_whose_texels_a_buffer_cannot_serve_is_refused() {
+        use super::{Declared, Uses, through_image, typed_buffer};
+        use wcontainers_gpu::reflect::{TexelBufferRoute, VariantKey};
+        use wcontainers_gpu::shader::ShaderStage;
+        let variant = VariantKey {
+            texel_buffers: TexelBufferRoute::Storage,
+            ..VariantKey::default()
+        };
+        let view = |buffer| Declared {
+            set: 0,
+            binding: 0,
+            storage: true,
+            buffer,
+        };
+        let otherwise = Uses {
+            other: true,
+            ..Uses::default()
+        };
+        let unsupported = |name| Err(ConvertError::Unsupported(name));
+        let (m, g) = parsed(IMAGE);
+        let typed = typed_buffer(
+            &mut m.clone(),
+            &variant,
+            g,
+            &view(true),
+            otherwise,
+            ShaderStage::Compute,
+        );
+        assert_eq!(
+            typed.map(|_| ()),
+            unsupported(crate::refusal::TYPED_BUFFER_USE)
+        );
+        let image = |source: &str, uses| {
+            let (mut m, g) = parsed(source);
+            through_image(
+                &mut m,
+                &variant,
+                g,
+                &view(false),
+                uses,
+                ShaderStage::Compute,
+            )
+            .map(|_| ())
+        };
+        assert_eq!(
+            image(IMAGE, otherwise),
+            unsupported(crate::refusal::TEXELS_THROUGH_BUFFER_USE)
+        );
+        assert_eq!(
+            image(IMAGE, Uses::default()),
+            unsupported(crate::refusal::STORAGE_FORMAT)
+        );
+        assert_eq!(
+            image(
+                "@group(0) @binding(0) var image: texture_multisampled_2d<f32>;",
+                Uses::default()
+            ),
+            unsupported(crate::refusal::MULTISAMPLED_STORAGE)
+        );
+        assert_eq!(
+            image(
+                "@group(0) @binding(0) var image: texture_cube<f32>;",
+                Uses::default()
+            ),
+            Err(ConvertError::Malformed("a cube storage image".into()))
+        );
     }
 
     /// A storage image is read through a buffer exactly where its slot's bit of the variant's mask is

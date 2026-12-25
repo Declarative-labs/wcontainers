@@ -919,6 +919,27 @@ fn geometry_distance_outputs_are_floats() {
     }
 }
 
+/// A geometry program's output is a value or rows of one; rows of rows are refused by name.
+#[test]
+fn a_geometry_output_of_rows_of_rows_is_refused() {
+    for (ty, want) in [
+        (array(F32, 4, &[2]), None),
+        (
+            array(F32, 4, &[2, 2]),
+            refusal(crate::refusal::OUTPUT_ARRAY),
+        ),
+    ] {
+        let p = geometry(
+            (primitive::POINTS, primitive::POINTS),
+            (1, 1),
+            1,
+            &[declared("d", code::DCL_OUTPUT, ty.clone(), &[1, 0, 0])],
+            &[returns()],
+        );
+        assert_eq!(p.refused(&VariantKey::default()), want, "{ty:?}");
+    }
+}
+
 /// A geometry program's reflection: each register of an input or output of rows at its own location, each
 /// system value as its semantic; the numbers a record holds are not inputs of the stage before, but the
 /// primitive's, and an output of a later stream only its position and its registers.
@@ -943,6 +964,13 @@ fn a_geometry_programs_values_are_reflected_by_register_and_semantic() {
             declared("l", o, ty(F32, 4), &[builtin::POSITION, 1]),
             declared("m", o, ty(U32, 1), &[builtin::LAYER_INDEX, 1]),
             declared("n", code::DCL_OUTPUT, ty(F32, 3), &[2, 0, 1]),
+            named("b", "B", 2),
+            named("c", "C", 3),
+            named("g", "G", 5),
+            named("h", "H", 6),
+            named("j", "J", 7),
+            named("k", "K", 8),
+            named("l", "L", 9),
         ],
         &[returns()],
     );
@@ -952,6 +980,20 @@ fn a_geometry_programs_values_are_reflected_by_register_and_semantic() {
         each.map(|v| (v.system, v.location, v.mask, v.stream))
             .collect()
     };
+    // Each system value has the name and the index the program gives it.
+    let names = |values: &[StageValue]| -> Vec<(String, u32)> {
+        let each = values.iter().filter(|v| v.system.is_some());
+        each.map(|v| (v.semantic.clone(), v.semantic_index))
+            .collect()
+    };
+    let given = |of: &[(&str, u32)]| -> Vec<(String, u32)> {
+        of.iter()
+            .map(|&(name, index)| (name.into(), index))
+            .collect()
+    };
+    assert_eq!(names(&reflection.inputs), given(&[("B", 2), ("C", 3)]));
+    let rows = [("G", 5), ("H", 6), ("J", 7), ("K", 8), ("L", 9)];
+    assert_eq!(names(&reflection.outputs), given(&rows));
     use SystemValue as S;
     assert_eq!(
         of(&reflection.inputs),

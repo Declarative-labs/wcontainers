@@ -355,6 +355,22 @@ fn a_store_writes_the_components_from_the_one_named() {
 /// time are refused by name.
 #[test]
 fn a_component_chosen_at_run_time_is_taken_alone() {
+    // Of a struct's member, named after the array's index and the member's.
+    let pair = Ty {
+        dims: vec![2],
+        members: vec![ty(F32, 1).members[0], ty(F32, 4).members[0]],
+    };
+    let p = compute(
+        &[lds("a", pair), lds("o", ty(F32, 1))],
+        &[
+            load("x", ty(F32, 1), "a", "1,1,2"),
+            store("o", "", "x"),
+            returns(),
+        ],
+    );
+    let element = |k: f32| Value::Parts(vec![f(k), floats(&[k + 1.0, k + 2.0, k + 3.0, k + 4.0])]);
+    let given = Value::Parts(vec![element(10.0), element(20.0)]);
+    assert_eq!(p.leaves(&[("a", given)], "o"), f(23.0));
     let held = [1.5, 2.5, 3.5, 4.5];
     let moves = |size: u8| {
         let declared = [
@@ -541,6 +557,34 @@ fn a_continue_construct_runs_its_blocks_and_goes_back_from_the_last() {
 /// before its last.
 #[test]
 fn a_loop_that_leaves_from_its_end_to_another_block_is_refused() {
+    // A switch in a continue construct that goes back to the header: only the construct's last block may.
+    let switched = compute(
+        &[lds("s", ty(U32, 1)), lds("o", ty(BOOL, 1))],
+        &[
+            label("start"),
+            branch("loop"),
+            loops("loop", "done", "again"),
+            load("v", ty(U32, 1), "s", ""),
+            load("c", ty(BOOL, 1), "o", ""),
+            branch("again"),
+            selection("again", "last"),
+            op(
+                "",
+                code::SWITCH,
+                VOID,
+                &["v", "last", "1", "one", "2", "loop"],
+                &[],
+            ),
+            label("one"),
+            branch("last"),
+            label("last"),
+            either("c", "loop", "done"),
+            label("done"),
+            returns(),
+        ],
+    );
+    let construct = refusal(crate::refusal::CONTINUE_CONSTRUCT);
+    assert_eq!(switched.refused(&VariantKey::default()), construct);
     let one = |yes: &str, no: &str| {
         compute(
             &[lds("o", ty(BOOL, 1))],
@@ -761,6 +805,43 @@ fn selections_one_after_another_are_not_nested() {
     code.extend([label("done"), returns()]);
     let p = compute(&[lds("yes", ty(BOOL, 1)), lds("o", ty(U32, 1))], &code);
     assert_eq!(p.leaves(&[("yes", b(true))], "o"), u(count as u32));
+}
+
+/// As many constructs may stand inside one another as naga's SPIR-V reader takes, the program's own block counted;
+/// one more is refused by name.
+#[test]
+fn constructs_nest_as_deep_as_nagas_reader_takes() {
+    let nested = |count: usize| {
+        let mut code = vec![label("start"), branch("s0")];
+        for k in 0..count {
+            let inside = match k + 1 == count {
+                true => String::from("in"),
+                false => format!("s{}", k + 1),
+            };
+            code.extend([
+                selection(&format!("s{k}"), &format!("m{k}")),
+                load(&format!("c{k}"), ty(BOOL, 1), "yes", ""),
+                either(&format!("c{k}"), &inside, &format!("m{k}")),
+            ]);
+        }
+        code.extend([
+            label("in"),
+            store("o", "", "7"),
+            branch(&format!("m{}", count - 1)),
+        ]);
+        for k in (1..count).rev() {
+            code.extend([label(&format!("m{k}")), branch(&format!("m{}", k - 1))]);
+        }
+        code.extend([label("m0"), returns()]);
+        compute(&[lds("yes", ty(BOOL, 1)), lds("o", ty(U32, 1))], &code)
+    };
+    let limit = naga::front::spv::NESTING_LIMIT;
+    let deepest = nested(limit - 1);
+    assert_eq!(deepest.refused(&VariantKey::default()), None);
+    assert_eq!(
+        nested(limit).refused(&VariantKey::default()),
+        refusal(crate::refusal::NESTING_BEYOND_LIMIT)
+    );
 }
 
 /// An undefined value is zero, a return may name a null value in a function giving nothing, and a scalar
@@ -1176,6 +1257,71 @@ fn write(to: &str, value: &str) -> Row {
     op("", code::OUTPUT_STORE, VOID, &[to, "", value], &[])
 }
 
+/// The IR's name `name` with `index` of the stage value `of`: the index, then the text eight bytes a literal, low byte
+/// first.
+fn named(of: &str, name: &str, index: u64) -> Row {
+    let mut bytes = name.as_bytes().to_vec();
+    bytes.resize(name.len().next_multiple_of(8), 0);
+    let text = bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| u64::from_le_bytes(*b));
+    let lits: Vec<u64> = core::iter::once(index).chain(text).collect();
+    op("", code::SEMANTIC, VOID, &[of], &lits)
+}
+
+/// A system value is reflected with the name, the index and the interpolation the program gives it.
+#[test]
+fn a_system_value_is_reflected_as_the_program_names_it() {
+    let p = pixel(
+        &[
+            input("v", ty(F32, 4), 2, 0),
+            built_in("p", ty(F32, 4), builtin::POSITION, interp::NO_PERSPECTIVE),
+            output("o", ty(F32, 4), 0),
+            op(
+                "d",
+                code::DCL_OUTPUT_BUILT_IN,
+                ty(F32, 1),
+                &["main"],
+                &[builtin::DEPTH],
+            ),
+            named("v", "TEXCOORD", 1),
+            named("p", "SV_Position", 2),
+            named("o", "SV_Target", 0),
+            named("d", "SV_Depth", 3),
+        ],
+        &[
+            read("x", ty(F32, 4), "v"),
+            read("y", ty(F32, 4), "p"),
+            write("o", "x"),
+            write("d", "0.5f"),
+            returns(),
+        ],
+    );
+    let (_, reflection) = p.lowered(&VariantKey::default());
+    let of = |values: &[StageValue]| -> Vec<(String, u32, Interpolation)> {
+        let each = values.iter();
+        each.map(|v| (v.semantic.clone(), v.semantic_index, v.interpolation))
+            .collect()
+    };
+    let (straight, plain) = (Interpolation::Linear, Interpolation::Perspective);
+    assert_eq!(
+        of(&reflection.inputs),
+        [
+            ("TEXCOORD".into(), 1, plain),
+            ("SV_Position".into(), 2, straight)
+        ]
+    );
+    assert_eq!(
+        of(&reflection.outputs),
+        [
+            ("SV_Depth".into(), 3, plain),
+            ("SV_Target".into(), 0, plain)
+        ]
+    );
+}
+
 /// Whether the triangle faces front is true or false to a program declaring a boolean, and all ones
 /// or zero (Direct3D's `SV_IsFrontFace`) to one declaring an integer.
 #[test]
@@ -1354,13 +1500,20 @@ fn the_position_of_a_program_run_per_sample_is_the_centres() {
         samples: 4,
         ..Default::default()
     };
-    for (modes, at) in [(0, PIXEL), (interp::SAMPLE, TAKEN)] {
+    // It is run so where it names its sample, or takes another input there.
+    let named = || built_in("s", ty(U32, 1), builtin::SAMPLE_ID, 0);
+    let taken = || input("s", ty(F32, 1), 5, interp::SAMPLE);
+    for (modes, at, per_sample) in [
+        (0, PIXEL, named()),
+        (interp::SAMPLE, TAKEN, named()),
+        (0, PIXEL, taken()),
+    ] {
         let want = [at[0], at[1], plane(at, 1.0), plane(at, 2.0)];
         for size in 1..=4u8 {
             let p = pixel(
                 &[
                     built_in("p", ty(F32, size), builtin::POSITION, modes),
-                    built_in("s", ty(U32, 1), builtin::SAMPLE_ID, 0),
+                    per_sample.clone(),
                     output("o", ty(F32, size), 0),
                 ],
                 &[read("x", ty(F32, size), "p"), write("o", "x"), returns()],
@@ -1371,6 +1524,7 @@ fn the_position_of_a_program_run_per_sample_is_the_centres() {
                 naga::Binding::BuiltIn(naga::BuiltIn::Position { .. }) => position(TAKEN),
                 naga::Binding::BuiltIn(naga::BuiltIn::SampleIndex) => u(1),
                 naga::Binding::BuiltIn(naga::BuiltIn::SampleMask) => u(0b1111),
+                naga::Binding::Location { .. } => Value::Parts(vec![f(9.0); 4]),
                 other => panic!("{other:?}"),
             }));
             let got = machine.global(&p.variable("o")).words();
@@ -1502,6 +1656,28 @@ fn an_input_of_one_sample_is_evaluated_at_the_centre() {
         (1, at_centroid, interp::NO_PERSPECTIVE),
         (4, of_four, interp::FLAT),
     ];
+    // An integer, which is flat, too.
+    let word = || ty(U32, 1);
+    let p = pixel(
+        &[input("v", word(), 3, interp::FLAT), output("o", word(), 0)],
+        &[
+            op("x", code::INTERPOLATE_AT_CENTROID, word(), &["v", ""], &[]),
+            write("o", "x"),
+            returns(),
+        ],
+    );
+    let (m, _) = p.lowered(&VariantKey {
+        samples: 4,
+        ..Default::default()
+    });
+    let mut machine = Machine::new(&m);
+    machine.enter(arguments(&m, |binding| match binding {
+        naga::Binding::BuiltIn(naga::BuiltIn::Position { .. }) => position(PIXEL),
+        naga::Binding::BuiltIn(naga::BuiltIn::SampleMask) => u(0b1111),
+        naga::Binding::Location { .. } => parts(u, &[7; 4]),
+        other => panic!("{other:?}"),
+    }));
+    assert_eq!(*machine.global(&p.variable("o")), u(7));
     for (n, (samples, evaluation, modes)) in cases.into_iter().enumerate() {
         let p = pixel(
             &[input("v", one(), 3, modes), output("o", one(), 0)],
@@ -2024,6 +2200,74 @@ fn typed_views_move_the_components_the_program_has() {
         let got = machine.global(&loads.variable("w"));
         assert_eq!(got, &floats(&held[..n as usize]), "{n}");
     }
+}
+
+/// A store of fewer integers than a typed buffer's elements hold writes zeros after them.
+#[test]
+fn a_store_of_fewer_integers_writes_zeros_after_them() {
+    for (kind, format) in [(I32, Format::Rgba32Sint), (U32, Format::Rgba32Uint)] {
+        let stores = compute(
+            &[
+                resource(
+                    "view",
+                    code::DCL_UAV,
+                    ty(kind, 1),
+                    &[0, 0, 1, kind::BUFFER_TYPED, 0],
+                ),
+                lds("w", ty(kind, 2)),
+            ],
+            &[
+                descriptor("t", "view"),
+                load("x", ty(kind, 2), "w", ""),
+                op("", code::BUFFER_STORE, VOID, &["t", "1", "x"], &[0]),
+                returns(),
+            ],
+        );
+        let (m, _) = stores.lowered(&VariantKey {
+            texel_buffers: TexelBufferRoute::Storage,
+            storage_formats: vec![(0, format)],
+            ..Default::default()
+        });
+        let mut machine = Machine::new(&m);
+        let given = match kind {
+            I32 => parts(i, &[5, 6]),
+            _ => parts(u, &[5, 6]),
+        };
+        machine.set(&stores.variable("w"), given);
+        machine.set("u0", parts(u, &[7; 16]));
+        let view = Value::Parts(vec![parts(u, &[16, 3])]);
+        machine.set(crate::build::HELPERS, view);
+        machine.enter(Vec::new());
+        let mut want = [7; 16];
+        want[8..12].copy_from_slice(&[5, 6, 0, 0]);
+        assert_eq!(machine.global("u0").words(), want, "{format:?}");
+    }
+}
+
+/// A texture operation on a buffer is malformed.
+#[test]
+fn a_texture_operation_takes_no_buffer() {
+    let words = array(U32, 1, &[0]);
+    let p = compute(
+        &[resource(
+            "view",
+            code::DCL_SRV,
+            words,
+            &[0, 0, 1, kind::BUFFER_RAW],
+        )],
+        &[
+            descriptor("t", "view"),
+            op(
+                "x",
+                code::IMAGE_LOAD,
+                ty(F32, 4),
+                &["t", "0", "", "1,2", "", ""],
+                &[],
+            ),
+            returns(),
+        ],
+    );
+    assert_eq!(p.refused(&VariantKey::default()), broken("not an image"));
 }
 
 /// The level of detail Direct3D gives gradients `x` and `y` in a texture of `size` texels: the binary
@@ -3044,11 +3288,7 @@ fn queried(
     [dx, dy]: [[f32; 3]; 2],
     of: &Sampling,
 ) -> (Vec<Texture>, Value) {
-    let k = if axes == 3 {
-        kind::IMAGE_3D
-    } else {
-        kind::IMAGE_2D
-    };
+    let k = [kind::IMAGE_1D, kind::IMAGE_2D, kind::IMAGE_3D][axes - 1];
     let size = asking.ty.members[0].size;
     let p = pixel(
         &[
@@ -3077,6 +3317,8 @@ fn queried(
     });
     let image = bound(&m, SlotKind::Texture, QUERIED);
     let mut machine = Machine::new(&m).textured(|t| match t {
+        // A 1D texture is a row.
+        Texture::Size { image: i, .. } if *i == image && axes == 1 => parts(u, &[of.size[0], 1]),
         Texture::Size { image: i, .. } if *i == image => parts(u, &of.size[..axes]),
         Texture::Levels(i) if *i == image => u(of.levels),
         Texture::Sample { image: i, .. } if *i == image => floats(&[0.0; 4]),
@@ -3189,9 +3431,10 @@ fn a_level_of_detail_is_the_samplers_and_the_textures() {
             }
         }
     }
-    // A volume's third axis counts.
+    // A volume's third axis counts; a row has one.
     let deep = [[1.0, 0.0, 0.0], [2.0, 3.0, 6.0]];
     of(deep, 3, &SAMPLING, 7.0f32.log2());
+    of([[4.0, 0.0, 0.0], [2.0, 0.0, 0.0]], 1, &SAMPLING, 2.0);
     // A level is taken to eight bits of fraction before the nearest is chosen.
     for (bias, nearest) in [(0.499, 2.0), (0.497, 1.0)] {
         let sampling = Sampling {
@@ -3243,6 +3486,28 @@ fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
         }
     };
     let deep = [[1.0, 0.0, 0.0], [2.0, 3.0, 6.0]];
+    // Gradients a sample of a row names, of 4 and 2 of its 64 texels.
+    let named = op(
+        "x",
+        code::IMAGE_SAMPLE,
+        ty(F32, 4),
+        &[
+            "t", "s", "", "at", "", "", "", "0.0f", "0.0625f", "0.03125f", "",
+        ],
+        &[],
+    );
+    let (done, _) = queried(named, 1, [[0.0; 3]; 2], &SAMPLING);
+    let Some(Texture::Sample {
+        level: Level::Gradient(x, y),
+        ..
+    }) = done.last()
+    else {
+        panic!("{done:?}")
+    };
+    assert_eq!(
+        [x.floats(), y.floats()],
+        [vec![0.0625, 0.0], vec![0.03125, 0.0]]
+    );
     let flat = footprints().into_iter().map(|(g, a, own)| (2, g, a, own));
     for (axes, gradients, anisotropy, own) in flat.chain([(3, deep, 1, 7.0f32.log2())]) {
         let slopes = gradients.map(|g| {
@@ -3294,6 +3559,18 @@ fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
         (-64.5, [vec![texel[0], 0.0], vec![0.0, texel[1]]]),
     ] {
         assert_eq!(taken(4.0, shift, 2, turned, &sampling), want, "{shift}");
+    }
+    // A row's gradients have no part down, and one texel of a level down it is the texture's whole height.
+    let row = [[4.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+    let line = Sampling {
+        size: [64, 1, 1],
+        ..SAMPLING
+    };
+    for (clamp, want) in [
+        (0.0, [vec![4.0 / 64.0, 0.0], vec![2.0 / 64.0, 0.0]]),
+        (3.0, [vec![8.0 / 64.0, 0.0], vec![0.0, 8.0]]),
+    ] {
+        assert_eq!(taken(clamp, 0.0, 1, row, &line), want, "{clamp}");
     }
     // An axis one texel long has a texel too.
     let narrow = Sampling {

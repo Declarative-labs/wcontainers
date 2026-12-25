@@ -104,6 +104,18 @@ pub(crate) fn views(dxil: &[u8]) -> Result<Vec<u32>, ConvertError> {
     resource_list(dxil, &converters::DXIL_VIEWS)
 }
 
+/// The bytes of the constant buffer at `register` of `space`, of [`constant_sizes`]' `sizes`: an element of an array of them
+/// (`buffer_arrays`) has its array's, the last to start at or before it.
+fn declared_size(sizes: &[u32], space: u32, register: u32) -> Option<u32> {
+    sizes
+        .as_chunks::<TRIPLE>()
+        .0
+        .iter()
+        .filter(|d| d[0] == space && d[1] <= register)
+        .max_by_key(|d| d[1])
+        .map(|d| d[2])
+}
+
 /// dxil-spirv declares every dynamically indexed constant buffer 64 KiB long, so WebGPU would require
 /// 64 KiB bound. Such a buffer is declared with the size the bytecode gives it, which a program binds
 /// at least. Runs before `bindings`, while a binding still indexes `resources`.
@@ -141,14 +153,7 @@ fn declared_sizes(
         let Some(&[CONSTANTS, space, register]) = resources.get(binding.binding as usize) else {
             continue;
         };
-        let declared = sizes
-            .as_chunks::<TRIPLE>()
-            .0
-            .iter()
-            // An element of an array of constant buffers (`buffer_arrays`) is sized as its array.
-            .filter(|d| d[0] == space && d[1] <= register)
-            .max_by_key(|d| d[1])
-            .map(|d| d[2].div_ceil(stride));
+        let declared = declared_size(sizes, space, register).map(|bytes| bytes.div_ceil(stride));
         let Some(declared) = declared.and_then(core::num::NonZeroU32::new) else {
             continue;
         };
@@ -1862,6 +1867,28 @@ fn atomic_signedness_differs(spirv: &rspirv::dr::Module) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A constant buffer's bytes are those of the last declared at or before its register in its space, not of the largest.
+    #[test]
+    fn a_constant_buffer_has_the_size_of_the_last_declared_before_it() {
+        let sizes = [0, 0, 640, 0, 4, 16, 0, 9, 320, 1, 5, 48];
+        for (space, register, want) in [
+            (0, 0, Some(640)),
+            (0, 3, Some(640)),
+            (0, 4, Some(16)),
+            (0, 8, Some(16)),
+            (0, 9, Some(320)),
+            (1, 4, None),
+            (1, 6, Some(48)),
+            (2, 0, None),
+        ] {
+            assert_eq!(
+                declared_size(&sizes, space, register),
+                want,
+                "{space} {register}"
+            );
+        }
+    }
 
     /// A compute program has no stage values to lay out in registers, so its entry point stays the program's own.
     #[test]
