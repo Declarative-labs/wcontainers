@@ -25,7 +25,7 @@ use wcontainers_gpu::{
         BindingEntry, BindingResource, BufferUsage, Extent, Origin, ReadSource, TextureRegion,
         TextureUsage, WriteMode,
     },
-    shader::StageSet,
+    shader::{Program, ShaderStage, StageSet},
     state::{BlendComponent, BlendFactor, BlendOp, IndexFormat, Topology},
 };
 use wcontainers_gpu_webgpu::WebGpu;
@@ -224,6 +224,47 @@ fn draws_past_their_limits_fail_the_device() {
         b.submit();
         let want = if taken { DeviceStatus::Ok } else { refused };
         assert_eq!(b.status(), want, "{what}");
+    }
+}
+
+/// A draw's programs read the immediates it set, whether they declare one word or four: the first words of 7, 11, 13 and
+/// 9 are the target's first channels, the others zero.
+#[test]
+fn a_draw_hands_its_programs_every_immediate_word() {
+    let given = [7u32, 11, 13, 9];
+    for (n, ty) in (1..).zip(super::WORDS) {
+        let mut b = device();
+        let mut r = rig(&mut b, ADDING_WGSL, false);
+        let text = format!(
+            "var<immediate> value: {ty};
+             @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
+                 return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+             }}
+             @fragment fn ps() -> @location(0) vec4f {{ return vec4f(vec4u({})) / 255.0; }}",
+            super::widened(n)
+        );
+        let [vertex, fragment] = [
+            ("vs", ShaderStage::Vertex, 1),
+            ("ps", ShaderStage::Fragment, 2),
+        ]
+        .map(|(entry, stage, key)| super::with_immediates(&mut b, &text, entry, stage, key));
+        r.program = b
+            .create_program(&Program::Render {
+                vertex: &vertex,
+                fragment: Some(&fragment),
+            })
+            .unwrap();
+        let immediates: Vec<u8> = given[..n].iter().flat_map(|w| w.to_le_bytes()).collect();
+        begin(&mut b, &r);
+        b.draw(&DrawCall {
+            immediates: &immediates,
+            ..call(&r)
+        });
+        b.end_pass();
+        let want = std::array::from_fn(|i| if i < n { given[i] as u8 } else { 0 });
+        let texel = vec![want; (TARGET_SIDE * TARGET_SIDE) as usize];
+        assert_eq!(texels(&mut b, &r), texel, "{ty}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{ty}");
     }
 }
 

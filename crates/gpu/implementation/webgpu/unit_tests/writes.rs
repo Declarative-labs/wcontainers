@@ -598,6 +598,25 @@ fn large_copies_between_places_in_a_word_are_exact() {
     assert_eq!(wrong, 0, "bytes wrong");
 }
 
+/// A range of whole words cleared to ones, one byte of them, or zeros holds each byte of the pattern: only a pattern all
+/// zero is a clear to zero.
+#[test]
+fn whole_words_clear_to_the_patterns_own_bytes() {
+    let mut b = device();
+    for pattern in [vec![1u8], vec![1; 4], vec![0, 0, 0, 1], vec![0; 4]] {
+        let buf = buffer(&mut b, 24, BufferUsage::empty(), MapIntent::Rarely);
+        b.write_buffer(&buf, 0, &[0xee; 24], WriteMode::Ordered);
+        b.clear_buffer(&buf, 4, 16, &pattern);
+        let rb = read_buffer_back(&mut b, &buf, 24);
+        b.submit();
+        let got = finish(&mut b, rb, 24);
+        let filled = pattern.repeat(16 / pattern.len());
+        let want = [vec![0xee; 4], filled, vec![0xee; 4]].concat();
+        assert_eq!(got, want, "{pattern:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Clears to every pattern length the interface names, over a range longer than the pattern block
 /// at an offset not in whole words, fill exactly.
 #[test]
@@ -1212,6 +1231,9 @@ fn the_frame_report_names_the_slow_paths_taken() {
     let report = b.frame_report();
     assert_eq!(b.slow_paths().counts[SlowPath::WriteSplitPass as usize], 2);
     assert!(report.contains(" WriteSplitPass=2"), "{report}");
+    b.slow.counts[SlowPath::RowsRepacked as usize] = 1;
+    let report = b.frame_report();
+    assert!(report.contains(" RowsRepacked=1"), "{report}");
     assert_eq!(
         b.slow_paths().counts[SlowPath::PatternClearCopied as usize],
         0

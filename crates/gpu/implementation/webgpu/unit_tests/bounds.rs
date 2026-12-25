@@ -160,6 +160,16 @@ fn read_backs_of_bytes_inside_a_word() {
 /// encoders whose work last used the vertex and index buffers (0 for none), and the encoder the
 /// draw was recorded in.
 fn draw_at(b: &mut WebGpu, vertex_offset: u64, index_offset: Option<u64>) -> ((u64, u64), u64) {
+    draw_of(b, vertex_offset, index_offset, 3)
+}
+
+/// [`draw_at`], of `count` vertices or indices.
+fn draw_of(
+    b: &mut WebGpu,
+    vertex_offset: u64,
+    index_offset: Option<u64>,
+    count: u32,
+) -> ((u64, u64), u64) {
     let p = draw::prepare(b, scene::Scene::Triangle, draw::Twist::None).unwrap();
     let t = draw::targets(b, None).unwrap();
     let indices = b
@@ -198,14 +208,14 @@ fn draw_at(b: &mut WebGpu, vertex_offset: u64, index_offset: Option<u64>) -> ((u
         range: match index_offset {
             Some(_) => DrawRange::Indexed {
                 first: 0,
-                count: 3,
+                count,
                 base_vertex: 0,
                 first_instance: 0,
                 instances: 1,
             },
             None => DrawRange::Vertices {
                 first: 0,
-                count: 3,
+                count,
                 first_instance: 0,
                 instances: 1,
             },
@@ -238,6 +248,13 @@ fn vertex_and_index_buffers_bound_past_their_end_are_refused() {
             "indices bound past the end at {offset}"
         );
     }
+    // Nothing is read past the end where a draw of nothing binds them there.
+    let mut b = device();
+    draw_of(&mut b, size, None, 0);
+    draw_of(&mut b, 0, Some(6), 0);
+    assert_eq!(b.status(), DeviceStatus::Ok, "bound at their end");
+    draw_of(&mut b, 0, Some(6), 1);
+    assert_eq!(b.status(), REFUSED, "an index past the end");
     let mut b = device();
     let (used, now) = draw_at(&mut b, 0, Some(0));
     assert_eq!(used, (now, now), "both buffers used by the draw's encoder");

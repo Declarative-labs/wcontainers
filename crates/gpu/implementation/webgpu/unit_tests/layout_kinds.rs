@@ -559,3 +559,23 @@ fn texture_bindings_32_to_159_have_a_layout_key_bit() {
     assert_eq!(texture_bit(160), None);
     assert_eq!(texture_bit(u32::MAX), None);
 }
+
+/// A program that binds a set past the fourth is refused where it is first used, by a dispatch, which leaves the device as it was.
+#[test]
+fn a_program_binding_a_fifth_set_is_refused() {
+    use wcontainers_gpu::error::GpuError;
+    let mut b = device_without(wgpu::Features::empty());
+    let text = "@group(4) @binding(0) var<storage, read_write> out: array<u32>;
+        @compute @workgroup_size(1) fn cs() { out[0] = 1u; }";
+    let shader = draw::shader(&mut b, text, "cs", ShaderStage::Compute).unwrap();
+    let program = b.create_program(&Program::Compute(&shader)).unwrap();
+    let dispatched = b.dispatch(&DispatchCall {
+        program: &program,
+        bindings: [None; MAX_BINDING_SETS],
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    });
+    let refused = GpuError::Invalid("a program binds a set past the fourth");
+    assert_eq!(dispatched, Err(refused));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

@@ -32,4 +32,78 @@ impl ShaderModule {
             key,
         })
     }
+
+    /// The entry point's output bindings, each with its array length (1 for what is not an array).
+    pub fn outputs(&self) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
+        let m = &self.module;
+        let result = m
+            .entry_points
+            .iter()
+            .find(|e| e.name == self.entry_point)
+            .and_then(|e| e.function.result.as_ref());
+        let length = |ty: naga::Handle<naga::Type>| match m.types[ty].inner {
+            naga::TypeInner::Array {
+                size: naga::ArraySize::Constant(n),
+                ..
+            } => n.get(),
+            _ => 1,
+        };
+        result.into_iter().flat_map(move |r| {
+            let single = r.binding.clone().map(|b| (b, length(r.ty)));
+            let fields = match &m.types[r.ty].inner {
+                naga::TypeInner::Struct { members, .. } => &members[..],
+                _ => &[],
+            };
+            single.into_iter().chain(
+                fields
+                    .iter()
+                    .filter_map(move |f| Some((f.binding.clone()?, length(f.ty)))),
+            )
+        })
+    }
+
+    /// The colour targets a fragment shader has an output for, a bit a slot; none for another stage. WebGPU and WebGL refuse
+    /// a draw into a target without one whose write mask is open.
+    pub fn color_targets(&self) -> u8 {
+        if self.stage != ShaderStage::Fragment {
+            return 0;
+        }
+        self.outputs()
+            .filter_map(|(b, _)| match b {
+                naga::Binding::Location { location, .. } => 1u8.checked_shl(location),
+                _ => None,
+            })
+            .fold(0, |all, slot| all | slot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fragment program writes the targets its locations name, alone or in a structure, and none by its depth; a vertex
+    /// program's locations are no targets.
+    #[test]
+    fn a_fragment_programs_locations_are_its_targets() {
+        for (stage, source, targets) in [
+            (ShaderStage::Fragment, "@fragment fn f() -> @location(2) vec4f { return vec4f(); }", 0b100),
+            (
+                ShaderStage::Fragment,
+                "struct O { @location(0) a: vec4f, @builtin(frag_depth) d: f32, @location(7) b: vec2u }
+                 @fragment fn f() -> O { return O(vec4f(), 0.5, vec2u()); }",
+                0b1000_0001,
+            ),
+            (ShaderStage::Fragment, "@fragment fn f() -> @builtin(frag_depth) f32 { return 0.5; }", 0),
+            (ShaderStage::Fragment, "@fragment fn f() {}", 0),
+            (
+                ShaderStage::Vertex,
+                "struct O { @builtin(position) p: vec4f, @location(0) a: f32 }
+                 @vertex fn f() -> O { return O(vec4f(), 1.0); }",
+                0,
+            ),
+        ] {
+            let module = ShaderModule::from_wgsl(source, "f", stage).expect("a program");
+            assert_eq!(module.color_targets(), targets, "{source}");
+        }
+    }
 }

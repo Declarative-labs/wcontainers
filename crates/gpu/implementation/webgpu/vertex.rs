@@ -2,7 +2,7 @@
 //! read through a shadow stream, every attribute of the stream laid out again in formats WebGPU
 //! has, made by a compute program before the draw and kept until the source buffer is written.
 
-use crate::draw::split_pass;
+use crate::draw::{NO_ELEMENT, reads_elements, split_pass};
 use crate::{buffer_of, held};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -361,6 +361,13 @@ pub(crate) fn vertex_shadows(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> O
             gpu.fail(GpuError::GONE);
             return None;
         };
+        let stream = vertex_layout.0.desc.streams[slot];
+        if src.desc.size - vb.offset < u64::from(p.span)
+            && stream.is_some_and(|s| reads_elements(&call.range, s.step))
+        {
+            gpu.fail(NO_ELEMENT);
+            return None;
+        }
         let key = (src.id, vb.offset, layout, slot);
         let written = src.written.get();
         if let Some(s) = gpu.vertices.shadows.get(&key)
@@ -581,6 +588,37 @@ mod tests {
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{e:?}\n{source}"));
+    }
+
+    /// An element of a converted stream reaches to the end of its last attribute, converted or not, in whichever order
+    /// they are declared.
+    #[test]
+    fn a_converted_streams_element_reaches_to_its_last_attributes_end() {
+        use VertexFormat::{Float32x2, Uint8x3};
+        let span = |attributes: [(u32, VertexFormat); 2]| {
+            let mut desc = VertexLayoutDesc {
+                streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+                attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+            };
+            desc.streams[0] = Some(wcontainers_gpu::state::VertexStream {
+                stride: 16,
+                step: wcontainers_gpu::state::StepMode::Vertex,
+            });
+            for (location, (offset, format)) in (0..).zip(attributes) {
+                desc.attributes[location as usize] =
+                    Some(wcontainers_gpu::state::VertexAttribute {
+                        location,
+                        stream: 0,
+                        offset,
+                        format,
+                    });
+            }
+            let plans = plan(&desc).expect("a stream to convert");
+            plans[0].as_ref().expect("the first stream").span
+        };
+        assert_eq!(span([(0, Uint8x3), (4, Float32x2)]), 12);
+        assert_eq!(span([(4, Float32x2), (0, Uint8x3)]), 12);
+        assert_eq!(span([(0, Float32x2), (8, Uint8x3)]), 11);
     }
 
     /// A lacking format's source bytes are its components' bytes.

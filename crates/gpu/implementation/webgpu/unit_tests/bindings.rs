@@ -249,6 +249,39 @@ fn float_targets_blend_or_fail_loudly() {
     assert_eq!(got, [0.75, 0.125, 0.5, 0.5]);
 }
 
+/// A target the program has no output for keeps what it holds and is not blended, whatever its block says: its format need
+/// not blend.
+#[test]
+fn a_target_without_an_output_is_not_blended() {
+    const WITHOUT_OUTPUT_WGSL: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() {}
+";
+    let mut b = device();
+    b.caps.formats.uses[Format::Rgba8Unorm as usize].remove(FormatUse::BLEND);
+    let one = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let mut blend = draw::opaque();
+    blend.targets[0].blend = Some((one, one));
+    let k = Kit {
+        program: draw::program(&mut b, WITHOUT_OUTPUT_WGSL).unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, 1, &blend)
+    };
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let s = set(&mut b, &ub, 0);
+    begin(&mut b, &k, [1.0, 0.0, 0.0, 1.0]);
+    draw_at(&mut b, &k, &s, None);
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [255, 0, 0, 255]);
+}
+
 /// A texture the program only loads from is unfilterable whatever is bound: drawing it
 /// with a filterable view and then a depth view, which never filters, keeps one pipeline.
 #[test]
@@ -1266,6 +1299,8 @@ fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage(
     let want: Vec<u8> = (0..DRAWS).flat_map(color_of).collect();
     assert_eq!(got, want, "a draw read an older storage");
     assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
+    // The set keeps the group of the newest storage alone.
+    assert_eq!(b.objects.sets[&s.0].0.group_count(), 1);
 }
 
 /// Each draw reads the triangle written just before it.
@@ -1339,6 +1374,40 @@ fn an_equal_binding_set_lives_until_every_creation_is_destroyed() {
         assert_eq!(b.objects.sets.len(), want, "after destroy {k}");
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Three creations of one block need three destroys, as of one binding set.
+#[test]
+fn an_equal_block_lives_until_every_creation_is_destroyed() {
+    let mut table = crate::draw::BlockTable::default();
+    let desc = draw::solid();
+    let made = [7, 8, 9].map(|id| table.get(&desc, id));
+    assert_eq!(made.each_ref().map(|(b, _)| b.id), [7; 3]);
+    assert_eq!(made.each_ref().map(|(_, new)| *new), [true, false, false]);
+    let released = made.each_ref().map(|(b, _)| table.release(b));
+    assert_eq!(released, [None, None, Some(7)]);
+    assert!(table.get(&desc, 10).1);
+}
+
+/// A set destroyed after its last creation and made again while a recorded draw still holds it is given out again, and draws.
+#[test]
+fn a_binding_set_made_again_while_recorded_work_holds_it_draws() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque());
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    b.write_buffer(&ub, 0, &unorm(color_of(1)), WriteMode::Ordered);
+    let first = set(&mut b, &ub, 0);
+    let number = first.0;
+    begin(&mut b, &k, [0.0; 4]);
+    draw_at(&mut b, &k, &first, Some(0));
+    b.destroy(Object::BindingSet(first));
+    let again = set(&mut b, &ub, 0);
+    assert_eq!(again.0, number);
+    draw_at(&mut b, &k, &again, Some(1));
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, color_of(1).repeat(2));
 }
 
 /// Programs binding different slots make one bind group layout each.

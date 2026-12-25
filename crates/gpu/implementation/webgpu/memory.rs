@@ -796,6 +796,9 @@ pub(crate) fn write_texture_impl(
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
+    if extent.is_empty() {
+        return;
+    }
     if t.blocks.is_some() {
         write_blocks(gpu, region, extent, data, row_pitch, rows_per_layer, mode);
     } else if t.held != t.desc.format {
@@ -829,6 +832,9 @@ pub(crate) fn write_texture_from_impl(
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
+    if extent.is_empty() {
+        return;
+    }
     let HeldBytes {
         bytes: held,
         memory_writer,
@@ -855,17 +861,11 @@ pub(crate) fn write_texture_from_impl(
 }
 
 /// The bytes rows of blocks cover from the first: `rows` rows of `row` bytes in each of `layers`
-/// layers, `pitch` apart, layers `rows_per_layer` rows apart; none for an empty extent. Counted in
+/// layers, `pitch` apart, layers `rows_per_layer` rows apart, at least one of each. Counted in
 /// 128 bits, where no product of these overflows.
 fn rows_span(row: u64, rows: u64, layers: u32, pitch: u32, rows_per_layer: u32) -> u128 {
-    match (row, rows, layers) {
-        (0, _, _) | (_, 0, _) | (_, _, 0) => 0,
-        _ => {
-            let last_row =
-                u128::from(rows_per_layer) * u128::from(layers - 1) + u128::from(rows - 1);
-            u128::from(pitch) * last_row + u128::from(row)
-        }
-    }
+    let last_row = u128::from(rows_per_layer) * u128::from(layers - 1) + u128::from(rows - 1);
+    u128::from(pitch) * last_row + u128::from(row)
 }
 
 /// Writes texels in the format the texture holds.
@@ -936,10 +936,6 @@ pub(crate) fn write_texels(
     let span = rows_span(row, rows, layers, row_pitch, rows_per_layer);
     if span > u128::from(src.len()) {
         gpu.fail("write_texture with fewer bytes than its extent");
-        return;
-    }
-    // An empty extent writes nothing (WebGPU would ask bytes for its rows all the same).
-    if span == 0 {
         return;
     }
     // A discard of a texture recorded work uses takes fresh storage, unless the open pass draws
@@ -1134,6 +1130,9 @@ pub(crate) fn copy_texture_impl(
     };
     if gpu.pass.is_some() {
         gpu.fail("copy_texture inside a pass");
+        return;
+    }
+    if extent.is_empty() {
         return;
     }
     if s.blocks.is_some() || d.blocks.is_some() {
@@ -1525,6 +1524,9 @@ pub(crate) fn copy_buffer_texture(
     };
     if gpu.pass.is_some() {
         gpu.fail("buffer and texture copies inside a pass");
+        return;
+    }
+    if extent.is_empty() {
         return;
     }
     if !copy_inside(&t, region, buffer, extent, b.desc.size) {

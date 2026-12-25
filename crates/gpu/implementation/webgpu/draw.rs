@@ -412,15 +412,13 @@ const PRUNE_LEAST: usize = 64;
 /// Why a resolve by a draw fails: its multisampled source was not made to be sampled.
 const RESOLVE_UNSAMPLED: &str = "a resolve by a draw of a texture that cannot be sampled";
 
-/// Immediates padded to whole words, as WebGPU sets them.
-fn words(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+/// The immediates to set of those `given`: as many as the program of `layout` declares, padded to whole words, as WebGPU
+/// sets them; none where that is no byte, as wgpu's browser back end has no such call and ends the program at one.
+fn immediates(layout: &ProgramLayout, given: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = given[..given.len().min(layout.immediates)].to_vec();
     let align = wgpu::IMMEDIATE_DATA_ALIGNMENT as usize;
-    if bytes.len().is_multiple_of(align) {
-        return bytes.into();
-    }
-    let mut padded = bytes.to_vec();
-    padded.resize(bytes.len().next_multiple_of(align), 0);
-    padded.into()
+    bytes.resize(bytes.len().next_multiple_of(align), 0);
+    (!bytes.is_empty()).then_some(bytes)
 }
 
 /// Forgets entries nothing holds, once the table has doubled since it was last pruned, so each
@@ -915,6 +913,7 @@ fn render_pipeline(
         })
         .collect();
     let blend = &blend.0.desc;
+    let outputs = fragment.as_ref().map_or(0, |f| f.0.targets);
     let mut targets: Vec<Option<wgpu::ColorTargetState>> = Vec::new();
     if key.own_target {
         targets.push(Some(wgpu::ColorTargetState {
@@ -935,9 +934,11 @@ fn render_pipeline(
                 continue;
             };
             let t = blend.targets[if blend.same_for_all { 0 } else { i }];
-            // Integer targets ignore blending, as in every API; any other format this device
-            // cannot blend is the front's to blend in the program (BlendInShader).
-            let blend = match t.blend {
+            // A target the program has no output for keeps what it holds, as in every API. Integer
+            // targets ignore blending, as there too; any other format this device cannot blend is
+            // the front's to blend in the program (BlendInShader).
+            let written = outputs >> i & 1 == 1;
+            let blend = match t.blend.filter(|_| written) {
                 Some(_)
                     if matches!(
                         FORMAT_FACTS[f as usize].kind,
@@ -957,7 +958,10 @@ fn render_pipeline(
                 }),
             };
             // Converted formats keep the channels they lack as they read.
-            let mut write_mask = convert::color_writes(t.writes);
+            let mut write_mask = match written {
+                true => convert::color_writes(t.writes),
+                false => wgpu::ColorWrites::empty(),
+            };
             if let Some(kept) = crate::packed::drawn(f) {
                 write_mask &= kept;
             }
@@ -971,15 +975,8 @@ fn render_pipeline(
     let fragment = match fragment {
         Some(f) => Some((f.0.raw.clone(), crate::ENTRY_POINT, targets)),
         None if targets.iter().all(Option::is_none) => None,
-        // WebGPU draws into colour targets only with a fragment stage: one writing nothing,
-        // so the targets keep what they hold, as with no fragment shader in other APIs.
-        None => {
-            for t in targets.iter_mut().flatten() {
-                t.write_mask = wgpu::ColorWrites::empty();
-                t.blend = None;
-            }
-            Some((no_fragment(gpu), crate::fill::NO_FRAGMENT, targets))
-        }
+        // WebGPU draws into colour targets only with a fragment stage: one writing nothing.
+        None => Some((no_fragment(gpu), crate::fill::NO_FRAGMENT, targets)),
     };
     let raster = &raster.0.desc;
     let ds = &depth_stencil.0.desc;
@@ -1387,8 +1384,10 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         gpu.fail("draw outside a pass");
         return;
     }
-    if let Err(why) = streams_inside(gpu, call) {
-        return gpu.fail(why);
+    match draws_anything(gpu, call) {
+        Err(why) => return gpu.fail(why),
+        Ok(false) => return,
+        Ok(true) => {}
     }
     let Some(shadows) = vertex_shadows(gpu, call) else {
         return;
@@ -1434,13 +1433,21 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
     }
 }
 
-/// Refuses a draw whose vertex or index buffer is bound past its end, before anything reads from
-/// there.
-fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'static str> {
-    for vb in call.vertex_buffers.iter().flatten() {
+/// Whether a draw has anything to draw. Refuses one whose vertex or index buffer is bound past its end, before anything reads
+/// from there, and one that reads an element of a stream, or an index, bound at its buffer's end, where there is none.
+fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'static str> {
+    let layout = held(&gpu.objects.vertex_layouts, call.vertex_layout.0).ok_or(GpuError::GONE)?;
+    let empty = call.range.is_empty();
+    for (slot, vb) in call.vertex_buffers.iter().enumerate() {
+        let Some(vb) = vb else { continue };
         let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
         if !inside(vb.offset, 0, b.desc.size) {
             return Err("a vertex buffer bound past its end");
+        }
+        let stream = layout.0.desc.streams.get(slot).copied().flatten();
+        let reads = !empty && stream.is_some_and(|s| reads_elements(&call.range, s.step));
+        if vb.offset == b.desc.size && reads {
+            return Err(NO_ELEMENT);
         }
     }
     if let Some(i) = &call.index {
@@ -1448,12 +1455,39 @@ fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'sta
         if !inside(i.offset, 0, b.desc.size) {
             return Err("an index buffer bound past its end");
         }
+        if i.offset == b.desc.size && !empty {
+            // Of no index a draw reading its arguments from a buffer draws nothing.
+            return match call.range {
+                DrawRange::Indexed { .. } => Err("an index past its buffer's end"),
+                _ => Ok(false),
+            };
+        }
     }
-    Ok(())
+    Ok(!empty)
 }
 
-/// The primitives of a draw, each drawn alone, with its base vertex.
-///
+/// What a stream bound at its buffer's end reads, as wgpu binds no empty range: zero, which a fetch past a stream may give.
+fn no_elements(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: wgpu::VERTEX_ALIGNMENT,
+        usage: wgpu::BufferUsages::VERTEX,
+        mapped_at_creation: false,
+    })
+}
+
+/// Why a draw reading an element of a stream that holds none is refused.
+pub(crate) const NO_ELEMENT: &str = "a draw reading an element past its stream's end";
+
+/// Whether a draw of something is sure to read elements of a stream stepped so: its instances, and the vertices of a draw
+/// without indices. What an indexed draw's vertices and an indirect draw fetch may lie past the stream's end.
+pub(crate) fn reads_elements(range: &DrawRange<'_, WebGpu>, step: StepMode) -> bool {
+    matches!(
+        (range, step),
+        (DrawRange::Vertices { .. }, _) | (DrawRange::Indexed { .. }, StepMode::Instance(_))
+    )
+}
+
 /// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.
 /// Indirect arguments, and a strip's indices where it restarts, are read back first, which ends
 /// the pass part and waits. None when the read failed.
@@ -1694,7 +1728,12 @@ fn draw_in(
         if last.vertex[slot] != now {
             // The arena holds uniform-only buffers alone (its usage has no VERTEX, INDEX or
             // INDIRECT), so vertex, index and indirect buffers start at byte 0 of their storage.
-            rp.set_vertex_buffer(slot as u32, b.raw.borrow().slice(vb.offset..));
+            let raw = b.raw.borrow();
+            if vb.offset == raw.size() {
+                rp.set_vertex_buffer(slot as u32, no_elements(&gpu.device).slice(..));
+            } else {
+                rp.set_vertex_buffer(slot as u32, raw.slice(vb.offset..));
+            }
             b.used_in.set(gpu.serial);
             last.vertex[slot] = now;
         }
@@ -1761,10 +1800,8 @@ fn draw_in(
         rp.set_stencil_reference(u32::from(call.stencil_reference[0]));
         last.stencil_reference = Some(call.stencil_reference[0]);
     }
-    let n = call.immediates.len().min(layout.immediates);
-    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
-    if n > 0 {
-        rp.set_immediates(0, &words(&call.immediates[..n]));
+    if let Some(given) = immediates(layout, call.immediates) {
+        rp.set_immediates(0, &given);
     }
     if let Some((p, base)) = piece {
         let instance = p.instance..p.instance + 1;
@@ -1880,10 +1917,8 @@ pub(crate) fn dispatch_impl(
     for (i, g, offsets, count) in &groups {
         cp.set_bind_group(*i, &g.group.raw, &offsets[..*count]);
     }
-    let n = call.immediates.len().min(layout.immediates);
-    // wgpu's browser back end has no such call and ends the program at one, of no bytes too.
-    if n > 0 {
-        cp.set_immediates(0, &words(&call.immediates[..n]));
+    if let Some(given) = immediates(&layout, call.immediates) {
+        cp.set_immediates(0, &given);
     }
     match (&call.groups, indirect) {
         (_, Some((args, offset))) => cp.dispatch_workgroups_indirect(&args, offset),

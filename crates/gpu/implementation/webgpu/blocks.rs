@@ -455,9 +455,6 @@ pub(crate) fn copy_buffer_blocks(
         u64::from(buffer.rows_per_layer),
     );
     let layers = u64::from(extent.depth_or_layers);
-    if rows == 0 || layers == 0 {
-        return;
-    }
     if to_texture {
         let len = pitch * (per_layer * (layers - 1) + rows - 1) + row;
         let source = ReadSource::Buffer {

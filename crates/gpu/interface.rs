@@ -1,10 +1,10 @@
 //! The interface between graphics fronts and back ends.
 //!
-//! A **front** implements an API a guest program calls (Direct3D 11 and 12 now; OpenGL, Vulkan and
-//! Direct3D 9 later). A **back end** drives a GPU API the host offers (WebGPU and WebGL 2 now). Fronts and
-//! back ends never meet: both depend only on this crate.
+//! A **front** implements an API a guest program calls (Direct3D 11, Direct3D 12 and OpenGL). A **back
+//! end** drives a GPU API the host offers (WebGPU and WebGL 2). Fronts and back ends never meet: both
+//! depend only on this crate.
 //!
-//! The shape, in brief (the plan, `docs/phase-2-graphics.md`, has the reasons):
+//! The shape, in brief:
 //!
 //! - [`Gpu`] holds the **base**: what every back end provides. Create and destroy buffers, textures,
 //!   views and samplers; write bytes into them straight from guest memory; take a shader in the common form
@@ -24,7 +24,7 @@
 //!   only the blocks that changed).
 //! - Everything is generic: a front is written as `Front<B: Gpu>` and each call is one ordinary
 //!   function call, resolved when the front is compiled for a back end.
-//! - One thread owns a back end. Nothing here is `Send`; guest threads reach it through the call channel.
+//! - One thread owns a back end: nothing here is `Send`.
 
 #![no_std]
 
@@ -45,6 +45,7 @@ pub mod state;
 
 mod caps_methods;
 mod defaults;
+mod draw_methods;
 mod format_methods;
 mod helpers_methods;
 mod occlusion_methods;
@@ -760,7 +761,7 @@ pub trait Gpu: Sized {
     /// Writes the data one draw needs (Direct3D 9's vertices and indices from user memory, OpenGL's
     /// client arrays, converted fans, spilled immediates and helper constants) into the ring of `kind`:
     /// one for indices, one for vertex data and uniform blocks, so no buffer ever holds both (WebGL 2
-    /// forbids it). Each part starts at a multiple of `align`; its offset goes into `offsets`. The
+    /// forbids it). Each part starts at a multiple of both `align` and 4; its offset goes into `offsets`. The
     /// returned buffer and offsets stay valid for commands recorded before the next call into the same
     /// ring. The default writes with [`WriteMode::NoOverwrite`], and with [`WriteMode::Discard`] when it
     /// wraps, so nothing waits. No back end overrides it today; a native back end would map the ring.
@@ -771,11 +772,17 @@ pub trait Gpu: Sized {
         align: u32,
         offsets: &mut [u64],
     ) -> Result<Self::Buffer, GpuError> {
-        let align = u64::from(align.max(4));
-        let total: u64 = parts
-            .iter()
-            .map(|p| (p.len() as u64).next_multiple_of(align))
-            .sum();
+        // A buffer write starts on a word, so each part starts at a multiple of the least common
+        // multiple of `align` and 4; as the ring's size is a multiple of 4, a part that ends inside
+        // the ring has its tail word end inside it too.
+        let align = u64::from(align.max(1));
+        let align = align * [1, 4, 2, 4][(align % 4) as usize];
+        let end_from = |start: u64| {
+            parts
+                .iter()
+                .fold(start, |at, p| at.next_multiple_of(align) + p.len() as u64)
+        };
+        let total = end_from(0);
         let slot = kind as usize;
         let fits = matches!(&self.helpers().rings[slot], Some(r) if r.size >= total);
         if !fits {
@@ -802,14 +809,8 @@ pub trait Gpu: Sized {
             unreachable!("the ring was made above")
         };
         let (buffer, size, mut head) = (ring.buffer.clone(), ring.size, ring.head);
-        if total == 0 {
-            let at = head.next_multiple_of(align);
-            let at = if at > size { 0 } else { at };
-            offsets.iter_mut().for_each(|o| *o = at);
-            return Ok(buffer);
-        }
         let mut mode = WriteMode::NoOverwrite;
-        if head.next_multiple_of(align) + total > size {
+        if end_from(head) > size {
             head = 0;
             mode = WriteMode::Discard;
         }

@@ -243,6 +243,27 @@ fn dropped_buffers_slices_are_taken_again() {
     assert_eq!(taken, bases);
 }
 
+/// A buffer discarded behind recorded work again and again stays in the first arena, however often: the slice it leaves is
+/// free after the submit.
+#[test]
+fn a_buffer_discarded_each_frame_stays_in_one_arena() {
+    let mut b = device();
+    let buffer = uniform(&mut b, &[0; 256]);
+    let storage = |b: &WebGpu| crate::buffer_of(b, &buffer).unwrap().storage.get();
+    let size = |b: &WebGpu| crate::buffer_of(b, &buffer).unwrap().raw.borrow().size();
+    let (first, held) = (storage(&b), size(&b));
+    let to = own(&mut b, 256);
+    let slices = held / slice(&b, 256);
+    for frame in 0..2 * slices {
+        b.copy_buffer(&buffer, 0, &to, 0, 256);
+        b.write_buffer(&buffer, 0, &[frame as u8; 256], WriteMode::Discard);
+        b.submit();
+    }
+    assert_eq!(storage(&b), first);
+    let last = (2 * slices - 1) as u8;
+    assert_eq!(read(&mut b, &buffer, 256), [last; 256]);
+}
+
 /// Only a buffer used for uniforms alone and written often takes an arena slice: written rarely,
 /// or used for anything more, it has an API buffer of its own.
 #[test]

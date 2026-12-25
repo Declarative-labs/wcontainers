@@ -624,10 +624,6 @@ fn copy_buffer_packed_run(
     extent: Extent,
     to_texture: bool,
 ) {
-    // A run is never empty in width ([`runs`]); a copy of no rows or no layers does nothing.
-    if extent.height == 0 || extent.depth_or_layers == 0 {
-        return;
-    }
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
@@ -690,10 +686,6 @@ fn copy_packed_run(
         return gpu.fail(GpuError::GONE);
     };
     let (sf, df) = (s.desc.format, d.desc.format);
-    // A run is never empty in width ([`runs`]); a copy of no rows or no layers does nothing.
-    if extent.height == 0 || extent.depth_or_layers == 0 {
-        return;
-    }
     let (from, to) = (held(sf).is_some(), held(df).is_some());
     let Some(src_first) = (if from {
         first_slice(gpu, src, extent)

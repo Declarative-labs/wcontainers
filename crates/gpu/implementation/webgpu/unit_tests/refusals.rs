@@ -259,6 +259,18 @@ fn samplers_without_their_address_mode_are_refused_by_name() {
     }
 }
 
+/// A device made without timestamps answers each call about them with the feature it lacks.
+#[test]
+fn calls_about_timestamps_need_the_feature() {
+    use wcontainers_gpu::resource::QueryKind;
+    let mut b = device_without(wgpu::Features::TIMESTAMP_QUERY);
+    let absent = Err(GpuError::Absent(Features::TIMESTAMPS));
+    let set = b.create_query_set(QueryKind::OcclusionAny, 1).unwrap();
+    assert_eq!(b.write_timestamp(&set, 0), absent);
+    assert_eq!(b.timestamps_disjoint().map(|_| ()), absent);
+    assert_eq!(answer(b.create_query_set(QueryKind::Timestamp, 1)), absent);
+}
+
 /// Every new block gets a number no other object has.
 ///
 /// Each block made is given a number no object made before it has; one made again equal to a

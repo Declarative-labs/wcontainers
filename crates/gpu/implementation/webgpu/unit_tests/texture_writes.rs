@@ -276,6 +276,50 @@ fn held_texels_of_a_converted_format_read_back_as_written() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A level three texels wide of the formats holding two texels to a block, each row ending in half a block: every row reads
+/// back as written (the last block of each says its one green twice).
+#[test]
+fn rows_ending_inside_a_pair_of_texels_read_back_as_written() {
+    for (format, last) in [
+        (Format::Rgbg8Unorm, [[5, 6, 7, 6], [45, 46, 47, 46]]),
+        (Format::Grgb8Unorm, [[6, 5, 6, 7], [46, 45, 46, 47]]),
+    ] {
+        let mut b = device();
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 6,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        };
+        let t = b.create_texture(&desc).unwrap();
+        let level = TextureRegion {
+            mip: 1,
+            ..whole(&t)
+        };
+        let extent = Extent {
+            width: 3,
+            height: 2,
+            depth_or_layers: 1,
+        };
+        let rows = [[1, 2, 3, 4], last[0], [41, 42, 43, 44], last[1]].concat();
+        b.write_texture(&level, extent, &rows, 8, 2, WriteMode::Ordered);
+        let source = ReadSource::Texture {
+            region: level,
+            extent,
+        };
+        let mut got = [0; 16];
+        b.read_back_now(&source, &mut got).unwrap();
+        assert_eq!(got, rows[..], "{format:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    }
+}
+
 /// Rows longer than the 4 KiB parts held bytes are moved in (4400 bytes, so the last part of each
 /// is 304), at a pitch with a gap: every texel lands.
 #[test]

@@ -114,17 +114,6 @@ fn indirect_dispatch_arguments_are_read_at_their_offset() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A compute program of one invocation that stores the four words of its immediates in order.
-const IMMEDIATES_STORED: &str = "
-var<immediate> value: vec4u;
-@group(0) @binding(1) var<storage, read_write> out: array<u32>;
-@compute @workgroup_size(1) fn go() {
-    out[0] = value.x;
-    out[1] = value.y;
-    out[2] = value.z;
-    out[3] = value.w;
-}";
-
 /// A storage buffer of `size` bytes a program writes and a read back reads.
 ///
 /// Every test here writes each word it reads back.
@@ -160,54 +149,45 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// A compute program reads the immediates its dispatch set, every word at its place.
-///
-/// The words 7, 11, 13 and 9 come back as 7, 11, 13 and 9.
+/// A program reads the immediates its call set, whether it declares one word or four: the first words of 7, 11, 13 and 9
+/// come back from a compute program's buffer.
 #[test]
 fn a_dispatch_hands_its_program_every_immediate_word() {
     let mut b = device();
-    assert!(
-        b.caps().limits.immediate_bytes >= 16,
-        "lavapipe and every GPU wgpu runs on give at least 16 immediate bytes"
-    );
-    let module = naga::front::wgsl::parse_str(IMMEDIATES_STORED).unwrap();
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::IMMEDIATES,
-    )
-    .validate(&module)
-    .unwrap();
-    let s = b
-        .create_shader(&wcontainers_gpu::shader::ShaderModule {
-            module,
-            info,
-            entry_point: "go".into(),
-            stage: ShaderStage::Compute,
-            key: [0; 32],
+    let given = [7u32, 11, 13, 9];
+    for (n, ty) in (1..).zip(super::WORDS) {
+        let stores: String = (0..n)
+            .map(|i| format!("out[{i}] = vec4u({})[{i}];", super::widened(n)))
+            .collect();
+        let text = format!(
+            "var<immediate> value: {ty};
+             @group(0) @binding(1) var<storage, read_write> out: array<u32>;
+             @compute @workgroup_size(1) fn go() {{ {stores} }}"
+        );
+        let s = super::with_immediates(&mut b, &text, "go", ShaderStage::Compute, n);
+        let p = b
+            .create_program(&wcontainers_gpu::shader::Program::Compute(&s))
+            .unwrap();
+        let size = 4 * n;
+        let out = output(&mut b, size);
+        let set = b
+            .create_binding_set(&[written(1, &out, size as u64)])
+            .unwrap();
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(&set);
+        let immediates: Vec<u8> = given[..n].iter().flat_map(|w| w.to_le_bytes()).collect();
+        b.dispatch(&DispatchCall {
+            program: &p,
+            bindings,
+            immediates: &immediates,
+            groups: DispatchGroups::Direct([1, 1, 1]),
         })
         .unwrap();
-    let p = b
-        .create_program(&wcontainers_gpu::shader::Program::Compute(&s))
-        .unwrap();
-    let out = output(&mut b, 16);
-    let set = b.create_binding_set(&[written(1, &out, 16)]).unwrap();
-    let mut bindings = [None; MAX_BINDING_SETS];
-    bindings[0] = Some(&set);
-    let immediates: Vec<u8> = [7u32, 11, 13, 9]
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
-    b.dispatch(&DispatchCall {
-        program: &p,
-        bindings,
-        immediates: &immediates,
-        groups: DispatchGroups::Direct([1, 1, 1]),
-    })
-    .unwrap();
-    let rb = read_buffer_back(&mut b, &out, 16);
-    b.submit();
-    assert_eq!(words_of(&finish(&mut b, rb, 16)), [7, 11, 13, 9]);
-    assert_eq!(b.status(), DeviceStatus::Ok);
+        let rb = read_buffer_back(&mut b, &out, size as u64);
+        b.submit();
+        assert_eq!(words_of(&finish(&mut b, rb, size)), given[..n], "{ty}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{ty}");
+    }
 }
 
 /// Every workgroup a direct dispatch names runs once.
