@@ -43,6 +43,7 @@ pub trait GuestExecutor<
             prepared.1.is_paired_with(prepared.0.interrupt_flag()),
             prepared.1.may_request_interrupt(),
             prepared.0.supported_instructions() == old(self).supported_instructions(),
+            final(self).supported_instructions() == old(self).supported_instructions(),
         no_unwind
     ;
 }

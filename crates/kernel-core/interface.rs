@@ -8,14 +8,13 @@ use vstd::prelude::*;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability as _, AddressSpaceSource};
 use wcontainers_capability_table::CapabilityTable as _;
 use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount as _};
+use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_logical_core::LogicalCore as _;
 use wcontainers_machine_owned::MachineOwned as _;
 use wcontainers_memory::{Memory as _, MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceToken as _;
-use wcontainers_memory_write_logs::memory_allocation::{
-    AccessOrdering, MemoryAllocationIdentifier,
-};
+use wcontainers_memory_write_logs::memory_allocation::{AccessTurnLoc, MemoryAllocationIdentifier};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor as _;
 use wcontainers_volatile_bytes::VolatileBytes as _;
@@ -83,11 +82,15 @@ pub trait TaskRunner<
 
     spec fn address_space_source(&self) -> Self::AddressSpaceSource;
 
+    /// How many times a caller has run a task on the runner or mutably borrowed from it.
+    spec fn past_uses(&self) -> nat;
+
     fn borrow_address_space_source_mut(&mut self) -> (source: &mut Self::AddressSpaceSource)
         ensures
             *source == old(self).address_space_source(),
             *final(source) == final(self).address_space_source(),
             final(self).logical_core() == old(self).logical_core(),
+            final(self).past_uses() == old(self).past_uses() + 1,
         no_unwind
     ;
 
@@ -117,6 +120,20 @@ pub trait TaskRunner<
     fn kind(&self) -> (kind: Core::Kind)
         ensures
             call_ensures(Core::kind, (&self.logical_core(),), kind),
+        no_unwind
+    ;
+
+    /// Borrows the waker to wake when there is work for the logical core.
+    fn waker(&self) -> (waker: &InfallibleWaker)
+        ensures
+            call_ensures(Core::waker, (&self.logical_core(),), waker),
+        no_unwind
+    ;
+
+    /// Blocks until there may be work for the logical core.
+    fn park(&self)
+        ensures
+            call_ensures(Core::park, (&self.logical_core(),), ()),
         no_unwind
     ;
 
@@ -159,6 +176,7 @@ pub trait TaskRunner<
                 old(task).memory_capabilities,
             ),
         ensures
+            final(self).past_uses() == old(self).past_uses() + 1,
             final(self).address_space_source() == old(self).address_space_source(),
             final(self).logical_core().index() == old(self).logical_core().index(),
             final(self).logical_core().machine() == old(self).logical_core().machine(),
@@ -205,6 +223,7 @@ pub trait TaskRunner<
                     (core, memory_capabilities, spaces),
                 ),
         ensures
+            final(self).past_uses() == old(self).past_uses(),
             final(self).address_space_source() == old(self).address_space_source(),
             exists|core: &mut Core, spaces: &mut [&mut MemoryCapabilities::AddressSpace]|
                 #![trigger call_ensures(Core::set_memory_capabilities, (core, memory_capabilities, spaces), missing)]
@@ -261,6 +280,7 @@ pub trait TaskRunner<
                     (core, address, length),
                 ),
         ensures
+            final(self).past_uses() == old(self).past_uses() + 1,
             final(self).address_space_source() == old(self).address_space_source(),
             exists|core: &mut Core|
                 #![trigger call_ensures(Core::borrow_for_write, (core, address, length), borrowed)]
@@ -319,16 +339,14 @@ pub trait TaskRunner<
         address_space: &mut MemoryCapabilities::AddressSpace,
         address: u64,
         length: u64,
-        access_ordering: Ghost<AccessOrdering>,
+        access_turn: Ghost<AccessTurnLoc>,
         permissions: wcontainers_memory_shard::MemoryPermissions,
     ) -> (placed: Result<(), wcontainers_address_space::MemoryError>)
         requires
             old(memory_writer).writer_state().belongs_to(
                 old(address_space).capability().identity(),
             ),
-            access_ordering@ matches AccessOrdering::Serial { turn } ==> old(
-                address_space,
-            ).relevant_turns().contains(turn),
+            old(address_space).relevant_turns().contains(access_turn@),
             old(address_space).machine() == old(self).logical_core().machine(),
             old(address_space).account().accounting() == old(
                 self,
@@ -372,17 +390,12 @@ pub trait TaskRunner<
                         old(self).logical_core(),
                         final(self).logical_core(),
                         length,
-                        access_ordering,
+                        access_turn,
                         Err(error),
                     ) && final(memory_writer).writer_state() == old(memory_writer).writer_state()
                 ||| exists|unattached: Memory::UnattachedAllocation, view: Memory::View, made|
-                    allocates(
-                        old(self).logical_core(),
-                        made,
-                        length,
-                        access_ordering,
-                        Ok(unattached),
-                    ) && attaches::<Memory, MemoryCapabilities>(
+                    allocates(old(self).logical_core(), made, length, access_turn, Ok(unattached))
+                        && attaches::<Memory, MemoryCapabilities>(
                         unattached,
                         *old(memory_writer),
                         *final(memory_writer),
@@ -415,7 +428,7 @@ pub trait TaskRunner<
                             old(self).logical_core(),
                             final(self).logical_core(),
                             length,
-                            access_ordering,
+                            access_turn,
                             Ok(unattached),
                         ) && attaches::<Memory, MemoryCapabilities>(
                             unattached,
@@ -514,14 +527,14 @@ pub open spec fn allocates<
     before: Core,
     after: Core,
     length: u64,
-    access_ordering: Ghost<AccessOrdering>,
+    access_turn: Ghost<AccessTurnLoc>,
     allocated: Result<Memory::UnattachedAllocation, Memory::AllocateError>,
 ) -> bool {
     exists|core: &mut Core|
-        #![trigger call_ensures(Core::allocate, (core, length, access_ordering), allocated)]
+        #![trigger call_ensures(Core::allocate, (core, length, access_turn), allocated)]
         *core == before && *final(core) == after && call_ensures(
             Core::allocate,
-            (core, length, access_ordering),
+            (core, length, access_turn),
             allocated,
         )
 }

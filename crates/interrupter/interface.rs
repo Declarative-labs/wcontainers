@@ -2,10 +2,11 @@
 
 use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_infallible_clone::InfallibleClone;
 
 verus! {
 
-pub trait Interrupter: Sized + Send + Sync {
+pub trait Interrupter: Sized + Send + Sync + InfallibleClone {
     type InterruptFlag: InterruptFlag;
 
     /// Whether `interrupt_flag` was made with this interrupter.
@@ -54,7 +55,7 @@ pub trait InterruptRequestedCallback: Send + Sync + 'static {
 
     spec fn ensures_on_call(&self) -> bool;
 
-    fn call(self)
+    fn call(&self)
         requires
             self.call_requirements(),
         ensures

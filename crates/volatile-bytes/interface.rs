@@ -316,11 +316,9 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             0real < ownership_fraction < old(
                 copy,
             ).spec_view_target().attachment.ownership.ownership_fraction,
-            old(
-                self,
-            ).spec_view_target().attachment.ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
-                turn,
-            } ==> address_space.relevant_turns().contains(turn),
+            address_space.relevant_turns().contains(
+                old(self).spec_view_target().attachment.ownership.allocation.policy.access_turn,
+            ),
         ensures
             final(self).spec_view_target() == (MemoryViewTarget {
                 attachment: AllocationAttachmentFraction {
@@ -416,10 +414,9 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         requires
             self.spec_view_target().attachment.attachment_fraction == 1real,
             may_replace_policy(memory_writer.writer_state(), self.spec_view_target().attachment),
-            policy@.access_ordering matches AccessOrdering::Serial { turn }
-                ==> memory_writer.writer_state().membership(
+            memory_writer.writer_state().membership(
                 self.spec_view_target().attachment.identifier.address_space,
-            ).relevant_turns.contains(turn),
+            ).relevant_turns.contains(policy@.access_turn),
         ensures
             replaced.spec_view_target().start == self.spec_view_target().start,
             replaced.spec_view_target().length == self.spec_view_target().length,

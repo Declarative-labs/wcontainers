@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-interrupter-atomic"
-description = "An interrupter and its interrupt flag sharing one atomic boolean; the interrupter sets it once from any thread."
+description = "An interrupter and its interrupt flag sharing one atomic boolean; each clone that interrupts runs the callback and sets it, from any thread."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-infallible-clone = { path = "../../../infallible-clone" }
 wcontainers-interrupter = { path = "../.." }
 wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }

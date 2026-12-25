@@ -14,6 +14,7 @@ use wcontainers_address_space::{
 use wcontainers_capability_table::{CapabilityTable, CreateError};
 use wcontainers_core_account::{AddressSpaceAccount, CoreAccount};
 use wcontainers_guest_executor::{Execution, Stop};
+use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_kernel_core::{KernelCore, MakeTaskRunnersError, Task, TaskRunner};
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::{CoreIndex, MachineIdentifier, MachineOwned as _};
@@ -56,6 +57,7 @@ pub struct RunnerPerLogicalCore<Machine, Tables, Source> {
 pub struct LogicalCoreRunner<Core, Source> {
     core: Core,
     source: Source,
+    past_uses: Ghost<nat>,
 }
 
 /// Shows that the logical core is not the one of any of the first `length` runners of its machine.
@@ -164,7 +166,12 @@ impl<
         self.source
     }
 
+    closed spec fn past_uses(&self) -> nat {
+        self.past_uses@
+    }
+
     fn borrow_address_space_source_mut(&mut self) -> (source: &mut Source) {
+        self.past_uses = Ghost(self.past_uses@ + 1);
         &mut self.source
     }
 
@@ -182,6 +189,14 @@ impl<
 
     fn kind(&self) -> (kind: Core::Kind) {
         self.core.kind()
+    }
+
+    fn waker(&self) -> (waker: &InfallibleWaker) {
+        self.core.waker()
+    }
+
+    fn park(&self) {
+        self.core.park();
     }
 
     fn run<
@@ -209,6 +224,7 @@ impl<
             ),
             None => vstd::pervasive::unreached(),
         };
+        self.past_uses = Ghost(self.past_uses@ + 1);
         ran
     }
 
@@ -238,6 +254,7 @@ impl<
         Core::WritableBytes<'memory>,
         wcontainers_logical_core::BorrowForWriteError,
     >) {
+        self.past_uses = Ghost(self.past_uses@ + 1);
         self.core.borrow_for_write(address, length)
     }
 
@@ -522,7 +539,10 @@ impl<
                     Ok(source) => source,
                     Err(_) => return Err(MakeTaskRunnersError::OutOfMemory),
                 };
-                if try_push_vector(&mut runners, LogicalCoreRunner { core, source }).is_err() {
+                if try_push_vector(
+                    &mut runners,
+                    LogicalCoreRunner { core, source, past_uses: Ghost(0) },
+                ).is_err() {
                     return Err(MakeTaskRunnersError::OutOfMemory);
                 }
                 proof {

@@ -2,20 +2,21 @@
 
 extern crate alloc;
 
-use alloc::boxed::Box;
 use alloc::sync::Arc;
 use vstd::atomic_ghost::atomic_with_ghost;
 use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
 use vstd::prelude::*;
+use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_interrupter::{InterruptFlag, InterruptRequestedCallback, Interrupter, NewError};
 use wcontainers_standard_library_assumptions::{
-    new_ghost_atomic_bool, try_new_arc_ghost_atomic_bool, try_new_box,
+    new_ghost_atomic_bool, try_new_arc, try_new_arc_ghost_atomic_bool,
 };
 
 verus! {
 
 pub struct AtomicInterrupter {
-    state: InterrupterState,
+    // Every clone of the interrupter has the same one, so the callback in it is dropped with the last clone.
+    interrupt: Arc<dyn InterruptWithAnyCallback>,
 }
 
 pub struct AtomicInterruptFlag {
@@ -41,55 +42,69 @@ struct SharedFlag {
     atomic: Arc<AtomicBool<bool, (), SetOnlyAfterCallbackReturned>>,
 }
 
-struct InterrupterState {
-    interrupted: SharedFlag,
-    on_interrupt_requested: Box<dyn CallableOnce>,
-}
-
 impl SharedFlag {
     #[verifier::type_invariant]
     spec fn is_well_formed(&self) -> bool {
         self.atomic.well_formed()
     }
-}
 
-impl InterrupterState {
-    #[verifier::type_invariant]
-    spec fn is_well_formed(&self) -> bool {
-        self.interrupted.atomic.constant() == self.on_interrupt_requested.was_called()
+    /// What the callback ensures once it has returned.
+    spec fn callback_returned(&self) -> bool {
+        self.atomic.constant()
     }
 }
 
-// A `dyn` cannot be called with `self` by value, so the callback is boxed behind this trait, whose call takes the box.
-trait CallableOnce: Send + Sync {
-    spec fn is_callable(&self) -> bool;
+// VERUS: no unsizing of a struct whose last field is the callback, so what all clones of an interrupter share is behind this trait instead.
+trait InterruptWithAnyCallback: Send + Sync {
+    spec fn may_interrupt(&self) -> bool;
 
-    spec fn was_called(&self) -> bool;
+    spec fn interrupted(&self) -> SharedFlag;
 
-    fn call_once(self: Box<Self>)
+    fn interrupt(&self)
         requires
-            self.is_callable(),
+            self.may_interrupt(),
         ensures
-            self.was_called(),
+            self.interrupted().callback_returned(),
         no_unwind
     ;
 }
 
-struct BoxedCallback<Callback: InterruptRequestedCallback> {
+struct InterruptWithCallback<Callback: InterruptRequestedCallback> {
     callback: Callback,
+    interrupted: SharedFlag,
 }
 
-impl<Callback: InterruptRequestedCallback> CallableOnce for BoxedCallback<Callback> {
-    spec fn is_callable(&self) -> bool {
+impl<Callback: InterruptRequestedCallback> InterruptWithCallback<Callback> {
+    #[verifier::type_invariant]
+    spec fn is_well_formed(&self) -> bool {
+        self.interrupted.callback_returned() == self.callback.ensures_on_call()
+    }
+}
+
+impl<Callback: InterruptRequestedCallback> InterruptWithAnyCallback for InterruptWithCallback<
+    Callback,
+> {
+    spec fn may_interrupt(&self) -> bool {
         self.callback.call_requirements()
     }
 
-    spec fn was_called(&self) -> bool {
-        self.callback.ensures_on_call()
+    spec fn interrupted(&self) -> SharedFlag {
+        self.interrupted
     }
 
-    fn call_once(self: Box<Self>) {
-        self.callback.call()
+    fn interrupt(&self) {
+        proof {
+            use_type_invariant(self);
+            use_type_invariant(&self.interrupted);
+        }
+        self.callback.call();
+        atomic_with_ghost!(&*self.interrupted.atomic => store(true); ghost no_ghost_state => {});
+    }
+}
+
+impl InfallibleClone for AtomicInterrupter {
+    fn clone(&self) -> (copy: Self) {
+        AtomicInterrupter { interrupt: self.interrupt.clone() }
     }
 }
 
@@ -97,24 +112,20 @@ impl Interrupter for AtomicInterrupter {
     type InterruptFlag = AtomicInterruptFlag;
 
     closed spec fn is_paired_with(&self, interrupt_flag: AtomicInterruptFlag) -> bool {
-        self.state.interrupted.atomic == interrupt_flag.interrupted.atomic
+        self.interrupt.interrupted() == interrupt_flag.interrupted
     }
 
     closed spec fn may_request_interrupt(&self) -> bool {
-        self.state.on_interrupt_requested.is_callable()
+        self.interrupt.may_interrupt()
     }
 
     fn new(on_interrupt_requested: impl InterruptRequestedCallback) -> (made: Result<
         (AtomicInterrupter, AtomicInterruptFlag),
         NewError,
     >) {
-        let boxed = match try_new_box(BoxedCallback { callback: on_interrupt_requested }) {
-            Ok(boxed) => boxed,
-            Err(_) => return Err(NewError::OutOfMemory),
-        };
-        let on_interrupt_requested: Box<dyn CallableOnce> = boxed;
+        let ghost ensures_on_call = on_interrupt_requested.ensures_on_call();
         let atomic = match try_new_arc_ghost_atomic_bool(
-            new_ghost_atomic_bool(Ghost(on_interrupt_requested.was_called()), false, Tracked(())),
+            new_ghost_atomic_bool(Ghost(ensures_on_call), false, Tracked(())),
         ) {
             Ok(atomic) => atomic,
             Err(_) => return Err(NewError::OutOfMemory),
@@ -122,17 +133,19 @@ impl Interrupter for AtomicInterrupter {
         let interrupt_flag = AtomicInterruptFlag {
             interrupted: SharedFlag { atomic: atomic.clone() },
         };
-        let state = InterrupterState { interrupted: SharedFlag { atomic }, on_interrupt_requested };
-        Ok((AtomicInterrupter { state }, interrupt_flag))
+        let interrupt = InterruptWithCallback {
+            callback: on_interrupt_requested,
+            interrupted: SharedFlag { atomic },
+        };
+        // This drops the callback if no memory is left, and Verus accepts only a `Drop` that never unwinds.
+        match try_new_arc(interrupt) {
+            Ok(interrupt) => Ok((AtomicInterrupter { interrupt }, interrupt_flag)),
+            Err(_) => Err(NewError::OutOfMemory),
+        }
     }
 
     fn interrupt(self) {
-        proof {
-            use_type_invariant(&self.state);
-            use_type_invariant(&self.state.interrupted);
-        }
-        self.state.on_interrupt_requested.call_once();
-        atomic_with_ghost!(&*self.state.interrupted.atomic => store(true); ghost no_ghost_state => {});
+        self.interrupt.interrupt()
     }
 }
 
@@ -140,7 +153,7 @@ impl InterruptFlag for AtomicInterruptFlag {
     type InterruptReceipt = AtomicInterruptReceipt;
 
     closed spec fn was_interrupted(&self, interrupt_receipt: AtomicInterruptReceipt) -> bool {
-        self.interrupted.atomic.constant()
+        self.interrupted.callback_returned()
     }
 
     fn read(&self) -> (interrupt_receipt: Option<AtomicInterruptReceipt>) {

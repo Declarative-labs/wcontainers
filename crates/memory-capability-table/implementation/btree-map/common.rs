@@ -4,6 +4,7 @@
 //! progress. Each operation here is one step on that number. The last table that drops it gets the address space out.
 use alloc::sync::Arc;
 use core::marker::PhantomData;
+use core::task::Poll;
 use thiserror::Error;
 use vstd::atomic_ghost::{AtomicInvariantPredicate, AtomicU64, atomic_with_ghost};
 use vstd::cell::CellId;
@@ -15,10 +16,14 @@ use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
 use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::AnotherTableChangesConfig;
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc};
+use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::MachineIdentifier;
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_standard_library_assumptions::{new_ghost_atomic_u64, try_new_arc};
+
+use crate::waiting_wakers::WaitingWakers;
 
 verus! {
 
@@ -1211,6 +1216,8 @@ pub(crate) struct CommonAddressSpace<
     >,
     /// The address space, unless the last table has it out.
     pub(crate) address_space: PCell<Option<Space>>,
+    /// The logical cores that wait until the change in progress ends.
+    pub(crate) waiting_wakers: WaitingWakers,
 }
 
 impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> CommonAddressSpace<
@@ -1293,8 +1300,10 @@ pub(crate) fn make_storage<Memory: wcontainers_memory::Memory, Space: AddressSpa
         accounting: address_space.account().accounting(),
     };
     let number = new_ghost_atomic_u64(Ghost(identifier), TWO_TABLES, Tracked(count));
-    // The storage has no address space in it yet, so its drop runs no code if no memory is left for it.
-    match try_new_arc(CommonAddressSpace { number, address_space: cell }) {
+    // The storage has no address space and no waker in it yet, so its drop runs no code if no memory is left for it.
+    match try_new_arc(
+        CommonAddressSpace { number, address_space: cell, waiting_wakers: WaitingWakers::new() },
+    ) {
         Ok(storage) => Ok((storage, Tracked(Making { permission, first, second }))),
         Err(_) => Err(OutOfMemory),
     }
@@ -1602,7 +1611,89 @@ pub(crate) fn begin_change<Memory: wcontainers_memory::Memory, Space: AddressSpa
     }
 }
 
-/// Ends a table's change of the address space in the storage, which is accounted for again.
+/// Checks whether another table's change of the address space in the storage is in progress.
+#[allow(
+    reviewable::proof_only_argument,
+    reason = "a look at the number kept with a common address space needs the proof-only entry of the table that looks"
+)]
+fn has_change_of_another_table<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
+    storage: &Arc<CommonAddressSpace<Memory, Space>>,
+    Tracked(membership): Tracked<&Membership>,
+    Tracked(dropped): Tracked<&Map<Loc, Membership>>,
+) -> (changed: bool)
+    requires
+        storage.is_well_formed(),
+        is_membership_of(*membership, &**storage),
+        membership.phase() is AtRest,
+        dropped_is_consistent(*dropped),
+    ensures
+        changed ==> membership.fraction() + unowned_fraction(*dropped, membership.identity())
+            < 1real,
+    no_unwind
+{
+    let ghost identifier = storage.number.constant();
+    let number =
+        atomic_with_ghost!(&storage.number => load(); returning number; ghost count => {
+        if number % ONE_TABLE == CHANGE_IN_PROGRESS {
+            lemma_refused_by_another_change::<Memory, Space>(
+                &count,
+                &membership.member,
+                identifier,
+                number as int,
+            );
+            lemma_entry_with_dropped_is_bounded::<Memory, Space>(
+                &count,
+                &membership.name,
+                &membership.member,
+                dropped,
+                identifier,
+                number as int,
+                count.change,
+            );
+        }
+    });
+    number % ONE_TABLE == CHANGE_IN_PROGRESS
+}
+
+/// Hints whether a change of the address space in the storage may begin, and keeps the waker while another table's change is in progress.
+#[allow(
+    reviewable::proof_only_argument,
+    reason = "a look at the number kept with a common address space needs the proof-only entry of the table that looks"
+)]
+pub(crate) fn keep_waker_during_change<Memory: wcontainers_memory::Memory>(
+    storage: &Arc<CommonAddressSpace<Memory, impl AddressSpace<Memory>>>,
+    context: &InfallibleContext<'_>,
+    Tracked(membership): Tracked<&Membership>,
+    Tracked(dropped): Tracked<&Map<Loc, Membership>>,
+) -> (changeable: Poll<()>)
+    requires
+        storage.is_well_formed(),
+        is_membership_of(*membership, &**storage),
+        membership.phase() is AtRest,
+        dropped_is_consistent(*dropped),
+    ensures
+        changeable is Pending ==> membership.fraction() + unowned_fraction(
+            *dropped,
+            membership.identity(),
+        ) < 1real,
+    no_unwind
+{
+    if !has_change_of_another_table(storage, Tracked(membership), Tracked(dropped)) {
+        return Poll::Ready(());
+    }
+    if !storage.waiting_wakers.keep(context.waker().clone()) {
+        return Poll::Ready(());
+    }
+    // The change may have ended while the waker was kept, and then nothing wakes the list: so the number is looked at once more.
+
+    if has_change_of_another_table(storage, Tracked(membership), Tracked(dropped)) {
+        return Poll::Pending;
+    }
+    storage.waiting_wakers.wake();
+    Poll::Ready(())
+}
+
+/// Ends a table's change of the address space in the storage, which is accounted for again, and wakes every logical core that waits for it.
 #[allow(
     reviewable::proof_only_argument,
     reason = "a step on the number kept with a common address space changes the proof-only entry of the table that makes it, so the entry goes with the step"
@@ -1633,6 +1724,7 @@ pub(crate) fn end_change<Memory: wcontainers_memory::Memory, Space: AddressSpace
             prev as int,
         );
     });
+    storage.waiting_wakers.wake();
 }
 
 /// Accounts for a table that has the address space in the storage for what another table dropped of it.
