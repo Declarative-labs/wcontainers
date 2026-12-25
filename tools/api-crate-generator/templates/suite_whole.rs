@@ -14,6 +14,8 @@ pub type Shortage<'a> = (&'a str, &'a str, &'a str);
 
 /// The part of a call that is its answer.
 pub const ANSWER: &str = "the answer";
+/// The part of a call that is all its arguments.
+const ARGUMENTS: &str = "the arguments";
 
 /// What may be said of a part of a call.
 pub const NOT_COMPARED: &str = "is not compared";
@@ -415,6 +417,10 @@ fn read_arguments<'a>(interfaces: &'a Interfaces, text: &'a str, method: &Method
             shown.rest = next.and_then(|next| shown.rest.find(&next)).map_or("", |at| &shown.rest[at..]);
         }
         let _ = shown.pass(SEPARATOR);
+    }
+    // Nothing follows the last one but the bracket's end (a line read to no parameter's name has no rest).
+    if !shown.rest.is_empty() && shown.pass(VALUES[1]).is_none() {
+        shown.say(ARGUMENTS, NOT_SHOWN);
     }
     shown
 }

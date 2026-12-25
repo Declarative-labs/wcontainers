@@ -253,6 +253,35 @@ fn a_call_says_what_it_leaves_out() {
     // Among the calls the glue makes of its own, the method's is the one read.
     let among = format!("[\"Other::Call(a=1)\", {}", &whole[1..]);
     assert_eq!(held(place, &lines(&[answer], label, &among)), []);
+    // Nothing follows the arguments, whether there is one or none.
+    let more = [(ARGUMENTS.to_string(), NOT_SHOWN)];
+    assert_eq!(
+        held(
+            place,
+            &lines(
+                &[answer],
+                label,
+                &received("fence=#direct3d_12::Fence@0, value=1, more=2")
+            )
+        ),
+        more
+    );
+    let (none, on) = (
+        "ID3D12GraphicsCommandList::Close",
+        "ID3D12GraphicsCommandList::Close on direct3d_12::GraphicsCommandList",
+    );
+    let closed = |arguments: &str| {
+        held(
+            none,
+            &lines(
+                &["ID3D12GraphicsCommandList::Close -> Ok(())"],
+                on,
+                &format!("[\"{none}({arguments})\"]"),
+            ),
+        )
+    };
+    assert_eq!(closed(""), []);
+    assert_eq!(closed("more"), more);
     // An argument not shown leaves the next ones read.
     let unshown = received("fence=an object or the caller's bytes, value=0");
     assert_eq!(
