@@ -120,16 +120,17 @@ fn a_strip_is_listed_whole_whatever_its_length() {
             // A restart about every `often` places: seldom, so that strips run over many of the workgroup's
             // runs, or often.
             let often = [1000, 9, 90, 9][(at + vertices as usize / 2) % 4];
-            // One restart an odd number of places into the longest strip: whole primitives of it before the restart
-            // are listed by the invocation that finds it.
-            let early = |k: u32| count == 2000 && k == first + 6;
+            // The first two runs of the longest draw, of eight places each, have one restart each, at an even place of
+            // its strip: whole primitives before it are listed by the invocation that finds it.
+            let cut = |k: u32, seldom: bool| match k.checked_sub(first) {
+                Some(place) if count == 2000 && place < 16 => [6, 13].contains(&place),
+                _ => seldom,
+            };
             let places: Vec<u32> = (0..first + count)
-                .map(
-                    |k| match bytes != 0 && (numbers.below(often) == 0 || early(k)) {
-                        true => restart,
-                        false => 1000 + 3 * k,
-                    },
-                )
+                .map(|k| match bytes != 0 && cut(k, numbers.below(often) == 0) {
+                    true => restart,
+                    false => 1000 + 3 * k,
+                })
                 .collect();
             let index = |place: u32| match bytes {
                 0 => first + place,
