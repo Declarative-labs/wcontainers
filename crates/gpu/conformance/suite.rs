@@ -3679,13 +3679,15 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let zeros = vertex_buffer(&mut b, &[0.0; 6]);
     let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
-    let indices: Vec<u8> = (0..3u32).flat_map(|i| i.to_le_bytes()).collect();
-    let index_usage = BufferUsage::INDEX | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
-    let ib = buffer(&mut b, 12, index_usage);
-    b.write_buffer(&ib, 0, &indices, WriteMode::Discard);
-    // The same indices, which only the GPU has seen.
-    let copied = buffer(&mut b, 12, index_usage);
-    b.copy_buffer(&ib, 0, &copied, 0, 12);
+    let mut indices = |numbers: [u32; 3]| {
+        let ib = buffer(&mut b, 12, BufferUsage::INDEX | BufferUsage::COPY_DST);
+        let bytes = numbers.map(u32::to_le_bytes).concat();
+        b.write_buffer(&ib, 0, &bytes, WriteMode::Discard);
+        ib
+    };
+    let ib = indices([0, 1, 2]);
+    // The largest index restarts a strip in some APIs, which a back end then looks for before it draws.
+    let largest = indices([0, 1, u32::MAX]);
     let args: Vec<u8> = [3u32, 1, 0, 0, 0]
         .iter()
         .flat_map(|a| a.to_le_bytes())
@@ -3728,7 +3730,7 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         (&vl, &covering, 0, Some((&ib, 4)), indexed(0, 3, 0)),
         (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 0, 1)),
         (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 3, 0)),
-        (&vl, &covering, 0, Some((&copied, 0)), indexed(1, 3, 0)),
+        (&vl, &covering, 0, Some((&largest, 0)), indexed(1, 3, 0)),
         (&by_instance, &zeros, 24, None, vertices(0, 0, 1)),
         (&by_instance, &zeros, 24, Some((&ib, 0)), indexed(0, 0, 1)),
         (&by_instance, &zeros, 24, None, vertices(0, 3, 0)),
