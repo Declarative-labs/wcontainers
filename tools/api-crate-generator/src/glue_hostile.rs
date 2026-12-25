@@ -3741,7 +3741,7 @@ impl Writer<'_, '_> {
         let wanted = self.wanted.take();
         let most = |field: &str| wanted.get(field).map_or(0, |wanted| wanted.most).max(FEWEST_ELEMENTS);
         let made_again: Vec<String> = again.keys().map(|&kind| kind_field(kind)).chain(field_makers.iter().map(|maker| maker.field.clone())).collect();
-        let more: String = made_again.iter().filter(|field| most(field) > FEWEST_ELEMENTS).map(|field| format!("{field}: {}, ", most(field))).collect();
+        let more: String = made_again.iter().filter(|field| most(field) != FEWEST_ELEMENTS).map(|field| format!("{field}: {}, ", most(field))).collect();
         let _ = writeln!(text, "    o.make_more(&Wanted {{ {more}..Wanted::default() }});\n    o.kinds_held()\n}}\n");
         // (One past the limit too, each element's own, past those the call's other arguments name.)
         let past = |field: &String| {
@@ -4091,10 +4091,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
     let test = test.as_str();
     let at = manifest.find("\n[dependencies]").unwrap_or(manifest.len());
     manifest.insert_str(at, test);
-    let mut dev = if suite.is_some() { format!("{}-conformance = {{ path = \"../../conformance\" }}\n", package(spec)) } else { String::new() };
-    if implementation == RECORDER_FOLDER && !manifest.contains(&format!("\n{SUITE_CHECKS_PACKAGE} = ")) {
-        let _ = writeln!(dev, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../../{SUITE_CHECKS_FOLDER}\" }}");
-    }
+    let dev = if suite.is_some() { format!("{}-conformance = {{ path = \"../../conformance\" }}\n", package(spec)) } else { String::new() };
     if !dev.is_empty() {
         if let Some(at) = manifest.find(DEV_DEPENDENCIES) {
             manifest.insert_str(at + DEV_DEPENDENCIES.len(), &dev);
