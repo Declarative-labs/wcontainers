@@ -3728,7 +3728,7 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         (&vl, &covering, 0, Some((&ib, 4)), indexed(0, 3, 0)),
         (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 0, 1)),
         (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 3, 0)),
-        (&vl, &covering, 0, Some((&copied, 0)), indexed(9, 3, 0)),
+        (&vl, &covering, 0, Some((&copied, 0)), indexed(1, 3, 0)),
         (&by_instance, &zeros, 24, None, vertices(0, 0, 1)),
         (&by_instance, &zeros, 24, Some((&ib, 0)), indexed(0, 0, 1)),
         (&by_instance, &zeros, 24, None, vertices(0, 3, 0)),
