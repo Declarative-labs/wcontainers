@@ -8,6 +8,7 @@
 
 use super::{draw, scene};
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytesMut;
 use wcontainers_gpu::{
     Gpu, draw::DrawCall, draw::DrawRange, draw::IndexBinding, draw::VertexBinding,
@@ -376,7 +377,11 @@ fn buffer_read_backs_finish_into_fewer_bytes_than_they_hold() {
             let mut got = vec![0xcc; len];
             if into {
                 let mut memory_writer = MemoryWriter::new();
-                let mut guest = ExclusiveSlice::new(got.as_mut_slice(), &mut memory_writer);
+                let mut guest = ExclusiveSlice::new(
+                    got.as_mut_slice(),
+                    Ghost::assume_new(),
+                    &mut memory_writer,
+                );
                 b.finish_read_into(
                     rb,
                     HeldBytesMut {
@@ -419,7 +424,8 @@ fn texture_read_backs_finish_into_fewer_bytes_than_they_hold() {
         let mut got = vec![0; 6];
         if into {
             let mut memory_writer = MemoryWriter::new();
-            let mut guest = ExclusiveSlice::new(got.as_mut_slice(), &mut memory_writer);
+            let mut guest =
+                ExclusiveSlice::new(got.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
             b.finish_read_into(
                 rb,
                 HeldBytesMut {

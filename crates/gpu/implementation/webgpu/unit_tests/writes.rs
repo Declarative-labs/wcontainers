@@ -4,6 +4,7 @@
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
 use super::{allowance, clears, draw, scene};
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
@@ -326,7 +327,7 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
     b.write_buffer(&second, 0, &words(20), WriteMode::Ordered);
     let mut held = words(30)[..8].to_vec();
     let mut memory_writer = MemoryWriter::new();
-    let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+    let guest = ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
     let before = b.counters().buffer_bytes;
     b.write_buffer_from(
         &second,
@@ -1154,7 +1155,8 @@ fn texture_bytes_add_up_over_each_write() {
     for k in 1..=3u32 {
         let mut held = vec![k as u8; 16 * k as usize];
         let mut memory_writer = MemoryWriter::new();
-        let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+        let guest =
+            ExclusiveSlice::new(held.as_mut_slice(), Ghost::assume_new(), &mut memory_writer);
         b.write_texture_from(
             &region,
             extent(k),

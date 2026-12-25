@@ -38,6 +38,8 @@ wcontainers-gpu-conformance = { path = "../../conformance" }
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }
+# The proof-only wrapper that an access turn is handed over in.
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The reference scenes the tests draw (scene), and on Windows the rig's Direct3D 11 device and

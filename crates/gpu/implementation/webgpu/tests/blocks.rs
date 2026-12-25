@@ -8,6 +8,7 @@
 //! `WEBGPU_SEED` picks the blocks and `WEBGPU_CASES` how many textures of seeded blocks each test
 //! makes per format (default 1).
 
+use vstd::prelude::Ghost;
 use wcontainers_gpu::HeldBytes;
 use wcontainers_graphics_test::scene;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
@@ -614,7 +615,11 @@ fn held_blocks_read_back_as_written() {
             .collect();
         let want = blocks.clone();
         let mut memory_writer = MemoryWriter::new();
-        let guest = ExclusiveSlice::new(blocks.as_mut_slice(), &mut memory_writer);
+        let guest = ExclusiveSlice::new(
+            blocks.as_mut_slice(),
+            Ghost::assume_new(),
+            &mut memory_writer,
+        );
         b.write_texture_from(
             &region(&t, 0),
             blocks_extent(0),

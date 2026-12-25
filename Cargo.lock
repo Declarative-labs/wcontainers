@@ -4147,6 +4147,7 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
+ "vstd",
  "wasm-bindgen",
  "wcontainers-gpu",
  "wcontainers-gpu-conformance",
