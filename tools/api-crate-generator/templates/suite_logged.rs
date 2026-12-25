@@ -30,8 +30,7 @@ const ITS_IDENTITY: &str = "self.identity()";
 /// What the name of a kind's type starts with in an implementation for tests, and its constant ends with.
 const IMPLEMENTED: &str = "Recorded";
 const KIND: &str = "_KIND";
-/// The marks of a structure shown field by field: before its first field and after its last in a format's text, after a field's name
-/// there, and after one's name in a value.
+/// The marks of a structure shown field by field: around its fields in a format's text, and after a field's name.
 const FIELDS_SHOWN: &[&str] = &["{{", "}}"];
 const PLACEHOLDERS: &[&str] = &[":{:?}", ":{}"];
 const FIELD: &str = ":";

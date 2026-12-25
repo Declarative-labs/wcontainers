@@ -15,6 +15,8 @@ pub mod whole;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use whole::{ANSWERED, FAILED, ON, SUCCESS, WROTE};
+
 pub use interfaces::key_of as method_key;
 
 /// The steps of a suite's run through both glues, by what the implementation does during each drive.
@@ -123,7 +125,7 @@ pub fn limit_line_place(line: &str) -> &str {
 
 /// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
 pub fn place_of(label: &str) -> &str {
-    label.split_once(" on ").map_or(label, |(place, _)| place)
+    label.split_once(ON).map_or(label, |(place, _)| place)
 }
 
 /// Compares the limit drive's lines, each call of `limits` in the drive's order.
@@ -224,7 +226,7 @@ pub fn driving() -> bool {
 
 /// Returns the method's place of a line the drive notes: the text before its first mark, which a kind may stand after too.
 pub(crate) fn answer_place(line: &str) -> &str {
-    [" -> ", " wrote ", " on ", ": "].iter().fold(line, |place, mark| place.split_once(mark).map_or(place, |(before, _)| before))
+    [ANSWERED, WROTE, ON, ": "].iter().fold(line, |place, mark| place.split_once(mark).map_or(place, |(before, _)| before))
 }
 
 /// The mark between two lines the implementation logged, and those around them all, as a line of what it received shows them.
@@ -403,7 +405,7 @@ pub fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
 ///
 /// The answer is the text after ` -> `; a number is a word of digits, a sign and a point alone.
 pub fn holds_a_zero(line: &str) -> bool {
-    let Some((_, answer)) = line.split_once(" -> ") else { return false };
+    let Some((_, answer)) = line.split_once(ANSWERED) else { return false };
     answer
         .split(|character: char| !(character.is_ascii_alphanumeric() || character == '.' || character == '-'))
         .any(|word| word.contains('0') && word.chars().all(|character| matches!(character, '0' | '.' | '-')))
@@ -471,11 +473,11 @@ pub fn received_line(place: &str, met: &mut Met, logged: &[String]) -> String {
 
 /// Returns the one number an answer line shows: digits alone, or in a name's brackets, of a success or of no result.
 pub(crate) fn one_number(line: &str) -> Option<u64> {
-    let (_, answer) = line.split_once(" -> ")?;
-    if answer.starts_with("Err(") {
+    let (_, answer) = line.split_once(ANSWERED)?;
+    if answer.starts_with(FAILED) {
         return None;
     }
-    let value = answer.strip_prefix("Ok(").and_then(|rest| rest.strip_suffix(')')).unwrap_or(answer);
+    let value = answer.strip_prefix(SUCCESS).and_then(|rest| rest.strip_suffix(')')).unwrap_or(answer);
     let number = match value.split_once('(') {
         None => value,
         Some((name, rest)) if !name.is_empty() && name.chars().all(|character| character.is_ascii_alphanumeric()) => rest.strip_suffix(')')?,
@@ -519,7 +521,7 @@ pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     let mut other = Vec::new();
     let mut before = 0;
     for line in lines {
-        let Some((_, bytes)) = line.split_once(" wrote ") else {
+        let Some((_, bytes)) = line.split_once(WROTE) else {
             before = 0;
             continue;
         };
@@ -547,7 +549,7 @@ pub struct HeldReport {
 pub fn unreached(lines: &[String], places: &[&str]) -> Vec<String> {
     places
         .iter()
-        .filter(|place| !lines.iter().any(|line| answer_place(line) == **place && line.contains(" -> ")))
+        .filter(|place| !lines.iter().any(|line| answer_place(line) == **place && line.contains(ANSWERED)))
         .map(|place| place.to_string())
         .collect()
 }
@@ -559,7 +561,7 @@ pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
     let names: Vec<&str> = places.iter().map(|(place, _)| *place).collect();
     let mut report = HeldReport { unreached: unreached(lines, &names), ..HeldReport::default() };
     for &(place, text) in places {
-        for (line, answer) in lines.iter().filter(|line| answer_place(line) == place).filter_map(|line| line.split_once(" -> ").map(|(_, answer)| (line, answer))) {
+        for (line, answer) in lines.iter().filter(|line| answer_place(line) == place).filter_map(|line| line.split_once(ANSWERED).map(|(_, answer)| (line, answer))) {
             report.answered += 1;
             if answer != text {
                 report.other.push(line.clone());
@@ -576,7 +578,7 @@ pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
 pub fn not_logged(lines: &[String], places: &[&str], held: &[String], misplaced: &[(String, String)]) -> Vec<String> {
     let mut found = unreached(lines, places);
     for line in lines.iter().filter(|line| places.contains(&answer_place(line))) {
-        let Some((label, _)) = line.split_once(" -> ") else {
+        let Some((label, _)) = line.split_once(ANSWERED) else {
             continue;
         };
         let placed = held.iter().any(|call| call == label) && !misplaced.iter().any(|(call, _)| call == label);

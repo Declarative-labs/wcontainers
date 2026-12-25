@@ -36,7 +36,6 @@ fn arguments(text: &str) -> Vec<&str> {
     split
 }
 
-/// Returns the words of `expression`: each name in it, whole.
 fn words(expression: &str) -> impl Iterator<Item = &str> {
     expression.split(|character: char| !character.is_alphanumeric() && character != '_').filter(|word| !word.is_empty())
 }
@@ -68,9 +67,6 @@ fn between<'t>(text: &'t str, before: &str, after: &str) -> Option<&'t str> {
     text.split_once(before)?.1.split_once(after).map(|(inside, _)| inside)
 }
 
-/// Checks that each argument of each call of an OpenGL ES or EGL command is its own parameter's, in the registry's order.
-///
-/// It needs `GAC_KHRONOS` (the pinned registries, one per line).
 #[test]
 #[ignore = "needs GAC_KHRONOS"]
 fn each_command_is_passed_its_own_arguments_in_order() {
@@ -123,10 +119,6 @@ fn functions(header: &str) -> BTreeMap<String, Vec<String>> {
     functions
 }
 
-/// Checks that each argument of each call of the Mesa bridge is its own parameter's, and that each value read out of a structure of the
-/// bridge's, or written into one, is its own field's.
-///
-/// It needs `GAC_TREE` for the bridge's headers, which are hand-written.
 #[test]
 #[ignore = "needs GAC_TREE"]
 fn each_call_and_copy_of_the_mesa_bridge_is_of_its_own_names() {
@@ -169,9 +161,6 @@ fn each_call_and_copy_of_the_mesa_bridge_is_of_its_own_names() {
     assert!(fields > 150, "the bridge's copies are read: {fields}");
 }
 
-/// Checks that each copy Gallium's glue makes of a structure of Mesa's reads the field of its own name, and that each entry calls its own.
-///
-/// It needs `GAC_MESA` (the pinned Mesa inputs).
 #[test]
 #[ignore = "needs GAC_MESA"]
 fn each_copy_and_entry_of_gallium_is_of_its_own_name() {
@@ -221,9 +210,6 @@ const GALLIUM_HEADERS: [&str; 10] = [
     "source/src/gallium/auxiliary/util/u_transfer_helper.h",
 ];
 
-/// Checks that each method of each served form calls the function of its own name with its own arguments, in order.
-///
-/// It needs `GAC_WINMD` (the pinned metadata).
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn each_served_method_passes_its_own_arguments_in_order() {

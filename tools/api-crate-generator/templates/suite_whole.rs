@@ -139,7 +139,7 @@ pub(crate) fn counted_together(place: &str, one: &str, other: &str) -> bool {
 
 /// The marks of a line the drive notes.
 pub const ANSWERED: &str = " -> ";
-const WROTE: &str = " wrote ";
+pub(crate) const WROTE: &str = " wrote ";
 /// What the label of a call of the null-element drive ends with.
 const NULLED: &str = " with every object element and optional list none";
 /// The marks a text is shown in, left out before a line is read: no known text holds one.
@@ -150,13 +150,13 @@ const NOTHING: &str = "nothing";
 const AN_OBJECT: &str = "an object";
 const NO_VALUES: &[&str] = &["None", "none"];
 const SOME: &str = "Some(";
-const SUCCESS: &str = "Ok(";
+pub(crate) const SUCCESS: &str = "Ok(";
 pub(crate) const FAILED: &str = "Err(";
 const TRUE_TEXT: &str = "true";
 const FALSE_TEXT: &str = "false";
 const IDENTITY: char = '#';
 /// What stands before the object a logged call was made on, after its arguments.
-const ON: &str = " on ";
+pub(crate) const ON: &str = " on ";
 const AT_BYTE: &str = " at byte ";
 const AT_INDEX: &str = " at ";
 const BYTES: &str = " bytes";
@@ -551,8 +551,7 @@ fn read_answer_into<'a>(mut shown: Shown<'a>, ty: &Type) -> Shown<'a> {
     shown
 }
 
-/// Reads the arguments a line of the implementation's log shows, and the object of the kind `kind` it was called on (none: an
-/// export) into `shown`, which is of what follows the place's bracket.
+/// Reads the arguments a logged line shows after its bracket into `shown`, and the object it was called on (no `kind`: an export).
 fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>) -> Shown<'a> {
     shown.named = true;
     for (parameter, ty) in &method.parameters {
@@ -628,7 +627,7 @@ fn twins(rounds: &[Vec<Leaf>]) -> Vec<String> {
     twins
 }
 
-/// Returns each list the `rounds` of a call tell that holds one element alone wherever it holds any, and each two of one length in every round they share.
+/// Returns each list `rounds` tell that holds one element alone where it holds any, and each two of one length in every round they share.
 ///
 /// `together`: whether two lists, by their parts, are counted by one parameter.
 fn short_lists(rounds: &[Shown<'_>], together: impl Fn(&str, &str) -> bool) -> Vec<(String, &'static str)> {
@@ -677,7 +676,7 @@ fn hold_values(place: &str, rounds: &[Shown<'_>], arguments: bool, found: &mut F
     }
 }
 
-/// Holds the null-element drive's call of `method`: each list of objects none in one round, and none before an object in another; each optional list none.
+/// Holds the null-element drive's call of `method`: a list's objects all none in one round, and the first in another; an optional list none.
 fn hold_nulled(place: &str, rounds: &[Shown<'_>], method: &Method, found: &mut Found) {
     for (parameter, ty) in method.parameters.iter().filter(|(_, ty)| may_be_nulled(ty)) {
         let listed = |shown: &Shown<'_>| shown.counted.iter().find(|list| list.part == *parameter).map_or(0, |list| list.count);
@@ -808,7 +807,7 @@ pub(crate) fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &m
     }
 }
 
-/// Returns each list a line of the limit drive shows, of an answer or of the arguments received: its method's key, its part, how many elements it holds, and whether two of them name one object.
+/// Returns each list a line of the limit drive shows: its method's key, its part, its elements' count, and whether two name one object.
 fn limited_lists(line: &str, methods: &BTreeMap<String, (&Method, Vec<Option<String>>)>, interfaces: &Interfaces) -> Vec<(String, String, usize, bool)> {
     let listed = |shown: &Shown<'_>, place: &str| -> Vec<(String, String, usize, bool)> {
         let named_twice = |part: &str| {

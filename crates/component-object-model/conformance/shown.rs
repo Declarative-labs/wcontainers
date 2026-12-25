@@ -20,6 +20,9 @@ const VARIABLE: &str = "v";
 /// The memory a Map lends, of which only the pitches are shown.
 const LENT: &str = "MappedSubresource";
 
+/// A comma rustfmt leaves before each mark, and the mark alone: an arm set in braces has a comma of its own after them.
+const SET_BY_RUSTFMT: &[(&str, &str)] = &[(",,", ","), (",]", "]"), (",)", ")")];
+
 /// Returns the expression that shows the answer `value` of type `ty`, a reference, whose variables are named after `name`.
 fn shown(interfaces: &Interfaces, ty: &Type, value: &str, name: &str) -> String {
     if !holds_an_object(interfaces, ty)
@@ -68,8 +71,7 @@ fn bare(expression: &str) -> String {
         .chars()
         .filter(|character| !character.is_whitespace() && !['{', '}'].contains(character))
         .collect();
-    // (An arm set in braces has a comma of its own after them.)
-    [(",,", ","), (",]", "]"), (",)", ")")]
+    SET_BY_RUSTFMT
         .iter()
         .fold(marks, |marks, (set, plain)| marks.replace(set, plain))
         .trim_end_matches(',')

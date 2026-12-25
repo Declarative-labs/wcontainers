@@ -1,7 +1,6 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! Each condition of the suite's checks on its own results (checks.rs), made to decide the outcome by lines written here:
-//! every expected value is the one the check's documentation states, worked out by hand.
+//! Each condition of the suite's checks on its own results (checks.rs), made to decide the outcome by lines written here.
 
 use super::*;
 
@@ -9,7 +8,6 @@ use super::*;
 const PLACE: &str = "I::M";
 /// A second method, whose name does not start with `PLACE`'s.
 const OTHER: &str = "J::N";
-/// What `PLACE`'s calls limit.
 const WHAT: &str = "count C";
 /// The answer a glue's refusal of `PLACE` gives.
 const REFUSED: &str = "Err(HResult(-2147024809))";

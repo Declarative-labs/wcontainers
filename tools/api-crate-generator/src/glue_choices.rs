@@ -438,7 +438,7 @@ impl Writer<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, FUZZED, LEFT_OUT, NOT_FUZZED, Writer};
+    use super::{Choice, LEFT_OUT, Writer};
     use crate::emit::glue::hostile::Shapes;
     use crate::emit::glue::{with_writer_of, with_writer_of_no_api};
     use crate::rust_types;
@@ -540,7 +540,7 @@ mod tests {
     fn only_an_api_with_a_library_says_a_fuzz_shows_its_choices() {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
         with_writer_of(apis, |writer| {
-            let said: Vec<(&str, bool, bool)> = apis.iter().enumerate().map(|(at, api)| (api.folder, writer.choices_table(at))).map(|(folder, table)| (folder, table.contains(FUZZED), table.contains(NOT_FUZZED))).collect();
+            let said: Vec<(&str, bool, bool)> = apis.iter().enumerate().map(|(at, api)| (api.folder, writer.choices_table(at))).map(|(folder, table)| (folder, table.contains(": a fuzz shows exactly these reach the implementation\n/// (`choices_reached`)."), table.contains(": this API has no library to load, so no fuzz of this\n/// crate's shows that they reach an implementation."))).collect();
             assert_eq!(said, [("component-object-model", false, true), ("direct3d-common", false, true), ("directx-graphics-infrastructure", true, false), ("direct3d-11", true, false)]);
         });
     }

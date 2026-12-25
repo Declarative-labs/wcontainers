@@ -19,8 +19,7 @@ use super::whole::{counted_together, is_long_elsewhere, is_made, lists_of, metho
 const COUNTS: &[&str] = &["count ", "range "];
 const FIELD: &str = "field ";
 
-/// How an answer's line shows a refusal of a call's arguments (E_INVALIDARG, 0x80070057): by the code where the answer holds an
-/// object, else as an `HResult`; and what it shows of an answer that holds nothing.
+/// How an answer's line shows a refusal of a call's arguments (E_INVALIDARG): where the answer holds an object, and where not.
 const REFUSED: &str = "Err(0x80070057)";
 const REFUSED_OF_PLAIN_DATA: &str = "Err(HResult(-2147024809))";
 const NOTHING: &str = "nothing";

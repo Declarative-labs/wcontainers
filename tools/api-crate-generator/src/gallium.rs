@@ -657,7 +657,7 @@ mod made_up_plans {
         ];
         let in_scope = "context end_context\ncontext copy_box\n";
         let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
-        let twice = crate::gallium::PLANNED_TWICE;
+        let twice = "a pointer is planned twice";
         assert!(!problems(ONCE, in_scope, header).iter().any(|problem| problem == twice));
         assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
     }
