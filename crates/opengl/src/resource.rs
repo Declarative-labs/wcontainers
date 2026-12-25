@@ -132,14 +132,3 @@ pub unsafe extern "C" fn resource_release(pipe: *mut pipe_context, resource: *mu
     })
 }
 
-/// The bytes of one block of a format (of one element, for a vertex format).
-pub fn block_bytes(format: pipe_format) -> u32 {
-    block(format).2
-}
-
-/// Gallium's block of a format: width and height in texels, and bytes.
-fn block(format: pipe_format) -> (u32, u32, u32) {
-    // SAFETY: Mesa's table holds every format.
-    let block = unsafe { (*util_format_description(format)).block };
-    (block.width, block.height, block.bits / u8::BITS)
-}

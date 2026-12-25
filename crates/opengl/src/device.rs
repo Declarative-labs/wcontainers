@@ -40,7 +40,14 @@ pub fn webgpu() -> Option<(WebGpu, CString)> {
     .ok()?;
     let descriptor = WebGpu::device_descriptor(&adapter);
     let (device, queue) = pollster::block_on(adapter.request_device(&descriptor)).ok()?;
-    let backend = WebGpu::new(&adapter, device, queue);
+    let backend = WebGpu::new(&adapter, device, queue)
+        .map_err(|reason| {
+            eprintln!(
+                "{}: no back end: {reason}",
+                crate::screen::DRIVER_NAME.to_string_lossy()
+            );
+        })
+        .ok()?;
     let name = backend.caps().adapter.name.bytes().filter(|&b| b != 0);
     let name = CString::new(name.collect::<Vec<u8>>()).ok()?;
     Some((backend, name))

@@ -30,9 +30,18 @@ const C_NUMBER_TYPE: &str = " = ::std::os::raw::c_";
 const VALUE_END: char = ';';
 /// What the bindings hold: Gallium's types and constants, and the functions of Mesa's that the
 /// driver calls.
-const ALLOWED_TYPES: &str = "pipe_.*|util_format_description|blitter_context|u_transfer_vtbl";
+const ALLOWED_TYPES: &str = "pipe_.*|blitter_context|u_transfer_vtbl";
+/// The structures a declaration names and the driver reads no field of, bound by their size alone.
+const UNREAD_TYPES: &str = "pipe_(blend_state|clientptr_range|color_union|depth_stencil_alpha_state|device_reset_callback|\
+     draw_vertex_state_info|driver_query_(group_)?info|ml_.*|rasterizer_state|rt_blend_state|sampler_state|screen_config|\
+     stencil_state|stream_output(_info)?|tensor|transfer|vertex_element|vertex_state)(__.*)?|util_debug_callback|\
+     winsys_handle(__.*)?|_IO_FILE";
+/// The structures the driver reads and never makes an empty one of.
+const NEVER_EMPTY_TYPES: &str = "pipe_(blit_info|compute_state|constant_buffer|draw_info|draw_indirect_info|grid_info|\
+     numeric_type_union|query_result|query_data_.*|resource|sampler_view|shader_buffer|shader_state|vertex_buffer)(__.*)?|\
+     blitter_context";
 const ALLOWED_FUNCTIONS: &str = "u_init_pipe_screen_caps|u_upload_create_default|u_upload_destroy|\
-     util_format_description|util_copy_framebuffer_state|util_blitter_(create|destroy|blit|is_blit_supported|stencil_fallback|clear_depth_stencil|default_dst_texture)|\
+     util_copy_framebuffer_state|util_blitter_(create|destroy|blit|is_blit_supported|stencil_fallback|clear_depth_stencil|default_dst_texture)|\
      wc_sampler_view_.*|tgsi_to_nir|u_index_(translator|generator)|util_prim_restart_convert_to_direct|\
      u_default_get_sample_position|u_default_texture_subdata|\
      u_transfer_helper_(create|destroy|transfer_map|transfer_unmap|transfer_flush_region)";
@@ -94,6 +103,9 @@ fn main() {
         .clang_args(includes.chain(defines))
         .clang_arg(UNDECLARED_CALLS_ALLOWED)
         .allowlist_type(ALLOWED_TYPES)
+        .opaque_type(UNREAD_TYPES)
+        .no_default(UNREAD_TYPES)
+        .no_default(NEVER_EMPTY_TYPES)
         .allowlist_function(ALLOWED_FUNCTIONS)
         .allowlist_var(ALLOWED_CONSTANTS)
         .default_enum_style(bindgen::EnumVariation::Consts)
