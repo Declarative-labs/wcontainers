@@ -120,7 +120,6 @@ fn written_equals_the_tree() {
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");
 }
 
-/// Checks that `once-check` on the crates written prints the report's section it shares with `generate`.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn once_check_prints_the_reports_own_section() {
@@ -440,7 +439,6 @@ const PASSED_AS_ZERO: [(&str, &str, usize); 9] = [
     ("directx-graphics-infrastructure", "info_queue_set_break_on_id", 3),
 ];
 
-/// Checks that a value the calling glue refuses is no expression of the call after the refusal either, but zero.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn what_the_calling_glue_refuses_is_passed_as_zero() {
@@ -765,7 +763,6 @@ const DRIVES_THROUGH_BOTH_GLUES: [&str; 5] = ["every_method_answers", "every_ans
 /// The functions of a suite that make a run, or read one, for the recorder's own tests.
 const READ_BY_THE_RECORDER: [&str; 2] = ["every_answer_of", "every_answer_and_call_of"];
 
-/// Checks that each recorder is run through both glues by every drive its suite has, and that no drive is one no run calls.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn each_run_through_both_glues_makes_every_drive() {

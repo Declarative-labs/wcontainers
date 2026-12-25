@@ -65,10 +65,9 @@ fn a_choice_counts_through_its_values() {
     assert_eq!(drawn(|values| (values.one_of(&[1, 2, 3]), values.one_of(&[1, 2, 3, 4]), values.draw::<u8>(), values.one_of(&[1, 2, 3]))), [(1, 1, 2, 2)]);
 }
 
-/// Bytes hold a number in each place read, and zero in each other.
 #[test]
 fn bytes_hold_a_number_where_they_are_read() {
-    assert_eq!(drawn(|values| values.bytes([true, false, true, true])), [[2, 0, 3, 4]]);
+    assert_eq!(drawn(|values| values.laid([true, false, true, true]).bytes), [[2, 0, 3, 4]]);
 }
 
 /// A source of nothing gives zeros, false and empty texts, and is no source of known values.
@@ -76,12 +75,11 @@ fn bytes_hold_a_number_where_they_are_read() {
 fn a_source_of_nothing_gives_nothing() {
     let mut nothing = KnownValues::answering(true);
     assert_eq!((nothing.draw::<u64>(), nothing.draw_half::<f32>(), nothing.draw::<i32>(), nothing.truth()), (0, 0.0, 0, false));
-    assert_eq!((nothing.text(), nothing.bytes([true, true]), nothing.is_known()), (CString::default(), [0, 0], false));
+    assert_eq!((nothing.text(), nothing.laid([true, true]).bytes, nothing.is_known()), (CString::default(), [0, 0], false));
     let mut known = KnownValues::answering(false);
     assert_eq!((known.draw::<u64>(), known.is_known()), (2, true));
 }
 
-/// A call is made once where its values need no more, and each call's rounds are its own.
 #[test]
 fn a_call_is_made_in_the_rounds_its_values_need() {
     let mut calls = Vec::new();
@@ -93,4 +91,20 @@ fn a_call_is_made_in_the_rounds_its_values_need() {
     assert_eq!(drawn(|values| (values.in_turn(['a', 'b']), values.in_turn(['a', 'b', 'c']))), [('a', 'a'), ('b', 'b'), ('b', 'c')], "the last again past it");
     assert_eq!(drawn(|values| values.draw::<u32>()), [2], "the rounds of the call before are no longer asked");
     assert_eq!(round(), 0);
+}
+
+/// Each type's number is read from bytes of its own, the lowest first, at the next place aligned for it.
+#[test]
+fn numbers_are_read_where_c_lays_them() {
+    let of = |count: u8| Laid { bytes: core::array::from_fn::<u8, 24, _>(|at| if at < usize::from(count) { u8::try_from(at + 1).unwrap_or(0) } else { 0 }), next: 0 };
+    let mut laid = of(8);
+    assert_eq!((laid.number::<u8>(), laid.number::<u16>(), laid.number::<u32>()), (1, 0x0403, 0x0807_0605));
+    assert_eq!((of(2).number::<u64>(), of(2).number::<usize>()), (0x0201, 0x0201));
+    assert_eq!((of(1).number::<i8>(), of(2).number::<i16>(), of(2).number::<i32>(), of(2).number::<i64>(), of(2).number::<isize>()), (1, 0x0201, 0x0201, 0x0201, 0x0201));
+    let mut floats = Laid { bytes: [0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40], next: 0 };
+    assert_eq!((floats.number::<f32>(), floats.number::<f64>()), (1.0, 2.0));
+    // Read again from a copy, from where it stood.
+    let mut laid = of(8);
+    assert_eq!(laid.number::<u16>(), 0x0201);
+    assert_eq!((laid.clone().number::<u16>(), laid.number::<u8>()), (0x0403, 3));
 }

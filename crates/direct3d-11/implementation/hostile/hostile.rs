@@ -710,7 +710,6 @@ mod choices_tests {
         );
     }
 
-    /// A resource is noted only where the last one named at the same part of the same method was another.
     #[test]
     fn a_resource_is_noted_only_where_the_last_one_was_another() {
         let noted = |place: &'static str, resources: &[(&'static str, u64)]| -> Vec<Choice> {
@@ -735,7 +734,6 @@ mod choices_tests {
         );
     }
 
-    /// A number is told from zero alone, a length up to one.
     #[test]
     fn numbers_and_lengths_are_told_apart_as_documented() {
         assert_eq!(
@@ -48851,7 +48849,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), plane_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]), plane_slice: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+                        let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: laid.number(), mip_levels: laid.number(), plane_slice: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube_array: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_2d_array_face: laid.number(), num_cubes: laid.number() } }, buffer_ex: { let mut laid = laid.clone(); direct3d_11::structures::BufferexSrv { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
                         answer.ok()
                     })
                 };
@@ -48883,7 +48881,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+                        let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferUav { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DUav { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DUav1 { mip_slice: laid.number(), plane_slice: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DUav { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
                         answer.ok()
                     })
                 };
@@ -48915,7 +48913,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+                        let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DRtv { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayRtv { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DRtv1 { mip_slice: laid.number(), plane_slice: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DRtv { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
                         answer.ok()
                     })
                 };
@@ -51583,7 +51581,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+                        let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_2d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube_array: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_2d_array_face: laid.number(), num_cubes: laid.number() } }, buffer_ex: { let mut laid = laid.clone(); direct3d_11::structures::BufferexSrv { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } } } }));
                         answer.ok()
                     })
                 };
@@ -51615,7 +51613,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+                        let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DUav { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DUav { mip_slice: laid.number() } }, texture_2d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DUav { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, buffer: direct3d_11::structures::BufferUav { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } } } }));
                         answer.ok()
                     })
                 };
@@ -53871,81 +53869,50 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                                 ]),
                                 flags: drawn.draw::<u32>(),
                                 anonymous: {
-                                    let bytes = drawn.bytes([true; 32]);
+                                    let mut laid = drawn.laid([true; 32]);
                                     direct3d_11::structures::ShaderTraceDescAnonymous {
-                                        vertex_shader_trace_desc:
+                                        vertex_shader_trace_desc: {
+                                            let mut laid = laid.clone();
                                             direct3d_11::structures::VertexShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                            },
-                                        hull_shader_trace_desc:
+                                                invocation: laid.number(),
+                                            }
+                                        },
+                                        hull_shader_trace_desc: {
+                                            let mut laid = laid.clone();
                                             direct3d_11::structures::HullShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                            },
-                                        domain_shader_trace_desc:
+                                                invocation: laid.number(),
+                                            }
+                                        },
+                                        domain_shader_trace_desc: {
+                                            let mut laid = laid.clone();
                                             direct3d_11::structures::DomainShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                            },
-                                        geometry_shader_trace_desc:
+                                                invocation: laid.number(),
+                                            }
+                                        },
+                                        geometry_shader_trace_desc: {
+                                            let mut laid = laid.clone();
                                             direct3d_11::structures::GeometryShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                            },
-                                        pixel_shader_trace_desc:
+                                                invocation: laid.number(),
+                                            }
+                                        },
+                                        pixel_shader_trace_desc: {
+                                            let mut laid = laid.clone();
                                             direct3d_11::structures::PixelShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                                x: i32::from_le_bytes([
-                                                    bytes[8], bytes[9], bytes[10], bytes[11],
-                                                ]),
-                                                y: i32::from_le_bytes([
-                                                    bytes[12], bytes[13], bytes[14], bytes[15],
-                                                ]),
-                                                sample_mask: u64::from_le_bytes([
-                                                    bytes[16], bytes[17], bytes[18], bytes[19],
-                                                    bytes[20], bytes[21], bytes[22], bytes[23],
-                                                ]),
-                                            },
+                                                invocation: laid.number(),
+                                                x: laid.number(),
+                                                y: laid.number(),
+                                                sample_mask: laid.number(),
+                                            }
+                                        },
                                         compute_shader_trace_desc:
                                             direct3d_11::structures::ComputeShaderTraceDesc {
-                                                invocation: u64::from_le_bytes([
-                                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                                ]),
-                                                thread_id_in_group: [
-                                                    u32::from_le_bytes([
-                                                        bytes[8], bytes[9], bytes[10], bytes[11],
-                                                    ]),
-                                                    u32::from_le_bytes([
-                                                        bytes[12], bytes[13], bytes[14], bytes[15],
-                                                    ]),
-                                                    u32::from_le_bytes([
-                                                        bytes[16], bytes[17], bytes[18], bytes[19],
-                                                    ]),
-                                                ],
-                                                thread_group_id: [
-                                                    u32::from_le_bytes([
-                                                        bytes[20], bytes[21], bytes[22], bytes[23],
-                                                    ]),
-                                                    u32::from_le_bytes([
-                                                        bytes[24], bytes[25], bytes[26], bytes[27],
-                                                    ]),
-                                                    u32::from_le_bytes([
-                                                        bytes[28], bytes[29], bytes[30], bytes[31],
-                                                    ]),
-                                                ],
+                                                invocation: laid.number(),
+                                                thread_id_in_group: core::array::from_fn(|_| {
+                                                    laid.number()
+                                                }),
+                                                thread_group_id: core::array::from_fn(|_| {
+                                                    laid.number()
+                                                }),
                                             },
                                     }
                                 },
@@ -56239,12 +56206,10 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                                     direct3d_11::enumerations::D3D11_VDOV_DIMENSION_UNKNOWN,
                                 ]),
                                 anonymous: {
-                                    let bytes = drawn.bytes([true; 4]);
+                                    let mut laid = drawn.laid([true; 4]);
                                     direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
                                         texture_2d: direct3d_11::structures::Tex2DVdov {
-                                            array_slice: u32::from_le_bytes([
-                                                bytes[0], bytes[1], bytes[2], bytes[3],
-                                            ]),
+                                            array_slice: laid.number(),
                                         },
                                     }
                                 },
@@ -56295,15 +56260,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                                     direct3d_11::enumerations::D3D11_VPIV_DIMENSION_UNKNOWN,
                                 ]),
                                 anonymous: {
-                                    let bytes = drawn.bytes([true; 8]);
+                                    let mut laid = drawn.laid([true; 8]);
                                     direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
                                         texture_2d: direct3d_11::structures::Tex2DVpiv {
-                                            mip_slice: u32::from_le_bytes([
-                                                bytes[0], bytes[1], bytes[2], bytes[3],
-                                            ]),
-                                            array_slice: u32::from_le_bytes([
-                                                bytes[4], bytes[5], bytes[6], bytes[7],
-                                            ]),
+                                            mip_slice: laid.number(),
+                                            array_slice: laid.number(),
                                         },
                                     }
                                 },
@@ -56353,23 +56314,18 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                                     direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2DARRAY,
                                 ]),
                                 anonymous: {
-                                    let bytes = drawn.bytes([true; 12]);
+                                    let mut laid = drawn.laid([true; 12]);
                                     direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
-                                        texture_2d: direct3d_11::structures::Tex2DVpov {
-                                            mip_slice: u32::from_le_bytes([
-                                                bytes[0], bytes[1], bytes[2], bytes[3],
-                                            ]),
+                                        texture_2d: {
+                                            let mut laid = laid.clone();
+                                            direct3d_11::structures::Tex2DVpov {
+                                                mip_slice: laid.number(),
+                                            }
                                         },
                                         texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
-                                            mip_slice: u32::from_le_bytes([
-                                                bytes[0], bytes[1], bytes[2], bytes[3],
-                                            ]),
-                                            first_array_slice: u32::from_le_bytes([
-                                                bytes[4], bytes[5], bytes[6], bytes[7],
-                                            ]),
-                                            array_size: u32::from_le_bytes([
-                                                bytes[8], bytes[9], bytes[10], bytes[11],
-                                            ]),
+                                            mip_slice: laid.number(),
+                                            first_array_slice: laid.number(),
+                                            array_size: laid.number(),
                                         },
                                     }
                                 },
@@ -65171,7 +65127,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), plane_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]), plane_slice: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+        let _ = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: laid.number(), mip_levels: laid.number(), plane_slice: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube_array: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_2d_array_face: laid.number(), num_cubes: laid.number() } }, buffer_ex: { let mut laid = laid.clone(); direct3d_11::structures::BufferexSrv { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
         true
         });
     }
@@ -65181,7 +65137,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+        let _ = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferUav { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DUav { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DUav1 { mip_slice: laid.number(), plane_slice: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DUav { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
         true
         });
     }
@@ -65191,7 +65147,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+        let _ = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DRtv { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayRtv { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DRtv1 { mip_slice: laid.number(), plane_slice: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DRtv { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number(), plane_slice: laid.number() } } } }));
         true
         });
     }
@@ -65608,7 +65564,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+        let _ = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: { let mut laid = laid.clone(); direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { element_offset: { let mut laid = laid.clone(); laid.number() }, first_element: laid.number() }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { element_width: { let mut laid = laid.clone(); laid.number() }, num_elements: laid.number() } } }, texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_2d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2dms: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: laid.number() } }, texture_2dms_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeSrv { most_detailed_mip: laid.number(), mip_levels: laid.number() } }, texture_cube_array: { let mut laid = laid.clone(); direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_2d_array_face: laid.number(), num_cubes: laid.number() } }, buffer_ex: { let mut laid = laid.clone(); direct3d_11::structures::BufferexSrv { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: laid.number(), mip_levels: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } } } }));
         true
         });
     }
@@ -65618,7 +65574,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
+        let _ = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let mut laid = drawn.laid([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { texture_1d: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DUav { mip_slice: laid.number() } }, texture_1d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex1DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_2d: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DUav { mip_slice: laid.number() } }, texture_2d_array: { let mut laid = laid.clone(); direct3d_11::structures::Tex2DArrayUav { mip_slice: laid.number(), first_array_slice: laid.number(), array_size: laid.number() } }, texture_3d: { let mut laid = laid.clone(); direct3d_11::structures::Tex3DUav { mip_slice: laid.number(), first_w_slice: laid.number(), w_size: laid.number() } }, buffer: direct3d_11::structures::BufferUav { first_element: laid.number(), num_elements: laid.number(), flags: laid.number() } } } }));
         true
         });
     }
@@ -72249,13 +72205,13 @@ pub fn drive_where(
                         direct3d_11::enumerations::D3D11_TRACE_CONSTANT_BUFFER,
                     ]),
                     anonymous: {
-                        let bytes = drawn.bytes([true; 4]);
+                        let mut laid = drawn.laid([true; 4]);
                         direct3d_11::structures::TraceRegisterAnonymous {
-                            index_1d: u16::from_le_bytes([bytes[0], bytes[1]]),
-                            index_2d: [
-                                u16::from_le_bytes([bytes[0], bytes[1]]),
-                                u16::from_le_bytes([bytes[2], bytes[3]]),
-                            ],
+                            index_1d: {
+                                let mut laid = laid.clone();
+                                laid.number()
+                            },
+                            index_2d: core::array::from_fn(|_| laid.number()),
                         }
                     },
                     operand_index: drawn.draw::<u8>(),
@@ -72444,80 +72400,46 @@ pub fn drive_where(
                     ]),
                     flags: drawn.draw::<u32>(),
                     anonymous: {
-                        let bytes = drawn.bytes([true; 32]);
+                        let mut laid = drawn.laid([true; 32]);
                         direct3d_11::structures::ShaderTraceDescAnonymous {
-                            vertex_shader_trace_desc:
+                            vertex_shader_trace_desc: {
+                                let mut laid = laid.clone();
                                 direct3d_11::structures::VertexShaderTraceDesc {
-                                    invocation: u64::from_le_bytes([
-                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                        bytes[6], bytes[7],
-                                    ]),
-                                },
-                            hull_shader_trace_desc: direct3d_11::structures::HullShaderTraceDesc {
-                                invocation: u64::from_le_bytes([
-                                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                    bytes[6], bytes[7],
-                                ]),
+                                    invocation: laid.number(),
+                                }
                             },
-                            domain_shader_trace_desc:
+                            hull_shader_trace_desc: {
+                                let mut laid = laid.clone();
+                                direct3d_11::structures::HullShaderTraceDesc {
+                                    invocation: laid.number(),
+                                }
+                            },
+                            domain_shader_trace_desc: {
+                                let mut laid = laid.clone();
                                 direct3d_11::structures::DomainShaderTraceDesc {
-                                    invocation: u64::from_le_bytes([
-                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                        bytes[6], bytes[7],
-                                    ]),
-                                },
-                            geometry_shader_trace_desc:
+                                    invocation: laid.number(),
+                                }
+                            },
+                            geometry_shader_trace_desc: {
+                                let mut laid = laid.clone();
                                 direct3d_11::structures::GeometryShaderTraceDesc {
-                                    invocation: u64::from_le_bytes([
-                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                        bytes[6], bytes[7],
-                                    ]),
-                                },
-                            pixel_shader_trace_desc:
+                                    invocation: laid.number(),
+                                }
+                            },
+                            pixel_shader_trace_desc: {
+                                let mut laid = laid.clone();
                                 direct3d_11::structures::PixelShaderTraceDesc {
-                                    invocation: u64::from_le_bytes([
-                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                        bytes[6], bytes[7],
-                                    ]),
-                                    x: i32::from_le_bytes([
-                                        bytes[8], bytes[9], bytes[10], bytes[11],
-                                    ]),
-                                    y: i32::from_le_bytes([
-                                        bytes[12], bytes[13], bytes[14], bytes[15],
-                                    ]),
-                                    sample_mask: u64::from_le_bytes([
-                                        bytes[16], bytes[17], bytes[18], bytes[19], bytes[20],
-                                        bytes[21], bytes[22], bytes[23],
-                                    ]),
-                                },
+                                    invocation: laid.number(),
+                                    x: laid.number(),
+                                    y: laid.number(),
+                                    sample_mask: laid.number(),
+                                }
+                            },
                             compute_shader_trace_desc:
                                 direct3d_11::structures::ComputeShaderTraceDesc {
-                                    invocation: u64::from_le_bytes([
-                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                                        bytes[6], bytes[7],
-                                    ]),
-                                    thread_id_in_group: [
-                                        u32::from_le_bytes([
-                                            bytes[8], bytes[9], bytes[10], bytes[11],
-                                        ]),
-                                        u32::from_le_bytes([
-                                            bytes[12], bytes[13], bytes[14], bytes[15],
-                                        ]),
-                                        u32::from_le_bytes([
-                                            bytes[16], bytes[17], bytes[18], bytes[19],
-                                        ]),
-                                    ],
-                                    thread_group_id: [
-                                        u32::from_le_bytes([
-                                            bytes[20], bytes[21], bytes[22], bytes[23],
-                                        ]),
-                                        u32::from_le_bytes([
-                                            bytes[24], bytes[25], bytes[26], bytes[27],
-                                        ]),
-                                        u32::from_le_bytes([
-                                            bytes[28], bytes[29], bytes[30], bytes[31],
-                                        ]),
-                                    ],
+                                    invocation: laid.number(),
+                                    thread_id_in_group: core::array::from_fn(|_| laid.number()),
+                                    thread_group_id: core::array::from_fn(|_| laid.number()),
                                 },
                         }
                     },
@@ -74704,19 +74626,22 @@ pub fn drive_where(
                 drawn.truth(),
                 &direct3d_11::structures::VideoColor {
                     anonymous: {
-                        let bytes = drawn.bytes([true; 16]);
+                        let mut laid = drawn.laid([true; 16]);
                         direct3d_11::structures::VideoColorAnonymous {
-                            y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
-                                y: f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-                                cb: f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-                                cr: f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
-                                a: f32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+                            rgba: {
+                                let mut laid = laid.clone();
+                                direct3d_11::structures::VideoColorRgba {
+                                    r: laid.number(),
+                                    g: laid.number(),
+                                    b: laid.number(),
+                                    a: laid.number(),
+                                }
                             },
-                            rgba: direct3d_11::structures::VideoColorRgba {
-                                r: f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-                                g: f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
-                                b: f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
-                                a: f32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+                            y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
+                                y: laid.number(),
+                                cb: laid.number(),
+                                cr: laid.number(),
+                                a: laid.number(),
                             },
                         }
                     },
@@ -76410,12 +76335,10 @@ pub fn drive_where(
                         direct3d_11::enumerations::D3D11_VDOV_DIMENSION_UNKNOWN,
                     ]),
                     anonymous: {
-                        let bytes = drawn.bytes([true; 4]);
+                        let mut laid = drawn.laid([true; 4]);
                         direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
                             texture_2d: direct3d_11::structures::Tex2DVdov {
-                                array_slice: u32::from_le_bytes([
-                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                ]),
+                                array_slice: laid.number(),
                             },
                         }
                     },
@@ -76458,15 +76381,11 @@ pub fn drive_where(
                         direct3d_11::enumerations::D3D11_VPIV_DIMENSION_UNKNOWN,
                     ]),
                     anonymous: {
-                        let bytes = drawn.bytes([true; 8]);
+                        let mut laid = drawn.laid([true; 8]);
                         direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
                             texture_2d: direct3d_11::structures::Tex2DVpiv {
-                                mip_slice: u32::from_le_bytes([
-                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                ]),
-                                array_slice: u32::from_le_bytes([
-                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                ]),
+                                mip_slice: laid.number(),
+                                array_slice: laid.number(),
                             },
                         }
                     },
@@ -76508,23 +76427,18 @@ pub fn drive_where(
                         direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2DARRAY,
                     ]),
                     anonymous: {
-                        let bytes = drawn.bytes([true; 12]);
+                        let mut laid = drawn.laid([true; 12]);
                         direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
-                            texture_2d: direct3d_11::structures::Tex2DVpov {
-                                mip_slice: u32::from_le_bytes([
-                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                ]),
+                            texture_2d: {
+                                let mut laid = laid.clone();
+                                direct3d_11::structures::Tex2DVpov {
+                                    mip_slice: laid.number(),
+                                }
                             },
                             texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
-                                mip_slice: u32::from_le_bytes([
-                                    bytes[0], bytes[1], bytes[2], bytes[3],
-                                ]),
-                                first_array_slice: u32::from_le_bytes([
-                                    bytes[4], bytes[5], bytes[6], bytes[7],
-                                ]),
-                                array_size: u32::from_le_bytes([
-                                    bytes[8], bytes[9], bytes[10], bytes[11],
-                                ]),
+                                mip_slice: laid.number(),
+                                first_array_slice: laid.number(),
+                                array_size: laid.number(),
                             },
                         }
                     },

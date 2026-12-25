@@ -208,7 +208,6 @@ impl Row {
 mod tests {
     use super::Row;
 
-    /// Checks that the list of every row holds each row once, in the order of the enum, through its last.
     #[test]
     fn every_row_is_listed_once_in_order() {
         assert!(Row::ALL.iter().enumerate().all(|(at, row)| *row as usize == at));

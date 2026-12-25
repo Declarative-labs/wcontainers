@@ -336,7 +336,6 @@ pub fn version_at_most(number: &str, up_to: &str) -> bool {
 mod made_up_registries {
     use super::{read, version_at_most};
 
-    /// Checks that an enumerant's groups are its `group` attribute split at commas, and none gives no group.
     #[test]
     fn an_enumerants_groups_are_its_comma_separated_names() {
         let text = "<registry><enums><enum name=\"GL_A\" value=\"1\" group=\"First,Second\"/><enum name=\"GL_B\" value=\"2\"/></enums></registry>";
@@ -440,7 +439,6 @@ mod made_up_registries {
         assert_eq!((param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers), ("a", crate::c_types::CHAR, true, 0));
     }
 
-    /// Checks that versions are compared by major number, then minor number.
     #[test]
     fn a_version_is_compared_major_then_minor() {
         assert!(version_at_most("3.0", "3.0"));

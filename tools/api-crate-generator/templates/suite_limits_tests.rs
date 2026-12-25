@@ -61,12 +61,16 @@ fn a_count_no_parameter_carries_is_asked_first() {
     let place = "ID3D11DeviceContext::RSGetViewports";
     assert_eq!(said("direct3d_11", place, &[("count pNumViewports", Some("[]"), true)]), Vec::<String>::new());
     assert_eq!(said("direct3d_11", place, &[("count pNumViewports", Some("[]"), false)]), ["count pNumViewports: said to be asked how many first false, not true"]);
+    // Whatever else it is asked with.
+    let modes = "IDXGIOutput::GetDisplayModeList";
+    let refused = Some("Err(HResult(-2147024809))");
+    assert_eq!(said("directx_graphics_infrastructure", modes, &[("count pNumModes", refused, true)]), Vec::<String>::new());
+    assert_eq!(said("directx_graphics_infrastructure", modes, &[("count pNumModes", refused, false)]), ["count pNumModes: said to be asked how many first false, not true"]);
     let taken = "ID3D11DeviceContext::PSGetSamplers";
     assert_eq!(said("direct3d_11", taken, &[("count NumSamplers", Some("[]"), false)]), Vec::<String>::new());
     assert_eq!(said("direct3d_11", taken, &[("count NumSamplers", Some("[]"), true)]).len(), 1);
 }
 
-/// Each field of a description that points at a list is a row of its own, in the description's order.
 #[test]
 fn a_description_has_a_row_for_each_field_that_points_at_a_list() {
     let place = "ID3D12Device::CreateComputePipelineState";
@@ -76,7 +80,6 @@ fn a_description_has_a_row_for_each_field_that_points_at_a_list() {
     assert_eq!(said("direct3d_12", place, &rows[..1]), ["the fields [\"desc.cs.shader_bytecode\"] at a limit, not [\"desc.cs.shader_bytecode\", \"desc.cached_pso.cached_blob\"]"]);
 }
 
-/// A method many kinds answer has its rows once for each kind the suite makes, and a row of no method is told.
 #[test]
 fn each_kind_the_suite_makes_has_the_rows() {
     let place = "ID3D11Resource::SetEvictionPriority";

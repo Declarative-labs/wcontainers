@@ -76,7 +76,6 @@ fn a_copy_moves_as_many_bytes_as_the_ask_and_both_views_hold() {
     }
 }
 
-/// `len`: as many bytes as are held.
 #[test]
 fn the_length_is_the_bytes_held() {
     assert_eq!(make(&numbered()).len(), u64::try_from(SIDE).unwrap_or(u64::MAX));
@@ -98,7 +97,6 @@ fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
     }
 }
 
-/// An array read at each offset of `ASKS`: the byte there where it lies inside, zero where it does not.
 #[test]
 fn an_array_read_gives_zero_for_each_byte_outside() {
     let mut writer = MemoryWriter::new();
@@ -132,7 +130,6 @@ fn a_write_keeps_the_bytes_that_land_inside() {
     }
 }
 
-/// An array write at each offset of `ASKS`: as `a_write_keeps_the_bytes_that_land_inside`.
 #[test]
 fn an_array_write_keeps_the_bytes_that_land_inside() {
     let mut writer = MemoryWriter::new();

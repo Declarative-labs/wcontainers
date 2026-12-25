@@ -27,7 +27,7 @@ const LIST_OF_STEADFAST: &str = "STEADFAST";
 const DRIVES: usize = 3;
 
 /// Everything an implementation asked to answer otherwise answers all the same, each with the suites it does so in and why.
-pub const STEADFAST: &[(&[&str], Shortage<'static>, &str)] = &[
+pub(crate) const STEADFAST: &[(&[&str], Shortage<'static>, &str)] = &[
     (
         DEVICES,
         ("D3D11CreateDevice", "the answer.1", SOMETHING),

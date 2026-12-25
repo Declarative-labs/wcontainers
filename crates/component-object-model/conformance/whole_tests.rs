@@ -328,7 +328,6 @@ fn a_call_says_what_it_leaves_out() {
     );
 }
 
-/// An export is called on no object, and says so.
 #[test]
 fn an_export_is_called_on_no_object() {
     let place = "DXGIDisableVBlankVirtualization";
@@ -646,6 +645,10 @@ fn a_part_of_some_rounds_is_told_by_those() {
     };
     assert_eq!(of(&["2", "2, 3"]), []);
     assert_eq!(of(&["2", "3"]), [("entries".to_string(), ONE_ELEMENT)]);
+    assert!(
+        !of(&["", ""]).iter().any(|(_, what)| *what == ONE_ELEMENT),
+        "it holds none"
+    );
     assert_eq!(
         of(&["2", "3, 3"]),
         [("entries[0] and entries[1]".to_string(), SAME_VALUE)]
@@ -831,6 +834,17 @@ fn lists_counted_together_are_named() {
         "input_element_descs",
         "shader_bytecode_with_input_signature"
     ));
+    // The lists of one method, named of another; and one of them beside a list of another count.
+    assert!(!counted_together(
+        "ID3D11Device::CreateInputLayout",
+        "range_flags",
+        "range_tile_counts"
+    ));
+    let tiled = "ID3D11DeviceContext2::UpdateTileMappings";
+    assert!(
+        !counted_together(tiled, "range_flags", "tiled_resource_region_sizes")
+            && !counted_together(tiled, "tiled_resource_region_sizes", "range_flags")
+    );
 }
 
 /// The caller's bytes are written whole with known bytes, none zero, and logged by how many the suite lent.
@@ -875,7 +889,6 @@ fn bytes_lent_are_written_with_known_bytes() {
     assert_eq!(logged_as(&["[2, 31]"], "Some(3 bytes)"), [another, unread]);
 }
 
-/// Every list a value holds is looked for at a limit, each by its part.
 #[test]
 fn each_list_of_a_value_is_named_by_its_part() {
     let interfaces = Interfaces::of_every_api();
@@ -976,11 +989,19 @@ fn each_list_of_a_line_is_counted() {
         [executed(1), executed(0)],
         [false, true].map(|twice| vec![(key_of(lists), "command_lists".to_string(), 2, twice)])
     );
+    // Its values are read and not noted: a line at a limit holds millions.
+    let numbers = typed("Vec<u32>");
+    let [whole, counted] = [
+        Shown::new(&interfaces, "[2, 3]"),
+        Shown::counting(&interfaces, "[2, 3]"),
+    ]
+    .map(|shown| read_answer_into(shown, &numbers));
+    assert_eq!([whole.leaves.len(), counted.leaves.len()], [2, 0]);
+    assert_eq!([whole.counted.len(), counted.counted.len()], [1, 1]);
     assert_eq!(listed("NoInterface::NoMethod -> [1, 2, 3]"), []);
     assert_eq!(listed(&format!("{place} wrote [1, 2, 3]")), []);
 }
 
-/// A kind answers the methods of its traits and of all they extend, and an export is of no kind.
 #[test]
 fn a_method_is_answered_by_each_kind_that_extends_its_trait() {
     let interfaces = Interfaces::of_every_api();
@@ -1138,6 +1159,16 @@ fn a_shortage_is_of_the_kinds_the_suite_made() {
         Vec::<String>::new(),
         "no call on a kind never made"
     );
+    let another = [
+        ("direct3d_12::Fence", 0, ""),
+        ("direct3d_12::Device", 2, ""),
+    ];
+    assert!(
+        !differences("direct3d_12", &call, &[], &another)
+            .iter()
+            .any(|told| told.starts_with("id3d12fence::getcompletedvalue ")),
+        "another kind is made"
+    );
     assert_eq!(
         of_the_fence(&[], 1),
         ["id3d12fence::getcompletedvalue  is not compared, and nothing says why"]
@@ -1164,7 +1195,6 @@ fn a_shortage_is_of_the_kinds_the_suite_made() {
     );
 }
 
-/// A list is told as never long where its method is called and no line of the limit drive shows it longer than the drive itself.
 #[test]
 fn a_list_is_long_where_the_limit_drive_shows_it_longer() {
     let place = "ID3D12CommandQueue::ExecuteCommandLists";
@@ -1246,7 +1276,6 @@ fn a_second_object_is_of_a_methods_own_making_where_there_is_one() {
     }
 }
 
-/// Each shortage is named once a suite, with a reason.
 #[test]
 fn each_shortage_is_named_once_with_a_reason() {
     let mut named: Vec<(&str, Shortage<'_>)> = SHORT
@@ -1264,7 +1293,6 @@ fn each_shortage_is_named_once_with_a_reason() {
     );
 }
 
-/// Each interface is named as the headers name it, those a kind answers of another API too, and each export.
 #[test]
 fn every_interface_and_export_an_api_answers_is_named() {
     let answered = interfaces_answered("direct3d_11");

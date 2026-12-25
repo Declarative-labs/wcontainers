@@ -7,7 +7,6 @@ use wcontainers_component_object_model_conformance::arguments::differences;
 use wcontainers_component_object_model_conformance::logged::unused;
 use wcontainers_direct3d_11_hostile::{CHOICES, NEVER_CROSSING};
 
-/// Every method of the API's objects and library is listed with every choice of every argument, or is left out by name.
 #[test]
 fn every_method_and_argument_is_listed_or_left_out_by_name() {
     let listed: Vec<(&str, &str, &str)> = CHOICES

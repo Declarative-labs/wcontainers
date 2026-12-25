@@ -376,7 +376,6 @@ fn a_method_differing_by_design_twice_in_a_row_is_named_once() {
     assert_eq!(accepted, lines(&["J::N", "I::M", "J::N"]));
 }
 
-/// Where the implementation answers otherwise, a method named may differ in any line, and no other in one.
 #[test]
 fn a_method_named_may_answer_otherwise_and_no_other() {
     let wanted = lines(&["J::N -> None", "J::N on K: the implementation received [1]", "I::M -> 1", "I::M on K: the implementation received [2]", "J::N -> None"]);
@@ -413,6 +412,7 @@ fn each_object_is_numbered_by_its_place_within_its_kind() {
 fn a_line_that_names_no_object_is_kept() {
     let mut met = Met::default();
     assert_eq!(numbered(&mut met, &lines(&["no mark", "a # b", "#K@x"])), ["no mark", "a # b", "#K@x"]);
+    assert_eq!(numbered(&mut Met::default(), &lines(&["a # b=#K@70, #a::B_2@5"])), ["a # b=#K@0, #a::B_2@0"]);
     assert_eq!(numbered(&mut met, &lines(&["#K@12y"])), ["#K@0y"]);
 }
 
@@ -426,10 +426,9 @@ fn held_objects_are_given_in_the_order_made() {
     assert_eq!((held.is_none(), held.len(), held.as_ref()), (false, 2, Some(&'a')));
     assert_eq!([held.get(0), held.get(1), held.get(2)], [Some(&'a'), Some(&'b'), None]);
     assert_eq!(held.iter().collect::<String>(), "ab");
-    assert_eq!([held.at(0), held.at(1), held.at(2)], [Some(&'a'), Some(&'b'), Some(&'b')]);
+    assert_eq!([held.at(0), held.at(1), held.at(2), held.second()], [Some(&'a'), Some(&'b'), Some(&'b'), Some(&'b')]);
 }
 
-/// The steps run are told once, in order.
 #[test]
 fn the_steps_run_are_told_in_order_and_once() {
     ran("one");
@@ -736,7 +735,6 @@ fn a_difference_named_and_not_there_is_told() {
     assert_eq!(needless(&got(""), &wanted, &[], &[OTHER], &[(OTHER, "K::P()")]), Vec::<String>::new());
 }
 
-/// Checks that a line of the limit drive is of the method its first word names, whichever kind of line it is.
 #[test]
 fn a_line_of_the_limit_drive_is_of_its_first_word() {
     assert_eq!(["I::M -> nothing", "I::M count C: the implementation received []", "I::M wrote [1]", "I::M"].map(limit_line_place), ["I::M"; 4]);

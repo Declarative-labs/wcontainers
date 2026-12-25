@@ -583,7 +583,6 @@ mod tests {
         assert!(found[0].starts_with("ASKED TWICE"), "{found:?}");
     }
 
-    /// Checks that each function modeled is counted once, with each ask it makes.
     #[test]
     fn each_function_modeled_is_counted_with_its_asks() {
         let ledger = RefCell::new(Ledger::default());
@@ -707,7 +706,6 @@ mod tests {
         assert!(failures[0].contains("`data`'s len 2 times"), "{failures:?}");
     }
 
-    /// Checks that the first argument ends at its first comma outside brackets, of each kind, or is the whole text.
     #[test]
     fn the_first_argument_ends_at_its_own_comma() {
         assert_eq!(first_argument("data, &mut MemoryWriter::new()"), "data");
@@ -802,7 +800,6 @@ mod tests {
         assert_eq!(split, expected.map(|(name, ty)| (name.to_string(), ty.to_string())));
     }
 
-    /// Checks that a word stands alone where no identifier character or `.` comes before it and none comes after it.
     #[test]
     fn a_word_stands_alone_between_non_identifier_characters() {
         assert!(alone("b", 0, "b"));
@@ -841,7 +838,6 @@ mod tests {
         assert_eq!(on_value("{ x.map_or(f(0), 1) + g(|bytes| bytes.len()) }", 2, "x"), Vec::<&str>::new());
     }
 
-    /// Checks that a method asked of a value's binding is found past a block closed before it, in the binding's own block.
     #[test]
     fn a_method_asked_of_a_binding_is_found_in_its_whole_block() {
         let body = "{ if let Some(bytes) = x { if y { z() } bytes.len(); } bytes.write(w) }";

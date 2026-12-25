@@ -18,7 +18,6 @@ fn run(arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).args(arguments).output().expect("the generator runs")
 }
 
-/// Checks that `c-header` prints the census of a header that declares nothing.
 #[test]
 fn c_header_prints_an_empty_headers_census() {
     let folder = folder("c-header");
@@ -31,7 +30,6 @@ fn c_header_prints_an_empty_headers_census() {
     assert!(printed.starts_with("C HEADER: functions 0, structures 0, enumerations 0, defines 0\n"), "{printed}");
 }
 
-/// Checks that `gallium-layouts` fails when the test printed no count of the fields it agreed on.
 #[test]
 fn gallium_layouts_fails_without_the_tests_count() {
     let folder = folder("gallium-layouts");
@@ -47,7 +45,6 @@ fn gallium_layouts_fails_without_the_tests_count() {
     );
 }
 
-/// Checks that `generate` with a name of no set fails, naming every set it knows.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn generate_names_every_set_when_the_name_is_none() {

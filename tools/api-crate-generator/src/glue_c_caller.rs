@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{Glued, Part, Writer, direct_alias, snake};
+use super::{Glued, Part, RAW, Writer, direct_alias, snake};
 use crate::c_types;
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::{ARRAY, COUNT_PARAMETER, MEMORY_SIZE, Method, STATUS_TYPE};
@@ -112,7 +112,7 @@ struct Reach {
 /// Returns the C type of a Rust C-side type the glue's `c_signature` names.
 fn c_type(rust: &str) -> &'static str {
     match rust {
-        "Raw" => "void *",
+        RAW => "void *",
         READ_BYTES => "const uint8_t *",
         WRITTEN_BYTES => "uint8_t *",
         "*const Raw" => "void *const *",

@@ -10,7 +10,7 @@ use super::interfaces::{BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, INTERFACE_ID,
 use super::{NEW, RECEIVED, logged_lines, of_place, place_of};
 
 /// What a call leaves out: its method's place, the part of its arguments or answer, and what is said of that part.
-pub type Shortage<'a> = (&'a str, &'a str, &'a str);
+pub(crate) type Shortage<'a> = (&'a str, &'a str, &'a str);
 
 /// The part of a call that is its answer.
 pub const ANSWER: &str = "the answer";
@@ -19,9 +19,9 @@ const ARGUMENTS: &str = "the arguments";
 const RECEIVER: &str = "the object called on";
 
 /// What may be said of a part of a call.
-pub const NOT_COMPARED: &str = "is not compared";
+pub(crate) const NOT_COMPARED: &str = "is not compared";
 const NOT_LOGGED: &str = "is not logged";
-pub const NOT_SHOWN: &str = "is not shown whole";
+pub(crate) const NOT_SHOWN: &str = "is not shown whole";
 const NOT_WRITTEN: &str = "is not written with known bytes";
 const ANOTHER_LENGTH: &str = "is not logged by the number of bytes lent";
 const FAILURE: &str = "is a failure";
@@ -60,7 +60,7 @@ const FLAT: &str = "a texture of two dimensions has no depth: any other front is
 const LIST_OF_SHORTAGES: &str = "SHORT";
 
 /// Everything a call of a suite's drives leaves out, each with the suites it is left out of and why.
-pub const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
+pub(crate) const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
     (OF_COMMON, ("direct3d_common::Blob", "", NEVER_MADE), NO_MAKER),
     (OF_COMMON, ("direct3d_common::DestructionNotifier", "", NEVER_MADE), "no method of these APIs hands one out: it is only answered, by the other kinds"),
     (OF_GRAPHICS, ("directx_graphics_infrastructure::Buffer", "", NEVER_MADE), "it is the kind an API built on this one binds, whose own kinds the suite makes"),
@@ -108,10 +108,10 @@ pub const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
 ];
 
 /// What may be said of a part that holds nothing: a shortage only where it is so in every round of the call.
-const NOTHINGS: [&str; 4] = [ZERO, FALSE, NONE, EMPTY];
+const NOTHINGS: &[&str] = &[ZERO, FALSE, NONE, EMPTY];
 
 /// The lists one parameter of the header counts, so that they are of one length: the places of the methods, and their parts.
-pub const COUNTED_TOGETHER: &[(&[&str], &[&str])] = &[
+pub(crate) const COUNTED_TOGETHER: &[(&[&str], &[&str])] = &[
     (&["ID3D12Device::GetCopyableFootprints", "ID3D11DeviceContext::IAGetVertexBuffers"], &THREE_ANSWERS),
     (
         &["ID3D11DeviceContext1::VSGetConstantBuffers1", "ID3D11DeviceContext1::HSGetConstantBuffers1", "ID3D11DeviceContext1::DSGetConstantBuffers1", "ID3D11DeviceContext1::GSGetConstantBuffers1", "ID3D11DeviceContext1::PSGetConstantBuffers1", "ID3D11DeviceContext1::CSGetConstantBuffers1"],
@@ -130,10 +130,10 @@ pub const COUNTED_TOGETHER: &[(&[&str], &[&str])] = &[
 ];
 
 /// The parts of an answer of three lists of one count.
-const THREE_ANSWERS: [&str; 3] = ["the answer.0", "the answer.1", "the answer.2"];
+const THREE_ANSWERS: &[&str] = &["the answer.0", "the answer.1", "the answer.2"];
 
 /// Returns whether the lists `one` and `other` of the method at `place` are counted by one parameter (`COUNTED_TOGETHER`).
-pub fn counted_together(place: &str, one: &str, other: &str) -> bool {
+pub(crate) fn counted_together(place: &str, one: &str, other: &str) -> bool {
     COUNTED_TOGETHER.iter().any(|(of, lists)| of.iter().any(|of| key_of(of) == key_of(place)) && lists.contains(&one) && lists.contains(&other))
 }
 
@@ -143,15 +143,15 @@ const WROTE: &str = " wrote ";
 /// What the label of a call of the null-element drive ends with.
 const NULLED: &str = " with every object element and optional list none";
 /// The marks a text is shown in, left out before a line is read: no known text holds one.
-const QUOTES: [char; 2] = ['"', '\\'];
+const QUOTES: &[char] = &['"', '\\'];
 
 /// How the log and the answers show a value.
 const NOTHING: &str = "nothing";
 const AN_OBJECT: &str = "an object";
-const NO_VALUES: [&str; 2] = ["None", "none"];
+const NO_VALUES: &[&str] = &["None", "none"];
 const SOME: &str = "Some(";
 const SUCCESS: &str = "Ok(";
-pub const FAILED: &str = "Err(";
+pub(crate) const FAILED: &str = "Err(";
 const TRUE_TEXT: &str = "true";
 const FALSE_TEXT: &str = "false";
 const IDENTITY: char = '#';
@@ -165,16 +165,16 @@ const SEPARATOR: &str = ", ";
 const GIVEN: &str = "=";
 const AFTER_A_KIND: char = '@';
 /// The characters after a value, and those of a number that are no letter and no digit.
-const AFTER_A_VALUE: [char; 4] = [',', ')', ']', ' '];
-const IN_A_NUMBER: [char; 3] = ['.', '-', '+'];
+const AFTER_A_VALUE: &[char] = &[',', ')', ']', ' '];
+const IN_A_NUMBER: &[char] = &['.', '-', '+'];
 /// What the name of a list's elements ends with.
-pub const ELEMENTS_OF: &str = "[]";
+pub(crate) const ELEMENTS_OF: &str = "[]";
 const FIELD: &str = ": ";
-const FIELDS: [&str; 2] = [" { ", " }"];
-const VALUES: [&str; 2] = ["(", ")"];
-const ELEMENTS: [&str; 2] = ["[", "]"];
+const FIELDS: &[&str] = &[" { ", " }"];
+const VALUES: &[&str] = &["(", ")"];
+const ELEMENTS: &[&str] = &["[", "]"];
 /// The fewest a list holds that tells its elements' order.
-const FEWEST: usize = 2;
+pub const FEWEST: usize = 2;
 
 /// One call the drive noted: the method's place, the kind it was called on, and its lines.
 #[derive(Debug, Default, PartialEq)]
@@ -265,6 +265,11 @@ pub struct Shown<'a> {
 impl<'a> Shown<'a> {
     fn new(interfaces: &'a Interfaces, rest: &'a str) -> Shown<'a> {
         Shown { interfaces, rest, named: false, counting: false, short: Vec::new(), empty: Vec::new(), given: Vec::new(), objects: Vec::new(), unnamed: Vec::new(), lists: Vec::new(), counted: Vec::new(), leaves: Vec::new(), nones: Vec::new(), places: Vec::new(), members: Vec::new() }
+    }
+
+    /// Returns `new`'s, whose lists and objects alone are noted.
+    fn counting(interfaces: &'a Interfaces, rest: &'a str) -> Shown<'a> {
+        Shown { counting: true, ..Shown::new(interfaces, rest) }
     }
 
     /// Returns the path of the value read now, whose part is `part`: each `[]` by the place it stands for.
@@ -528,14 +533,14 @@ impl Found {
 }
 
 /// Reads the answer `text` of a call of `place`, which its method declares as `ty`.
-pub fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Type) -> Shown<'a> {
-    read_answer_into(Shown::new(interfaces, text), text, ty)
+pub(crate) fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Type) -> Shown<'a> {
+    read_answer_into(Shown::new(interfaces, text), ty)
 }
 
-/// Returns `shown` with the answer `text` read into it (`read_answer`).
-fn read_answer_into<'a>(mut shown: Shown<'a>, text: &'a str, ty: &Type) -> Shown<'a> {
+/// Returns `shown`, of the text of an answer, with that read into it (`read_answer`).
+fn read_answer_into<'a>(mut shown: Shown<'a>, ty: &Type) -> Shown<'a> {
     if *ty == Type::Tuple(Vec::new()) {
-        if text != NOTHING {
+        if shown.rest != NOTHING {
             shown.say(ANSWER, NOT_SHOWN);
         }
         return shown;
@@ -547,11 +552,9 @@ fn read_answer_into<'a>(mut shown: Shown<'a>, text: &'a str, ty: &Type) -> Shown
 }
 
 /// Reads the arguments a line of the implementation's log shows, and the object of the kind `kind` it was called on (none: an
-/// export); `text` is what follows the place's bracket.
-///
-/// `counting`: its lists and objects alone are noted.
-fn read_arguments<'a>(interfaces: &'a Interfaces, text: &'a str, method: &Method, kind: Option<&str>, counting: bool) -> Shown<'a> {
-    let mut shown = Shown { named: true, counting, ..Shown::new(interfaces, text) };
+/// export) into `shown`, which is of what follows the place's bracket.
+fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>) -> Shown<'a> {
+    shown.named = true;
     for (parameter, ty) in &method.parameters {
         if shown.pass(&[parameter, GIVEN].concat()).is_none() || shown.read(parameter, ty, None).is_none() {
             shown.say(parameter, NOT_SHOWN);
@@ -735,7 +738,7 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
         }
         lines.push(line);
     }
-    let shown: Vec<Shown<'_>> = lines.iter().map(|line| read_arguments(interfaces, line, method, *kind, false)).collect();
+    let shown: Vec<Shown<'_>> = lines.iter().map(|line| read_arguments(Shown::new(interfaces, line), method, *kind)).collect();
     if *nulled {
         return hold_nulled(place, &shown, method, found);
     }
@@ -754,12 +757,12 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
 }
 
 /// Returns whether a parameter of type `ty` is bytes of the caller's, given or not.
-pub fn holds_bytes(ty: &Type) -> bool {
+pub(crate) fn holds_bytes(ty: &Type) -> bool {
     matches!(ty, Type::Named(name, given) if name == HELD_BYTES || name == OPTION && given.iter().any(holds_bytes))
 }
 
 /// Returns each method of the API `alias`'s library and kinds, by its key, with each kind whose objects answer it (none: an export).
-pub fn methods_of<'a>(interfaces: &'a Interfaces, alias: &str) -> BTreeMap<String, (&'a Method, Vec<Option<String>>)> {
+pub(crate) fn methods_of<'a>(interfaces: &'a Interfaces, alias: &str) -> BTreeMap<String, (&'a Method, Vec<Option<String>>)> {
     let mut methods: BTreeMap<String, (&Method, Vec<Option<String>>)> = BTreeMap::new();
     let Some((library, read)) = interfaces.library(alias) else { return methods };
     for method in &read.methods {
@@ -785,7 +788,7 @@ fn kinds_of(interfaces: &Interfaces, alias: &str) -> Vec<String> {
 }
 
 /// Adds the part of each list a value of type `ty` at `part` holds.
-pub fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<String>) {
+pub(crate) fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &mut Vec<String>) {
     match ty {
         Type::List(element) => {
             lists.push(part.to_string());
@@ -819,18 +822,18 @@ fn limited_lists(line: &str, methods: &BTreeMap<String, (&Method, Vec<Option<Str
         let place = label.split_whitespace().next().unwrap_or_default();
         let (Some((method, _)), Some((own, _))) = (methods.get(&key_of(place)), own_line(received, place)) else { return Vec::new() };
         // (Of a list cut short by its digest, what is there is counted, and what follows it read.)
-        listed(&read_arguments(interfaces, &own, method, None, true), place)
+        listed(&read_arguments(Shown::counting(interfaces, &own), method, None), place)
     } else if let Some((place, answer)) = line.split_once(ANSWERED) {
         let Some((method, _)) = methods.get(&key_of(place)) else { return Vec::new() };
         let answer = bare(answer);
-        listed(&read_answer_into(Shown { counting: true, ..Shown::new(interfaces, &answer) }, &answer, &method.answer), place)
+        listed(&read_answer_into(Shown::counting(interfaces, &answer), &method.answer), place)
     } else {
         Vec::new()
     }
 }
 
 /// Returns whether the list `part` of the method of key `place` is never driven at a limit, as `SHORT` says.
-pub fn is_long_elsewhere(place: &str, part: &str) -> bool {
+pub(crate) fn is_long_elsewhere(place: &str, part: &str) -> bool {
     SHORT.iter().any(|(_, (of, list, what), _)| *what == NEVER_LONG && *list == part && key_of(of) == place)
 }
 
@@ -930,14 +933,14 @@ pub fn differences(alias: &str, lines: &[String], limits: &[String], made: &[(&s
 }
 
 /// Returns whether a suite of the API `alias` makes an object of `kind`: each but those `SHORT` names as never made.
-pub fn is_made(alias: &str, kind: &str) -> bool {
+pub(crate) fn is_made(alias: &str, kind: &str) -> bool {
     !SHORT.iter().any(|(suites, (of, _, what), _)| suites.contains(&alias) && *of == kind && *what == NEVER_MADE)
 }
 
 /// The mark between the method that made an object and the kind its interface id asked for.
 const BY_ID: &str = " for ";
 /// What the name of a method that creates an object starts with.
-const CREATIONS: [&str; 2] = ["create", "enum"];
+const CREATIONS: &[&str] = &["create", "enum"];
 
 /// Returns whether `method` creates an object of `kind` and hands out that alone.
 fn creates(method: &Method, kind: &str) -> bool {
@@ -952,7 +955,7 @@ fn creates(method: &Method, kind: &str) -> bool {
 /// Returns each shortage found that `named` does not name, and each it names that is not found.
 ///
 /// `list` is what the named are listed as.
-pub fn differences_from(found: Found, named: &[Shortage<'_>], list: &str) -> Vec<String> {
+pub(crate) fn differences_from(found: Found, named: &[Shortage<'_>], list: &str) -> Vec<String> {
     let found: BTreeSet<(String, String, &str)> = found.0.into_iter().map(|(place, part, what)| (key_of(&place), part, what)).collect();
     let named: BTreeSet<(String, String, &str)> = named.iter().map(|(place, part, what)| (key_of(place), (*part).to_string(), *what)).collect();
     let tell = |(place, part, what): &(String, String, &str)| format!("{place} {part} {what}");

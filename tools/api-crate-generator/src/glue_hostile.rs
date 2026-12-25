@@ -16,7 +16,7 @@ use std::path::Path;
 
 use super::{ATOMIC_INVARIANT_DEPENDENCY, GLUED, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias, snake};
 use crate::api::Exception;
-use crate::emit::{DEV_DEPENDENCIES, HELD_BYTES_TYPE, alias, package};
+use crate::emit::{DEV_DEPENDENCIES, HELD_BYTES_TYPE, OBJECT_OF_KINDS, alias, package};
 use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX, WORD_SEPARATOR};
 use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, BLOCK_OPEN, DEFAULT_VALUE, GENERIC_CLOSE, GENERIC_OPEN, GROUP_CLOSE, GROUP_OPEN, INDENT, LENGTH_SEPARATOR, LIST_CLOSE, LIST_OPEN, LIST_START, NONE_TEXT, OPTION_START, PUBLIC_STRUCT, REFERENCE, RESULT_START, SLICE_START, STATEMENT_END, STRUCTURES_MODULE, TYPE_SEPARATOR, UNIT, VOLATILE_BYTES};
 use crate::tree::{DIRECT_FOLDER, HOSTILE_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, RECORDER_FOLDER, TESTS_FOLDER};
@@ -1033,7 +1033,7 @@ impl Writer<'_, '_> {
     ///
     /// In a list at a limit (`Passed::each`) every element's object is bound first, and the element names its own.
     fn field_object(&self, field: &str, prelude: &mut String, numbers: &mut Numbers) -> String {
-        let var = numbers.draw("v");
+        let var = numbers.draw(VALUE_VARIABLE);
         let mut passed = self.passed.borrow_mut();
         let Some(passed) = passed.as_mut() else {
             bind_held(prelude, &var, &format!("o.{field}.as_ref()"));
@@ -1044,7 +1044,7 @@ impl Writer<'_, '_> {
             return format!("{var}[{EACH}]");
         }
         let at = passed.named.entry(field.to_string()).or_default();
-        bind_held(prelude, &var, &format!("o.{field}.at({at})"));
+        bind_held(prelude, &var, &held_at(field, *at));
         *at += 1;
         self.want(field, *at);
         var
@@ -1133,7 +1133,7 @@ impl Writer<'_, '_> {
         }
         let types = self.descriptor_heap_types(api);
         let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap)?;
-        let var = numbers.draw("v");
+        let var = numbers.draw(VALUE_VARIABLE);
         let mut pushes: String = types.iter().map(|&(t, visible)| format!(" if let Some(x) = o.{}.as_ref() {{ choices.push(x); }}", heap_field(t, visible))).collect();
         if scope.contains(&heap_kind) {
             pushes.push_str(&format!(" if let Some(x) = o.k{heap_kind}.as_ref() {{ choices.push(x); }}"));
@@ -1146,11 +1146,11 @@ impl Writer<'_, '_> {
             return Some(format!("{list}.as_slice()"));
         }
         if ty.starts_with(OPTION_START) {
-            let optional = numbers.draw("v");
+            let optional = numbers.draw(VALUE_VARIABLE);
             let _ = writeln!(prelude, "        let {optional} = if r.coin() {{ Some({one}) }} else {{ None }};");
             return Some(optional);
         }
-        let single = numbers.draw("v");
+        let single = numbers.draw(VALUE_VARIABLE);
         let _ = writeln!(prelude, "        let {single} = {one};");
         Some(single)
     }
@@ -1180,10 +1180,10 @@ impl Writer<'_, '_> {
             let prefix = path.rsplit_once(PATH_SEPARATOR).map_or("", |(prefix, _)| prefix);
             self.g.apis.iter().position(|spec| alias(spec) == prefix)
         };
-        if path.ends_with("::UnknownObject") || path.ends_with(REFERENCE_OF_EVERY_KIND) {
+        if path.ends_with(UNKNOWN_OBJECT) || path.ends_with(REFERENCE_OF_EVERY_KIND) {
             let Some(api) = api_of(path) else { return Shape::Other };
             let kinds: Vec<usize> = scope.iter().copied().filter(|&k| self.g.kinds[k].api == api).collect();
-            return if path.ends_with("::UnknownObject") { Shape::Unknown { path: path.to_string(), kinds } } else { Shape::Ref { path: path.to_string(), kinds } };
+            return if path.ends_with(UNKNOWN_OBJECT) { Shape::Unknown { path: path.to_string(), kinds } } else { Shape::Ref { path: path.to_string(), kinds } };
         }
         if path.ends_with(REFERENCE_SUFFIX) {
             let kinds: Vec<usize> = self.g.kinds_deriving(&self.enum_interface(path)).into_iter().filter(|k| scope.contains(k)).collect();
@@ -1206,7 +1206,7 @@ impl Writer<'_, '_> {
         let at = *before;
         *before += 1;
         self.want(&field, *before);
-        if at == 0 { format!("o.{field}.as_ref()") } else { format!("o.{field}.at({at})") }
+        held_at(&field, at)
     }
 
     /// Returns the expressions naming the object held of each of `kinds`, if any, as a reference of several kinds (`path`).
@@ -1309,13 +1309,7 @@ impl Writer<'_, '_> {
         }
         if t.contains(VOLATILE_BYTES) {
             let var = numbers.draw(LENT);
-            // (Each the suite lends is of a length of its own.)
-            let before = self.passed.borrow_mut().as_mut().map_or(String::new(), |passed| {
-                let lent = passed.named.entry(LENT.to_string()).or_default();
-                *lent += 1;
-                (*lent - 1).to_string()
-            });
-            let _ = writeln!(prelude, "        let mut {var} = bytes({before});\n        let mut {var}_writer = MemoryWriter::new();");
+            let _ = writeln!(prelude, "        let mut {var} = bytes();\n        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             return Some(if t.starts_with(OPTION_START) { format!("Some({held})") } else { held });
         }
@@ -1327,7 +1321,7 @@ impl Writer<'_, '_> {
                 // One of the objects a reference of several kinds may name: the first held, or none.
                 Shape::Ref { path, kinds } => {
                     let Some(first) = first_held(&self.ref_arms(&path, &kinds)) else { return Some(NONE_TEXT.to_string()) };
-                    let var = numbers.draw("v");
+                    let var = numbers.draw(VALUE_VARIABLE);
                     let _ = writeln!(prelude, "        let {var} = {first};");
                     return Some(var);
                 }
@@ -1355,14 +1349,14 @@ impl Writer<'_, '_> {
         }
         match self.shape(t, scope) {
             Shape::Object { kind, by_ref } => {
-                let var = numbers.draw("v");
+                let var = numbers.draw(VALUE_VARIABLE);
                 let object = self.object_of(kind);
                 bind_held(prelude, &var, &object);
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
                 let first = first_held(&self.ref_arms(&path, &kinds))?;
-                let var = numbers.draw("v");
+                let var = numbers.draw(VALUE_VARIABLE);
                 bind_held(prelude, &var, &format!("({first})"));
                 return Some(var);
             }
@@ -1459,7 +1453,7 @@ impl Writer<'_, '_> {
         if let Some(api) = self.g.address_api()
             && t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))
         {
-            let var = numbers.draw("v");
+            let var = numbers.draw(VALUE_VARIABLE);
             let _ = writeln!(prelude, "        let {var} = {};", chosen_held(&DRIVER_BUFFERS.map(|buffer| format!("o.{buffer}.as_ref()")))?);
             let beyond = crate::api::DRIVER_BUFFER_WIDTH + 64;
             let optional = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE));
@@ -1495,7 +1489,7 @@ impl Writer<'_, '_> {
                 return random_held(&self.held_references(&path, &kinds));
             }
             let expr = self.argument_random(inner, scope, codecs, prelude, numbers)?;
-            let var = numbers.draw("v");
+            let var = numbers.draw(VALUE_VARIABLE);
             let _ = writeln!(prelude, "        let {var} = if r.coin() {{ Some({expr}) }} else {{ None }};");
             return Some(var);
         }
@@ -1528,13 +1522,13 @@ impl Writer<'_, '_> {
         }
         match self.shape(t, scope) {
             Shape::Object { kind, by_ref } => {
-                let var = numbers.draw("v");
+                let var = numbers.draw(VALUE_VARIABLE);
                 let _ = writeln!(prelude, "        let Some({var}) = o.k{kind}.as_ref() else {{ return false; }};");
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
                 let chosen = chosen_held(&self.held_references(&path, &kinds))?;
-                let var = numbers.draw("v");
+                let var = numbers.draw(VALUE_VARIABLE);
                 let _ = writeln!(prelude, "        let {var} = {chosen};");
                 return Some(var);
             }
@@ -1930,13 +1924,20 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The end of the name of the type of an object of one of several kinds a method answers.
-const OBJECT_OF_KINDS: &str = "Object";
-
-/// Returns the start of a call of the suite's function that asks an object of kind `kind` which it is (`asker`).
-fn asker_call(kind: usize) -> String {
-    format!("asked_{kind}::<A>(")
+/// Returns the expression of the object at `at` of those the field `field` of the suite's `Objects` holds.
+fn held_at(field: &str, at: usize) -> String {
+    match at {
+        0 => format!("o.{field}.as_ref()"),
+        1 => format!("o.{field}.second()"),
+        at => format!("o.{field}.at({at})"),
+    }
 }
+
+/// The end of the path of an object of whichever kind an interface id names, as a method hands one out.
+const UNKNOWN_OBJECT: &str = "::UnknownObject";
+/// The answer a call's lines hold, and what a variable that holds a value is named.
+const ANSWER: &str = "&answer";
+const VALUE_VARIABLE: &str = "v";
 
 /// The maker of an object a field of its own holds: a heap or a buffer the calls' descriptors and addresses are of.
 struct FieldMaker {
@@ -1955,10 +1956,10 @@ impl FieldMaker {
         format!("    // {what}\n    if o.{field}.is_none()\n        && let Some(device) = o.{device}.as_ref()\n    {{\n        let answer = made(|| {call}.ok());\n        o.{field} = match answer {{ Some({pattern}) => Some(made), _ => None }};\n    }}\n")
     }
 
-    /// Returns the suite's function that makes such objects until as many as asked are held (`more_{field}`).
-    fn more(&self, top: &str) -> String {
+    /// Returns the lines of the suite's `make_more` that make such objects until as many as wanted are held, or none is made.
+    fn more(&self) -> String {
         let FieldMaker { field, what, device, call, pattern } = self;
-        format!("/// {what} Made until `count` are held, or none is made.\nfn more_{field}<A: {top}>(o: &mut Objects<A>, count: usize) {{\n    while o.{field}.len() < count {{\n        let Some(device) = o.{device}.as_ref() else {{ return }};\n        let Some({pattern}) = made(|| {call}.ok()) else {{ return }};\n        o.{field}.hold(made);\n    }}\n}}\n\n")
+        format!("    // {what}\n    while o.{field}.len() < wanted.{field} {{\n        let Some(device) = o.{device}.as_ref() else {{ break }};\n        let Some({pattern}) = made(|| {call}.ok()) else {{ break }};\n        o.{field}.hold(made);\n    }}\n")
     }
 }
 
@@ -2007,15 +2008,17 @@ impl Maker {
     }
 }
 
-/// Returns the suite's function that makes objects of kind `kind` (`named`: its text's constant) by its creations `makers`, until as many as asked are held.
-fn more_of_a_kind(kind: usize, named: &str, makers: &[&Maker], top: &str) -> String {
+/// Returns the lines of the suite's `make_more` that make objects of kind `kind` (`named`: its text's constant) by its creations `makers`.
+///
+/// They are made until as many as wanted are held, or no creation makes any.
+fn more_of_a_kind(kind: usize, named: &str, makers: &[&Maker]) -> String {
     let field = kind_field(kind);
-    let mut text = format!("/// Makes objects of the kind {named} until `count` are held, or no creation of one makes any.\nfn more_{field}<A: {top}>(o: &mut Objects<A>, count: usize) {{\n    while o.{field}.len() < count {{\n        let held = o.{field}.len();\n");
+    let mut text = format!("    while o.{field}.len() < wanted.{field} {{\n        let held = o.{field}.len();\n");
     for maker in makers {
         let var = maker.stores.first().map_or("p0", |(_, var)| var.as_str());
         let _ = writeln!(text, "        // {}, again\n        if o.{field}.len() == held {{\n            let answer = {{\n                let o = &*o;\n                {}\n            }};\n            if let Some({}) = answer {{\n                o.{field}.hold({var});\n                if held == 1 {{\n                    o.seconds.push(({named}, \"{}\"));\n                }}\n            }}\n        }}", maker.place, maker.made(), maker.pattern, maker.place);
     }
-    let _ = writeln!(text, "        if o.{field}.len() == held {{\n            return;\n        }}\n    }}\n}}\n");
+    let _ = writeln!(text, "        if o.{field}.len() == held {{\n            break;\n        }}\n    }}");
     text
 }
 
@@ -2068,7 +2071,7 @@ impl Numbers {
 
 /// Binds in `prelude` an argument that is one of `valid`, each as likely, half the time, and else `random`; returns its variable.
 fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, numbers: &mut Numbers) -> String {
-    let var = numbers.draw("v");
+    let var = numbers.draw(VALUE_VARIABLE);
     // (A list of its own length is passed as any list is, so that each choice is of one type.)
     let whole = |value: &str| if value.starts_with(SLICE_START) { format!("{value}[..]") } else { value.to_string() };
     let arms: String = valid.iter().enumerate().map(|(at, value)| format!("{at} => {}, ", whole(value))).collect();
@@ -2351,19 +2354,19 @@ impl Shapes {
     fn union_known(&self, ty: &str) -> Option<String> {
         let (fields, _) = self.structs.get(ty)?;
         let (size, _) = self.layout(ty)?;
-        let mut parts = Vec::new();
         let mut most = vec![false; size];
         // (The first of those that read the most.)
-        for (name, field) in fields {
+        for (_, field) in fields {
             let mut read = vec![false; size];
-            parts.push(format!("{name}: {}", self.read_value(field, 0, &mut read)?));
+            self.read_value(field, 0, &mut 0, &mut read)?;
             let count = |read: &[bool]| read.iter().filter(|read| **read).count();
             if count(&read) > count(&most) {
                 most = read;
             }
         }
         let read = if most.iter().all(|read| *read) { format!("[true; {size}]") } else { format!("{most:?}") };
-        Some(format!("{{ let bytes = {KNOWN_SOURCE}.bytes({read}); {ty} {{ {} }} }}", parts.join(NAME_LIST_SEPARATOR)))
+        let value = self.read_value(ty, 0, &mut 0, &mut vec![false; size])?;
+        Some(format!("{{ let mut laid = {KNOWN_SOURCE}.laid({read}); {value} }}"))
     }
 
     /// Returns the C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not known here.
@@ -2397,33 +2400,46 @@ impl Shapes {
         Some((element.trim(), length))
     }
 
-    /// Returns a Rust expression of the value of type `ty` that C reads from the array `bytes` at `at` (little-endian), marking each byte read in `read`.
+    /// Returns a Rust expression of the value of type `ty` that C reads at `at`, of the numbers `laid` gives one after another.
     ///
-    /// None where the layout is not known here.
-    fn read_value(&self, ty: &str, at: usize, read: &mut [bool]) -> Option<String> {
+    /// Each byte read is marked in `read`, and `next` is where `laid` stands (templates/suite_known.rs `Laid`). None where the layout is not
+    /// known here, or where C lays a number elsewhere than at the next place aligned for it.
+    fn read_value(&self, ty: &str, at: usize, next: &mut usize, read: &mut [bool]) -> Option<String> {
         let ty = ty.trim();
         if rust_types::INTEGERS.contains(&ty) || rust_types::FLOATS.contains(&ty) {
-            let (size, _) = self.layout(ty)?;
+            let (size, align) = self.layout(ty)?;
             read.get_mut(at..at + size)?.fill(true);
-            let bytes: Vec<String> = (at..at + size).map(|at| format!("bytes[{at}]")).collect();
-            return Some(format!("{ty}::from_le_bytes([{}])", bytes.join(NAME_LIST_SEPARATOR)));
+            let given = next.next_multiple_of(align);
+            *next = given + size;
+            return (given == at).then(|| "laid.number()".to_string());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let (size, _) = self.layout(element)?;
-            let items: Option<Vec<String>> = (0..length).map(|index| self.read_value(element, at + index * size, read)).collect();
-            return items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)));
+            let items: Option<Vec<String>> = (0..length).map(|index| self.read_value(element, at + index * size, next, read)).collect();
+            // (Each element is read alike, one after another.)
+            return items?.first().map(|item| format!("core::array::from_fn(|_| {item})"));
         }
         if let Some(inner) = self.inner.get(ty) {
-            return self.read_value(inner, at, read).map(|value| format!("{ty}({value})"));
+            return self.read_value(inner, at, next, read).map(|value| format!("{ty}({value})"));
         }
         let (fields, union) = self.structs.get(ty)?;
+        let (size, _) = self.layout(ty)?;
         let mut offset = 0_usize;
         let mut parts = Vec::new();
-        for (name, field) in fields {
+        // Each member of a union is read from the union's own start: the first as long as the union last, so that what follows is read after it.
+        let longest = fields.iter().position(|(_, field)| *union && self.layout(field).is_some_and(|(of, _)| of == size));
+        for (name, field) in fields.iter().enumerate().filter(|(at, _)| Some(*at) != longest).map(|(_, field)| field) {
             let (field_size, field_align) = self.layout(field)?;
-            let field_at = if *union { 0 } else { offset.next_multiple_of(field_align) };
-            parts.push(format!("{name}: {}", self.read_value(field, at + field_at, read)?));
-            offset = field_at + field_size;
+            if *union {
+                parts.push(format!("{name}: {{ let mut laid = laid.clone(); {} }}", self.read_value(field, at, &mut next.clone(), read)?));
+            } else {
+                let field_at = offset.next_multiple_of(field_align);
+                parts.push(format!("{name}: {}", self.read_value(field, at + field_at, next, read)?));
+                offset = field_at + field_size;
+            }
+        }
+        if let Some((name, field)) = longest.and_then(|longest| fields.get(longest)) {
+            parts.push(format!("{name}: {}", self.read_value(field, at, next, read)?));
         }
         Some(format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
@@ -2719,7 +2735,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     // After the inner attributes: the module of its API's data, and the imports of every crate named.
     let mut imports: Vec<String> = Vec::new();
     for other in g.apis.iter() {
-        let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));
+        let named = |needle: &str| text.lines().any(|line| !line.starts_with(super::write::IMPORT_START) && !line.starts_with("//") && line.contains(needle));
         if named(&format!("{}::", alias(other))) {
             imports.push(format!("use {} as {};", names::crate_name(&package(other)), alias(other)));
         }
@@ -3070,9 +3086,9 @@ const OTHER_ANSWERS: &str = r#"
 /// As `answers_received_of`, the implementation answering otherwise during the drive: `set` sets that, and unsets it.
 pub fn answers_received_while<A: @TOP@>(api: A, set: fn(bool), logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {
     let mut o = Objects::new(api);
-    make_all(&mut o);
+    o.make_all();
     let answers = Answers::with_received((logged, since, None));
-    answers.meet(|| ask_all(&o));
+    answers.meet(|| o.ask_all());
     set(true);
     drive(&o, &answers);
     set(false);
@@ -3182,11 +3198,11 @@ use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 #[derive(Debug, Default)]
 struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
 
-/// How many bytes the suite lends where a method writes bytes of the caller's: more by one for each a call lent before.
+/// How many bytes the suite lends where a method writes bytes of the caller's: no method takes two of them.
 const LENT_BYTES: usize = 256;
 
-fn bytes(before: usize) -> SuiteBytes {
-    SuiteBytes(std::sync::Mutex::new(vec![0; LENT_BYTES + before]))
+fn bytes() -> SuiteBytes {
+    SuiteBytes(std::sync::Mutex::new(vec![u8::MIN; LENT_BYTES]))
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
@@ -3452,11 +3468,11 @@ impl Writer<'_, '_> {
         carried && !self.g.exceptions().any(|exception| matches!(exception, Exception::Recorded { getter, .. } | Exception::Derived { getter, .. } if *getter == place))
     }
 
-    /// Returns the function that asks an object of kind `kind`, of type `held`, which it is: the implementation logs the object it is called on.
+    /// Returns the lines that ask `object`, one of kind `kind`, which it is: the implementation logs the object it is called on.
     ///
     /// It calls the kind's first method that both glues carry to the implementation, whose answer and arguments hold no object and whose
     /// arguments are the same in every round; none where the kind has no such method.
-    fn asker(&self, kind: usize, top: &str, held: &str, scope: &[usize], codecs: &Codecs) -> Option<String> {
+    fn asker(&self, kind: usize, scope: &[usize], codecs: &Codecs) -> Option<String> {
         for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(kind) {
             let place = names::path(&interface_key.1, &method.name);
             if glued.is_none() || !self.crosses(&place) {
@@ -3475,17 +3491,17 @@ impl Writer<'_, '_> {
             self.suite_none.set(false);
             let Some((prelude, call)) = driven else { continue };
             let call = call.replacen("(&o.api", "(object", 1);
-            return Some(format!("/// Asks an object of the kind `{}` which it is: the implementation logs the object it is called on.\nfn asked_{kind}<A: {top}>(object: &{held}) {{\n{prelude}        let _ = {call};\n}}\n\n", self.g.kinds[kind].name));
+            return Some(format!("{prelude}        let _ = {call};\n"));
         }
         None
     }
 
     /// Returns the lines that ask each object of the answer `expr` of type `ty`, held by reference, which it is, in order; none where it holds none.
     ///
-    /// By the function of `askers` for its kind. `ends`: of a list only the first and the last, as at a limit.
+    /// By the lines of `askers` for its kind. `ends`: of a list only the first and the last, as at a limit.
     fn asks_of(&self, ty: &str, expr: &str, name: &str, ends: bool, scope: &[usize], askers: &BTreeMap<usize, String>) -> Option<String> {
         let ty = ty.trim();
-        let ask = |kind: usize, object: &str| askers.contains_key(&kind).then(|| format!("{}{object});", asker_call(kind)));
+        let ask = |kind: usize, object: &str| askers.get(&kind).map(|asker| format!("{{ let object = {object};\n{asker} }}"));
         match self.shape(ty, scope) {
             Shape::Object { kind, by_ref: false } => return ask(kind, expr),
             Shape::Unknown { path, kinds } => {
@@ -3598,7 +3614,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(NAME_LIST_SEPARATOR) });
         // What asks an object of each kind which it is, where a method can.
         self.wanted.borrow_mut().clear();
-        let askers: BTreeMap<usize, String> = scope.iter().filter_map(|&k| Some((k, self.asker(k, &top, &generic(k), &scope, codecs)?))).collect();
+        let askers: BTreeMap<usize, String> = scope.iter().filter_map(|&k| Some((k, self.asker(k, &scope, codecs)?))).collect();
         let mut calls: Vec<(String, String, String, String)> = Vec::new();
         let mut makers: Vec<Maker> = Vec::new();
         let mut limit_calls: Vec<LimitCall> = Vec::new();
@@ -3633,7 +3649,7 @@ impl Writer<'_, '_> {
             // The place by its constant in its API's `names` module.
             let named = self.text_constant(place);
             if result != UNIT {
-                let (summary, what) = answer_summary(result, "&answer", "v");
+                let (summary, what) = answer_summary(result, ANSWER, VALUE_VARIABLE);
                 count(what, place);
                 let _ = write!(lines, "answers.push(format!(\"{{}} -> {{}}\", {named}, {summary})); ");
             } else {
@@ -3646,7 +3662,7 @@ impl Writer<'_, '_> {
                 count("of all compared, also the caller's bytes they write", place);
             }
             // (An object's own answer says only that it is one: asked, the implementation logs which.)
-            if let Some(asks) = self.asks_of(result, "&answer", "v", ends, &scope, &askers) {
+            if let Some(asks) = self.asks_of(result, ANSWER, VALUE_VARIABLE, ends, &scope, &askers) {
                 let _ = write!(lines, "if answers.asks() {{ {asks} }} ");
                 count("of all compared, also which objects they answer", place);
             }
@@ -3732,32 +3748,32 @@ impl Writer<'_, '_> {
         for (maker, kind) in creations.into_iter().filter(|(maker, kind)| !maker.method().1 || !own.contains(kind)) {
             again.entry(kind).or_default().push(maker);
         }
-        for (&kind, makers) in &again {
-            text.push_str(&more_of_a_kind(kind, &g.kind_path(kind), makers, &top));
-        }
-        field_makers.iter().for_each(|maker| text.push_str(&maker.more(&top)));
-        let _ = writeln!(text, "/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new: first by\n/// the methods that hand out an object of their own kind, then by those too that hand out an interface by id; then as many\n/// more of each as a call names.\nfn make_all<A: {top}>(o: &mut Objects<A>) -> usize {{\n{}", made_in_rounds(&makers, "by_id in [false, true]", true));
+        let _ = writeln!(text, "impl<A: {top}> Objects<A> {{\n/// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new: first by\n/// the methods that hand out an object of their own kind, then by those too that hand out an interface by id; then as many\n/// more of each as a call names.\nfn make_all(&mut self) -> usize {{\n    let o = self;\n{}", made_in_rounds(&makers, "by_id in [false, true]", true));
         let wanted = self.wanted.take();
         let most = |field: &str| wanted.get(field).map_or(0, |wanted| wanted.most).max(FEWEST_ELEMENTS);
         let made_again: Vec<String> = again.keys().map(|&kind| kind_field(kind)).chain(field_makers.iter().map(|maker| maker.field.clone())).collect();
-        for field in &made_again {
-            let _ = writeln!(text, "    more_{field}(o, {});", most(field));
+        let more: String = made_again.iter().filter(|field| most(field) > FEWEST_ELEMENTS).map(|field| format!("{field}: {}, ", most(field))).collect();
+        let _ = writeln!(text, "    o.make_more(&Wanted {{ {more}..Wanted::default() }});\n    o.kinds_held()\n}}\n");
+        // (One past the limit too, each element's own, past those the call's other arguments name.)
+        let past = |field: &String| {
+            let of_the_limits: Vec<String> = wanted.get(field)?.limits.iter().map(|(limit, each)| format!("({each} * (({limit}) + 1) + {})", most(field))).collect();
+            (!of_the_limits.is_empty()).then(|| format!("{field}: {}, ", of_the_limits.join(".max(").replace(".max((", ".max(")))
+        };
+        let limited: String = made_again.iter().filter_map(past).collect();
+        let _ = writeln!(text, "/// Makes as many objects of each kind as the lists of the limit drive name, one past their limit.\nfn make_many(&mut self) {{\n    self.make_more(&Wanted {{ {limited}..Wanted::default() }});\n}}\n");
+        let _ = writeln!(text, "/// Makes objects until as many of each kind are held as `wanted` says, or no creation of one makes any.\nfn make_more(&mut self, wanted: &Wanted) {{\n    let o = self;");
+        for (&kind, makers) in &again {
+            text.push_str(&more_of_a_kind(kind, &g.kind_path(kind), makers));
         }
-        let _ = writeln!(text, "    o.kinds_held()\n}}\n");
-        let _ = writeln!(text, "/// Makes as many objects of each kind as the lists of the limit drive name, one past their limit.\nfn make_many<A: {top}>(o: &mut Objects<A>) {{");
-        for field in &made_again {
-            // (One past the limit too, each element's own, past those the call's other arguments name.)
-            for (limit, each) in wanted.get(field).iter().flat_map(|wanted| &wanted.limits) {
-                let _ = writeln!(text, "    more_{field}(o, {each} * (({limit}) + 1) + {});", most(field));
-            }
-        }
+        field_makers.iter().for_each(|maker| text.push_str(&maker.more()));
         let _ = writeln!(text, "}}\n");
-        askers.values().for_each(|asker| text.push_str(asker));
         // Each field with the kind of its objects: a kind's own, then the heaps and the buffers.
         let field_kinds = heap_makers.iter().zip(std::iter::repeat(self.descriptor_kinds(api))).chain(buffer_makers.iter().zip(std::iter::repeat(self.address_kinds(api))));
         let kinds = scope.iter().map(|&k| (kind_field(k), k)).chain(field_kinds.filter_map(|(maker, kinds)| Some((maker.field.clone(), kinds?.1))));
-        let asked: String = kinds.filter(|(_, kind)| askers.contains_key(kind)).map(|(field, kind)| format!("    o.{field}.iter().for_each(asked_{kind}::<A>);\n")).collect();
-        let _ = writeln!(text, "/// Asks each object held which it is, those of a kind in the order the drive holds them.\nfn ask_all<A: {top}>(o: &Objects<A>) {{\n{asked}}}\n");
+        let asked: String = kinds.filter_map(|(field, kind)| Some(format!("    for object in self.{field}.iter() {{\n{}    }}\n", askers.get(&kind)?))).collect();
+        let _ = writeln!(text, "/// Asks each object held which it is, those of a kind in the order the drive holds them.\nfn ask_all(&self) {{\n{asked}}}\n}}\n");
+        let [counts, fewest] = ["usize", "checks::whole::FEWEST"].map(|of| made_again.iter().map(|field| format!("    {field}: {of},\n")).collect::<String>());
+        let _ = writeln!(text, "/// How many objects of each kind the drives want held, by the field that holds them.\nstruct Wanted {{\n{counts}}}\n\nimpl Default for Wanted {{\n    fn default() -> Wanted {{\n        Wanted {{\n{fewest}}}\n    }}\n}}\n");
         let _ = writeln!(text, "/// Calls every method on every object held, and the exports, each answer checked, and notes in `answers` what each\n/// method both glues carry to the implementation answered.\nfn drive<A: {top}>(o: &Objects<A>, answers: &Answers) -> Driven {{\n    let mut driven = Driven::default();");
         for (place, value, prelude, call) in &calls {
             let compared = call.contains("answers.push") || call.contains("answers.bytes");
@@ -3786,20 +3802,20 @@ impl Writer<'_, '_> {
             format!("    ({}, \"{what}\", {}, {asked_first}),", self.text_constant(place), refused.as_ref().map_or(NONE_TEXT.to_string(), |text| format!("Some(\"{text}\")")))
         }).collect();
         let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\npub const LIMITS: [checks::Limit<'static>; {}] = [\n{}\n];\n", rows.len(), rows.join(LINE_BREAK));
-        let _ = writeln!(text, "/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call\n/// answered and what the implementation received, in the order called.\npub fn limits_received_of<A: {top}>(api: A, past: bool, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> Vec<String> {{\n    limits_received(&many_of(api), past, (logged, since), lists)\n}}\n\n/// Returns the objects of `api` the limit drive needs: as many of each kind as its lists hold.\nfn many_of<A: {top}>(api: A) -> Objects<A> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    make_many(&mut o);\n    o\n}}\n\n/// Returns the lines of the limit drive on the objects `o` (`limits_received_of`).\nfn limits_received<A: {top}>(o: &Objects<A>, past: bool, (logged, since): (fn() -> usize, fn(usize) -> Vec<String>), lists: fn(Option<u32>)) -> Vec<String> {{\n    let answers = Answers::with_received((logged, since, None));\n    let driven = drive_limits(o, &answers, past, lists);\n    assert_eq!(driven.panicked, 0, \"a call of the limit drive panicked\");\n    answers.lines()\n}}\n");
+        let _ = writeln!(text, "/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call\n/// answered and what the implementation received, in the order called.\npub fn limits_received_of<A: {top}>(api: A, past: bool, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> Vec<String> {{\n    limits_received(&many_of(api), past, (logged, since), lists)\n}}\n\n/// Returns the objects of `api` the limit drive needs: as many of each kind as its lists hold.\nfn many_of<A: {top}>(api: A) -> Objects<A> {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    o.make_many();\n    o\n}}\n\n/// Returns the lines of the limit drive on the objects `o` (`limits_received_of`).\nfn limits_received<A: {top}>(o: &Objects<A>, past: bool, (logged, since): (fn() -> usize, fn(usize) -> Vec<String>), lists: fn(Option<u32>)) -> Vec<String> {{\n    let answers = Answers::with_received((logged, since, None));\n    let driven = drive_limits(o, &answers, past, lists);\n    assert_eq!(driven.panicked, 0, \"a call of the limit drive panicked\");\n    answers.lines()\n}}\n");
         let _ = writeln!(text, "/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):\n/// at the limit each call reaches the implementation, and every answer and every element the implementation received is\n/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one\n/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.\npub fn every_limit_holds_through_both_glues<A: {top}, R: {top}>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>), extra: &[(&str, &str)]) {{\n    let wanted = limits_received_of(reference(), false, logged, since, lists);\n    let o = many_of(api());\n    let [got, past] = [false, true].map(|past| limits_through(&o, past, (logged, since), lists, extra));\n    let report = compare_limits(&wanted, &got, &past, &LIMITS);");
         let _ = writeln!(text, "{}", LIMIT_ASSERTIONS.replace("@FOLDER@", spec.folder));
         text.push_str(&LIMIT_REPORT.replace("@TOP@", &top));
         text.push_str(&MISPLACED_CHECK.replace("@TOP@", &top));
         let _ = writeln!(text, "/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.\npub const LIMITS_DRIVEN: usize = {};\n", limit_calls.len());
         let _ = writeln!(text, "/// The number of methods and exports the suite calls where it holds the objects and can make the arguments.\nconst CALLS: usize = {};\n", calls.len());
-        let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = make_all(&mut o);\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS + driven.again, \"a call was neither made nor skipped\");\n    ran(checks::EVERY_METHOD);\n}}\n", spec.folder);
-        let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
-        let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
+        let _ = writeln!(text, "/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on\n/// them: no method panics, a failure is negative, an object handed out equals its clone.\npub fn every_method_answers<A: {top}>(api: A) {{\n    let mut o = Objects::new(api);\n    let kinds = o.make_all();\n    let driven = drive(&o, &Answers::default());\n    println!(\"SUITE {}: kinds made {{kinds}}, calls {{CALLS}}: called {{}}, skipped {{}}, panicked {{}}\", driven.called, driven.skipped, driven.panicked);\n    assert_eq!(driven.panicked, 0, \"a method panicked\");\n    assert_eq!(driven.called + driven.skipped, CALLS + driven.again, \"a call was neither made nor skipped\");\n    ran(checks::EVERY_METHOD);\n}}\n", spec.folder);
+        let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each\n/// method both glues carry to the implementation answered, in the order called.\npub fn answers_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.lines()\n}}\n");
+        let _ = writeln!(text, "/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's\n/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or\n/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.\npub fn every_answer_of<A: {top}>(api: A) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    let answers = Answers::default();\n    drive(&o, &answers);\n    answers.every_lines()\n}}\n");
         let made: Vec<String> = scope.iter().map(|&k| format!("        ({0}, o.k{k}.len(), made_by({0})),", g.kind_path(k))).collect();
-        let _ = writeln!(text, "/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the\n/// second (empty where there is none), which is passed where a call names two of one kind.\npub fn objects_made_of<A: {top}>(api: A) -> Vec<(&'static str, usize, &'static str)> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let made_by = |kind: &str| o.seconds.iter().find(|(of, _)| *of == kind).map_or(\"\", |(_, method)| *method);\n    vec![\n{}\n    ]\n}}\n", made.join(LINE_BREAK));
-        let _ = writeln!(text, "/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).\n///\n/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each\n/// call the check held, and each call it found misplaced.\npub fn every_answer_and_call_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, Some(calls)));\n    drive(&o, &answers);\n    let held = answers.held();\n    let misplaced = answers.misplaced();\n    (answers.every_lines(), held, misplaced)\n}}\n");
-        let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    answers.meet(|| ask_all(&o));\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every\n/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_answers_hold(&differing, got.len(), wanted.len());\n    assert_eq!(needless(&got, &wanted, &accepted, refused, extra), Vec::<String>::new(), \"src/api.rs names a difference there is not\");\n    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n    ran(checks::EVERY_ANSWER);\n}}\n", spec.folder);
+        let _ = writeln!(text, "/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the\n/// second (empty where there is none), which is passed where a call names two of one kind.\npub fn objects_made_of<A: {top}>(api: A) -> Vec<(&'static str, usize, &'static str)> {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    let made_by = |kind: &str| o.seconds.iter().find(|(of, _)| *of == kind).map_or(\"\", |(_, method)| *method);\n    vec![\n{}\n    ]\n}}\n", made.join(LINE_BREAK));
+        let _ = writeln!(text, "/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).\n///\n/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each\n/// call the check held, and each call it found misplaced.\npub fn every_answer_and_call_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    let answers = Answers::with_received((logged, since, Some(calls)));\n    drive(&o, &answers);\n    let held = answers.held();\n    let misplaced = answers.misplaced();\n    (answers.every_lines(), held, misplaced)\n}}\n");
+        let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    o.make_all();\n    let answers = Answers::with_received(received);\n    answers.meet(|| o.ask_all());\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every\n/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_answers_hold(&differing, got.len(), wanted.len());\n    assert_eq!(needless(&got, &wanted, &accepted, refused, extra), Vec::<String>::new(), \"src/api.rs names a difference there is not\");\n    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n    ran(checks::EVERY_ANSWER);\n}}\n", spec.folder);
         text.push_str(&OTHER_ANSWERS.replace("@TOP@", &top).replace("@FOLDER@", spec.folder));
         let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the\n/// implementation's logs, also compares every answer and argument of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr, $others:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_other_answer_equals_the_reference(|| $value, || $reference, $logged, $since, $others, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists, $extra);\n            $crate::every_step_ran();\n        }}\n    }};\n}}");
         let mut imports: Vec<String> = Vec::new();
@@ -4362,7 +4378,6 @@ mod held_tests {
 mod answer_parts_tests {
     use super::answer_parts;
 
-    /// Checks that a tuple's parts are its own, each whole, with or without a `Result` around it; any other value is one part.
     #[test]
     fn an_answers_parts_are_a_tuples_own_or_the_one_value() {
         let parts = |parts: &[&str]| parts.iter().map(|part| (*part).to_string()).collect::<Vec<String>>();
@@ -4419,7 +4434,6 @@ mod limit_drive_tests {
         assert_eq!(super::NotCompared::of(&not_compared, &made_kinds), super::NotCompared { reached: names(&["A::Export", "A::Made", "A::Twice"]), none_makes: names(&["A::Unmade"]) });
     }
 
-    /// Checks that a place of no one text, or of none noted, is the generator's failure, never a place of a list.
     #[test]
     fn a_held_place_is_listed_with_its_text_or_logged_or_fails_generation() {
         use super::super::record::Answer;
@@ -4510,7 +4524,6 @@ mod slice_argument_tests {
         });
     }
 
-    /// Checks that a method is driven by its driven call only where that call is made: one of an argument not made (a sink) is left out of the calls driven.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_method_whose_driven_call_is_not_made_is_left_out_of_the_calls() {
@@ -4692,7 +4705,7 @@ mod answer_text_tests {
         let mut shapes = Shapes::default();
         shapes.newtypes.insert("a::enumerations::Format".to_string());
         shapes.values.insert("a::enumerations::Mode".to_string(), vec![("a::enumerations::MODE_NONE".to_string(), 0), ("a::enumerations::MODE_ONE".to_string(), 1)]);
-        let desc = [("width", crate::rust_types::U32), ("format", "a::enumerations::Format"), ("wide", crate::rust_types::BOOL), ("scale", crate::rust_types::F32), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", crate::gallium_interface::OWNED_BYTES), ("tall", crate::rust_types::BOOL), ("longer", "Vec<u16>")];
+        let desc = [("width", crate::rust_types::U32), ("format", "a::enumerations::Format"), ("wide", crate::rust_types::BOOL), ("scale", crate::rust_types::F32), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", crate::rust_types::OWNED_BYTES), ("tall", crate::rust_types::BOOL), ("longer", "Vec<u16>")];
         shapes.structs.insert("a::structures::Desc".to_string(), shape(&desc, false));
         shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
         shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", crate::rust_types::U32)], false));
@@ -4731,7 +4744,6 @@ mod answer_text_tests {
         assert_eq!(shapes.known_text("a::structures::Unknown", &mut Drawn::default()), None);
     }
 
-    /// Checks that a known value is made of draws, each list longer than the one before it, and none of a type of no known value.
     #[test]
     fn a_known_value_is_made_of_draws() {
         let shapes = shapes();
@@ -4767,27 +4779,33 @@ mod answer_text_tests {
         assert_eq!(["a::Hmodule", "a::Hwnd"].map(|ty| shapes.known_argument(ty, &Lists::default())), ["a::Hmodule(0)", "a::Hwnd(drawn.draw())"].map(|text| Some(text.to_string())));
     }
 
-    /// Checks that each list of a call is longer by one than the one before it, from two elements.
     #[test]
     fn each_list_is_longer_than_the_one_before_it() {
         let lists = Lists::default();
         assert_eq!([lists.next(), lists.next(), lists.next()], [2, 3, 4]);
     }
 
-    /// Checks that a C union is read from drawn bytes, each member from the bytes C lays it out in, and the bytes no whole member reads are zero.
     #[test]
     fn a_union_is_drawn_bytes_read_by_each_member() {
         let shapes = shapes();
-        let either = "{ let bytes = drawn.bytes([true; 4]); a::structures::Either { x: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), y: f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) } }";
+        let either = "{ let mut laid = drawn.laid([true; 4]); a::structures::Either { y: { let mut laid = laid.clone(); laid.number() }, x: laid.number() } }";
         assert_eq!(shapes.known_argument("a::structures::Either", &Lists::default()).as_deref(), Some(either));
         assert_eq!(shapes.known_answer("[a::structures::Either; 2]", &Lists::default()), Some(format!("core::array::from_fn(|_| {either})")));
         let desc = shapes.known_answer("a::structures::Desc", &Lists::default()).unwrap_or_default();
         assert_eq!(shapes.known_answer("a::structures::UnionThenDesc", &Lists::default()), Some(format!("a::structures::UnionThenDesc {{ either: {either}, desc: {desc} }}")));
         // A byte, then a word at the word's own place: the three bytes between them are the padding of the member that reads the most.
         let mut padded = Shapes::of_structures(&[("a::Padded", &[("byte", crate::rust_types::U8), ("word", crate::rust_types::U32)], false), ("a::Of", &[("tiny", crate::rust_types::U16), ("padded", "a::Padded")], true)]);
-        let of = "{ let bytes = drawn.bytes([true, false, false, false, true, true, true, true]); a::Of { tiny: u16::from_le_bytes([bytes[0], bytes[1]]), \
-                  padded: a::Padded { byte: u8::from_le_bytes([bytes[0]]), word: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } } }";
+        let of = "{ let mut laid = drawn.laid([true, false, false, false, true, true, true, true]); a::Of { tiny: { let mut laid = laid.clone(); laid.number() }, \
+                  padded: a::Padded { byte: laid.number(), word: laid.number() } } }";
         assert_eq!(padded.known_argument("a::Of", &Lists::default()).as_deref(), Some(of));
+        // What follows a union in a member is read after the longest of the union's own.
+        let nested = Shapes::of_structures(&[("a::Both", &[("inner", "a::Inner"), ("after", crate::rust_types::U16)], false), ("a::Inner", &[("long", crate::rust_types::U32), ("short", crate::rust_types::U16)], true), ("a::Whole", &[("all", "[u16; 4]"), ("both", "a::Both")], true)]);
+        let whole = "{ let mut laid = drawn.laid([true; 8]); a::Whole { both: { let mut laid = laid.clone(); a::Both { inner: a::Inner { short: { let mut laid = laid.clone(); laid.number() }, long: laid.number() }, after: laid.number() } }, \
+                     all: core::array::from_fn(|_| laid.number()) } }";
+        assert_eq!(nested.known_argument("a::Whole", &Lists::default()).as_deref(), Some(whole));
+        // A structure's own padding at its end is passed over by no number, so what C lays after it is not the next one.
+        let ended = Shapes::of_structures(&[("a::Ended", &[("padded", "a::Tail"), ("after", crate::rust_types::U8)], false), ("a::Tail", &[("word", crate::rust_types::U32), ("byte", crate::rust_types::U8)], false), ("a::Union", &[("ended", "a::Ended")], true)]);
+        assert_eq!(ended.known_argument("a::Union", &Lists::default()), None);
         padded.structs.insert("a::Unlaid".to_string(), shape(&[("flag", crate::rust_types::BOOL)], true));
         assert_eq!(padded.known_argument("a::Unlaid", &Lists::default()), None, "a member whose C layout is not known");
     }
@@ -4814,7 +4832,6 @@ mod answer_text_tests {
         assert_eq!(bound("a(1);", "b()"), "a(1);");
     }
 
-    /// Checks that each other way of answering names its functions and the methods that differ by design, always and there.
     #[test]
     fn each_other_way_of_answering_names_what_sets_it_and_what_differs() {
         let written = super::other_answers("made_up_recorder", |place| format!("<{place}>"));
@@ -4871,7 +4888,6 @@ mod number_tests {
         }
     }
 
-    /// Checks that the zero of every number type is a literal of that type, and that its text is Rust's `Debug` of zero.
     #[test]
     fn the_zero_of_every_number_type_is_a_literal_of_it_shown_as_rust_shows_zero() {
         let shapes = Shapes::default();
@@ -4900,7 +4916,6 @@ mod number_tests {
         }
     }
 
-    /// Checks that a refused answer of every integer type shows Rust's `Debug` of zero, and of a float or a `bool` has no text.
     #[test]
     fn a_refused_integer_shows_zero_and_a_float_or_bool_no_text() {
         let integer_zeros = [format!("{:?}", 0_u8), format!("{:?}", 0_u16), format!("{:?}", 0_u32), format!("{:?}", 0_u64), format!("{:?}", 0_usize), format!("{:?}", 0_i8), format!("{:?}", 0_i16), format!("{:?}", 0_i32), format!("{:?}", 0_i64), format!("{:?}", 0_isize)];
@@ -4933,17 +4948,19 @@ mod number_tests {
         for (ty, (size, align)) in integers().into_iter().chain(floats()).zip(layouts) {
             assert_eq!(shapes.layout(ty), Some((size, align)), "{ty}");
             let mut read = [false; 8];
-            let bytes: Vec<String> = (0..size).map(|at| format!("bytes[{at}]")).collect();
-            assert_eq!(shapes.read_value(ty, 0, &mut read), Some(format!("{ty}::from_le_bytes([{}])", bytes.join(", "))), "{ty}");
-            assert_eq!(read, core::array::from_fn(|at| at < size), "{ty}");
+            let mut next = 0;
+            assert_eq!(shapes.read_value(ty, 0, &mut next, &mut read).as_deref(), Some("laid.number()"), "{ty}");
+            assert_eq!((read, next), (core::array::from_fn(|at| at < size), size), "{ty}");
         }
         // An array's elements lie one after another.
         let mut read = [false; 8];
-        assert_eq!(shapes.read_value("[u16; 2]", 2, &mut read).as_deref(), Some("[u16::from_le_bytes([bytes[2], bytes[3]]), u16::from_le_bytes([bytes[4], bytes[5]])]"));
-        assert_eq!(read, core::array::from_fn(|at| (2..6).contains(&at)));
+        // (From where the last byte read is, to the next place aligned for one.)
+        let mut next = 1;
+        assert_eq!(shapes.read_value("[u16; 2]", 2, &mut next, &mut read).as_deref(), Some("core::array::from_fn(|_| laid.number())"));
+        assert_eq!((read, next), (core::array::from_fn(|at| (2..6).contains(&at)), 6));
+        assert_eq!(shapes.read_value("[u16; 2]", 4, &mut 1, &mut read), None, "C lays it elsewhere");
     }
 
-    /// Checks that the hostile driver's random value of every number type and of a `bool` is one random value of it.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_random_value_of_every_number_type_is_one_of_it() {
@@ -5009,7 +5026,6 @@ mod argument_guard_tests {
         });
     }
 
-    /// Checks that a held object is bound, and a missing one leaves the call with its return type's default.
     #[test]
     fn a_missing_object_leaves_the_call_with_its_default() {
         let mut prelude = String::new();
@@ -5017,7 +5033,6 @@ mod argument_guard_tests {
         assert_eq!(prelude, "        let Some(v1) = o.k3.as_ref() else { return Default::default(); };\n");
     }
 
-    /// Checks that a driven call given an interface id that names none of its arguments makes no call and fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_interface_id_naming_no_argument_fails_generation() {

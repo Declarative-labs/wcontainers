@@ -578,7 +578,7 @@ fn egl_body(method: &Method) -> Body {
             Part::AttributeList => {
                 body.before.push(format!("let Some({name}) = runtime::attribute_list({name}, FORCED_{}) else {};", names::snake_case(&command.name).to_ascii_uppercase(), refuse("BAD_ATTRIBUTE")));
                 body.facts.push(format!("{name} ends at a key EGL_NONE"));
-                format!("{name}.as_ptr()")
+                rust_types::pointer_of(&name)
             }
             Part::HandlesOut { kind, count, written } => {
                 let count_name = param_name(&command.params[*count]);
@@ -1278,7 +1278,6 @@ mod body_tests {
         }
     }
 
-    /// Checks that a returned bool is the call's result unequal to zero; a returned value of another type is the result itself.
     #[test]
     fn a_returned_bool_is_the_result_unequal_to_zero() {
         let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: crate::rust_types::U8 })), &empty_body(), false);
@@ -1326,7 +1325,6 @@ mod said_tests {
         lines[0].trim()
     }
 
-    /// Checks that each command's doc links its own registry and says every case the glue refuses.
     #[test]
     #[ignore = "needs GAC_KHRONOS"]
     fn a_commands_doc_links_its_registry_and_says_what_is_refused() {
@@ -1369,7 +1367,6 @@ mod said_tests {
         }
     }
 
-    /// Checks that the reason of each call's marked line names the registry, the command and what each pointer holds.
     #[test]
     #[ignore = "needs GAC_KHRONOS"]
     fn the_reason_of_a_call_names_what_each_pointer_holds() {

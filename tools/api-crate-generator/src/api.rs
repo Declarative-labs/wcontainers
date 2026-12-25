@@ -1402,7 +1402,6 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
 mod sets {
     use super::{names, writes_glue};
 
-    /// Checks that the two trait layers write no glue and the two glue sets do.
     #[test]
     fn only_the_glue_sets_write_glue() {
         let written: Vec<(&str, bool)> = names().into_iter().map(|name| (name, writes_glue(name))).collect();

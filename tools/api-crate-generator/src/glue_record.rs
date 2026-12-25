@@ -1719,7 +1719,6 @@ mod known_answer_tests {
         });
     }
 
-    /// Checks that a recorder's known list whose element has no known value fails generation, as a list of the recorder's own length and as one of the caller's.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_known_list_of_an_element_of_no_known_value_fails_generation() {
@@ -1776,7 +1775,6 @@ mod made_value_failure_tests {
         });
     }
 
-    /// Checks that the hostile implementation's structure out that it makes no value of, answered by value, fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_hostile_structure_out_of_no_value_fails_generation() {

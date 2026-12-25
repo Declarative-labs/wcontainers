@@ -10,7 +10,7 @@ use super::interfaces::{BOOL, IN_PART, Interfaces, Method, NUMBERS, Shape, TEXTS
 use super::whole::{holds_bytes, is_long_elsewhere, lists_of, methods_of};
 
 /// The APIs the C caller calls, each by the name its code gives the interface.
-const APIS: [&str; 3] = ["directx_graphics_infrastructure", "direct3d_11", "direct3d_12"];
+const APIS: &[&str] = &["directx_graphics_infrastructure", "direct3d_11", "direct3d_12"];
 
 /// The unit of a text of two-byte characters, which an interface passes as a list of them.
 const WIDE: &str = "u16";
@@ -86,7 +86,7 @@ pub fn ids_differing(with_id: &[&str]) -> Vec<String> {
 }
 
 /// The methods a sweep holds otherwise than its types say, each with why.
-const OTHERWISE: [(&str, &str); 1] = [("IDXGISwapChain::GetBuffer", "it takes an interface's id, and answers the one kind an API binds: the glue passes that kind's id")];
+const OTHERWISE: &[(&str, &str)] = &[("IDXGISwapChain::GetBuffer", "it takes an interface's id, and answers the one kind an API binds: the glue passes that kind's id")];
 
 /// Returns whether a value of type `ty` has one size, so that one written can be compared whole with another.
 fn is_of_one_size(interfaces: &Interfaces, ty: &Type) -> bool {

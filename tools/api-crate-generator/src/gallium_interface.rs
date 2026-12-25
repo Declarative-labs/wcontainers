@@ -20,7 +20,7 @@ use crate::gallium::{
     SHADER_STAGE, SHADER_STATE, STREAM_OUTPUT_HANDLE, TRANSFER_HANDLE, TRANSFER_TABLE, FENCE, MAPPING, QUERY, RESOURCE, SAMPLER_VIEW, STREAM_OUTPUT_TARGET, is_mesa_data,
 };
 use crate::names::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
-use crate::rust_types::{self, GENERIC_CLOSE, OWN_KIND, RESULT_START};
+use crate::rust_types::{self, GENERIC_CLOSE, OWN_KIND, OWNED_BYTES, RESULT_START};
 use crate::tree::{CRATES_FOLDER, INTERFACE_FILE, MANIFEST_FILE};
 use crate::undo::FAILURE_SEPARATOR;
 
@@ -57,7 +57,6 @@ pub(crate) const BOX_HANDLE: &str = "struct pipe_box";
 const CARRIED_AS_A_NUMBER: [&str; 2] = ["context_create", "flush_frontbuffer"];
 /// Client memory in plain data, and a text a method returns.
 const CLIENT_BYTES: &str = "Option<&'a [u8]>";
-pub(crate) const OWNED_BYTES: &str = "Vec<u8>";
 /// What an owned structure derives: one of plain data alone, and one of references to objects.
 const DERIVED_BY_PLAIN_DATA: &str = "#[derive(Clone, Copy, Debug, PartialEq)]";
 const DERIVED_BY_REFERENCES: &str = "#[derive(Debug)]";
@@ -857,7 +856,6 @@ mod written_crate {
         found.join("\n")
     }
 
-    /// Checks the crate's files, and that no marker of a template is left in any.
     #[test]
     #[ignore = "needs GAC_MESA"]
     fn the_crates_files_are_these_and_no_marker_is_left() {
@@ -1327,7 +1325,6 @@ mod made_up_structures {
         );
     }
 
-    /// Checks that a union declared by itself is said to be one, with what each member is, and a structure is not.
     #[test]
     fn a_union_is_said_to_be_one() {
         let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_two { unsigned a; };\n".to_string()]);

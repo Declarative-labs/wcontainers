@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{BYTES_HELPERS, GLUED, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
+use super::{BYTES, BYTES_HELPERS, GLUED, Glued, HELD, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, RAW, VALUE, ValueForm, Writer, Writes, direct_alias, snake, upper};
 use crate::api::Exception;
 use crate::cheader::LINE_COMMENT_START;
 use crate::emit::{FAILURE, HEADER, HELD_BYTES_TYPE, INVALID_ARGUMENT, Key, NO_INTERFACE, NO_POINTER, OUT_OF_MEMORY, alias, package};
@@ -87,7 +87,7 @@ impl Writer<'_, '_> {
                 // A GPU address by value: a UINT64.
                 Part::Address { .. } => rust_types::U64.to_string(),
                 Part::RangeFlag => rust_types::I32.to_string(),
-                Part::ObjectIn { .. } | Part::UnknownIn { .. } => "Raw".to_string(),
+                Part::ObjectIn { .. } | Part::UnknownIn { .. } => RAW.to_string(),
                 Part::ObjectsIn { .. } => "*const Raw".to_string(),
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ObjectsOut { .. } => "*mut Raw".to_string(),
                 Part::ValueOut { .. } | Part::StructOut { .. } | Part::BytesOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::CountByPointer => WRITTEN_BYTES.to_string(),
@@ -118,7 +118,7 @@ impl Writer<'_, '_> {
 
     pub(super) fn fn_type(&self, glued: &Glued, this: bool) -> String {
         let (parameters, returned) = self.c_signature(glued);
-        let mut list: Vec<String> = if this { vec!["Raw".to_string()] } else { Vec::new() };
+        let mut list: Vec<String> = if this { vec![RAW.to_string()] } else { Vec::new() };
         list.extend(parameters.into_iter().map(|(_, c)| c));
         if returned == UNIT {
             format!("unsafe extern \"system\" fn({})", list.join(NAME_LIST_SEPARATOR))
@@ -309,8 +309,8 @@ impl Writer<'_, '_> {
                         // Its GPU addresses (the GPU address line): each judged as one by value is, then the structure as the
                         // trait holds it.
                         self.bind_call_device(&mut inner, place, &mut call_device);
-                        let judged = self.addresses_judged(coded, "value");
-                        let built = self.addresses_built(coded, "value", "held");
+                        let judged = self.addresses_judged(coded, VALUE);
+                        let built = self.addresses_built(coded, VALUE, HELD);
                         if *optional {
                             // (Read is false only for null, which is none: `read_bytes`.)
                             let _ = writeln!(inner, "            let {name}_held = match &{name} {{ None => None, Some(value) => Some({}) }};", fail(&judged, INVALID_ARGUMENT));
@@ -406,7 +406,7 @@ impl Writer<'_, '_> {
                         // elements borrow it.
                         let kind_type = self.kind_type(selected.kind, api_type);
                         let ident = &coded.ident;
-                        let _ = writeln!(inner, "            let {name}_read = {};", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                        let _ = writeln!(inner, "            let {name}_read = {};", fail(&bytes_of(name), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "            let {name}_elements = {name}_read.as_chunks::<{chunk}>().0;");
                         let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
                         let _ = writeln!(inner, "            let mut {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element)).collect::<Option<Vec<_>>>()"), INVALID_ARGUMENT));
@@ -427,7 +427,7 @@ impl Writer<'_, '_> {
                         // Each element's texts, copied once each up to its first zero unit; an unended text refuses the
                         // call, and so does a null one unless it may be null (`text_kept`).
                         let _ = writeln!(inner, "            let mut {name} = Vec::new();");
-                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{chunk}>().0 {{", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{chunk}>().0 {{", fail(&bytes_of(name), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "                let mut texts = Vec::new();");
                         for (index, (field, _, _, or_null)) in coded.texts.iter().enumerate() {
                             let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{index}]));", coded.ident.to_ascii_uppercase());
@@ -438,7 +438,7 @@ impl Writer<'_, '_> {
                         }
                         let _ = writeln!(inner, "                {name}.push(decode_{}_with(element, texts));\n            }}", coded.ident);
                     } else {
-                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{chunk}>().0.iter().map(|element| {read}).collect();", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{chunk}>().0.iter().map(|element| {read}).collect();", fail(&bytes_of(name), INVALID_ARGUMENT));
                     }
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.addresses.is_empty()
@@ -447,9 +447,9 @@ impl Writer<'_, '_> {
                         // element as the trait holds it. (No array of src/api.rs holding addresses is kept, optional as a
                         // whole or holds texts.)
                         self.bind_call_device(&mut inner, place, &mut call_device);
-                        let judged = self.addresses_judged(coded, "value");
+                        let judged = self.addresses_judged(coded, VALUE);
                         let _ = writeln!(inner, "            let {name}_held: Vec<_> = {};", fail(&format!("{name}.iter().map(|value| {judged}).collect::<Option<Vec<_>>>()"), INVALID_ARGUMENT));
-                        let built = self.addresses_built(coded, "value", "held");
+                        let built = self.addresses_built(coded, VALUE, HELD);
                         let _ = writeln!(inner, "            let {name}: Vec<_> = {name}.iter().zip(&{name}_held).map(|(value, held)| {built}).collect();");
                     }
                     if keep.is_some() {
@@ -488,7 +488,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                // SAFETY: the metadata's `NativeArrayInfo` names `{}` as the count of `{metadata}`: that many pointers, readable for the call.", method.params[*count].name);
                     let _ = writeln!(inner, "                unsafe {{ read_only_at({name}.cast::<u8>(), {name}_count * size_of::<usize>()) }}\n            }};");
                     let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
-                    let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                    let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&bytes_of(name), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                let address = get_usize(element, usize::MIN);");
                     if let Some((owned, refused)) = &owner {
                         let _ = writeln!(inner, "                let element = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&lookup, INVALID_ARGUMENT));
@@ -678,7 +678,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "                // SAFETY: the descriptor line (src/api.rs): `{metadata}` is one descriptor handle (a SIZE_T) when `{range_metadata}` is TRUE, else `{count_metadata}` of them, readable for the call, or null.");
                     let _ = writeln!(inner, "                let {name}_bytes = unsafe {{ read_only_at({name}, {name}_length * size_of::<usize>()) }};");
-                    let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                    let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&bytes_of(name), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "            let {name}: Vec<{descriptor}<'_, {api_type}>> = {name}_found.iter().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }}).collect();");
                     args.push(format!("&{name}"));
@@ -902,7 +902,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            reservation.settle(Box::new((shadow, {name}_value.take().{data}, written_back)));");
                     let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
                     let _ = writeln!(inner, "            encode_{}(&{name}_record, &mut {name}_bytes);", coded.ident);
-                    written.push(format!("{name}_bytes"));
+                    written.push(bytes_of(name));
                 }
             }
             // The object that made the new ones, related to them in their records before they are served; and (the
@@ -1032,7 +1032,7 @@ impl Writer<'_, '_> {
                                 }
                                 let made_type = self.kind_type(made_kind, api_type);
                                 let made_interfaces = self.interfaces_fn(made_kind, self.current.get());
-                                let serve_value = if kinds.len() > 1 { "value".to_string() } else { format!("{name}_value.take()") };
+                                let serve_value = if kinds.len() > 1 { VALUE.to_string() } else { format!("{name}_value.take()") };
                                 let _ = writeln!(arm, "            {}", fail(&format!("serve(KEY, {serve_value}, {name}_record, {made_interfaces}::<{made_type}>)"), OUT_OF_MEMORY));
                                 arms.push(arm);
                             }
@@ -1062,29 +1062,29 @@ impl Writer<'_, '_> {
                         let c = super::value_c(element);
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", super::size_text(element, *size));
                         let _ = writeln!(inner, "            put_{c}(&mut {name}_bytes, usize::MIN, {});", Self::convert_out(element, &format!("{name}_value")));
-                        written.push(format!("{name}_bytes"));
+                        written.push(bytes_of(name));
                     }
                     Part::StructOut { coded } => {
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
                         let _ = writeln!(inner, "            encode_{}(&{name}_value, &mut {name}_bytes);", coded.ident);
-                        written.push(format!("{name}_bytes"));
+                        written.push(bytes_of(name));
                     }
                     Part::FixedOut { element, length, size } => {
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", length * size);
-                        let write = Self::element_write(element, "value", "bytes");
+                        let write = Self::element_write(element, VALUE, BYTES);
                         let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
-                        written.push(format!("{name}_bytes"));
+                        written.push(bytes_of(name));
                     }
                     Part::ValuesOut { element, size, by_pointer, .. } => {
                         // Exactly the room C gave: an implementation's longer list is cut, a shorter one ends in zeros.
                         let _ = writeln!(inner, "            let mut {name}_bytes = vec![u8::MIN; {name}_length];");
-                        let write = Self::element_write(element, "value", "bytes");
+                        let write = Self::element_write(element, VALUE, BYTES);
                         let _ = writeln!(inner, "            for (value, bytes) in {name}_value.iter().zip({name}_bytes.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }}", super::size_argument(element, *size));
                         if *by_pointer {
                             // A null array asks how many there are; otherwise the number written.
                             let _ = writeln!(inner, "            let {name}_number = u32::try_from(if {name}.is_null() {{ {name}_value.len() }} else {{ {name}_value.len().min({name}_length / {}) }}).unwrap_or(u32::MAX).to_le_bytes();", super::size_text(element, *size));
                         }
-                        written.push(format!("{name}_bytes"));
+                        written.push(bytes_of(name));
                     }
                     Part::ObjectsOut { kind, .. } => {
                         let kind_type = self.kind_type(*kind, api_type);
@@ -1095,7 +1095,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "            for (value, bytes) in {name}_value.into_iter().zip({name}_bytes.as_chunks_mut::<{{ size_of::<usize>() }}>().0.iter_mut()) {{");
                         let _ = writeln!(inner, "                let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(usize::MIN, |served| served.into_address().get());");
                         let _ = writeln!(inner, "                put_usize(bytes, usize::MIN, address);\n            }}");
-                        written.push(format!("{name}_bytes"));
+                        written.push(bytes_of(name));
                     }
                     Part::CountByPointer => {
                         let array = glued.parts.iter().find(|(_, part)| matches!(part, Part::ValuesOut { by_pointer: true, .. })).map(|(array, _)| array.clone()).unwrap_or_default();
@@ -1523,7 +1523,7 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
     let Some(glued) = &slot.glued else {
         return match writer.refusal(slot.method) {
             Ok(refusal) => {
-                let mut list = vec!["Raw".to_string()];
+                let mut list = vec![RAW.to_string()];
                 list.extend(refusal.params.iter().map(|(_, c, _)| c.clone()));
                 let returns = if refusal.returned == UNIT { String::new() } else { format!(" -> {}", refusal.returned) };
                 format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(NAME_LIST_SEPARATOR))
@@ -2270,8 +2270,8 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
         let mut arguments = Vec::new();
         for (at, (_, c)) in parameters.iter().enumerate() {
             let c = c.trim();
-            if c == "Raw" || (c.starts_with("*const ") && absent.get(at).copied().unwrap_or(false)) {
-                arguments.push(if c == "Raw" { NULL_POINTER } else { "core::ptr::null()" }.to_string());
+            if c == RAW || (c.starts_with("*const ") && absent.get(at).copied().unwrap_or(false)) {
+                arguments.push(if c == RAW { NULL_POINTER } else { "core::ptr::null()" }.to_string());
             } else if let Some(element) = c.strip_prefix("*mut ") {
                 let _ = writeln!(text, "                let mut place_{at} = [<{element}>::default(); ROOM];");
                 arguments.push(format!("place_{at}.as_mut_ptr()"));
@@ -2413,8 +2413,13 @@ pub(super) fn with_aliases(text: &str, crates: &[(String, String)]) -> String {
     format!("{head}{imports}\n{}", &text[head.len()..])
 }
 
+/// Returns the name of the bytes the serving glue holds of the argument `name`.
+fn bytes_of(name: &str) -> String {
+    format!("{name}_bytes")
+}
+
 /// The start of an import, of a file's doc comment and of a file's attribute.
-const IMPORT_START: &str = "use ";
+pub(crate) const IMPORT_START: &str = "use ";
 const FILE_COMMENT_START: &str = "//!";
 const FILE_ATTRIBUTE_START: &str = "#![";
 

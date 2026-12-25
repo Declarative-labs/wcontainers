@@ -68,7 +68,6 @@ pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Resu
 mod made_up_files {
     use super::{classify, files_of, generate, read, sets};
 
-    /// Checks that a generation whose sets fail to classify fails with every set's failures, EGL's first, one to a line.
     #[test]
     fn every_sets_classify_failures_fail_the_generation() {
         let folder = std::env::temp_dir().join(format!("gac-khronos-fail-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -141,7 +140,6 @@ mod made_up_files {
         )
     }
 
-    /// Checks that a set's files are read for the set's own API, the first one whole and every other one added.
     #[test]
     fn a_sets_files_are_read_for_its_own_api() {
         let folder = std::env::temp_dir().join(format!("gac-khronos-read-{}-{:?}", std::process::id(), std::thread::current().id()));

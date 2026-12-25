@@ -780,7 +780,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 Param {
                     signature: Some(format!("{name}: &[{}]", type_name(structure))),
                     before: vec![format!("let {name}: Vec<{0}Mirror> = {name}.iter().map({0}Mirror::from).collect();", type_name(structure))],
-                    argument: format!("{name}.as_ptr()"),
+                    argument: rust_types::pointer_of(name),
                     c: format!("*const {}Mirror", type_name(structure)),
                     fact: Some(format!("{name} holds as many elements as the count beside it, in our memory")),
                 }
@@ -791,7 +791,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 Param {
                     signature: Some(format!("{name}: &[{}; {n}]", type_name(structure))),
                     before: vec![format!("let {name}: [{0}Mirror; {n}] = {name}.each_ref().map({0}Mirror::from);", type_name(structure))],
-                    argument: format!("{name}.as_ptr()"),
+                    argument: rust_types::pointer_of(name),
                     c: format!("*const {}Mirror", type_name(structure)),
                     fact: Some(format!("{name} is {n} elements of ours, as the header's array length says")),
                 }
@@ -810,7 +810,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
             "words read during the call, with the count beside them" => Param {
                 signature: Some(format!("{name}: &[u32]")),
                 before: vec![],
-                argument: format!("{name}.as_ptr()"),
+                argument: rust_types::pointer_of(name),
                 c: "*const u32".to_string(),
                 fact: Some(format!("{name} holds as many words as the count beside it")),
             },
@@ -824,7 +824,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
             "zero-ended text read during the call" => Param {
                 signature: Some(format!("{name}: &core::ffi::CStr")),
                 before: vec![],
-                argument: format!("{name}.as_ptr()"),
+                argument: rust_types::pointer_of(name),
                 c: "*const core::ffi::c_char".to_string(),
                 fact: Some(format!("{name} is zero-ended")),
             },
@@ -833,7 +833,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 Param {
                     signature: Some(format!("{name}: [Option<&core::ffi::CStr>; {n}]")),
                     before: vec![format!("let {name}: [*const core::ffi::c_char; {n}] = {name}.map(|text| text.map_or(core::ptr::null(), core::ffi::CStr::as_ptr));")],
-                    argument: format!("{name}.as_ptr()"),
+                    argument: rust_types::pointer_of(name),
                     c: "*const *const core::ffi::c_char".to_string(),
                     fact: Some(format!("{name} is {n} texts of ours, each zero-ended or null")),
                 }
@@ -1168,7 +1168,6 @@ mod made_up_bridges {
     use super::{comments, fields, generate, handles, return_of};
     use crate::cheader::read;
 
-    /// Checks that a comment's lines are joined by one space and keyed by the declaration after it.
     #[test]
     fn a_comments_lines_are_joined_by_one_space() {
         let text = "/* First line   \n * second line.  \n */\nvoid wc_go(void);\n/*\n * Alone.\n */\nstruct wc_flat {\n";
@@ -1388,7 +1387,6 @@ mod made_up_bridges {
         assert_eq!(odd, ["pub const ODD_A: u32 = 0;", "pub const ODD_D: u32 = 3;"]);
     }
 
-    /// Checks that a structure read out may hold shaders by stage, but not inside a structure it holds.
     #[test]
     fn shaders_by_stage_inside_a_held_structure_fail_the_generator() {
         let text = "struct wc_prepared;\nstruct wc_inner { struct wc_prepared *shader; };\nstruct wc_outer { struct wc_prepared *first; struct wc_inner inner; };\nvoid wc_outer_free(struct wc_outer *outer);\nvoid wc_made(struct wc_outer *made);\n";
@@ -1403,7 +1401,6 @@ mod made_up_bridges {
         assert_eq!(fields("pointed", &header).err(), Some("pointed.values: a pointer with no count after it".to_string()));
     }
 
-    /// Checks a structure's handles: its own and those of the structures it holds, each once, in the order met.
     #[test]
     fn a_structures_handles_include_those_of_the_structures_it_holds() {
         let header = read(&["struct wc_x;\nstruct wc_y;\nstruct inner { struct wc_y *y; struct wc_x *again; };\nstruct outer { struct wc_x *x; struct inner a; };\n".to_string()]);

@@ -98,7 +98,6 @@ fn lent_memory_copies_from_its_own_clone() {
     assert_eq!(clone.read_array_at::<5>(&mut writer, 0), [1, 1, 2, 3, 5]);
 }
 
-/// A revoked view copies as many as both hold, reading zeros and keeping nothing.
 #[test]
 fn revoked_memory_copies_zeros_and_keeps_nothing() {
     let mut writer = MemoryWriter::new();

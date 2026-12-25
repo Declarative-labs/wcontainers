@@ -849,7 +849,6 @@ mod tests {
         assert_eq!(header.several_names.len(), 4);
     }
 
-    /// Checks that a comma inside an array length's parentheses separates no fields.
     #[test]
     fn a_comma_inside_an_array_length_separates_no_fields() {
         let header = read(&["struct s { char a[MAX2(4, 8)], b; };".to_string()]);
@@ -873,7 +872,6 @@ mod continued {
     use super::{clean, read};
     use std::collections::BTreeMap;
 
-    /// Checks that the cleaned text keeps each line that is no preprocessor line, with its line end, and no other.
     #[test]
     fn each_line_that_is_no_preprocessor_line_is_kept_with_its_line_end() {
         let (mut defines, mut define_texts) = (BTreeMap::new(), BTreeMap::new());
@@ -1306,7 +1304,6 @@ mod made_up_headers {
         assert_eq!(read(&[fields.to_string()]).field_families, vec![family("inner", "logic", "PIPE_LOGICOP_"), family("outer", "func", "PIPE_FUNC_"), family("third", "mode", "PIPE_MODE_"), family("second", "blend", "PIPE_BLEND_")]);
     }
 
-    /// Checks that a handle is found by its type with or without `const`, and a structure that is no handle is not.
     #[test]
     fn a_handle_is_found_by_its_type() {
         let header = read(&["struct wc_made;\nstruct wc_other { int a; };\n".to_string()]);

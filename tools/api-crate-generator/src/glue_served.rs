@@ -20,7 +20,7 @@ use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// The served crate's library and its folder, and what its package's name adds to the API's.
 const SERVED_FILE: &str = "served.rs";
-const SERVED_FOLDER: &str = "served";
+pub(crate) const SERVED_FOLDER: &str = "served";
 /// What a wrapper's name starts with, before its kind's.
 const SERVED_PREFIX: &str = "Served";
 /// The name each top-level trait gives the type of the memory a Map lends.
@@ -28,7 +28,7 @@ const MAPPED: &str = "Mapped";
 /// The implementation, or its object, that a wrapper holds.
 const WRAPPED: &str = "&self.0";
 /// What a function left out answers where the method has a status.
-const NOT_IMPLEMENTED: &str = "Err(E_NOTIMPL)";
+pub(crate) const NOT_IMPLEMENTED: &str = "Err(E_NOTIMPL)";
 /// The start of every served crate, after its doc comment.
 const SERVED_HEAD: &str = "#![allow(unused_variables, clippy::too_many_arguments, clippy::let_unit_value, clippy::unit_arg, reason = \"generated: every method has the same shape\")]\n\nuse core::hash::{Hash, Hasher};\n\nuse wcontainers_component_object_model::constants::E_NOTIMPL;\n";
 /// The end of every served crate's manifest.
@@ -359,7 +359,6 @@ mod failure_tests {
         });
     }
 
-    /// Checks that a tuple's parts are its own, each whole: a comma inside a part's brackets parts nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_tuple_holding_nothing_holds_nothing_in_each_whole_part() {
@@ -368,7 +367,6 @@ mod failure_tests {
         });
     }
 
-    /// Checks that the memory of another API's Map is named with that API's top trait, and the served API's own is not.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn another_apis_mapped_memory_is_named_with_its_top_trait() {
@@ -384,7 +382,6 @@ mod failure_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
-    /// Checks that an API's bound object is a name of its own top trait, never of the top trait of an API it extends.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_bound_object_is_named_in_its_own_apis_top_trait_only() {

@@ -33,7 +33,7 @@ const PARAM_TYPE_SEPARATOR: &str = ": ";
 /// The return type of a yes or no answer, and the recording's answer.
 const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
 /// The return type of bytes, and the recording's bytes.
-const BYTES_RETURN: (&str, &str) = (crate::gallium_interface::OWNED_BYTES, "b\"recording\".to_vec()");
+const BYTES_RETURN: (&str, &str) = (crate::rust_types::OWNED_BYTES, "b\"recording\".to_vec()");
 /// The return type of a count, and the recording's count.
 const COUNT_RETURN: (&str, &str) = (rust_types::U64, "0");
 /// The screen's return of a new context, and the recording's context; only the screen's trait has `Self::Context`.
@@ -126,7 +126,6 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
 mod tests {
     use super::{method, returned, split_params};
 
-    /// Checks that parameter texts split only at their top-level commas, each into its name and its type.
     #[test]
     fn parameters_split_at_top_level_commas() {
         let split = split_params(&["dst: &Surface<'_, Resource>, x: u32".to_string(), "list: &[(u8, u8)], y: u32".to_string()]);

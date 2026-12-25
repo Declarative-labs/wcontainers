@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The text of each API's interface and data files, by the name its code gives the crate.
-const SOURCES: [(&str, [&str; 3]); 5] = [
+const SOURCES: &[(&str, [&str; 3])] = &[
     (
         "component_object_model",
         ["", include_str!("../structures.rs"), ""],
@@ -47,7 +47,7 @@ const SOURCES: [(&str, [&str; 3]); 5] = [
 ];
 
 /// The start of the names an API's headers give its interfaces, before the trait's name.
-const INTERFACE_PREFIXES: [(&str, &str); 4] = [
+const INTERFACE_PREFIXES: &[(&str, &str)] = &[
     ("direct3d_common", "ID3D"),
     ("directx_graphics_infrastructure", "IDXGI"),
     ("direct3d_11", "ID3D11"),
@@ -55,7 +55,7 @@ const INTERFACE_PREFIXES: [(&str, &str); 4] = [
 ];
 
 /// The interfaces whose names start otherwise, as Microsoft documents them.
-const INTERFACES_NAMED_OTHERWISE: [(&str, &str); 3] = [
+const INTERFACES_NAMED_OTHERWISE: &[(&str, &str)] = &[
     (
         "directx_graphics_infrastructure::GraphicsAnalysis",
         "IDXGraphicsAnalysis",
@@ -68,7 +68,7 @@ const INTERFACES_NAMED_OTHERWISE: [(&str, &str); 3] = [
 ];
 
 /// The functions each library exports, as Microsoft documents them, by the method of its API's trait.
-const EXPORTS: [(&str, &str); 9] = [
+const EXPORTS: &[(&str, &str)] = &[
     (
         "directx_graphics_infrastructure::create_dxgi_factory",
         "CreateDXGIFactory",
@@ -102,7 +102,7 @@ const EXPORTS: [(&str, &str); 9] = [
 ];
 
 /// The marks of Rust the reader looks for.
-pub const PATH: &str = "::";
+pub(crate) const PATH: &str = "::";
 const COMMENT: &str = "//";
 const LIFETIME: &str = "'";
 const QUOTE: &str = "\"";
@@ -115,13 +115,13 @@ const ROUND_CLOSE: &str = ")";
 const CURLY_CLOSE: &str = "}";
 
 /// The marks of two characters: between the parts of a path, and before what a method answers.
-const LONG_MARKS: [&str; 2] = [PATH, "->"];
+const LONG_MARKS: &[&str] = &[PATH, "->"];
 /// The mark between two bounds of a type.
 const BETWEEN_BOUNDS: &[&str] = &["+"];
 
 /// The mark between two words of a name, and between a value and a part of it as the lists name one.
 const WORD_SEPARATOR: char = '_';
-pub const IN_PART: char = '.';
+pub(crate) const IN_PART: char = '.';
 
 /// The mark that opens a group, with the one that closes it.
 type Group = [&'static str; 2];
@@ -129,7 +129,7 @@ const ROUND: Group = ["(", ROUND_CLOSE];
 const SQUARE: Group = ["[", "]"];
 const CURLY: Group = ["{", CURLY_CLOSE];
 const ANGLE: Group = ["<", ">"];
-pub const GROUPS: [Group; 3] = [ROUND, SQUARE, CURLY];
+pub(crate) const GROUPS: &[Group] = &[ROUND, SQUARE, CURLY];
 
 /// The words of Rust the reader looks for.
 const DECLARED: [&str; 3] = ["struct", "enum", "trait"];
@@ -139,7 +139,7 @@ const PUBLIC: &str = "pub";
 const RECEIVER: &str = "self";
 const AS: &str = "as";
 /// The words before a type that say nothing of what it holds.
-const BEFORE_A_TYPE: [&str; 3] = ["mut", "dyn", "impl"];
+const BEFORE_A_TYPE: &[&str] = &["mut", "dyn", "impl"];
 
 /// How the page of a C union's Rust form starts, and what stands before the name of the structure it is of.
 const UNION_PAGE: &str = "/// A C union of ";
@@ -149,17 +149,17 @@ const DECLARED_STRUCTURE: &str = "\npub struct ";
 const NO_KIND: &[&str] = &["Api"];
 
 /// The numbers of Rust an argument may be.
-pub const NUMBERS: [&str; 12] = [
+pub(crate) const NUMBERS: &[&str] = &[
     "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
 ];
 pub const BOOL: &str = "bool";
-pub const OPTION: &str = "Option";
+pub(crate) const OPTION: &str = "Option";
 pub const RESULT: &str = "Result";
 pub const LIST: &str = "Vec";
 /// The texts of C an argument may be, borrowed and owned.
-pub const TEXTS: [&str; 2] = ["CStr", "CString"];
+pub(crate) const TEXTS: &[&str] = &["CStr", "CString"];
 /// The starts of the paths no API declares.
-const STANDARD: [&str; 7] = [
+const STANDARD: &[&str] = &[
     OPTION,
     RESULT,
     LIST,
@@ -170,13 +170,13 @@ const STANDARD: [&str; 7] = [
 ];
 
 /// An interface's id, by the name its crate gives it.
-pub const INTERFACE_ID: &str = "component_object_model::Guid";
+pub(crate) const INTERFACE_ID: &str = "component_object_model::Guid";
 /// The caller's bytes, a GPU address and a descriptor, by the names their crates give them.
-pub const HELD_BYTES: &str = "component_object_model::HeldBytesMut";
-pub const GPU_ADDRESS: &str = "direct3d_12::GpuAddress";
-pub const DESCRIPTOR: &str = "direct3d_12::Descriptor";
+pub(crate) const HELD_BYTES: &str = "component_object_model::HeldBytesMut";
+pub(crate) const GPU_ADDRESS: &str = "direct3d_12::GpuAddress";
+pub(crate) const DESCRIPTOR: &str = "direct3d_12::Descriptor";
 /// The end of the name of a structure's type parameter that stands for a GPU address.
-pub const ADDRESS_PARAMETER: &str = "::Address";
+pub(crate) const ADDRESS_PARAMETER: &str = "::Address";
 /// The object of no kind of these APIs a reference of several kinds may hold.
 pub const FOREIGN: &str = "component_object_model::Foreign";
 
@@ -259,12 +259,12 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// Returns whether `character` is no letter, digit or `_`, so that no word of Rust holds it.
-pub fn ends_a_word(character: char) -> bool {
+pub(crate) fn ends_a_word(character: char) -> bool {
     !character.is_alphanumeric() && character != WORD_SEPARATOR
 }
 
 /// Returns the name of the part `of` of the value at `part`: a field, a member, or a place among several values.
-pub fn part_of(part: &str, of: impl std::fmt::Display) -> String {
+pub(crate) fn part_of(part: &str, of: impl std::fmt::Display) -> String {
     format!("{part}{IN_PART}{of}")
 }
 
@@ -473,7 +473,7 @@ impl Reader<'_> {
     fn read_into(mut self, interfaces: &mut Interfaces) {
         let [structure, _, interface] = DECLARED;
         while let Some(what) = self.words.next() {
-            if let Some(marks) = GROUPS.into_iter().find(|[opening, _]| *opening == what) {
+            if let Some(marks) = GROUPS.iter().copied().find(|[opening, _]| *opening == what) {
                 self.pass_group(marks);
                 continue;
             }
@@ -520,7 +520,7 @@ impl Interfaces {
     }
 
     /// Reads the interfaces of every API.
-    pub fn of_every_api() -> Interfaces {
+    pub(crate) fn of_every_api() -> Interfaces {
         Interfaces::read(
             SOURCES
                 .iter()
@@ -555,12 +555,12 @@ impl Interfaces {
 }
 
 /// Returns the name of the crate that declares `name` (`alias::Name`).
-pub fn alias_of(name: &str) -> &str {
+pub(crate) fn alias_of(name: &str) -> &str {
     name.split(PATH).next().unwrap_or(name)
 }
 
 /// Returns the name the headers give the interface of the trait `name` (`alias::Trait`).
-pub fn interface_of(name: &str) -> String {
+pub(crate) fn interface_of(name: &str) -> String {
     if let Some((_, interface)) = INTERFACES_NAMED_OTHERWISE
         .iter()
         .find(|(named, _)| *named == name)
@@ -576,7 +576,7 @@ pub fn interface_of(name: &str) -> String {
 }
 
 /// Returns the name of a library's export, by the method of the trait of the API `alias`; none for one not known.
-pub fn export_of(alias: &str, method: &str) -> Option<String> {
+pub(crate) fn export_of(alias: &str, method: &str) -> Option<String> {
     let path = [alias, method].join(PATH);
     EXPORTS
         .iter()
@@ -585,12 +585,12 @@ pub fn export_of(alias: &str, method: &str) -> Option<String> {
 }
 
 /// Returns the key of a library's export (`export_of`); the method's own path for one not known.
-pub fn export_key(alias: &str, method: &str) -> String {
+pub(crate) fn export_key(alias: &str, method: &str) -> String {
     export_of(alias, method).map_or_else(|| [alias, method].join(PATH), |export| key_of(&export))
 }
 
 /// Returns `name` with its letters and digits alone, in lower case, as a Rust name and a header's share them.
-pub fn letters(name: &str) -> String {
+pub(crate) fn letters(name: &str) -> String {
     name.replace(WORD_SEPARATOR, "").to_lowercase()
 }
 

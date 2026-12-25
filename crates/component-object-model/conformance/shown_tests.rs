@@ -25,6 +25,11 @@ fn each_answer_is_shown_by_its_type() {
         shown("structures::MappedSubresource<u8>"),
         "mapped(answer.row_pitch,answer.depth_pitch)"
     );
+    assert_eq!(
+        shown("QueryObject<<Self::Api as Direct3D11>::Query>"),
+        "AN_OBJECT.to_string()",
+        "one of several kinds"
+    );
 }
 
 /// The line that notes the answer of `ID3D12Fence::GetCompletedValue`, and of `ID3D12Device::CreateRootSignature` shown as `value` and `object`.

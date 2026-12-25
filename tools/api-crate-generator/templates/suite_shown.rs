@@ -53,11 +53,11 @@ pub fn misshown(alias: &str, suite: &str) -> Vec<String> {
     let methods: BTreeMap<String, _> = methods_of(&interfaces, alias).into_iter().map(|(place, (method, _))| (place.replace(PATH, ""), method)).collect();
     let text: String = suite.split_whitespace().collect();
     let mut found = Vec::new();
-    let mut counted = 0;
+    let mut shows = false;
     for (at, _) in text.match_indices(NOTED) {
         let noted = inside(&text[at..], NOTED).map(split).unwrap_or_default();
         let [LINE, place, ..] = noted.as_slice() else { continue };
-        counted += 1;
+        shows = true;
         let of = letters(place.rsplit(PATH).next().unwrap_or_default());
         let Some(method) = methods.get(&of) else {
             found.push(format!("{place} is no method's"));
@@ -68,7 +68,7 @@ pub fn misshown(alias: &str, suite: &str) -> Vec<String> {
             found.push(format!("{of} is shown as {given}"));
         }
     }
-    if counted == 0 {
+    if !shows {
         found.push(format!("the suite of {alias} shows no answer"));
     }
     found

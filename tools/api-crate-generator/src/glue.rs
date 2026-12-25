@@ -37,6 +37,12 @@ const MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs = { pa
 /// The manifest line of the crate of the memory writer the written implementations' own bytes take, for a crate under `implementation/`.
 const ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../../memory-write-logs/implementation/atomic-invariant\" }";
 
+/// What the written glue names a value, the bytes that hold it, what is held of it, and a pointer whose type C alone knows.
+const VALUE: &str = "value";
+const BYTES: &str = "bytes";
+const HELD: &str = "held";
+const RAW: &str = "Raw";
+
 /// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold before either glue refuses it.
 ///
 /// A limit of its own, as such bytes are not elements, so that no length C passes can make the serving glue allocate
@@ -784,7 +790,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         // The generator's own offsets (which the layout check compares with MinGW's headers) are checked against it by
         // the mirror-check build (MIRROR_CHECK set).
         let repr = record.packing.map_or_else(|| "C".to_string(), |pack| format!("C, packed({pack})"));
-        let keyword = if union { "union" } else { "struct" };
+        let keyword = if union { crate::cheader::UNION } else { crate::cheader::STRUCT };
         let _ = writeln!(text, "/// `{}` as C lays it out: its offsets and size are this type's.\n#[derive(Clone, Copy)]\n#[repr({repr})]\npub(crate) {keyword} {mirror} {{\n{mirror_fields}}}\n", record.name);
         if self.mirror_check.get() {
             let mut checks = String::new();
@@ -1214,7 +1220,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 (WRITTEN_BYTES.to_string(), writes)
             } else if named(&param.ty).is_some_and(|k| self.g.read.interfaces.contains_key(&k)) {
                 // An interface pointer, of the set or of an interface a slice leaves out (IUnknown's namespace is always read).
-                ("Raw".to_string(), Writes::Nothing)
+                (RAW.to_string(), Writes::Nothing)
             } else if named(&param.ty).is_some_and(|k| k == key(GUID.0, GUID.1)) {
                 (GUID_ABI.to_string(), Writes::Nothing)
             } else {
@@ -1764,10 +1770,11 @@ mod c_caller;
 mod served;
 
 pub(super) use c_caller::write_c_caller;
+pub(super) use choices::ADDRESS_PARAMETER;
 pub(super) use hostile::{read_shapes, write_hostile, write_suite};
 pub(super) use record::write_recorder;
-pub(super) use served::write_served;
-pub(super) use write::{serialized, write_direct};
+pub(super) use served::{SERVED_FOLDER, write_served};
+pub(super) use write::{IMPORT_START, serialized, write_direct};
 
 /// Runs `test` with a writer over a generator of no API, read from the pinned metadata (`GAC_WINMD`).
 ///

@@ -644,7 +644,6 @@ mod made_up_plans {
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
     }
 
-    /// Checks that a pointer planned twice is reported, and a plan with each pointer once is not.
     #[test]
     fn a_pointer_planned_twice_is_reported() {
         const ONCE: &[Entry] = &[
@@ -792,7 +791,6 @@ mod made_up_plans {
         });
     }
 
-    /// Checks that a structure names objects by a handle field, a const one or one in a union too.
     #[test]
     fn a_structure_names_objects_by_its_handle_fields() {
         let header = cheader::read(&["struct pipe_holder { const struct pipe_resource *read; };\nunion pipe_either { struct pipe_sampler_view *view; unsigned count; };\nstruct pipe_plain { unsigned count; };\n".to_string()]);
@@ -800,7 +798,6 @@ mod made_up_plans {
         assert_eq!(named, [true, true, false]);
     }
 
-    /// Checks that each row of the mapping rule holds only under its condition.
     #[test]
     fn each_row_holds_only_under_its_condition() {
         const PLAN: &[Entry] = &[
@@ -841,7 +838,6 @@ mod made_up_plans {
         assert_eq!(at(plain, "values", "const float", 1, false), None);
     }
 
-    /// Checks that a structure's objects are listed with the path of each, through structures held by value and not by pointer.
     #[test]
     fn a_structures_objects_are_listed_by_path() {
         let text = "struct pipe_inner { struct pipe_resource *held; };\nstruct pipe_outer { struct pipe_resource *own; struct pipe_inner by_value; struct pipe_inner *by_pointer; struct pipe_resource whole; };\n";
@@ -850,7 +846,6 @@ mod made_up_plans {
         assert_eq!(found, ["own:struct pipe_resource", "by_value.held:struct pipe_resource"]);
     }
 
-    /// Checks that a structure a call reads is told apart by whether it names an object, and is read only where it is const.
     #[test]
     fn a_structure_read_is_told_apart_by_the_objects_it_names() {
         const PLAN: &[Entry] = &[entry(PIPE_CONTEXT, "plain", &[Role::Reads(&[])])];

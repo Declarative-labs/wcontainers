@@ -6,7 +6,6 @@ use wcontainers_directx_graphics_infrastructure::{Object as _, UnknownRef};
 use wcontainers_directx_graphics_infrastructure_hostile::{HostileAdapter, HostileFactory, HostileLibrary, HostileSwapChain, choices_reached, note_choices};
 use wcontainers_component_object_model_conformance::arguments::arms_misnamed;
 
-/// A reference of several kinds is noted as the kind it names, and none as none.
 #[test]
 fn a_reference_is_noted_as_the_kind_it_names() {
     note_choices();
@@ -21,7 +20,6 @@ fn a_reference_is_noted_as_the_kind_it_names() {
     assert_eq!(held(Some(UnknownRef::Adapter(&HostileAdapter::new()))), ["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::SwapChain", "given", "none"]);
 }
 
-/// Each kind of object and each member of a union is noted by its own name, wherever the crate notes one.
 #[test]
 fn every_kind_and_member_is_noted_by_its_own_name() {
     let (arms, misnamed) = arms_misnamed(include_str!("../hostile.rs"));

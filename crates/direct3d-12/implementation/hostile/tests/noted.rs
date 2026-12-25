@@ -16,7 +16,6 @@ use wcontainers_direct3d_12_hostile::{
     HostileGraphicsCommandList, HostileLibrary, HostileResource, choices_reached, note_choices,
 };
 
-/// A barrier is noted as the member of the union it holds, and each object of it as given or not.
 #[test]
 fn a_barrier_is_noted_as_the_member_it_holds() {
     note_choices();
@@ -79,7 +78,6 @@ fn a_barrier_is_noted_as_the_member_it_holds() {
     assert_eq!(states, [["0"], ["0"], ["other"]]);
 }
 
-/// Each kind of object and each member of a union is noted by its own name, wherever the crate notes one.
 #[test]
 fn every_kind_and_member_is_noted_by_its_own_name() {
     let (arms, misnamed) = arms_misnamed(include_str!("../hostile.rs"));

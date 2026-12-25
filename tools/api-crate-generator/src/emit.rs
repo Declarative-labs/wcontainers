@@ -34,6 +34,9 @@ pub const HEADER: &str = "Written by tools/api-crate-generator from the Win32 me
 pub(crate) const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
 pub(crate) const FOUNDATION: &str = "Windows.Win32.Foundation";
 /// The type that passes bytes of the caller's with the memory writer that writes them.
+pub(crate) const HRESULT_STRUCTURE: &str = "HResult";
+/// The end of the name of the type of an object of one of several kinds a method answers.
+pub(crate) const OBJECT_OF_KINDS: &str = "Object";
 pub(crate) const HELD_BYTES_TYPE: &str = "component_object_model::structures::HeldBytesMut";
 /// The type of bytes of the caller's that a method writes, passed with the memory writer that writes them.
 pub(crate) const HELD_BYTES: &str = "component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>";
@@ -221,14 +224,12 @@ mod helper_tests {
         }
     }
 
-    /// Checks that an enum's integer type is its `value__` field's, and C's `int` where it has none.
     #[test]
     fn an_enum_is_its_value_field_s_integer_else_c_s_int() {
         let enums = [Some(Type::U8), Some(Type::U32), Some(Type::I64), None].map(|underlying| enum_integer(&made(RecordKind::Enum, &[], underlying)));
         assert_eq!(enums, [std::any::type_name::<u8>(), std::any::type_name::<u32>(), std::any::type_name::<i64>(), std::any::type_name::<i32>()]);
     }
 
-    /// Checks that a typedef holds a pointer as `usize`, a primitive as itself, and anything else, or nothing, as `usize`.
     #[test]
     fn a_typedef_holds_a_pointer_as_usize_and_a_primitive_as_itself() {
         let pointer = Type::PtrMut(Box::new(Type::Void), 1);
@@ -275,7 +276,6 @@ mod helper_tests {
         assert_eq!(pointee(&Type::U32), None);
     }
 
-    /// Checks that a taken name gains the fewest `_` that make it free, and every name given is taken from then on.
     #[test]
     fn a_taken_name_gains_the_fewest_underscores_that_free_it() {
         let mut used = HashSet::new();
@@ -287,7 +287,6 @@ mod helper_tests {
         assert_eq!(used, expected);
     }
 
-    /// Checks that an attribute's argument is the one of its name and its kind, not the first.
     #[test]
     fn an_attribute_argument_is_found_by_its_name() {
         let attribute = Attribute {
@@ -1010,12 +1009,12 @@ impl<'a> Generator<'a> {
     }
 
     fn status_path(&self, from: usize) -> String {
-        self.data_path(0, Module::Structures, "HResult", from)
+        self.data_path(0, Module::Structures, HRESULT_STRUCTURE, from)
     }
 
     /// Returns the path of COM's `HResult` from any crate but COM's interface crate.
     fn outside_status_path(&self) -> String {
-        self.outside_data_path(0, Module::Structures, "HResult")
+        self.outside_data_path(0, Module::Structures, HRESULT_STRUCTURE)
     }
 
     /// Returns the crate a record goes to: its own API's, or the first crate (COM's) for one met in another namespace.
@@ -1234,7 +1233,7 @@ impl<'a> Generator<'a> {
             }
             _ => {
                 self.needs_object.borrow_mut().insert(interface_key.clone());
-                (format!("{}<{}>", self.enum_path(interface_key, "Object", at.api), at.api_type), Row::BaseObjectOut)
+                (format!("{}<{}>", self.enum_path(interface_key, OBJECT_OF_KINDS, at.api), at.api_type), Row::BaseObjectOut)
             }
         }
     }
@@ -1718,7 +1717,7 @@ impl<'a> Generator<'a> {
             .borrow()
             .iter()
             .map(|k| (k.clone(), REFERENCE_SUFFIX))
-            .chain(self.needs_object.borrow().iter().map(|k| (k.clone(), "Object")))
+            .chain(self.needs_object.borrow().iter().map(|k| (k.clone(), OBJECT_OF_KINDS)))
         {
             if self.interface_api[&interface_key] != api {
                 continue;
@@ -1834,11 +1833,11 @@ impl<'a> Generator<'a> {
                 }
                 _ if self.initial_bytes_field(&record.name, &field.name) => {
                     self.count(Row::ExceptionLine);
-                    "Vec<u8>".to_string()
+                    rust_types::OWNED_BYTES.to_string()
                 }
                 _ if self.address_of(&record.name, &field.name).is_some() => {
                     self.count(Row::GpuAddress);
-                    "Address".to_string()
+                    glue::ADDRESS_PARAMETER.to_string()
                 }
                 _ => self.field(field, record, name, at, &place),
             };
@@ -1950,7 +1949,7 @@ impl<'a> Generator<'a> {
                     } else {
                         self.unmapped(Row::BytesField, format!("{place}: void pointer field, length from an exception line"));
                     }
-                    return "Vec<u8>".to_string();
+                    return rust_types::OWNED_BYTES.to_string();
                 }
                 if let Some(named_key) = named(inner)
                     && (self.interface_api.contains_key(&named_key) || named_key == key(UNKNOWN.0, UNKNOWN.1))
@@ -1964,7 +1963,7 @@ impl<'a> Generator<'a> {
             }
             Some((inner, depth, _)) => {
                 self.unmapped(Row::Unmapped, format!("{place}: pointer field of depth {depth} to {inner:?}"));
-                "Vec<u8>".to_string()
+                rust_types::OWNED_BYTES.to_string()
             }
         }
     }
@@ -2173,7 +2172,7 @@ fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
     let mut imports = Vec::new();
     for (position, api) in apis.iter().enumerate() {
         let needle = format!("{}::", alias(api));
-        if position != own && body.lines().any(|line| !line.starts_with("use ") && line.contains(&needle)) {
+        if position != own && body.lines().any(|line| !line.starts_with(glue::IMPORT_START) && line.contains(&needle)) {
             imports.push(format!("use {} as {};", names::crate_name(&package(api)), alias(api)));
         }
     }
@@ -2411,7 +2410,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         report.push_str(&glue::write_c_caller(&writer, &out.join(CRATES_FOLDER))?);
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
-            for form in [RECORDER_FOLDER, "served", HOSTILE_FOLDER] {
+            for form in [RECORDER_FOLDER, glue::SERVED_FOLDER, HOSTILE_FOLDER] {
                 drop_unused_dependencies(&out.join(CRATES_FOLDER).join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
             }
         }
@@ -2682,7 +2681,6 @@ mod dependency_tests {
 
     use super::{drop_unused_dependencies, names_word, path_attributes, test_paths, with_dependencies_named};
 
-    /// Checks that a file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
     #[test]
     fn a_file_taken_in_is_each_path_lines_path() {
         let code = "#[path = \"../direct/data.rs\"]\nmod data;\n    #[path = \"inner.rs\"]\n    mod inner;\n// #[path] in prose\n#[path(other)]\n#[doc = \"a\"]\n";
@@ -2765,7 +2763,6 @@ mod dependency_tests {
         assert_eq!(answer, Ok(expected.to_string()));
     }
 
-    /// Checks that a test's path is a `[[test]]` section's `path` line only.
     #[test]
     fn a_tests_path_is_its_sections_path_line() {
         let manifest = "[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[[bench]]\npath = \"b.rs\"\n\n[[test]]\npath = \"u.rs\"\n";
@@ -3228,7 +3225,6 @@ mod place_tests {
         });
     }
 
-    /// Checks that a signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their parameter.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_signatures_objects_of_no_kind_are_unmapped_at_their_parameters() {
@@ -3596,7 +3592,6 @@ mod set_rule_tests {
         }
     }
 
-    /// Checks that distinct other APIs, in any order, pass as their positions in the set, in the order named.
     #[test]
     fn distinct_supertraits_are_their_positions_in_any_order() {
         for at in 0..=OTHERS.len() {

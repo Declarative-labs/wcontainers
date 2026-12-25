@@ -141,7 +141,6 @@ mod checks {
         assert!(message.contains("a_process_that_ends_badly_fails in its own process: exit status: 1"), "{message}");
     }
 
-    /// Checks that a body asking for more memory than the limit fails.
     #[test]
     fn a_body_beyond_the_memory_limit_fails() {
         let message = failure(|| run(module_path!(), "a_body_beyond_the_memory_limit_fails", || drop(std::hint::black_box(vec![0_u8; BEYOND_THE_LIMIT_BYTES]))));

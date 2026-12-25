@@ -595,7 +595,6 @@ mod made_up_lengths {
     use crate::cheader::read;
     use crate::gallium_interface::{declared_type, kinds_named};
 
-    /// Checks that a length is a number, a value, or a define of one, in parentheses or through other defines.
     #[test]
     fn a_length_is_a_number_a_value_or_a_define_of_one() {
         let mut header = read(&["#define WRAPPED (4)\n#define NAMED WRAPPED_NOT\n#define CHAINED INNER\n#define INNER 8\n".to_string()]);
@@ -673,7 +672,6 @@ mod made_up_lengths {
         assert_eq!([array_lengths(&header, "4"), array_lengths(&header, "4 ][ WIDE"), array_lengths(&header, "4][NONE")], [Some(vec![4]), Some(vec![4, 8]), None]);
     }
 
-    /// Checks that a structure's handles name their kinds, a const handle too.
     #[test]
     fn a_structures_handles_name_their_kinds() {
         let header = read(&["struct pipe_made_up { const struct pipe_resource *read; struct pipe_sampler_view *view; unsigned count; };\n".to_string()]);
@@ -682,7 +680,6 @@ mod made_up_lengths {
         assert_eq!(kinds, [crate::gallium::RESOURCE, crate::gallium::SAMPLER_VIEW]);
     }
 
-    /// Checks that a field's declared type drops its `const`, and only that.
     #[test]
     fn a_declared_type_drops_its_const() {
         assert_eq!([declared_type("const struct pipe_box"), declared_type(crate::c_types::UNSIGNED)], [crate::gallium_interface::BOX_HANDLE, crate::c_types::UNSIGNED]);
@@ -743,7 +740,6 @@ mod made_up_fields {
         assert_eq!(kinds, ["color", "color", "nested pipe_box2", "nested pipe_holder.u", "flag"]);
     }
 
-    /// Checks the owned value of an array of arrays of objects: a check of each element, by reference inside.
     #[test]
     fn an_array_of_objects_is_checked_element_by_element() {
         let views = field("views", Kind::Object(crate::gallium::SAMPLER_VIEW), vec![2, 3]);
@@ -793,7 +789,6 @@ mod made_up_fields {
         assert_eq!(owned, ["    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer> {"]);
     }
 
-    /// Checks that a structure with a field of no kind is done and written nowhere, and `fields` names the field.
     #[test]
     fn a_field_of_no_kind_fails_its_structure() {
         let header = read(&["struct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);

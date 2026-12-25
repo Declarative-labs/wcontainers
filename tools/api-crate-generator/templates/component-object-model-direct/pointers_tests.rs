@@ -14,8 +14,6 @@ fn text_of(units: usize, unit: usize, most: usize) -> Option<Vec<u8>> {
     }
 }
 
-/// A text whose zero unit is the `most`th unit is read whole; one a unit longer has no zero unit within `most` and is
-/// refused, as is any longer one.
 #[test]
 fn a_text_is_read_only_while_its_zero_unit_is_within_most_units() {
     for unit in [1, 2] {
@@ -27,7 +25,6 @@ fn a_text_is_read_only_while_its_zero_unit_is_within_most_units() {
     }
 }
 
-/// A unit of one to eight bytes is read; one of none or of nine is refused, as is a null pointer.
 #[test]
 fn a_unit_of_none_or_past_eight_bytes_and_a_null_text_are_refused() {
     assert_eq!(text_of(2, 8, 4), Some(vec![0x41; 16]), "eight-byte units");

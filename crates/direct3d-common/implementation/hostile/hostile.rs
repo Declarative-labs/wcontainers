@@ -673,7 +673,6 @@ mod choices_tests {
         );
     }
 
-    /// A resource is noted only where the last one named at the same part of the same method was another.
     #[test]
     fn a_resource_is_noted_only_where_the_last_one_was_another() {
         let noted = |place: &'static str, resources: &[(&'static str, u64)]| -> Vec<Choice> {
@@ -698,7 +697,6 @@ mod choices_tests {
         );
     }
 
-    /// A number is told from zero alone, a length up to one.
     #[test]
     fn numbers_and_lengths_are_told_apart_as_documented() {
         assert_eq!(

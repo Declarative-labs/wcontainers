@@ -34,7 +34,6 @@ fn every_method_that_reaches_the_implementation_is_driven() {
     assert_eq!(undriven, Vec::<&str>::new());
 }
 
-/// The one method a glue answers for the system by itself is the one the tests of the effects watch.
 #[test]
 fn the_method_the_glue_answers_is_watched() {
     assert_eq!(ANSWERED, [(CALLED_BY_THE_GLUE, "true")]);

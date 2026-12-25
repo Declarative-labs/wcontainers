@@ -16,10 +16,10 @@ thread_local! {
 }
 
 /// The first number drawn: a count of it counts more than one, and it is never a Boolean's.
-pub const FIRST_NUMBER: usize = 2;
+pub(crate) const FIRST_NUMBER: usize = 2;
 
 /// The most numbers a type takes, each type the first it can hold, and how many each gives before one comes again.
-const MOST: [usize; 3] = [i32::MAX as usize, i16::MAX as usize, i8::MAX as usize];
+const MOST: &[usize] = &[i32::MAX as usize, i16::MAX as usize, i8::MAX as usize];
 
 /// How many values a Boolean has.
 const TRUTHS: usize = 2;
@@ -56,11 +56,8 @@ fn coded(at: usize, count: usize) -> (usize, u32) {
     } else {
         (at, at)
     };
-    let mut rounds = 1;
-    while count.pow(rounds) <= last {
-        rounds += 1;
-    }
-    (code, rounds)
+    // (As many as `last` has digits in that base.)
+    (code, last.checked_ilog(count).unwrap_or_default() + 1)
 }
 
 /// A source of the known values of one call, or of one method's answer, drawn one after another.
@@ -112,7 +109,8 @@ impl KnownValues {
             return T::default();
         }
         let most = MOST
-            .into_iter()
+            .iter()
+            .copied()
             .find(|most| T::try_from(*most).is_ok())
             .unwrap_or(FIRST_NUMBER);
         T::try_from(self.number(most)).unwrap_or_default()
@@ -161,9 +159,12 @@ impl KnownValues {
         CString::new(text).unwrap_or_default()
     }
 
-    /// Returns the next bytes: a number of its own in each place that is `read`, and zero in each other.
-    pub fn bytes<const LENGTH: usize>(&mut self, read: [bool; LENGTH]) -> [u8; LENGTH] {
-        read.map(|read| if read { self.draw() } else { u8::MIN })
+    /// Returns the next bytes to read numbers from: a number of its own in each place that is `read`, and zero in each other.
+    pub fn laid<const LENGTH: usize>(&mut self, read: [bool; LENGTH]) -> Laid<LENGTH> {
+        Laid {
+            bytes: read.map(|read| if read { self.draw() } else { u8::MIN }),
+            next: usize::MIN,
+        }
     }
 
     /// Returns the value of this round among `values`, one for each round of the call.
@@ -182,6 +183,39 @@ impl KnownValues {
         value.filter(|_| round() > 0)
     }
 }
+
+/// The bytes of a C union, whose numbers are read one after another.
+#[derive(Clone, Debug)]
+pub struct Laid<const LENGTH: usize> {
+    bytes: [u8; LENGTH],
+    next: usize,
+}
+
+impl<const LENGTH: usize> Laid<LENGTH> {
+    /// Returns the number at the next place aligned for its type, as C lays the fields of a structure out.
+    pub fn number<N: Number>(&mut self) -> N {
+        let at = self.next.next_multiple_of(size_of::<N>());
+        self.next = at + size_of::<N>();
+        N::of(&self.bytes[at..self.next])
+    }
+}
+
+/// A type of number, as its bytes hold one.
+pub trait Number {
+    /// Returns the number whose bytes, the lowest first, are `bytes`.
+    fn of(bytes: &[u8]) -> Self;
+}
+
+macro_rules! numbers {
+    ($($number:ty)*) => {$(
+        impl Number for $number {
+            fn of(bytes: &[u8]) -> $number {
+                <$number>::from_le_bytes(bytes.try_into().unwrap_or_default())
+            }
+        }
+    )*};
+}
+numbers!(u8 u16 u32 u64 usize i8 i16 i32 i64 isize f32 f64);
 
 #[cfg(test)]
 #[path = "known_tests.rs"]

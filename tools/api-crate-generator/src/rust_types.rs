@@ -161,13 +161,20 @@ pub(crate) fn holding_nothing(ty: &str, of_one: &dyn Fn(&str) -> Option<String>)
     of_one(ty)
 }
 
+/// Bytes a value owns.
+pub(crate) const OWNED_BYTES: &str = "Vec<u8>";
+
+/// Returns the expression of the pointer to the first element of the list `name`.
+pub(crate) fn pointer_of(name: &str) -> String {
+    format!("{name}.as_ptr()")
+}
+
 #[cfg(test)]
 mod tests {
     use std::any::type_name;
 
     use super::{FLOATS, INTEGERS, holding_nothing, number_layout, split_types};
 
-    /// Checks that each name is the name Rust itself gives its type.
     #[test]
     fn each_name_is_rust_s_own() {
         let integers = [type_name::<u8>(), type_name::<u16>(), type_name::<u32>(), type_name::<u64>(), type_name::<usize>(), type_name::<i8>(), type_name::<i16>(), type_name::<i32>(), type_name::<i64>(), type_name::<isize>()];

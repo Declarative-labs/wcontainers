@@ -131,7 +131,6 @@ fn inside_counts_the_bytes_of_a_request_that_lie_inside() {
     assert_eq!(inside(u64::MAX, 0, usize::MAX), usize::MAX);
 }
 
-/// A buffer read takes the bytes inside into the buffer's start and leaves the rest of it as it was.
 #[test]
 fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
     let mut writer = MemoryWriter::new();
@@ -153,7 +152,6 @@ fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
     assert_eq!(whole[SIDE], BEFORE);
 }
 
-/// An array read gives the bytes inside and zero for each byte outside.
 #[test]
 fn an_array_read_gives_zero_for_each_byte_outside() {
     let mut writer = MemoryWriter::new();
@@ -164,7 +162,6 @@ fn an_array_read_gives_zero_for_each_byte_outside() {
     assert_eq!(bytes.read_array_at::<2>(&mut writer, u64::MAX), [0, 0]);
 }
 
-/// A write keeps the bytes that land inside and none of the others.
 #[test]
 fn a_write_keeps_the_bytes_that_land_inside() {
     let mut writer = MemoryWriter::new();
@@ -192,7 +189,6 @@ fn a_write_keeps_the_bytes_that_land_inside() {
     assert_eq!(bytes.0.0.borrow()[SIDE - 1], 1);
 }
 
-/// A copy moves as many bytes as the ask and both views hold from their offsets, and changes nothing else.
 #[test]
 fn a_copy_moves_as_many_bytes_as_the_ask_and_both_views_hold() {
     let mut writer = MemoryWriter::new();

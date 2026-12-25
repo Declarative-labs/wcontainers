@@ -40,7 +40,7 @@ const STRUCTURE_BY_VALUE: &str = "both glues refuse it: it takes a structure by 
 const INSTANCES_OUT: &str = "both glues refuse it: it writes a list of class instances counted by pointer";
 const ANY_OBJECTS: &str = "both glues refuse it: it takes a list of objects of any kind";
 /// Why no call of a device's getter of its immediate context reaches the implementation, whose first answer is compared.
-pub const KEPT: &str = "the serving glue answers the context it holds since the device was made";
+pub(crate) const KEPT: &str = "the serving glue answers the context it holds since the device was made";
 const NEVER_DEFERRED: &str = "both glues refuse it: a deferred context may not cross threads, as its trait says it may";
 const NEVER_LOCKED: &str = "both glues refuse it: the device's lock is taken and left on one thread, which a trait cannot promise";
 const NEVER_DISCARDED: &str = "both glues refuse it: it lets go of memory a view may still hold";
@@ -132,8 +132,8 @@ pub const LEFT_OUT: &[(&str, &str)] = &[
 /// The one method of `LEFT_OUT` the calling glue calls of its own.
 pub const CALLED_BY_THE_GLUE: &str = "ID3D11Multithread::SetMultithreadProtected";
 
-pub const NO_BREAK: &str = "the calling glue refuses true, which would stop the process in a debugger";
-pub const NO_MODULE: &str = "the calling glue passes no module, whose code the system would run";
+pub(crate) const NO_BREAK: &str = "the calling glue refuses true, which would stop the process in a debugger";
+pub(crate) const NO_MODULE: &str = "the calling glue passes no module, whose code the system would run";
 const ENDS_AT_ZERO: &str = "a text ends at its first zero, which it does not hold";
 /// Why the calling glue refuses a description that names no element or byte.
 pub const NOT_OF_NOTHING: &str = "the calling glue refuses a description of nothing, as its page does";

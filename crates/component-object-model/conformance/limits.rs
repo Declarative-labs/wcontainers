@@ -16,7 +16,7 @@ use super::logged::holds_an_object;
 use super::whole::{counted_together, is_long_elsewhere, is_made, lists_of, methods_of};
 
 /// How a row says what it limits: a count of the header's, one its page bounds, or a field of a description.
-const COUNTS: [&str; 2] = ["count ", "range "];
+const COUNTS: &[&str] = &["count ", "range "];
 const FIELD: &str = "field ";
 
 /// How an answer's line shows a refusal of a call's arguments (E_INVALIDARG, 0x80070057): by the code where the answer holds an

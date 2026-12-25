@@ -31,7 +31,6 @@ fn a_text_and_a_reference_are_noted_as_what_they_are() {
     assert_eq!(held(None), ["direct3d_11::Buffer", "direct3d_11::UserDefinedAnnotation", "given", "none"]);
 }
 
-/// Each kind of object and each member of a union is noted by its own name, wherever the crate notes one.
 #[test]
 fn every_kind_and_member_is_noted_by_its_own_name() {
     let (arms, misnamed) = arms_misnamed(include_str!("../hostile.rs"));

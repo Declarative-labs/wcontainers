@@ -110,7 +110,6 @@ fn a_place_and_a_trait_s_method_share_their_key() {
     assert_eq!(export_key("direct3d_11", "made_up"), "direct3d_11::made_up");
 }
 
-/// A trait is followed to every trait it extends, each once; a name of no trait here is passed.
 #[test]
 fn a_trait_is_followed_to_all_it_extends() {
     let mut read = made_up();

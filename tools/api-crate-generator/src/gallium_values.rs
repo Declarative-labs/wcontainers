@@ -431,7 +431,6 @@ mod tests {
         assert_eq!(found, [(("pipe_made".to_string(), "a".to_string()), ("values::A".to_string(), crate::rust_types::U32))]);
     }
 
-    /// Checks that a lone `<` or `>` is a token of its own, and only a doubled one a shift.
     #[test]
     fn a_lone_angle_is_its_own_token() {
         assert_eq!(tokens("1<2>>3"), ["1", "<", "2", ">>", "3"]);
@@ -465,7 +464,6 @@ mod tests {
         assert_eq!(failed("enum { OTHER_A = sizeof(int) };\nenum other { OTHER_B = sizeof(int) };\n"), None);
     }
 
-    /// Checks that every failure is listed, each on a line of its own under the count.
     #[test]
     fn every_failure_is_listed_on_its_own_line() {
         let failed = collect(&read(&["enum pipe_two { PIPE_TWO_A = sizeof(int) };\nenum pipe_more { PIPE_MORE_A = sizeof(long) };\n".to_string()])).err();
@@ -485,7 +483,6 @@ mod tests {
         assert_eq!(loose, [("PIPE_LOOSE_B", 2), ("PIPE_LOOSE_C", 4)]);
     }
 
-    /// Checks that two enumerators whose names differ only in case fail: Rust's name of each is its C name in upper case.
     #[test]
     fn two_names_of_one_upper_case_fail() {
         let failed = collect(&read(&["enum pipe_case { PIPE_ASTC_4x4, PIPE_ASTC_4X4, PIPE_OTHER };\n".to_string()])).err();

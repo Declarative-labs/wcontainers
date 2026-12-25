@@ -384,7 +384,6 @@ impl Kept {
         assert_eq!(report, Ok("VISIBILITY: 4 items and fields of the direct crates narrowed to the crate, 3 kept public (named by another crate or by a public item's declaration)\n".to_string()));
     }
 
-    /// Checks that a line is in the block whose header is the nearest line above at no indent, and only one that allows dead code.
     #[test]
     fn a_line_is_of_the_block_whose_header_is_above_it() {
         let lines: Vec<&str> = DEAD[2].1.lines().collect();

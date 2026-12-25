@@ -1119,7 +1119,6 @@ mod failure_tests {
         assert_eq!(refused("S", true, &["S"]), Vec::<String>::new());
     }
 
-    /// Checks that memory lent until later is refused where no exception line holds it, and memory lent for what it holds.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn memory_lent_until_later_is_refused_unless_a_line_holds_it() {
@@ -1161,7 +1160,6 @@ mod failure_tests {
         ..crate::api::DIRECT3D_COMMON
     };
 
-    /// Checks that the classification fails on each stale judgment, row and effect and each twice-judged effect, and on nothing else.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn stale_judgments_and_effects_fail_the_classification() {
@@ -1219,7 +1217,6 @@ mod failure_tests {
         );
     }
 
-    /// Checks that memory a pointer lends is written by the system where the pointer is out, or neither const nor in a structure.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_pointers_memory_is_written_where_out_or_neither_const_nor_in_a_structure() {

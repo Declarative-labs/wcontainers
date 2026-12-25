@@ -32,19 +32,19 @@ const IMPLEMENTED: &str = "Recorded";
 const KIND: &str = "_KIND";
 /// The marks of a structure shown field by field: before its first field and after its last in a format's text, after a field's name
 /// there, and after one's name in a value.
-const FIELDS_SHOWN: [&str; 2] = ["{{", "}}"];
-const PLACEHOLDERS: [&str; 2] = [":{:?}", ":{}"];
+const FIELDS_SHOWN: &[&str] = &["{{", "}}"];
+const PLACEHOLDERS: &[&str] = &[":{:?}", ":{}"];
 const FIELD: &str = ":";
 /// What an expression may start with before the value it shows.
-const BEFORE_A_VALUE: [&str; 2] = ["match&", "&"];
+const BEFORE_A_VALUE: &[&str] = &["match&", "&"];
 /// The marks of a text, and those before a parameter's name in a log line's text and between two values.
 const QUOTE: char = '"';
 const ESCAPE: char = '\\';
 const BETWEEN: char = ',';
-const BEFORE_A_NAME: [char; 2] = ['(', BETWEEN];
+const BEFORE_A_NAME: &[char] = &['(', BETWEEN];
 /// How bytes a call lends are logged and used, those always given first, then those that may be none; `@` is the parameter.
-const LENT: [&str; 2] = ["byte_count(&@)", "@.as_ref().map(|held|byte_count(held))"];
-const TOUCHED: [&str; 2] = ["touch(@);", "ifletSome(bytes)=@{touch(bytes);}"];
+const LENT: &[&str] = &["byte_count(&@)", "@.as_ref().map(|held|byte_count(held))"];
+const TOUCHED: &[&str] = &["touch(@);", "ifletSome(bytes)=@{touch(bytes);}"];
 const PARAMETER: &str = "@";
 
 /// Each method an implementation's text writes: its trait's name, its own, and its body with no white space in it.
@@ -116,7 +116,7 @@ fn logged<'a>(body: &'a str, log: &str) -> BTreeMap<&'a str, &'a str> {
 }
 
 /// Returns whether a value of type `ty` holds an object, which a log shows by its identity and never whole.
-pub fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
+pub(crate) fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
     let holds = |ty: &Type| holds_an_object(interfaces, ty);
     match ty {
         Type::Object(_) => true,
@@ -183,7 +183,7 @@ fn fields_shown(expression: &str) -> Vec<(&str, &str)> {
 }
 
 /// How an address and a descriptor are shown: a format's text, and the object and the number of the value it is of.
-const PLACES: [(&str, &str, &str); 2] = [("\"{}atbyte{}\"", ".resource.identity()", ".offset"), ("\"{}at{}\"", ".heap.identity()", ".index")];
+const PLACES: &[(&str, &str, &str)] = &[("\"{}atbyte{}\"", ".resource.identity()", ".offset"), ("\"{}at{}\"", ".heap.identity()", ".index")];
 
 /// Returns each address and descriptor `expression` shows otherwise than by its own object and its own number.
 fn places_misnamed(expression: &str) -> Vec<String> {

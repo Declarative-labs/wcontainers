@@ -403,7 +403,6 @@ mod made_up_registries {
         assert!(matches!(counted.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1, .. }, Part::SliceIn { .. }])), "{counted:?}");
     }
 
-    /// Checks that texts are `const GLchar *const*`, with lengths only from a const `length` of the same count.
     #[test]
     fn texts_are_const_pointers_to_const_with_their_own_lengths() {
         const TEXTS: &str = "<proto>void <name>glSource</name></proto><param><ptype>GLsizei</ptype> <name>count</name></param><param len=\"count\">const <ptype>GLchar</ptype> *const*<name>string</name></param>";
@@ -425,7 +424,6 @@ mod made_up_registries {
         }
     }
 
-    /// Checks that bytes the call reads are a const void pointer, and a writable one fails.
     #[test]
     fn bytes_read_are_a_const_void_pointer() {
         const BYTES: &str = "<proto>void <name>glData</name></proto><param><ptype>GLsizeiptr</ptype> <name>size</name></param>";
@@ -497,7 +495,6 @@ mod made_up_registries {
         assert!(matches!(made.as_deref(), Ok([Part::SliceIn { elem }, Part::CountOf { slice: 0, multiplier: 1, scalar }]) if *scalar == unsigned && *elem == float), "{made:?}");
     }
 
-    /// Checks that a value a form takes is of its own parameter's type.
     #[test]
     fn a_value_a_form_takes_is_of_its_own_parameters_type() {
         let made = parts_of(

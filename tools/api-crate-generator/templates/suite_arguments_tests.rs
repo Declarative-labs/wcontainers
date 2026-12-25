@@ -104,7 +104,6 @@ fn a_choice_that_never_crosses_is_held_to_its_own_api() {
     assert_eq!(differences_from(&methods, &[], &all, &[]), ["(\"ID3D11DeviceContext::Map\", \"map_type\", \"0\") is said never to cross in one list alone"]);
 }
 
-/// Every method named here is one of an API's own interface, once, and every choice one its argument may be.
 #[test]
 fn every_method_and_choice_named_here_is_one_of_the_interfaces() {
     let interfaces = Interfaces::of_every_api();

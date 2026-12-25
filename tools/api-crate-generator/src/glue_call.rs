@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::{GLUED, Glued, MOST_ELEMENTS, Part, Writer, direct_alias, snake};
+use super::{BYTES, GLUED, Glued, MOST_ELEMENTS, Part, VALUE, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, HELD_BYTES_TYPE, Key, alias};
 use crate::metadata::{COM_OUT_POINTER, Method};
@@ -309,7 +309,7 @@ impl Writer<'_, '_> {
     /// `place`).
     fn refused_answer(&self, result: &str, place: &str) -> (String, String) {
         if result.starts_with(RESULT_START) {
-            return ("Err(E_NOTIMPL)".to_string(), "E_NOTIMPL".to_string());
+            return (super::served::NOT_IMPLEMENTED.to_string(), "E_NOTIMPL".to_string());
         }
         if result == UNIT {
             return (String::new(), "no result (nothing done)".to_string());
@@ -568,7 +568,7 @@ impl Writer<'_, '_> {
                     if !coded.addresses.is_empty() {
                         // Its GPU addresses (the GPU address line): each the system's address of a buffer this glue
                         // recorded, of the call's device, the bytes read within its width; else refused.
-                        let converted = self.addresses_converted(coded, "value", &self.call_device(place));
+                        let converted = self.addresses_converted(coded, VALUE, &self.call_device(place));
                         if *optional {
                             let _ = writeln!(body, "        let {name}: Option<{}> = match {name} {{ None => None, Some(value) => {{ let Some(converted) = {converted} else {{ {fail} }}; Some(converted) }} }};", coded.path);
                             let _ = writeln!(body, "        let {name} = {name}.as_ref();");
@@ -618,11 +618,11 @@ impl Writer<'_, '_> {
                     {
                         // Its elements' GPU addresses (the GPU address line): each converted as one structure's are; any
                         // refused refuses the call.
-                        let converted = self.addresses_converted(coded, "value", &self.call_device(place));
+                        let converted = self.addresses_converted(coded, VALUE, &self.call_device(place));
                         let _ = writeln!(body, "        let Some({name}_converted) = {source}.iter().map(|value| {converted}).collect::<Option<Vec<_>>>() else {{ {fail} }};");
                         source = format!("{name}_converted");
                     }
-                    let mut write = Self::element_write(element, "value", "bytes");
+                    let mut write = Self::element_write(element, VALUE, BYTES);
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && let Some(kind) = coded.selected.as_ref().map(|selected| selected.kind)
                     {
@@ -647,7 +647,7 @@ impl Writer<'_, '_> {
                 }
                 Part::FixedIn { element, length, size, optional } => {
                     let total = length * size;
-                    let write = Self::element_write(element, "value", "bytes");
+                    let write = Self::element_write(element, VALUE, BYTES);
                     let _ = writeln!(body, "        let mut {name}_bytes = Aligned::<{total}>::default();");
                     if *optional {
                         let _ = writeln!(body, "        if let Some(values) = {name} {{ for (value, bytes) in values.iter().zip({name}_bytes.0.as_chunks_mut::<{}>().0.iter_mut()) {{ {write} }} }}", super::size_argument(element, *size));
@@ -838,7 +838,7 @@ impl Writer<'_, '_> {
                     let (row_name, depth_name) = (&glued.parts[*row_pitch].0, &glued.parts[*depth_pitch].0);
                     let _ = writeln!(body, "        let Some({name}_needed) = upload_length(&{resource_name}, {subresource_name}, {region_name}, {row_name}, {depth_name}) else {{ {fail} }};");
                     let _ = writeln!(body, "        if {name}.len() < {name}_needed {{ {fail} }}");
-                    args.push(format!("{name}.as_ptr()"));
+                    args.push(rust_types::pointer_of(name));
                 }
                 Part::TextIn { wide, optional } => {
                     // A text crosses NUL-terminated: a `&CStr` is one already; `&[u16]` is copied with a zero unit after its
@@ -880,7 +880,7 @@ impl Writer<'_, '_> {
                     }).unwrap_or_default();
                     let top = self.g.outside_top_path(self.current.get());
                     let _ = writeln!(body, "        let {name} = guid_bytes(&<<{api_type} as {top}>::{bound} as Adopt>::INTERFACE);");
-                    args.push(format!("{name}.as_ptr()"));
+                    args.push(rust_types::pointer_of(name));
                 }
                 Part::BoundOut { name: bound } => {
                     let top = self.g.outside_top_path(self.current.get());
@@ -1677,7 +1677,7 @@ mod calling_rule_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_method_doing_nothing_answers_the_refusal_its_result_can_hold() {
         super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
-            let answers = ["Result<u32, HResult>", crate::rust_types::UNIT, "Option<u32>", crate::rust_types::BOOL, crate::gallium_interface::OWNED_BYTES].map(|result| writer.refused_answer(result, "A::Get"));
+            let answers = ["Result<u32, HResult>", crate::rust_types::UNIT, "Option<u32>", crate::rust_types::BOOL, crate::rust_types::OWNED_BYTES].map(|result| writer.refused_answer(result, "A::Get"));
             let words = |answer: &str, words: &str| (answer.to_string(), words.to_string());
             assert_eq!(
                 answers,
@@ -1725,7 +1725,6 @@ mod failure_tests {
         });
     }
 
-    /// Checks that a tuple's parts are its own, each whole: a comma inside a part's brackets parts nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_tuple_holding_nothing_holds_nothing_in_each_whole_part() {

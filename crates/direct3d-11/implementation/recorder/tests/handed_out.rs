@@ -158,8 +158,6 @@ fn every_get_of_the_input_layout_reaches_the_implementation() {
     assert_eq!(gets, 3, "three gets, three calls of the implementation");
 }
 
-/// The getters of an object that stays the same are answered from what the serving glue holds: the device that made a
-/// state is the device it was made by, without asking the implementation.
 #[test]
 fn the_device_that_made_an_object_is_answered_without_asking_the_implementation() {
     let _serial = serial();
@@ -189,7 +187,6 @@ fn the_device_that_made_an_object_is_answered_without_asking_the_implementation(
     assert_eq!(gets, 0, "GetDevice never asks the implementation");
 }
 
-/// A class instance's class linkage is the one that made it, answered without asking the implementation.
 #[test]
 fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implementation() {
     let _serial = serial();
@@ -209,8 +206,6 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
     assert_eq!(gets, 0, "GetClassLinkage never asks the implementation");
 }
 
-/// Each version of GetImmediateContext answers the immediate context the device was made with, without asking the
-/// implementation.
 #[test]
 fn every_get_immediate_context_answers_the_devices_context_without_asking_the_implementation() {
     let _serial = serial();
@@ -314,7 +309,6 @@ fn a_get_of_the_rasterizer_state_answers_the_object_set() {
     );
 }
 
-/// SwapDeviceContextState hands back the state it swapped out as the object the caller holds for it.
 #[test]
 fn a_swap_hands_back_the_state_swapped_out() {
     let _serial = serial();

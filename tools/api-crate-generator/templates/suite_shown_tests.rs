@@ -14,6 +14,7 @@ fn each_answer_is_shown_by_its_type() {
     assert_eq!(shown(&format!("Vec<Option<{object}>>")), "list(answer.iter().map(|v0|match v0{Some(v00)=>some(AN_OBJECT.to_string()),None=>NONE.to_string()}).collect())".replace("match v0", "matchv0"));
     assert_eq!(shown(&format!("({object}, u32, u32)")), "{let(vt0,vt1,vt2)=&answer;tuple(vec![AN_OBJECT.to_string(),format!(\"{:?}\",vt1),format!(\"{:?}\",vt2)])}");
     assert_eq!(shown("structures::MappedSubresource<u8>"), "mapped(answer.row_pitch,answer.depth_pitch)");
+    assert_eq!(shown("QueryObject<<Self::Api as Direct3D11>::Query>"), "AN_OBJECT.to_string()", "one of several kinds");
 }
 
 /// The line that notes the answer of `ID3D12Fence::GetCompletedValue`, and of `ID3D12Device::CreateRootSignature` shown as `value` and `object`.

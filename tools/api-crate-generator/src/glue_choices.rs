@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use super::Writer;
 use crate::api::Hold;
 use crate::emit::alias;
-use crate::names::{self, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
+use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
 use crate::rust_types::{self, SLICE_START};
 
 /// One part of a method's arguments the fuzz chooses at random, with every choice it has.
@@ -35,7 +35,7 @@ const INDEX_FIELD: &str = "index";
 /// The starts of the type of an object of one kind: an argument's, and a structure's field's.
 const OBJECT_STARTS: [&str; 2] = ["&<", "&'a <"];
 /// The type parameter of a structure generic over its GPU addresses.
-const ADDRESS_PARAMETER: &str = "Address";
+pub(crate) const ADDRESS_PARAMETER: &str = "Address";
 /// What is told of a part of an argument, by one word: in the lists, and by a constant of the hostile crates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Word {
@@ -211,7 +211,6 @@ mod choices_tests {
         assert_eq!(lists.map(|list| unlike(list.iter().map(|one| one.to_string()))), [false, false, false, true, true]);
     }
 
-    /// A resource is noted only where the last one named at the same part of the same method was another.
     #[test]
     fn a_resource_is_noted_only_where_the_last_one_was_another() {
         let noted = |place: &'static str, resources: &[(&'static str, u64)]| -> Vec<Choice> {
@@ -222,7 +221,6 @@ mod choices_tests {
         assert_eq!(noted("another resource", &[("a", 1), ("b", 1), ("a", 2)]), [("another resource", "a", "unlike the last")]);
     }
 
-    /// A number is told from zero alone, a length up to one.
     #[test]
     fn numbers_and_lengths_are_told_apart_as_documented() {
         assert_eq!(["0", "1", "-1", "0.5", "NaN"].map(number), ["0", "other", "other", "other", "other"]);
@@ -423,7 +421,7 @@ impl Writer<'_, '_> {
         for (place, (part, choices)) in self.listed_choices.borrow().iter().filter(|(place, _)| place.contains(PATH_SEPARATOR) || exports.contains(&place.as_str())) {
             let (never, choices): (Vec<&String>, Vec<&String>) = choices.iter().partition(|choice| self.never_crosses(place, part, choice));
             never_rows.extend(never.into_iter().map(|choice| format!("    ({}, {part:?}, {}),\n", self.text_constant(place), shown(choice))));
-            let row = format!("    ({}, {part:?}, &[{}]),\n", self.text_constant(place), choices.into_iter().map(shown).collect::<Vec<_>>().join(", "));
+            let row = format!("    ({}, {part:?}, &[{}]),\n", self.text_constant(place), choices.into_iter().map(shown).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR));
             if !rows.contains(&row) {
                 rows.push(row);
             }
@@ -488,7 +486,6 @@ mod tests {
         rows.iter().map(|(below, choices)| (format!("{PART}{below}"), choices.iter().map(|choice| choice.to_string()).collect())).collect()
     }
 
-    /// Checks that each form an argument takes lists what it may be, as its type says.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn each_form_of_argument_lists_what_it_may_be() {
@@ -538,7 +535,6 @@ mod tests {
         });
     }
 
-    /// Checks that a list says a fuzz shows its choices only in the crate of an API whose library the driver loads.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn only_an_api_with_a_library_says_a_fuzz_shows_its_choices() {
