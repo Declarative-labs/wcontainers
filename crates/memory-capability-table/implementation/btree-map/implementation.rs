@@ -14,8 +14,8 @@ use core::task::Poll;
 use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
-use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo};
 use vstd::resource::Loc;
+use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo};
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, OutOfMemory};
 use wcontainers_capability_table::{
     AnotherTableChangesConfig, CapabilityConfig, CapabilityConfigFraction, CapabilityConfigLoc,
@@ -29,8 +29,8 @@ use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 
 use crate::common::{
-    add_table, begin_change, drop_address_space, end_change, fill_storage, make_storage,
-    CommonAddressSpace, Making, Membership,
+    CommonAddressSpace, Making, Membership, add_table, begin_change, drop_address_space,
+    end_change, fill_storage, make_storage,
 };
 use crate::map::BTreeMap;
 
@@ -133,7 +133,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Inner<Memo
                 &&& *self.permissions@.index(start).value() == Kept::<Memory, Space>::Inside(
                     address_space,
                 )
-                &&& address_space.is_accounted_for()
+                &&& address_space.is_unchanged_since_last_accounting()
             }
         } else {
             &&& self.permissions@.contains_key(start)
@@ -389,7 +389,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
     closed spec fn create_requirements(&self, identifier: u64, config: Space) -> bool {
         &&& config.machine() == self.table.machine@
         &&& config.account().accounting() == self.table.accounting@
-        &&& config.is_accounted_for()
+        &&& config.is_unchanged_since_last_accounting()
     }
 
     closed spec fn duplicate_from_requirements(&self, other: &Self) -> bool {

@@ -5,13 +5,13 @@
 use alloc::sync::Arc;
 use core::marker::PhantomData;
 use thiserror::Error;
-use vstd::atomic_ghost::{atomic_with_ghost, AtomicInvariantPredicate, AtomicU64};
-use vstd::cell::pcell::{PCell, PointsTo};
+use vstd::atomic_ghost::{AtomicInvariantPredicate, AtomicU64, atomic_with_ghost};
 use vstd::cell::CellId;
+use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
-use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
 use vstd::resource::Loc;
+use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
 use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::AnotherTableChangesConfig;
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc};
@@ -402,7 +402,7 @@ pub(crate) open spec fn is_at_rest<Memory: wcontainers_memory::Memory, Space: Ad
     &&& address_space.capability() == identifier.capability
     &&& address_space.machine() == identifier.machine
     &&& address_space.account().accounting() == identifier.accounting
-    &&& address_space.is_accounted_for()
+    &&& address_space.is_unchanged_since_last_accounting()
 }
 
 /// Whether the right to a common storage is the one of this address space, with an address space that is accounted for in the storage.

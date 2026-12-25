@@ -92,7 +92,7 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                 self.create_requirements(start, address_space) == {
                     &&& address_space.machine() == self.machine()
                     &&& address_space.account().accounting() == self.allocation_accounting()
-                    &&& address_space.is_accounted_for()
+                    &&& address_space.is_unchanged_since_last_accounting()
                 },
             forall|other: &Self| #[trigger]
                 self.duplicate_from_requirements(other) == (other.machine() == self.machine()
