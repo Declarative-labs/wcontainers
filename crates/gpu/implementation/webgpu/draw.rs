@@ -1434,11 +1434,11 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
     }
 }
 
-/// Whether a draw has indices to draw, where it takes any. Refuses one whose vertex or index buffer is bound past its end,
-/// before anything reads from there, and one that reads an element of a stream, or an index, bound at its buffer's end, where
-/// there is none.
+/// Whether a draw has anything to draw. Refuses one whose vertex or index buffer is bound past its end, before anything reads
+/// from there, and one that reads an element of a stream, or an index, bound at its buffer's end, where there is none.
 fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'static str> {
     let layout = held(&gpu.objects.vertex_layouts, call.vertex_layout.0).ok_or(GpuError::GONE)?;
+    let empty = call.range.is_empty();
     for (slot, vb) in call.vertex_buffers.iter().enumerate() {
         let Some(vb) = vb else { continue };
         let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
@@ -1446,7 +1446,8 @@ fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'s
             return Err("a vertex buffer bound past its end");
         }
         let stream = layout.0.desc.streams.get(slot).copied().flatten();
-        if vb.offset == b.desc.size && stream.is_some_and(|s| reads_elements(&call.range, s.step)) {
+        let reads = !empty && stream.is_some_and(|s| reads_elements(&call.range, s.step));
+        if vb.offset == b.desc.size && reads {
             return Err(NO_ELEMENT);
         }
     }
@@ -1455,17 +1456,15 @@ fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'s
         if !inside(i.offset, 0, b.desc.size) {
             return Err("an index buffer bound past its end");
         }
-        if i.offset == b.desc.size {
-            // Of no index a draw reading arguments from a buffer draws nothing, as one asking for none.
+        if i.offset == b.desc.size && !empty {
+            // Of no index a draw reading its arguments from a buffer draws nothing.
             return match call.range {
-                DrawRange::Indexed {
-                    count, instances, ..
-                } if count > 0 && instances > 0 => Err("an index past its buffer's end"),
+                DrawRange::Indexed { .. } => Err("an index past its buffer's end"),
                 _ => Ok(false),
             };
         }
     }
-    Ok(true)
+    Ok(!empty)
 }
 
 /// What a stream bound at its buffer's end reads, as wgpu binds no empty range: zero, which a fetch past a stream may give.
@@ -1481,24 +1480,13 @@ fn no_elements(device: &wgpu::Device) -> wgpu::Buffer {
 /// Why a draw reading an element of a stream that holds none is refused.
 pub(crate) const NO_ELEMENT: &str = "a draw reading an element past its stream's end";
 
-/// Whether a draw is sure to read elements of a stream stepped so: its instances, and the vertices of a draw without
-/// indices. What an indexed draw's vertices and an indirect draw fetch may lie past the stream's end.
+/// Whether a draw of something is sure to read elements of a stream stepped so: its instances, and the vertices of a draw
+/// without indices. What an indexed draw's vertices and an indirect draw fetch may lie past the stream's end.
 pub(crate) fn reads_elements(range: &DrawRange<'_, WebGpu>, step: StepMode) -> bool {
-    match (range, step) {
-        (
-            DrawRange::Vertices {
-                count, instances, ..
-            },
-            _,
-        )
-        | (
-            DrawRange::Indexed {
-                count, instances, ..
-            },
-            StepMode::Instance(_),
-        ) => *count > 0 && *instances > 0,
-        _ => false,
-    }
+    matches!(
+        (range, step),
+        (DrawRange::Vertices { .. }, _) | (DrawRange::Indexed { .. }, StepMode::Instance(_))
+    )
 }
 
 /// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.

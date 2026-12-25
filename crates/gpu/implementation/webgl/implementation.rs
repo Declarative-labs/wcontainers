@@ -4675,6 +4675,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let Some(drawn) = drawn_of(self, call) else {
             return invalid(self, GpuError::GONE.into());
         };
+        if call.range.is_empty() {
+            return;
+        }
         if !call.restart
             && let (Some(index), DrawRange::Indexed { first, count, .. }) =
                 (&drawn.index, &call.range)

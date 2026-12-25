@@ -1365,7 +1365,8 @@ fn fetches_past_a_stream(
     Ok(false)
 }
 
-/// The (fetch index, vertex index) of each vertex the range names, None where a strip restarts.
+/// The vertices the range names, None where a strip restarts, its first instance and its instances; none of either for a
+/// draw of nothing.
 pub(crate) fn vertex_list(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -1391,6 +1392,9 @@ pub(crate) fn vertex_list(
     }
     if first_instance.checked_add(instances).is_none() {
         return Err("a draw's instances past the largest instance index".into());
+    }
+    if call.range.is_empty() {
+        return Ok((Vec::new(), first_instance, 0));
     }
     Ok(match call.range {
         DrawRange::Vertices {

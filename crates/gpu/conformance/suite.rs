@@ -276,14 +276,16 @@ fn raster<B: Gpu>(b: &mut B, cull: CullMode) -> B::Raster {
 
 /// A layout of one stream of `vec2<f32>` positions at location 0.
 fn positions<B: Gpu>(b: &mut B) -> B::VertexLayout {
+    positions_by(b, StepMode::Vertex)
+}
+
+/// As [`positions`], a position each `step`.
+fn positions_by<B: Gpu>(b: &mut B, step: StepMode) -> B::VertexLayout {
     let mut desc = VertexLayoutDesc {
         streams: [None; MAX_VERTEX_STREAMS],
         attributes: [None; MAX_VERTEX_STREAMS],
     };
-    desc.streams[0] = Some(VertexStream {
-        stride: 8,
-        step: StepMode::Vertex,
-    });
+    desc.streams[0] = Some(VertexStream { stride: 8, step });
     desc.attributes[0] = Some(VertexAttribute {
         location: 0,
         stream: 0,
@@ -3669,16 +3671,21 @@ pub fn an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows<B: 
     }
 }
 
-/// A stream or an index buffer bound at its buffer's end holds nothing: a draw of no vertices or no indices takes either, an
-/// indexed draw that fetches from the stream reads zeros (its buffer holds nothing else) or is dropped, and one whose
-/// arguments come from a buffer draws nothing without an index. A draw after them all covers the target.
+/// A stream or an index buffer bound at its buffer's end holds nothing: a draw of no vertex, index or instance takes either,
+/// and fetches nothing wherever its range lies; an indexed draw that fetches from the stream reads zeros (its buffer holds
+/// nothing else) or is dropped, and one whose arguments come from a buffer draws nothing without an index. A draw after them
+/// all covers the target.
 pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let zeros = vertex_buffer(&mut b, &[0.0; 6]);
     let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
     let indices: Vec<u8> = (0..3u32).flat_map(|i| i.to_le_bytes()).collect();
-    let ib = buffer(&mut b, 12, BufferUsage::INDEX | BufferUsage::COPY_DST);
+    let index_usage = BufferUsage::INDEX | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let ib = buffer(&mut b, 12, index_usage);
     b.write_buffer(&ib, 0, &indices, WriteMode::Discard);
+    // The same indices, which only the GPU has seen.
+    let copied = buffer(&mut b, 12, index_usage);
+    b.copy_buffer(&ib, 0, &copied, 0, 12);
     let args: Vec<u8> = [3u32, 1, 0, 0, 0]
         .iter()
         .flat_map(|a| a.to_le_bytes())
@@ -3694,42 +3701,57 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions(&mut b);
+    let by_instance = positions_by(&mut b, StepMode::Instance(1));
     let vp = viewport(N, N);
     let (t, v) = rgba8_target(&mut b, N);
-    let vertices = |count| DrawRange::Vertices {
-        first: 0,
+    let vertices = |first, count, instances| DrawRange::Vertices {
+        first,
         count,
         first_instance: 0,
-        instances: 1,
+        instances,
     };
-    let indexed = |count| DrawRange::Indexed {
-        first: 0,
+    let indexed = |first, count, instances| DrawRange::Indexed {
+        first,
         count,
         base_vertex: 0,
         first_instance: 0,
-        instances: 1,
+        instances,
     };
     let mut draws = vec![
-        (&zeros, 24, None, vertices(0)),
-        (&zeros, 24, Some(0), indexed(3)),
-        (&covering, 0, Some(12), indexed(0)),
+        (&vl, &zeros, 24, None, vertices(0, 0, 1)),
+        (&vl, &zeros, 24, None, vertices(0, 3, 0)),
+        (&vl, &zeros, 0, None, vertices(9, 3, 0)),
+        (&vl, &zeros, 0, None, vertices(9, 0, 1)),
+        (&vl, &zeros, 24, Some((&ib, 0)), indexed(0, 3, 1)),
+        (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 0, 1)),
+        (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 3, 0)),
+        (&vl, &covering, 0, Some((&ib, 4)), indexed(0, 3, 0)),
+        (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 0, 1)),
+        (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 3, 0)),
+        (&vl, &covering, 0, Some((&copied, 0)), indexed(9, 3, 0)),
+        (&by_instance, &zeros, 24, None, vertices(0, 0, 1)),
+        (&by_instance, &zeros, 24, Some((&ib, 0)), indexed(0, 0, 1)),
+        (&by_instance, &zeros, 24, None, vertices(0, 3, 0)),
     ];
     if let Some(args) = &ab {
         draws.push((
+            &vl,
             &covering,
             0,
-            Some(12),
+            Some((&ib, 12)),
             DrawRange::IndexedIndirect { args, offset: 0 },
         ));
     }
     for after in [false, true] {
         b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
-        let last = after.then_some((&covering, 0, None, vertices(3)));
-        for (buffer, offset, index, range) in std::mem::take(&mut draws).into_iter().chain(last) {
+        let last = after.then_some((&vl, &covering, 0, None, vertices(0, 3, 1)));
+        for (layout, buffer, offset, index, range) in
+            std::mem::take(&mut draws).into_iter().chain(last)
+        {
             let streams = [Some(VertexBinding { buffer, offset })];
             b.draw(&DrawCall {
-                index: index.map(|offset| IndexBinding {
-                    buffer: &ib,
+                index: index.map(|(buffer, offset)| IndexBinding {
+                    buffer,
                     offset,
                     format: IndexFormat::U32,
                 }),
@@ -3738,7 +3760,7 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
                     &bl,
                     &ds,
                     &rs,
-                    &vl,
+                    layout,
                     &streams,
                     &vp,
                     Topology::TriangleList,

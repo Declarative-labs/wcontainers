@@ -162,7 +162,8 @@ pub struct IndexBinding<'a, B: Gpu> {
 /// capture past a stream. A vertex an indexed draw fetches, and anything an indirect draw fetches, may
 /// lie past its stream's end: that fetch reads a value from anywhere in the buffer, zero, or
 /// (0, 0, 0, x) with x 0, 1 or the largest value, or the back end drops the whole draw (WebGPU allows
-/// each); an indirect draw whose indices reach past its index buffer draws nothing. A front whose API
+/// each); an indirect draw whose indices reach past its index buffer draws nothing. A direct draw of no
+/// vertex, index or instance ([`DrawRange::is_empty`]) fetches nothing: its range may lie anywhere. A front whose API
 /// defines that fetch's value binds the variant that fetches its streams in the program
 /// ([`crate::reflect::VariantKey::pulled`]).
 #[derive(Debug)]

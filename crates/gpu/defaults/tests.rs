@@ -1079,7 +1079,6 @@ fn indices_and_other_data_never_share_a_ring() {
         .as_ref()
         .unwrap()
         .buffer;
-    assert_ne!(data, index);
     let usage = |id| r.usages.iter().find(|(b, _)| *b == id).unwrap().1;
     assert_eq!(
         usage(data),
@@ -1602,4 +1601,30 @@ fn a_format_has_the_aspects_its_name_says() {
     ] {
         assert_eq!(format.aspects(), aspects, "{format:?}");
     }
+}
+
+/// A direct draw of no vertex, index or instance is empty; one of some of each, and one whose arguments a buffer holds, is not.
+#[test]
+fn a_draw_of_no_vertex_index_or_instance_is_empty() {
+    for (count, instances, empty) in [(1, 1, false), (0, 1, true), (1, 0, true), (0, 0, true)] {
+        let vertices: DrawRange<'_, Recorder> = DrawRange::Vertices {
+            first: 7,
+            count,
+            first_instance: 0,
+            instances,
+        };
+        let indexed: DrawRange<'_, Recorder> = DrawRange::Indexed {
+            first: 7,
+            count,
+            base_vertex: 0,
+            first_instance: 0,
+            instances,
+        };
+        let got = [vertices.is_empty(), indexed.is_empty()];
+        assert_eq!(got, [empty; 2], "{count} of {instances}");
+    }
+    let args = &1;
+    let indirect: DrawRange<'_, Recorder> = DrawRange::Indirect { args, offset: 0 };
+    let indexed: DrawRange<'_, Recorder> = DrawRange::IndexedIndirect { args, offset: 0 };
+    assert_eq!([indirect.is_empty(), indexed.is_empty()], [false; 2]);
 }

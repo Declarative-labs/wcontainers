@@ -45,6 +45,7 @@ pub mod state;
 
 mod caps_methods;
 mod defaults;
+mod draw_methods;
 mod format_methods;
 mod helpers_methods;
 mod occlusion_methods;

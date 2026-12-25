@@ -141,16 +141,24 @@ fn the_last_element_that_ends_inside_its_buffer_is_converted() {
 }
 
 /// A draw is refused where it reads a vertex or an instance past its stream's last element, whether the stream is converted or
-/// read as it is: one past two elements, and one of a stream that holds part of an element or is bound at its buffer's end.
+/// read as it is: one past two elements, and one of a stream that holds part of an element, from its buffer's start or
+/// further in, or is bound at its buffer's end. A stream that ends with its element holds it.
 #[test]
 fn an_element_past_a_streams_last_is_refused() {
     let lost = DeviceStatus::Lost(LossReason::Error);
     for format in [VertexFormat::Uint8x3, VertexFormat::Uint8x4] {
-        for (len, offset, count) in [(8, 0, 3), (4, 4, 1), (2, 0, 1)] {
+        // The API's buffer is whole words, so two bytes of one read as it is are an element of it.
+        let as_it_is = format == VertexFormat::Uint8x4;
+        for (len, offset, count, taken) in [
+            (8, 0, 3, false),
+            (4, 4, 1, false),
+            (2, 0, 1, as_it_is),
+            (6, 4, 1, as_it_is),
+            (3, 0, 1, true),
+            (7, 4, 1, true),
+        ] {
             let mut b = device();
             let buffer = draw::buffer(&mut b, &vec![5; len], BufferUsage::VERTEX).unwrap();
-            // The API's buffer is whole words, so two bytes of one read as it is are an element of it.
-            let taken = (format, len) == (VertexFormat::Uint8x4, 2);
             let got = drawn(
                 &mut b,
                 (format, 4),
@@ -164,28 +172,24 @@ fn an_element_past_a_streams_last_is_refused() {
         }
     }
     use StepMode::{Instance, Vertex};
-    let vertices = |count, instances| DrawRange::Vertices {
-        first: 0,
-        count,
-        first_instance: 0,
-        instances,
-    };
-    let indexed = |count, instances| DrawRange::Indexed {
-        first: 0,
-        count,
-        base_vertex: 0,
-        first_instance: 0,
-        instances,
-    };
     let mut b = device();
     let args = &draw::buffer(&mut b, &[0; 20], BufferUsage::INDIRECT).unwrap();
+    let vertices = DrawRange::Vertices {
+        first: 0,
+        count: 1,
+        first_instance: 0,
+        instances: 1,
+    };
+    let indexed = DrawRange::Indexed {
+        first: 0,
+        count: 1,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
     let cases = [
-        (vertices(1, 1), true, true),
-        (vertices(0, 1), false, false),
-        (vertices(1, 0), false, false),
-        (indexed(1, 1), false, true),
-        (indexed(0, 1), false, false),
-        (indexed(1, 0), false, false),
+        (vertices, true, true),
+        (indexed, false, true),
         (DrawRange::Indirect { args, offset: 0 }, false, false),
         (DrawRange::IndexedIndirect { args, offset: 0 }, false, false),
     ];
