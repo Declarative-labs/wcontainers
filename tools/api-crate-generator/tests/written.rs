@@ -958,15 +958,21 @@ fn the_khronos_suite_and_stand_in_leave_nothing_out() {
     let (many, few) = of_many_arguments("opengl-es", &opengl_es);
     assert!(many > 0 && few > 0 && of_many_arguments("egl", &egl).0 == 0, "{many} methods of many arguments, {few} of few");
     // Each command of an extension answers none where the context names none that has it, as its own summary says.
-    let mut of_extensions = 0;
+    let mut of_extensions: Vec<String> = Vec::new();
     for (summary, method) in library.lines().zip(library.lines().skip(1)) {
         let Some((_, extensions)) = summary.split_once("; None where the context names none of ") else { continue };
         let name = method.trim_start().trim_start_matches("fn ").split('(').next().unwrap_or_default();
         let names: Vec<String> = extensions.trim_end_matches('.').split(", ").map(|extension| format!("\"{extension}\"")).collect();
         assert!(suite.contains(&format!("assert!(named(&[{}]) || !answered, \"{name} answered with none of its extensions named\");", names.join(", "))), "{name} is called with none of its extensions named");
-        of_extensions += 1;
+        of_extensions.push(extensions.trim_end_matches('.').replace(", ", " "));
     }
-    assert!(of_extensions > 0, "no command of an extension is read");
+    assert!(!of_extensions.is_empty(), "no command of an extension is read");
+    // The report lists those commands and no other, each with its extensions.
+    let report = String::from_utf8(run.stdout).expect("text");
+    let mut reported: Vec<String> = report.lines().filter_map(|line| line.strip_prefix("  EXTENSION ")?.split_once(": ")).map(|(_, extensions)| extensions.to_string()).collect();
+    reported.sort();
+    of_extensions.sort();
+    assert_eq!(reported, of_extensions, "the report's commands of an extension");
     // Every method of EGL's trait is one of the suite's numbered calls.
     let counted = suite.split("const EGL_METHODS: u64 = ").nth(1).and_then(|rest| rest.split(';').next()).and_then(|count| count.parse::<usize>().ok());
     assert_eq!(counted, Some(declared(&egl).len() - 1), "EGL's methods but `load`, which opens the library");

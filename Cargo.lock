@@ -3624,6 +3624,7 @@ dependencies = [
  "wcontainers-direct3d-12-recorder",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
+ "wcontainers-direct3d-common-hostile",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",

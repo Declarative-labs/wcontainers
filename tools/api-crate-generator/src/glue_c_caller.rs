@@ -821,8 +821,7 @@ impl Writer<'_, '_> {
 
     /// Returns the APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED).
     ///
-    /// The API of each case and export of the C caller with an out-pointer through which, passed null, the call goes on
-    /// and hands out nothing, whose null sweep reads that count.
+    /// The API of each case and export of the C caller, whose null sweep reads those counts.
     ///
     /// Worked out once from the C caller itself.
     pub(super) fn asked_apis(&self) -> Result<BTreeSet<usize>, String> {
@@ -836,15 +835,7 @@ impl Writer<'_, '_> {
         let caller = self.c_caller(&Plan { interfaces, index });
         self.current.set(previous);
         let caller = caller?;
-        let apis: BTreeSet<usize> = caller
-            .case_apis
-            .iter()
-            .copied()
-            .chain(caller.exports.iter().map(|(api, _)| *api))
-            .zip(&caller.null_answered)
-            .filter(|(_, mask)| **mask != 0)
-            .map(|(api, _)| api)
-            .collect();
+        let apis: BTreeSet<usize> = caller.case_apis.iter().copied().chain(caller.exports.iter().map(|(api, _)| *api)).collect();
         *self.asked.borrow_mut() = Some(apis.clone());
         Ok(apis)
     }

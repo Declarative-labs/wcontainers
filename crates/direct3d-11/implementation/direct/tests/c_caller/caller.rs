@@ -1410,9 +1410,11 @@ pub fn recorder_exports() -> Vec<usize> {
 /// How many calls of the APIs' methods reached the hostile implementations on this thread, which C reads before and
 /// after a call of its own.
 extern "C" fn asked_here() -> u64 {
-    wcontainers_directx_graphics_infrastructure_hostile::asked_here().wrapping_add(
-        wcontainers_direct3d_11_hostile::asked_here()
-            .wrapping_add(wcontainers_direct3d_12_hostile::asked_here()),
+    wcontainers_direct3d_common_hostile::asked_here().wrapping_add(
+        wcontainers_directx_graphics_infrastructure_hostile::asked_here().wrapping_add(
+            wcontainers_direct3d_11_hostile::asked_here()
+                .wrapping_add(wcontainers_direct3d_12_hostile::asked_here()),
+        ),
     )
 }
 

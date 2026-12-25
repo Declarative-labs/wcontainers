@@ -809,8 +809,21 @@ mod choices_tests {
     }
 }
 
-/// Counts nothing: no entry of the API's has an out-pointer the C caller's null sweep reads a count for.
-fn count_asked() {}
+std::thread_local! {
+    /// How many calls of the API's methods reached the implementation on this thread.
+    static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts one call of the API's methods on this thread.
+fn count_asked() {
+    ASKED_HERE.with(|asked| asked.set(asked.get().wrapping_add(1)));
+}
+
+/// Returns how many calls of the API's methods reached this crate's implementation on this thread: a caller on one
+/// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
+pub fn asked_here() -> u64 {
+    ASKED_HERE.with(Cell::get)
+}
 
 /// A recorded object of the kind `Blob`.
 pub struct HostileBlob<A> {
