@@ -792,6 +792,35 @@ pub fn several_names(header: &Header) -> String {
 mod tests {
     use super::read;
 
+    /// The mapping of the bridge's C forms, a row a line: what a parameter or a return carries, and as what the trait does.
+    const MAPPING: &str = "\
+        shader made: an owned shader of its place, given back by its free on drop, or None\n\
+        shader read: &Shader of its place\n\
+        shader given back: the shader type's drop\n\
+        shader taken: the shader of its place by value, given back by the bridge\n\
+        the compiler's options for a Gallium screen: AC8's Gallium trait\n\
+        nothing\n\
+        number or bool by value\n\
+        a declared value returned: read as a number and checked\n\
+        a declared value: a Rust enumeration\n\
+        plain data by value: a #[repr(C)] mirror\n\
+        zero-ended text read during the call: &CStr\n\
+        texts by stage, each zero-ended or none: [Option<&CStr>; N]\n\
+        words read during the call, with the count beside them: &[u32]\n\
+        words written during the call, as many as the count beside them: &mut [u32]\n\
+        plain data read during the call, with the count beside it: &[Mirror]\n\
+        plain data read during the call: [Mirror; N]\n\
+        the bridge's memory given back: inside the copy that reads it\n\
+        the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure\n\
+        plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
+
+    /// Checks that each row says what the mapping does, so that a test naming a row by its constant holds the row's own text.
+    #[test]
+    fn each_row_is_the_mappings() {
+        let rows = [super::ROW_SHADER_MADE, super::ROW_SHADER_READ, super::ROW_SHADER_GIVEN_BACK, super::ROW_SHADER_TAKEN, super::ROW_COMPILER_OPTIONS, super::ROW_NOTHING, super::ROW_NUMBER, super::ROW_DECLARED_VALUE_RETURNED, super::ROW_DECLARED_VALUE, super::ROW_PLAIN_DATA, super::ROW_TEXT, super::ROW_TEXTS_BY_STAGE, super::ROW_WORDS_READ, super::ROW_WORDS_WRITTEN, super::ROW_PLAIN_DATA_READ, super::ROW_PLAIN_DATA_ARRAY_READ, super::ROW_MEMORY_GIVEN_BACK, super::ROW_MEMORY_COPIED_OUT, super::ROW_PLAIN_DATA_WRITTEN];
+        assert_eq!(rows.map(|row| format!("{row}\n")).concat().trim_end(), MAPPING);
+    }
+
     /// Checks that every name of a declaration naming several fields is a field of its own.
     ///
     /// Each has the first's type words and its own stars, array and width (the defect of p_state.h:487, `float min_lod,

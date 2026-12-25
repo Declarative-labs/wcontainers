@@ -145,7 +145,7 @@ pub const OPENGL_ES: Set = Set {
         "GL_EXT_texture_compression_bptc", "GL_OES_texture_half_float", "GL_EXT_robustness", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_rgtc",
         "GL_EXT_texture_format_BGRA8888", "GL_EXT_color_buffer_float", "GL_EXT_float_blend", "GL_OES_texture_float_linear",
         "GL_EXT_depth_clamp", "GL_KHR_texture_compression_astc_ldr", "GL_EXT_texture_norm16",
-        // NEEDED-FROM-API-CRATES.md "After GI7" item 2: the values these four add, which the WebGL back end names.
+        // The values these four add are ones the WebGL back end names (crates/gpu/implementation/webgl).
         "GL_EXT_clip_cull_distance", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_mirror_clamp_to_edge",
         "GL_EXT_blend_func_extended",
     ],

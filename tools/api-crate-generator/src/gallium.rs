@@ -565,6 +565,36 @@ mod made_up_plans {
     use super::{CONTEXT, DESTROY, Entry, PIPE_CONTEXT, PIPE_SCREEN, Role, check, row};
     use crate::cheader::{self, CParam};
 
+    /// The mapping of Gallium's C forms, a row a line: what a parameter or a return carries, and as what the trait does.
+    const MAPPING: &str = "\
+        the context: &self\n\
+        the library: &self\n\
+        an object made: returned by value, None where refused\n\
+        the mapped bytes: a shadow the glue owns, lent to Mesa until the unmap\n\
+        bytes read during the call, the count beside them\n\
+        an object of the pointer's kind: by value where it gives it back, Option<&> where it binds\n\
+        objects of a kind at slots, with their count\n\
+        a fence's place: the fence made by a flush, or the count's old and new fence\n\
+        a mapping out: returned with the mapped bytes\n\
+        a template naming objects, read during the call: each handle a reference of its kind, or none\n\
+        an object of the pointer's kinds: by reference, or by value where it gives it back\n\
+        number by value\n\
+        numbers read during the call, the count beside them\n\
+        a declared value, checked\n\
+        a program: mesa-compiler's Received taken from it, the rest plain data\n\
+        plain data naming objects, read during the call: each handle a reference of its kind, refused when it is none\n\
+        plain data read during the call, copied into owned values\n\
+        plain data by value\n\
+        text out: the driver's own text, copied\n\
+        plain data out: written from the owned value returned";
+
+    /// Checks that each row says what the mapping does, so that a test naming a row by its constant holds the row's own text.
+    #[test]
+    fn each_row_is_the_mappings() {
+        let rows = [super::ROW_CONTEXT, super::ROW_LIBRARY, super::ROW_OBJECT_MADE, super::ROW_MAPPED_BYTES, super::ROW_BYTES_READ, super::ROW_OBJECT_BOUND, super::ROW_OBJECTS_AT_SLOTS, super::ROW_FENCE_PLACE, super::ROW_MAPPING_OUT, super::ROW_TEMPLATE, super::ROW_OBJECT, super::ROW_NUMBER, super::ROW_NUMBERS_READ, super::ROW_DECLARED_VALUE, super::ROW_PROGRAM, super::ROW_DATA_NAMING_OBJECTS, super::ROW_DATA_READ, super::ROW_DATA_BY_VALUE, super::ROW_TEXT_OUT, super::ROW_DATA_OUT];
+        assert_eq!(rows.map(|row| format!("{row}\n")).concat().trim_end(), MAPPING);
+    }
+
     /// Returns a planned pointer of a made-up plan.
     const fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
         Entry { structure, pointer, roles, caller: "made up" }
