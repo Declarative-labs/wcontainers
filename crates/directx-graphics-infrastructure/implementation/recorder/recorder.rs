@@ -78,8 +78,8 @@ pub fn answer_lists_of(length: Option<u32>) {
 static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
 
 /// Sets whether every method answers nothing from now on: none where it may answer an object or none (as a system answers
-/// a getter of what was never set), zero for each number and false for each Boolean, so that a test drives the glues'
-/// writing of a null answer and of an empty one.
+/// a getter of what was never set), zero for each number, false for each Boolean and none of the caller's bytes written, so
+/// that a test drives the glues' writing of a null answer and of an empty one.
 pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
@@ -3247,6 +3247,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &feature;
         let _ = &feature_support_data;
         <A as Recorded>::record(format!(
@@ -3265,8 +3266,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
                 directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(feature_support_data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(feature_support_data, filled.draw::<usize>());
+        }
         Ok(())
     }
 }
@@ -7135,8 +7138,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS));
         }
-        let mut filled = KnownValues::new();
-        known_fill(dirty_rects_buffer, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(dirty_rects_buffer, filled.draw::<usize>());
+        }
         Ok(drawn.draw::<u32>())
     }
     fn get_frame_move_rects(
@@ -7159,8 +7164,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS));
         }
-        let mut filled = KnownValues::new();
-        known_fill(move_rect_buffer, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(move_rect_buffer, filled.draw::<usize>());
+        }
         Ok(drawn.draw::<u32>())
     }
     fn get_frame_pointer_shape(
@@ -7183,8 +7190,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
         }
-        let mut filled = KnownValues::new();
-        known_fill(pointer_shape_buffer, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(pointer_shape_buffer, filled.draw::<usize>());
+        }
         Ok((
             drawn.draw::<u32>(),
             directx_graphics_infrastructure::structures::OutduplPointerShapeInfo {

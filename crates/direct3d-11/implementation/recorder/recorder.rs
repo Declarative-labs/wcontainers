@@ -82,8 +82,8 @@ pub fn answer_lists_of(length: Option<u32>) {
 static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
 
 /// Sets whether every method answers nothing from now on: none where it may answer an object or none (as a system answers
-/// a getter of what was never set), zero for each number and false for each Boolean, so that a test drives the glues'
-/// writing of a null answer and of an empty one.
+/// a getter of what was never set), zero for each number, false for each Boolean and none of the caller's bytes written, so
+/// that a test drives the glues' writing of a null answer and of an empty one.
 pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
@@ -3428,6 +3428,7 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &certificate;
         <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
@@ -3442,8 +3443,10 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
                 direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(certificate, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(certificate, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn get_channel_handle(&self) -> component_object_model::structures::Handle {
@@ -6491,6 +6494,7 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &certificate;
         <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
@@ -6505,8 +6509,10 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
                 direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(certificate, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(certificate, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn get_crypto_session_handle(&self) -> component_object_model::structures::Handle {
@@ -10927,6 +10933,7 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &feature;
         let _ = &feature_support_data;
         <A as Recorded>::record(format!(
@@ -10945,8 +10952,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE_CHECK_FEATURE_SUPPORT,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(feature_support_data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(feature_support_data, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn get_private_data(
@@ -25919,10 +25928,12 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
             ),
             meta_data.as_ref().map(|held| lent(held))
         ));
-        let mut filled = KnownValues::new();
-        let meta_data_salt = filled.draw::<usize>();
-        if let Some(bytes) = meta_data {
-            known_fill(bytes, meta_data_salt);
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            let meta_data_salt = filled.draw::<usize>();
+            if let Some(bytes) = meta_data {
+                known_fill(bytes, meta_data_salt);
+            }
         }
         directx_graphics_infrastructure::enumerations::HdrMetadataType(drawn.draw())
     }
@@ -25985,10 +25996,12 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
             stream_index,
             meta_data.as_ref().map(|held| lent(held))
         ));
-        let mut filled = KnownValues::new();
-        let meta_data_salt = filled.draw::<usize>();
-        if let Some(bytes) = meta_data {
-            known_fill(bytes, meta_data_salt);
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            let meta_data_salt = filled.draw::<usize>();
+            if let Some(bytes) = meta_data {
+                known_fill(bytes, meta_data_salt);
+            }
         }
         directx_graphics_infrastructure::enumerations::HdrMetadataType(drawn.draw())
     }
@@ -26868,8 +26881,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             extension_guid,
             lent(&data)
         ));
-        let mut filled = KnownValues::new();
-        known_fill(data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(data, filled.draw::<usize>());
+        }
         drawn.draw::<i32>()
     }
     fn video_processor_set_stream_frame_format(
@@ -27636,8 +27651,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             extension_guid,
             lent(&data)
         ));
-        let mut filled = KnownValues::new();
-        known_fill(data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(data, filled.draw::<usize>());
+        }
         drawn.draw::<i32>()
     }
     fn video_processor_blt(
@@ -27682,6 +27699,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &data;
         <A as Recorded>::record(called(
@@ -27701,8 +27719,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(data, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn encryption_blt(
@@ -27717,6 +27737,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             >,
         >,
     ) {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &src_surface;
         let _ = &dst_surface;
@@ -27735,10 +27756,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity()),
             iv.as_ref().map(|held| lent(held))
         ));
-        let mut filled = KnownValues::new();
-        let iv_salt = filled.draw::<usize>();
-        if let Some(bytes) = iv {
-            known_fill(bytes, iv_salt);
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            let iv_salt = filled.draw::<usize>();
+            if let Some(bytes) = iv {
+                known_fill(bytes, iv_salt);
+            }
         }
     }
     fn decryption_blt(
@@ -27755,6 +27778,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             >,
         >,
     ) {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &src_surface;
         let _ = &dst_surface;
@@ -27777,10 +27801,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             content_key,
             iv.as_ref().map(|held| lent(held))
         ));
-        let mut filled = KnownValues::new();
-        let iv_salt = filled.draw::<usize>();
-        if let Some(bytes) = iv {
-            known_fill(bytes, iv_salt);
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            let iv_salt = filled.draw::<usize>();
+            if let Some(bytes) = iv {
+                known_fill(bytes, iv_salt);
+            }
         }
     }
     fn start_session_key_refresh(
@@ -27791,6 +27817,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &random_number;
         <A as Recorded>::record(called(
@@ -27805,8 +27832,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             ),
             lent(&random_number)
         ));
-        let mut filled = KnownValues::new();
-        known_fill(random_number, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(random_number, filled.draw::<usize>());
+        }
     }
     fn finish_session_key_refresh(
         &self,
@@ -27833,6 +27862,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &readback_key;
         <A as Recorded>::record(called(
@@ -27852,8 +27882,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_ENCRYPTION_BLT_KEY,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(readback_key, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(readback_key, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn negotiate_authenticated_channel_key_exchange(
@@ -27864,6 +27896,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &channel;
         let _ = &data;
         <A as Recorded>::record(called(
@@ -27881,8 +27914,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE));
         }
-        let mut filled = KnownValues::new();
-        known_fill(data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(data, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn query_authenticated_channel(
@@ -27894,6 +27929,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &channel;
         let _ = &input;
         let _ = &output;
@@ -27915,8 +27951,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(output, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(output, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn configure_authenticated_channel(
@@ -28932,6 +28970,7 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &feature;
         let _ = &feature_support_data;
         <A as Recorded>::record(format!(
@@ -28950,8 +28989,10 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
                 direct3d_11::names::ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(feature_support_data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(feature_support_data, filled.draw::<usize>());
+        }
         Ok(())
     }
     fn negotiate_crypto_session_key_exchange_mt(
@@ -28963,6 +29004,7 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &crypto_session;
         let _ = &flags;
         let _ = &data;
@@ -28986,8 +29028,10 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
                 direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT,
             ));
         }
-        let mut filled = KnownValues::new();
-        known_fill(data, filled.draw::<usize>());
+        if drawn.truth() {
+            let mut filled = KnownValues::new();
+            known_fill(data, filled.draw::<usize>());
+        }
         Ok(())
     }
 }

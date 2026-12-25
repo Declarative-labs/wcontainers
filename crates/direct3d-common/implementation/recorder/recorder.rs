@@ -78,8 +78,8 @@ pub fn answer_lists_of(length: Option<u32>) {
 static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
 
 /// Sets whether every method answers nothing from now on: none where it may answer an object or none (as a system answers
-/// a getter of what was never set), zero for each number and false for each Boolean, so that a test drives the glues'
-/// writing of a null answer and of an empty one.
+/// a getter of what was never set), zero for each number, false for each Boolean and none of the caller's bytes written, so
+/// that a test drives the glues' writing of a null answer and of an empty one.
 pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
 }
