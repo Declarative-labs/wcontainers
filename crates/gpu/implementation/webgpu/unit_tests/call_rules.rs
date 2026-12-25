@@ -86,6 +86,15 @@ fn capturing_vertices_is_absent() {
     );
 }
 
+/// WebGPU tells whether samples passed, not how many: a set of counts is absent.
+#[test]
+fn counting_samples_is_absent() {
+    let mut b = device();
+    let counts = b.create_query_set(QueryKind::Occlusion, 1).map(|_| ());
+    assert_eq!(counts, Err(GpuError::Absent(Features::OCCLUSION_COUNT)));
+    assert!(b.create_query_set(QueryKind::OcclusionAny, 1).is_ok());
+}
+
 /// A timestamp is written only into a timestamp set, at an index inside it.
 ///
 /// Where the device has timestamps: index 0 of an occlusion set and index 2 of a timestamp set

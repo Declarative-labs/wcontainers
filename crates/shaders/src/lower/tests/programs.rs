@@ -1320,6 +1320,31 @@ fn a_system_value_is_reflected_as_the_program_names_it() {
             ("SV_Target".into(), 0, plain)
         ]
     );
+    // A vertex program's distances.
+    let built = |name: &str, size: u8, which: u64| {
+        let ty = ty(F32, size);
+        op(name, code::DCL_OUTPUT_BUILT_IN, ty, &["main"], &[which])
+    };
+    let p = program(
+        ir::stage::VERTEX,
+        &[
+            built("p", 4, builtin::POSITION),
+            built("c", 1, builtin::CLIP_DISTANCE),
+            named("c", "SV_ClipDistance", 4),
+        ],
+        &[
+            write("p", "0.0f,0.0f,0.0f,1.0f"),
+            write("c", "0.5f"),
+            returns(),
+        ],
+    );
+    let (_, reflection) = p.lowered(&VariantKey::default());
+    let distance = ("SV_ClipDistance".into(), 4, plain);
+    assert!(
+        of(&reflection.outputs).contains(&distance),
+        "{:?}",
+        reflection.outputs
+    );
 }
 
 /// Whether the triangle faces front is true or false to a program declaring a boolean, and all ones
