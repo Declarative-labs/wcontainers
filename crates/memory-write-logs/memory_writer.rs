@@ -559,9 +559,9 @@ pub trait MemoryWriter: Sized {
         requires
             old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             !ownership.ownership().is_whole_and_never_attached(),
-            ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
-                turn,
-            } ==> address_space.relevant_turns().contains(turn),
+            address_space.relevant_turns().contains(
+                ownership.ownership().allocation.policy.access_turn,
+            ),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),
@@ -785,9 +785,9 @@ pub trait MemoryWriter: Sized {
             old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             ownership.ownership().is_whole_and_never_attached(),
             old(self).writer_state().belongs_to(address_space.identity()),
-            ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
-                turn,
-            } ==> address_space.relevant_turns().contains(turn),
+            address_space.relevant_turns().contains(
+                ownership.ownership().allocation.policy.access_turn,
+            ),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             logs_have_log(final(logs).logs(), final(self).writer_state(), attachment.attachment()),
@@ -1046,10 +1046,9 @@ pub trait MemoryWriter: Sized {
             attachment.attachment().owns_its_allocation(),
             attachment.attachment().attachment_fraction == 1real,
             may_replace_policy(self.writer_state(), attachment.attachment()),
-            policy.access_ordering matches AccessOrdering::Serial { turn }
-                ==> self.writer_state().membership(
+            self.writer_state().membership(
                 attachment.attachment().identifier.address_space,
-            ).relevant_turns.contains(turn),
+            ).relevant_turns.contains(policy.access_turn),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),

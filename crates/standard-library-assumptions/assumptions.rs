@@ -396,7 +396,7 @@ pub fn new_ghost_atomic_u64<K, G, Pred: AtomicInvariantPredicate<K, u64, G>>(
 
 // TODO: remove once vstd describes `Arc::try_new`; `Arc::new` is never assumed, because it hides the allocation's failure in a panic.
 // It returns the allocation's failure: https://github.com/rust-lang/rust/blob/1.100.1/library/alloc/src/sync.rs#L612-L622
-// It drops the value it was given when it fails, so a caller gives it only a value whose drop runs no code.
+// It drops the value it was given when it fails, so a caller gives it only a value whose drop never unwinds.
 #[verifier::external_body]
 pub fn try_new_arc<T>(value: T) -> (made: Result<Arc<T>, AllocError>)
     ensures

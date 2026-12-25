@@ -16,6 +16,7 @@ wcontainers-address-space = { path = "../../../address-space" }
 wcontainers-core-account = { path = "../../../core-account" }
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-guest-executor = { path = "../../../guest-executor" }
+wcontainers-infallible-waker = { path = "../../../infallible-waker" }
 wcontainers-interrupter = { path = "../../../interrupter" }
 wcontainers-kernel-core = { path = "../.." }
 wcontainers-logical-core = { path = "../../../logical-core" }
