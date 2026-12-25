@@ -1266,6 +1266,8 @@ fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage(
     let want: Vec<u8> = (0..DRAWS).flat_map(color_of).collect();
     assert_eq!(got, want, "a draw read an older storage");
     assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
+    // The set keeps the group of the newest storage alone.
+    assert_eq!(b.objects.sets[&s.0].0.group_count(), 1);
 }
 
 /// Each draw reads the triangle written just before it.

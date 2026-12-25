@@ -2910,6 +2910,11 @@ mod tests {
             @fragment fn other() -> @location(0) vec4<f32> { return b; }";
         let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
         assert_eq!(uniform_blocks(&module), 1);
+        let absent = ShaderModule {
+            entry_point: "absent".into(),
+            ..module
+        };
+        assert_eq!(uniform_blocks(&absent), 0);
     }
 
     /// Linear values are carried times w beside the values themselves and divided by the w at

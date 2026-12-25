@@ -580,9 +580,16 @@ out highp uvec4 o;
 
     /// The words listed as colliding are those the read on the GPU gives as another word (the test
     /// above measures it there): 0xfffffe alone under llvmpipe's product, none under the nearest
-    /// float.
+    /// float. The nearest float itself is the quotient's in 64 bits, rounded once.
     #[test]
     fn the_colliding_words_are_those_the_read_gives_as_another() {
+        for word in [0, 1, 2, 3, 0x7f_ffff, 0x80_0000, 0xff_fffe, 0xff_ffff] {
+            assert_eq!(
+                super::nearest(word).to_bits(),
+                nearest_float(word),
+                "{word}"
+            );
+        }
         assert_eq!(super::colliding(0.0), Vec::<u32>::new());
         assert_eq!(super::scan(product_reciprocal()), vec![PRODUCT_COLLIDING]);
     }

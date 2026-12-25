@@ -1589,3 +1589,17 @@ fn a_count_summed_on_the_gpu_alone_is_copied_there() {
     let ended = counter.end(&mut r, &mut PassTracker::default());
     assert_eq!(ended, Ok(12));
 }
+
+/// A colour format has neither aspect of a depth-stencil one, which has those its name says.
+#[test]
+fn a_format_has_the_aspects_its_name_says() {
+    for (format, aspects) in [
+        (Format::Rgba8Unorm, (false, false)),
+        (Format::R32Float, (false, false)),
+        (Format::Depth32Float, (true, false)),
+        (Format::Stencil8, (false, true)),
+        (Format::Depth24PlusStencil8, (true, true)),
+    ] {
+        assert_eq!(format.aspects(), aspects, "{format:?}");
+    }
+}

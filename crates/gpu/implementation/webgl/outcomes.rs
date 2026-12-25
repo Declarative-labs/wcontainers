@@ -2403,9 +2403,13 @@ fn without_stencil_texturing_no_texture_is_put_in_stencil_mode() {
     let drawn = texel(&mut b, &target, 0, false, 4);
     assert!(drawn[0] == 127 || drawn[0] == 128, "{drawn:?}");
     assert_eq!(drawn[1], 0x5a, "{drawn:?}");
-    all.extend(calls_of(&mut b, |b| {
+    let read = calls_of(&mut b, |b| {
         assert_eq!(texel(b, &ds, 0, true, 1), [0x5a]);
-    }));
+    });
+    // The bits are added up from nought.
+    let nought = format!("clear_bufferfv({}, 0", gles::COLOR);
+    assert_eq!(count(&read, &nought), 1, "{read:?}");
+    all.extend(read);
     let stencil_mode = format!(
         ", {}, {})",
         gles::DEPTH_STENCIL_TEXTURE_MODE,
@@ -5760,6 +5764,20 @@ fn a_capture_target_is_bound_nowhere_else_and_not_after_it() {
             gles::TRANSFORM_FEEDBACK_BUFFER
         );
         assert_eq!(count(&calls, &unbound), 1, "{round}: {calls:?}");
+        let begun = calls
+            .iter()
+            .position(|c| c.starts_with("begin_transform_feedback("))
+            .expect("a capture");
+        for target in [
+            gles::ARRAY_BUFFER,
+            gles::COPY_READ_BUFFER,
+            gles::COPY_WRITE_BUFFER,
+        ] {
+            let bind = format!("bind_buffer({target}, ");
+            let mut before = calls[..begun].iter().rev();
+            let last = before.find(|c| c.starts_with(&bind));
+            assert_eq!(last, Some(&format!("{bind}0)")), "{round}: {calls:?}");
+        }
         c.b.copy_buffer(&c.out, 0, &copy, 0, 48);
         let mut got = [0; 48];
         let source = ReadSource::Buffer {
