@@ -402,15 +402,20 @@ pub(super) struct Writer<'g, 'a> {
     current: std::cell::Cell<usize>,
     /// Whether the recorder being written is the hostile one (src/glue_hostile.rs).
     hostile: std::cell::Cell<bool>,
+    /// The kind whose methods the recorder being written answers (none for the exports), which the log of arguments names.
+    recorded_kind: std::cell::Cell<Option<usize>>,
     /// For the recorder and the hostile implementation: a value of each structure they can make, by its path (a decoder of zero bytes, or `Default`).
     struct_values: RefCell<BTreeMap<String, String>>,
     /// For the recorder's known answers: the set's structures and enumerations, read from the interface crates.
     shapes: RefCell<hostile::Shapes>,
-    /// While the conformance suite writes one call.
-    ///
-    /// The kinds its arguments (and receiver) named so far, so that a kind named again takes the suite's second object
-    /// of it (none while any other writer writes a call).
-    seconds: RefCell<Option<Vec<usize>>>,
+    /// While the conformance suite writes one call: what it names and lists so far (none while any other writer writes a call).
+    passed: RefCell<Option<hostile::Passed>>,
+    /// The lists of the call written now, each longer than the one before it.
+    lists: RefCell<hostile::Lists>,
+    /// The objects the conformance suite being written needs of each field of its `Objects`.
+    wanted: RefCell<BTreeMap<String, hostile::Wanted>>,
+    /// While the conformance suite writes a call of its limit drive: the limit, an expression of a `usize`.
+    suite_most: RefCell<String>,
     /// Whether the codecs also write a test of each mirror's offsets and size against the generator's own.
     ///
     /// Only the mirror-check build does, never the crates the repository keeps.
@@ -461,9 +466,13 @@ impl<'g, 'a> Writer<'g, 'a> {
             asked: RefCell::new(None),
             current: std::cell::Cell::new(NOWHERE),
             hostile: std::cell::Cell::new(false),
+            recorded_kind: std::cell::Cell::new(None),
             struct_values: RefCell::new(BTreeMap::new()),
             shapes: RefCell::new(hostile::Shapes::default()),
-            seconds: RefCell::new(None),
+            passed: RefCell::new(None),
+            lists: RefCell::default(),
+            wanted: RefCell::default(),
+            suite_most: RefCell::default(),
             mirror_check: std::cell::Cell::new(std::env::var_os("MIRROR_CHECK").is_some()),
             mirror_checks: RefCell::new(String::new()),
             union_tests: RefCell::new(Vec::new()),

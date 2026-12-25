@@ -190,8 +190,8 @@ pub fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
             let asked = shown
                 .lists
                 .iter()
-                .find(|(of, _)| [of, ELEMENTS_OF].concat() == part)
-                .map(|(_, count)| *count);
+                .find(|list| [&list.part, ELEMENTS_OF].concat() == part)
+                .map(|list| list.count);
             if none != 1 || asked != Some(none + given) {
                 found.say(place, &part, NOT_ENDED);
             }

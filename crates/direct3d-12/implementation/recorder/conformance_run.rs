@@ -6,7 +6,7 @@ wcontainers_direct3d_12_conformance::tests!(wcontainers_direct3d_12_recorder::Re
 
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
 /// (`holds_a_zero`), an answer of one number is the method's first known value (`not_first_known_values`), and the
-/// caller's bytes it wrote are the known bytes of the first salt (`not_known_bytes`).
+/// caller's bytes it wrote are the known bytes of the first number drawn (`not_known_bytes`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
 /// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method the
@@ -46,24 +46,36 @@ fn every_answer_holds_known_values() {
     assert_eq!(
         other_bytes,
         Vec::<String>::new(),
-        "the caller's bytes written are not the known bytes of the first salt"
+        "the caller's bytes written are not the known bytes of the first number drawn"
+    );
+}
+
+/// Checks that each limit the suite drives a list to is one its method has, with the answer its type gives a refusal.
+#[test]
+fn every_limit_is_one_its_method_has() {
+    assert_eq!(
+        wcontainers_component_object_model_conformance::limits::differences(
+            "direct3d_12",
+            &wcontainers_direct3d_12_conformance::LIMITS
+        ),
+        Vec::<String>::new()
     );
 }
 
 /// Checks that each call of the suite's drives is compared, passed and logged whole, but for what is named with its reason.
 #[test]
 fn every_call_is_whole_or_says_why_not() {
-    use wcontainers_direct3d_12_recorder::{answer_lists_of, arguments_logged, arguments_since};
+    use wcontainers_direct3d_12_recorder::{answer_lists_of, arguments_logged, received_since};
     let lines = wcontainers_direct3d_12_conformance::answers_received_of(
         wcontainers_direct3d_12_recorder::Recorder,
         arguments_logged,
-        arguments_since,
+        received_since,
     );
     let limits = wcontainers_direct3d_12_conformance::limits_received_of(
         wcontainers_direct3d_12_recorder::Recorder,
         false,
         arguments_logged,
-        arguments_since,
+        received_since,
         answer_lists_of,
     );
     assert_eq!(
@@ -84,14 +96,14 @@ fn every_call_is_whole_or_says_why_not() {
 #[test]
 fn every_method_answers_otherwise_where_asked_to() {
     use wcontainers_direct3d_12_recorder::{
-        answer_failures, answer_last_none, answer_none, arguments_logged, arguments_since,
+        answer_failures, answer_last_none, answer_none, arguments_logged, received_since,
     };
     let answers = [answer_failures, answer_none, answer_last_none].map(|set| {
         wcontainers_direct3d_12_conformance::answers_received_while(
             wcontainers_direct3d_12_recorder::Recorder,
             set,
             arguments_logged,
-            arguments_since,
+            received_since,
         )
     });
     assert_eq!(
@@ -159,7 +171,7 @@ fn every_answer_not_compared_holds_the_recorders_values() {
             wcontainers_direct3d_12_conformance::every_answer_and_call_of(
                 wcontainers_direct3d_12_recorder::Recorder,
                 wcontainers_direct3d_12_recorder::arguments_logged,
-                wcontainers_direct3d_12_recorder::arguments_since,
+                wcontainers_direct3d_12_recorder::received_since,
                 wcontainers_direct3d_12_recorder::calls,
             );
         let not_logged = wcontainers_component_object_model_conformance::not_logged(
@@ -192,7 +204,7 @@ fn every_answer_not_compared_holds_the_recorders_values() {
             wcontainers_direct3d_12_conformance::every_answer_and_call_of(
                 wcontainers_direct3d_12_recorder::Recorder,
                 wcontainers_direct3d_12_recorder::arguments_logged,
-                wcontainers_direct3d_12_recorder::arguments_since,
+                wcontainers_direct3d_12_recorder::received_since,
                 calls,
             );
         let answered: Vec<String> = lines

@@ -15,6 +15,7 @@ wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 
+
 [dev-dependencies]
 wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
 wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }

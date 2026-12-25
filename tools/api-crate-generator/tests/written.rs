@@ -358,7 +358,7 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
 /// Direct3D's common interfaces have no library: no suite runs on their recorder, and no driver of their own calls them.
 const HELD_TO_THE_INTERFACES: [(&str, &[&str], bool); 7] = [
     ("recorder/logged.rs", &["every_argument_is_logged"], true),
-    ("recorder/conformance_run.rs", &["every_call_is_whole_or_says_why_not", "every_answer_not_compared_holds_the_recorders_values", "every_answer_holds_known_values"], false),
+    ("recorder/conformance_run.rs", &["every_call_is_whole_or_says_why_not", "every_limit_is_one_its_method_has", "every_method_answers_otherwise_where_asked_to", "every_answer_not_compared_holds_the_recorders_values", "every_answer_holds_known_values"], false),
     ("hostile/tests/listed.rs", &["every_method_and_argument_is_listed_or_left_out_by_name", "every_argument_a_lie_needs_is_used"], true),
     ("hostile/tests/driven.rs", &["every_method_that_reaches_the_implementation_is_driven", "every_interface_is_judged_by_its_effects", "the_method_the_glue_answers_is_watched"], false),
     ("hostile/tests/noted.rs", &["every_kind_and_member_is_noted_by_its_own_name"], false),
@@ -588,9 +588,9 @@ fn the_written_direct3d_crates_leave_nothing_out() {
         // Every kind each API serves is asked for every interface.
         assert_eq!(of(api, "recorder/interface_answers.rs").matches("#[test]").count(), 1, "{api}");
     }
-    // The suite makes one buffer, whose GPU addresses it passes, and every interface's crate lists its modules apart from its items.
+    // The suite holds the buffers whose GPU addresses it passes in one field, and every interface's crate lists its modules apart from its items.
     let suite = &texts["direct3d-12/conformance/suite.rs"];
-    assert_eq!(["    b0: Option<<A as direct3d_12::Direct3D12>::Resource>,", "    b1: "].map(|field| suite.matches(field).count()), [1, 0]);
+    assert_eq!(["    b0: Held<<A as direct3d_12::Direct3D12>::Resource>,", "    b1: "].map(|field| suite.matches(field).count()), [1, 0]);
     // A barrier's resource is one the suite holds.
     assert_eq!(["ResourceTransitionBarrier { resource: o.k", "ResourceTransitionBarrier { resource: None"].map(|barrier| suite.contains(barrier)), [true, false]);
     // The suite's runs, each a test of the implementation's own crate, and what the recorder's checks of answers never compared.
@@ -718,7 +718,7 @@ fn each_suite_calls_every_method_of_every_kind() {
         let mut found: Vec<(String, String, bool)> = Vec::new();
         for block in suite.split("\n    // ").skip(1).filter(|block| block.lines().next().is_some_and(|head| head.contains(" on ") && head.contains("::") && head.split(' ').count() == 3)) {
             let kind = block.lines().next().and_then(|head| head.split(" on ").nth(1)).unwrap_or_default().to_string();
-            let squeezed: String = block.split("\n    }\n").next().unwrap_or_default().split_whitespace().collect();
+            let squeezed: String = block.split("\n    );\n").next().unwrap_or_default().split_whitespace().collect();
             let nothing = squeezed.contains("->nothing");
             let place = block.split(" on ").next().unwrap_or_default();
             assert!(reaches.contains(place) || !squeezed.contains("answers.push("), "{folder}: the answer of {place}, which a glue gives itself, is compared with the implementation's");
@@ -734,7 +734,8 @@ fn each_suite_calls_every_method_of_every_kind() {
             found.push((kind, called.map_or("no method".to_string(), |(_, method, _)| method.clone()), !nothing));
         }
         // (`Interface::Method for Kind`: one a creation hands out by the id of an interface of the kind.)
-        for again in suite.lines().filter_map(|line| line.trim().strip_prefix("// ")?.strip_suffix(", a second time")) {
+        assert!(suite.contains(", again\n"), "{folder}: no object is made again");
+        for again in suite.lines().filter_map(|line| line.trim().strip_prefix("// ")?.strip_suffix(", again")) {
             assert!(reaches.contains(again.split(" for ").next().unwrap_or_default()), "{folder}: {again} makes no object through both glues");
         }
         // The same call with C's null for each list and element that may be none passes none where the first passes something.
@@ -744,7 +745,7 @@ fn each_suite_calls_every_method_of_every_kind() {
         };
         let calls: BTreeMap<&str, String> = suite.split("\n    // ").skip(1).map(|block| (block.lines().next().unwrap_or_default(), called_with(block))).collect();
         for (nulled, call) in calls.iter().filter_map(|(head, call)| Some((head.strip_suffix(" with every object element and optional list none")?, call))) {
-            assert!((call.contains("[None]") || call.contains(",None")) && *call != calls[nulled], "{folder}: {nulled} is passed no null: {call}");
+            assert!((call.contains("[None,") || call.contains(",None")) && *call != calls[nulled], "{folder}: {nulled} is passed no null: {call}");
         }
         wanted.sort();
         found.sort();
@@ -756,6 +757,34 @@ fn each_suite_calls_every_method_of_every_kind() {
     });
     // The methods each API's kinds answer, counted from the traits by a reader of another language.
     assert_eq!(counts.collect::<Vec<_>>(), [226, 1009, 51]);
+}
+
+/// The functions each suite's run through both glues calls, in order, the last asking which of them ran (`checks::STEPS`).
+const DRIVES_THROUGH_BOTH_GLUES: [&str; 5] = ["every_method_answers", "every_answer_and_argument_equals_the_reference", "every_other_answer_equals_the_reference", "every_limit_holds_through_both_glues", "every_step_ran"];
+
+/// The functions of a suite that make a run, or read one, for the recorder's own tests.
+const READ_BY_THE_RECORDER: [&str; 2] = ["every_answer_of", "every_answer_and_call_of"];
+
+/// Checks that each recorder is run through both glues by every drive its suite has, and that no drive is one no run calls.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_run_through_both_glues_makes_every_drive() {
+    let (_, texts) = direct3d_set("drives");
+    let name = |text: &str| text.split(['(', '<']).next().unwrap_or_default().to_string();
+    for api in ["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"] {
+        let suite = &texts[&format!("{api}/conformance/suite.rs")];
+        let run = suite.split("$others:expr) => {").nth(1).and_then(|rest| rest.split("\n        }\n    };").next()).expect("the run of an implementation through both glues");
+        let called: Vec<String> = run.split("$crate::").skip(1).map(name).collect();
+        assert_eq!(called, DRIVES_THROUGH_BOTH_GLUES, "{api}");
+        let declared: BTreeSet<String> = suite.split("\npub fn every_").skip(1).map(|rest| format!("every_{}", name(rest))).collect();
+        assert_eq!(declared, DRIVES_THROUGH_BOTH_GLUES.iter().chain(&READ_BY_THE_RECORDER).map(|name| (*name).to_string()).collect(), "{api}");
+        let recorder = |file: &str| texts[&format!("{api}/implementation/recorder/{file}")].split_whitespace().collect::<String>();
+        let glues = recorder("conformance_through_glues.rs");
+        let crate_name = api.replace('-', "_");
+        let value = if api == "direct3d-11" { "recorder()".to_string() } else { format!("wcontainers_{crate_name}_recorder::Recorder") };
+        assert!(glues.contains(&format!("wcontainers_{crate_name}_conformance::tests!(wcontainers_{crate_name}_direct::served({value}),{value},")), "{api}: {glues}");
+        assert!(recorder("logged.rs").contains("#[test]fnevery_part_of_an_answer_is_shown_as_itself(){"), "{api}");
+    }
 }
 
 /// Checks the first lines of the reports of Gallium's crate, counted here from the files written with them. It needs `GAC_MESA`.
@@ -894,6 +923,25 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
         *declared.entry(file).or_insert(0) += 1;
     }
     assert!(["egl.xml", "gl.xml", "gl_angle_ext.xml"].iter().all(|file| declared.get(file).is_some_and(|count| *count > 0)), "{declared:?}");
+    // Each value fits the type it is written as, one the registry marks as of 64 bits too (egl.xml: EGL_FOREVER, `type="ull"`).
+    for line in values.iter().flat_map(|(_, text)| text.lines()).filter_map(|line| line.strip_prefix("pub const ")) {
+        let (ty, value) = line.trim_end_matches(';').split_once(": ").and_then(|(_, rest)| rest.split_once(" = ")).expect("a type and a value");
+        let number = value.replace('_', "");
+        let fits = match number.strip_prefix("0x") {
+            Some(digits) => u64::from_str_radix(digits, 16).is_ok_and(|number| match ty {
+                "u64" => true,
+                "u32" => u32::try_from(number).is_ok(),
+                _ => i32::try_from(number).is_ok(),
+            }),
+            None => match ty {
+                "u64" => number.parse::<u64>().is_ok(),
+                "u32" => number.parse::<u32>().is_ok(),
+                _ => number.parse::<i32>().is_ok(),
+            },
+        };
+        assert!(fits, "{line}");
+    }
+    assert!(values[0].1.to_lowercase().contains("\npub const forever: u64 = 0xffffffffffffffff;\n"));
     let report = String::from_utf8(run.stdout).expect("text");
     for (api, text) in &values {
         let line = format!("VALUES {api}: {}", text.matches("\npub const ").count());

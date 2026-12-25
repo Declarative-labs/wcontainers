@@ -2896,32 +2896,25 @@ mod returned_structure_tests {
 mod failing_generation_tests {
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Exception};
 
-    /// Checks that generation itself fails on a writer's failure, here the Direct3D set with no selected-union line.
+    /// Checks that generation itself fails on a writer's failure, here the Direct3D 11 set with a line that has a count of vertices checked.
     ///
-    /// Without its one such line (`D3D12_RESOURCE_BARRIER`) the barrier is a C union, and the suite's known list of
-    /// barriers (ResourceBarrier) cannot be made without a salt: the writer pushes the failure (src/glue_hostile.rs), and
-    /// generation fails with it (src/complete.rs `check`).
+    /// No read of the glue's judges a number by such a line: the writer pushes the failure (src/glue_write.rs), and generation fails
+    /// with it (src/complete.rs `check`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_writers_failure_fails_generation() {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let exceptions: Vec<Exception> = DIRECT3D_12.exceptions.iter().filter(|line| !matches!(line, Exception::Selected { .. })).copied().collect();
-        let made_up = Api { exceptions: Box::leak(exceptions.into_boxed_slice()), ..DIRECT3D_12 };
+        let unread = Exception::Checked { method: "ID3D11DeviceContext::Draw", param: "VertexCount", rule: "made_up" };
+        let exceptions: Vec<Exception> = DIRECT3D_11.exceptions.iter().copied().chain([unread]).collect();
+        let made_up = Api { exceptions: Box::leak(exceptions.into_boxed_slice()), ..DIRECT3D_11 };
         let out = std::env::temp_dir().join(format!("gac-failing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        let answer = super::generate(&index, &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &made_up], &out, true);
+        let answer = super::generate(&index, &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &made_up], &out, true);
         let _ = std::fs::remove_dir_all(&out);
         let failure = answer.expect_err("generation fails");
-        let lines: Vec<&str> = failure.lines().collect();
-        let union = "direct3d_12::structures::ResourceBarrierAnonymous is a C union, whose known bytes are folded from a salt";
-        assert_eq!(
-            lines[lines.len().saturating_sub(2)..],
-            [
-                "COMPLETE FAILED: 1 findings".to_string(),
-                format!("SUITE ARGUMENT ID3D12GraphicsCommandList::ResourceBarrier(barriers): {union}, and this form of argument takes no salt"),
-            ]
-        );
+        let expected = "CHECKED ID3D11DeviceContext::Draw(VertexCount): no read of its form judges it";
+        assert!(failure.contains("COMPLETE FAILED: 1 findings") && failure.lines().any(|line| line == expected), "{failure}");
     }
 
     /// Checks that generation fails where a file of the glue cannot be written, at each writer, with the failure the writer gives.
@@ -3054,34 +3047,6 @@ mod failing_generation_tests {
         let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_COMMON, &DIRECT3D_11, &DIRECT3D_12];
         assert_eq!(super::supertraits_of(&apis), Ok(vec![vec![], vec![], vec![], vec![2, 1], vec![2]]));
     }
-
-    /// Checks that generation fails, naming the argument and the union, where a C union lies beside a GPU address.
-    ///
-    /// The structure is one of GPU addresses the suite passes.
-    ///
-    /// Made up from the Direct3D set: D3D12_INDEX_BUFFER_VIEW (IASetIndexBuffer's view) has one more field, a
-    /// D3D12_CLEAR_VALUE, whose anonymous member is a C union: such a field's known value is folded from a salt, and an
-    /// argument's other fields take none (src/glue_hostile.rs `address_value`).
-    #[test]
-    #[ignore = "needs GAC_WINMD"]
-    fn a_union_beside_a_gpu_address_fails_generation_at_its_argument() {
-        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
-        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
-        let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
-        let mut read = super::read_of(&index, &apis);
-        let direct3d_12 = |name: &str| ("Windows.Win32.Graphics.Direct3D12".to_string(), name.to_string());
-        let create = read.interfaces[&direct3d_12("ID3D12Device")].methods.iter().find(|method| method.name == "CreateCommittedResource").expect("the method");
-        let clear_value = create.params.iter().find(|param| param.name == "pOptimizedClearValue").and_then(|param| super::pointee(&param.ty)).expect("a pointer").0.clone();
-        let view = read.records.get_mut(&direct3d_12("D3D12_INDEX_BUFFER_VIEW")).expect("the structure");
-        view.fields.push(crate::metadata::Field { name: "ClearValue".to_string(), ty: clear_value, constant: None, attributes: Vec::new() });
-        let out = std::env::temp_dir().join(format!("gac-address-union-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&out);
-        let answer = super::generate_over(read, &apis, &out, true);
-        let _ = std::fs::remove_dir_all(&out);
-        let failure = answer.expect_err("generation fails");
-        let expected = "SUITE ARGUMENT ID3D12GraphicsCommandList::IASetIndexBuffer(view): direct3d_12::structures::ClearValueAnonymous is a C union, whose known bytes are folded from a salt, and this form of argument takes no salt";
-        assert!(failure.lines().any(|line| line == expected), "{failure}");
-    }
 }
 
 #[cfg(test)]
@@ -3170,7 +3135,7 @@ mod version_tests {
         let interface = squeezed(&out, "crates/direct3d-11/interface.rs");
         let _ = std::fs::remove_dir_all(&out);
         assert_eq!(answer, Ok(()));
-        let heaps = between(&hostile, "//Thedescriptorline'sheaps", "//TheGPUaddressline'sbuffer");
+        let heaps = between(&hostile, "//Thedescriptorline'sheap(", "//TheGPUaddressline'sbuffer");
         assert!(heaps.contains("&direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP1,"), "{heaps}");
         let buffer = between(&hostile, "//TheGPUaddressline'sbuffer", "o.b0=match");
         assert!(buffer.contains("&direct3d_12::constants::IID_ID3D12_RESOURCE1,"), "{buffer}");

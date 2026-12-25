@@ -4,7 +4,7 @@
 //!
 //! It shares no code with the generator, so that what the generator lists, passes, logs and compares is held to it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The text of each API's interface and data files, by the name its code gives the crate.
 const SOURCES: [(&str, [&str; 3]); 5] = [
@@ -141,6 +141,10 @@ const AS: &str = "as";
 /// The words before a type that say nothing of what it holds.
 const BEFORE_A_TYPE: [&str; 3] = ["mut", "dyn", "impl"];
 
+/// How the page of a C union's Rust form starts, and what stands before the name of the structure it is of.
+const UNION_PAGE: &str = "/// A C union of ";
+const DECLARED_STRUCTURE: &str = "\npub struct ";
+
 /// The associated types of an interface that are no kind of object: the API its objects are of.
 const NO_KIND: &[&str] = &["Api"];
 
@@ -165,6 +169,8 @@ const STANDARD: [&str; 7] = [
     "wcontainers_volatile_bytes",
 ];
 
+/// An interface's id, by the name its crate gives it.
+pub const INTERFACE_ID: &str = "component_object_model::Guid";
 /// The caller's bytes, a GPU address and a descriptor, by the names their crates give them.
 pub const HELD_BYTES: &str = "component_object_model::HeldBytesMut";
 pub const GPU_ADDRESS: &str = "direct3d_12::GpuAddress";
@@ -223,6 +229,8 @@ pub struct Trait {
 pub struct Interfaces {
     pub traits: BTreeMap<String, Trait>,
     pub shapes: BTreeMap<String, Shape>,
+    /// The structures that are C unions: every field reads the same bytes.
+    pub unions: BTreeSet<String>,
 }
 
 /// Returns the words and marks of Rust text, its comments, texts and lifetimes left out.
@@ -499,6 +507,14 @@ impl Interfaces {
         let mut interfaces = Interfaces::default();
         for (alias, text) in sources {
             Reader::new(alias, text).read_into(&mut interfaces);
+            // (The one thing a file says of a type in its page alone.)
+            let unions = text.split(UNION_PAGE).skip(1).filter_map(|page| {
+                page.split_once(DECLARED_STRUCTURE)
+                    .map(|(_, rest)| &rest[..word_length(rest)])
+            });
+            interfaces
+                .unions
+                .extend(unions.map(|name| [alias, name].join(PATH)));
         }
         interfaces
     }

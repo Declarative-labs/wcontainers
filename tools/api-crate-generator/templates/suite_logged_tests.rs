@@ -10,10 +10,10 @@ trait Recorded: direct3d_common::Direct3DCommon {
 }
 impl<A: Recorded> direct3d_common::Blob for RecordedBlob<A> {
     fn get_buffer_pointer(&self) -> u8 {
-        <A as Recorded>::record_arguments(called(direct3d_common::names::GET_BUFFER_POINTER));
+        <A as Recorded>::record_arguments(called(direct3d_common::names::GET_BUFFER_POINTER), &format!(" on {}", named(direct3d_common::names::BLOB_KIND, self.identity())));
     }
     fn get_buffer_size(&self) -> usize {
-        <A as Recorded>::record_arguments(called(direct3d_common::names::GET_BUFFER_SIZE));
+        <A as Recorded>::record_arguments(called(direct3d_common::names::GET_BUFFER_SIZE), &format!(" on {}", named(direct3d_common::names::BLOB_KIND, self.identity())));
     }
 }
 
@@ -31,7 +31,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier
         <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::UNREGISTER, callback_id
-        ));
+        ), &format!(" on {}", named(direct3d_common::names::DESTRUCTION_NOTIFIER_KIND, self.identity())));
         Ok(())
     }
 }
@@ -54,9 +54,13 @@ fn a_log_of_every_argument_leaves_nothing_out() {
 #[test]
 fn an_argument_logged_otherwise_is_told() {
     let otherwise = |from: &str, to: &str| unlogged("direct3d_common", &RECORDED.replace(from, to));
-    let arguments = |to: &str| otherwise("UNREGISTER, callback_id\n        ));\n        Ok", &format!("UNREGISTER, {to}\n        ));\n        Ok"));
+    let arguments = |to: &str| otherwise("UNREGISTER, callback_id\n        ), ", &format!("UNREGISTER, {to}\n        ), "));
     assert_eq!(arguments("0"), [format!("{UNREGISTER} callback_id is logged as \"0\"")]);
     assert_eq!(arguments("callback_id + 1"), [format!("{UNREGISTER} callback_id is logged as \"callback_id+1\"")]);
+    // The object called on is of the block's own kind, and is this one.
+    let on = |kind: &str| format!("{UNREGISTER} is not logged with the object of the kind {kind} it is called on");
+    assert_eq!(otherwise("DESTRUCTION_NOTIFIER_KIND", "BLOB_KIND"), [on("DestructionNotifier")]);
+    assert_eq!(otherwise("DESTRUCTION_NOTIFIER_KIND, self.identity()", "DESTRUCTION_NOTIFIER_KIND, other.identity()"), [on("DestructionNotifier")]);
     let calls = RECORDED.replacen("callback_id={:?}", "callback_id", 1);
     assert_eq!(unlogged("direct3d_common", &calls), [format!("{UNREGISTER} callback_id is not in the log of calls")]);
     assert_eq!(unused("direct3d_common", &calls), [format!("{UNREGISTER} callback_id is not used")]);
@@ -74,6 +78,7 @@ fn a_method_is_read_by_its_trait_and_its_name() {
     let named: Vec<(&str, &str)> = methods.iter().map(|method| (method.of, method.name)).collect();
     let common = [("direct3d_common::Blob", "get_buffer_pointer"), ("direct3d_common::Blob", "get_buffer_size"), ("direct3d_common::DestructionNotifier", "register_destruction_callback"), ("direct3d_common::DestructionNotifier", "unregister_destruction_callback"), ("Clone", "clone")];
     assert_eq!(named, common);
+    assert_eq!(methods.iter().map(|method| method.kind).collect::<Vec<_>>(), ["Blob", "Blob", "DestructionNotifier", "DestructionNotifier", "Other"]);
     assert_eq!(methods[2].body, "register_destruction_callback(&self,callback_fn:usize)->Result<u32,HResult>{Err(E_NOTIMPL)}");
 }
 
@@ -126,4 +131,37 @@ fn bytes_lent_and_not_used_are_told() {
     assert_eq!(told(used), Vec::<String>::new());
     assert_eq!(told(&used.replace("touch(bytes)", "drop(bytes)")), ["id3d11devicecontext::getdata data is not used"]);
     assert_eq!(told(&used.replace(" = data", " = other")), ["id3d11devicecontext::getdata data is not used"]);
+}
+
+/// Each field a structure that holds an object is shown by is that field's own value, in a text, in a value and in a member of a union.
+#[test]
+fn a_field_shown_by_another_is_told() {
+    let told = |expression: &str| fields_misnamed(&expression.split_whitespace().collect::<String>());
+    let text = "format!(\"Desc {{ root: {}, mask: {:?}, node: {:?} }}\", desc.root.as_ref().map_or_else(|| \"none\".to_string(), |object| named(K, object.identity())), desc.mask, desc.node)";
+    assert_eq!(told(text), Vec::<String>::new());
+    assert_eq!(told(&text.replace("desc.mask, desc.node", "desc.node, desc.node")), ["mask by desc.node"]);
+    assert_eq!(told(&text.replace("desc.mask, desc.node", "desc.node, desc.mask")), ["mask by desc.node", "node by desc.mask"]);
+    assert_eq!(told(&text.replace("desc.root.", "desc.other.")).len(), 1);
+    let made = "views.iter().map(|value| format!(\"{:?}\", a::View { at: format!(\"{} at byte {}\", named(K, value.at.resource.identity()), value.at.offset), size: value.size })).collect::<Vec<_>>()";
+    assert_eq!(told(made), Vec::<String>::new());
+    assert_eq!(told(&made.replace("size: value.size", "size: value.stride")), ["size by value.stride"]);
+    assert_eq!(told(&made.replace("named(K, value.at.", "named(K, value.end.")).len(), 1);
+    let member = "format!(\"Barrier {{ flags: {:?}, of: {} }}\", object.flags, match &object.of { a::Of::Uav(member) => format!(\"Uav(Uav {{ resource: {} }})\", member.resource.as_ref()) })";
+    assert_eq!(told(member), Vec::<String>::new());
+    assert_eq!(told(&member.replace("member.resource", "member.before")), ["resource by member.before.as_ref()"]);
+    assert_eq!(told("named(K, a.identity())"), Vec::<String>::new());
+}
+
+/// An address is shown by its own buffer and offset, and a descriptor by its own heap and index.
+#[test]
+fn an_address_or_a_descriptor_shown_by_another_is_told() {
+    let told = |expression: &str| places_misnamed(&expression.split_whitespace().collect::<String>());
+    let address = "format!(\"{} at byte {}\", named(K, a.resource.identity()), a.offset)";
+    let descriptor = "list.iter().map(|object| format!(\"{} at {}\", named(K, object.heap.identity()), object.index)).collect::<Vec<_>>()";
+    assert_eq!([told(address), told(descriptor)], [Vec::<String>::new(), Vec::new()]);
+    assert_eq!(told(&address.replace("a.offset", "b.offset")), ["offset is shown as named(K,a.resource.identity()),b.offset"]);
+    assert_eq!(told(&address.replace("a.resource", "b.resource")).len(), 1);
+    assert_eq!(told(&address.replace("a.offset", "16")).len(), 1);
+    assert_eq!(told(&descriptor.replace("object.index", "1")), ["index is shown as named(K,object.heap.identity()),1"]);
+    assert_eq!(told(&descriptor.replace("named(K, object.heap.identity())", "0")).len(), 1);
 }

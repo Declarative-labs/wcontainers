@@ -13,3 +13,15 @@ fn every_argument_is_logged() {
         Vec::<String>::new()
     );
 }
+
+/// Checks that the suite shows each part of each answer by that part alone.
+#[test]
+fn every_part_of_an_answer_is_shown_as_itself() {
+    assert_eq!(
+        wcontainers_component_object_model_conformance::shown::misshown(
+            "directx_graphics_infrastructure",
+            include_str!("../../conformance/suite.rs")
+        ),
+        Vec::<String>::new()
+    );
+}

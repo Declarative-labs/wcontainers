@@ -22,6 +22,7 @@
 mod data_direct3d_11;
 
 use wcontainers_component_object_model as component_object_model;
+use wcontainers_component_object_model_conformance::known::KnownValues;
 use wcontainers_direct3d_11 as direct3d_11;
 use wcontainers_direct3d_11_direct as direct3d_11_direct;
 use wcontainers_direct3d_common as direct3d_common;
@@ -554,98 +555,6 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
         _source_offset: u64,
         _length: usize,
     ) {
-    }
-}
-
-/// A source of the known values of this file's calls, drawn one after another from one seed.
-///
-/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
-/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
-/// through both glues, and the values of one call differ.
-#[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues {
-    last: u8,
-    /// Whether each value is nothing: zero, and false.
-    nothing: bool,
-}
-
-#[allow(dead_code, reason = "a file of no known value draws none")]
-impl KnownValues {
-    /// A source at its seed: its first value is 1.
-    fn new() -> KnownValues {
-        KnownValues::answering(false)
-    }
-
-    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
-    fn answering(nothing: bool) -> KnownValues {
-        KnownValues {
-            last: u8::MIN,
-            nothing,
-        }
-    }
-
-    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
-    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        if self.nothing {
-            return T::default();
-        }
-        self.last = self.last % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.last).unwrap_or_default()
-    }
-
-    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
-    fn draw_half<T: From<f32>>(&mut self) -> T {
-        let whole = f32::from(self.draw::<u8>());
-        T::from(if self.nothing {
-            whole
-        } else {
-            (whole * 2.0 + 1.0) / 2.0
-        })
-    }
-
-    /// True, or false where the source's values are nothing.
-    fn truth(&self) -> bool {
-        !self.nothing
-    }
-}
-
-#[cfg(test)]
-mod known_values_tests {
-    use super::KnownValues;
-
-    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
-    #[test]
-    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
-        let mut drawn = KnownValues::new();
-        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
-        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
-        assert_eq!(drawn.draw::<i8>(), 1);
-        assert_eq!(drawn.draw::<u64>(), 2);
-        assert_eq!(drawn.draw_half::<f32>(), 3.5);
-        assert_eq!(drawn.draw_half::<f64>(), 4.5);
-        let mut again = KnownValues::new();
-        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
-        assert!(again.truth());
-    }
-
-    /// A source of nothing draws zeros and false, whatever it drew before.
-    #[test]
-    fn a_source_of_nothing_is_zeros_and_false() {
-        let mut drawn = KnownValues::answering(true);
-        assert_eq!(
-            (
-                drawn.draw::<u64>(),
-                drawn.draw_half::<f32>(),
-                drawn.draw::<i32>(),
-                drawn.truth()
-            ),
-            (0, 0.0, 0, false)
-        );
-        let mut known = KnownValues::answering(false);
-        assert_eq!(
-            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
-            (1, 2.5, true)
-        );
     }
 }
 
@@ -46364,7 +46273,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::ClassLinkage::get_class_instance(
                             this,
-                            c"known",
+                            &drawn.text(),
                             drawn.draw::<u32>(),
                         );
                         answer.ok()
@@ -46387,7 +46296,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::ClassLinkage::create_class_instance(
                             this,
-                            c"known",
+                            &drawn.text(),
                             drawn.draw::<u32>(),
                             drawn.draw::<u32>(),
                             drawn.draw::<u32>(),
@@ -47541,7 +47450,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_AUTHENTICATED_CHANNEL,
                         );
                         answer.ok()
@@ -47565,7 +47478,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_BLEND_STATE1,
                         );
                         answer.ok()
@@ -47589,7 +47506,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_BUFFER,
                         );
                         answer.ok()
@@ -47613,7 +47534,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_CLASS_INSTANCE,
                         );
                         answer.ok()
@@ -47637,7 +47562,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_CLASS_LINKAGE,
                         );
                         answer.ok()
@@ -47661,7 +47590,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_COMMAND_LIST,
                         );
                         answer.ok()
@@ -47685,7 +47618,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_COMPUTE_SHADER,
                         );
                         answer.ok()
@@ -47709,7 +47646,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_COUNTER,
                         );
                         answer.ok()
@@ -47733,7 +47674,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_CRYPTO_SESSION,
                         );
                         answer.ok()
@@ -47757,7 +47702,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DEBUG,
                         );
                         answer.ok()
@@ -47781,7 +47730,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DEPTH_STENCIL_STATE,
                         );
                         answer.ok()
@@ -47805,7 +47758,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DEPTH_STENCIL_VIEW,
                         );
                         answer.ok()
@@ -47829,7 +47786,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DEVICE5,
                         );
                         answer.ok()
@@ -47853,7 +47814,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DEVICE_CONTEXT4,
                         );
                         answer.ok()
@@ -47877,7 +47842,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_DOMAIN_SHADER,
                         );
                         answer.ok()
@@ -47901,7 +47870,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_FENCE,
                         );
                         answer.ok()
@@ -47925,7 +47898,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_GEOMETRY_SHADER,
                         );
                         answer.ok()
@@ -47949,7 +47926,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_HULL_SHADER,
                         );
                         answer.ok()
@@ -47973,7 +47954,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_INFO_QUEUE,
                         );
                         answer.ok()
@@ -47997,7 +47982,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_INPUT_LAYOUT,
                         );
                         answer.ok()
@@ -48021,7 +48010,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_MULTITHREAD,
                         );
                         answer.ok()
@@ -48045,7 +48038,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_PIXEL_SHADER,
                         );
                         answer.ok()
@@ -48069,7 +48066,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_PREDICATE,
                         );
                         answer.ok()
@@ -48093,7 +48094,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_QUERY1,
                         );
                         answer.ok()
@@ -48117,7 +48122,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_RASTERIZER_STATE2,
                         );
                         answer.ok()
@@ -48141,7 +48150,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_REF_DEFAULT_TRACKING_OPTIONS,
                         );
                         answer.ok()
@@ -48165,7 +48178,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_REF_TRACKING_OPTIONS,
                         );
                         answer.ok()
@@ -48189,7 +48206,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_RENDER_TARGET_VIEW1,
                         );
                         answer.ok()
@@ -48213,7 +48234,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_SAMPLER_STATE,
                         );
                         answer.ok()
@@ -48237,7 +48262,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_SHADER_RESOURCE_VIEW1,
                         );
                         answer.ok()
@@ -48261,7 +48290,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_SHADER_TRACE,
                         );
                         answer.ok()
@@ -48285,7 +48318,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_SHADER_TRACE_FACTORY,
                         );
                         answer.ok()
@@ -48309,7 +48346,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_SWITCH_TO_REF,
                         );
                         answer.ok()
@@ -48333,7 +48374,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_1D,
                         );
                         answer.ok()
@@ -48357,7 +48402,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_2D1,
                         );
                         answer.ok()
@@ -48381,7 +48430,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_3D1,
                         );
                         answer.ok()
@@ -48405,7 +48458,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_TRACING_DEVICE,
                         );
                         answer.ok()
@@ -48429,7 +48486,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_UNORDERED_ACCESS_VIEW1,
                         );
                         answer.ok()
@@ -48453,7 +48514,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VERTEX_SHADER,
                         );
                         answer.ok()
@@ -48477,7 +48542,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_CONTEXT3,
                         );
                         answer.ok()
@@ -48501,7 +48570,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DECODER,
                         );
                         answer.ok()
@@ -48525,7 +48598,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DECODER_OUTPUT_VIEW,
                         );
                         answer.ok()
@@ -48549,7 +48626,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DEVICE2,
                         );
                         answer.ok()
@@ -48573,7 +48654,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR,
                         );
                         answer.ok()
@@ -48597,7 +48682,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_ENUMERATOR1,
                         );
                         answer.ok()
@@ -48621,7 +48710,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_INPUT_VIEW,
                         );
                         answer.ok()
@@ -48645,7 +48738,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_OUTPUT_VIEW,
                         );
                         answer.ok()
@@ -48669,7 +48766,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D_DEVICE_CONTEXT_STATE,
                         );
                         answer.ok()
@@ -48693,7 +48794,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device5::create_fence(
                             this,
                             drawn.draw::<u64>(),
-                            direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                            drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                                direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                            ]),
                             &direct3d_11::constants::IID_ID3D_USER_DEFINED_ANNOTATION,
                         );
                         answer.ok()
@@ -48714,7 +48819,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_rasterizer_state2(this, &direct3d_11::structures::RasterizerDesc2 { fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME, cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE, front_counter_clockwise: true, depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: true, scissor_enable: true, multisample_enable: true, antialiased_line_enable: true, forced_sample_count: drawn.draw::<u32>(), conservative_raster: direct3d_11::enumerations::D3D11_CONSERVATIVE_RASTERIZATION_MODE_ON });
+                        let answer = direct3d_11::Device3::create_rasterizer_state2(this, &direct3d_11::structures::RasterizerDesc2 { fill_mode: drawn.either([direct3d_11::enumerations::D3D11_FILL_WIREFRAME, direct3d_11::enumerations::D3D11_FILL_SOLID]), cull_mode: drawn.one_of(&[direct3d_11::enumerations::D3D11_CULL_NONE, direct3d_11::enumerations::D3D11_CULL_FRONT, direct3d_11::enumerations::D3D11_CULL_BACK]), front_counter_clockwise: drawn.truth(), depth_bias: drawn.draw::<i32>(), depth_bias_clamp: drawn.draw_half::<f32>(), slope_scaled_depth_bias: drawn.draw_half::<f32>(), depth_clip_enable: drawn.truth(), scissor_enable: drawn.truth(), multisample_enable: drawn.truth(), antialiased_line_enable: drawn.truth(), forced_sample_count: drawn.draw::<u32>(), conservative_raster: drawn.either([direct3d_11::enumerations::D3D11_CONSERVATIVE_RASTERIZATION_MODE_ON, direct3d_11::enumerations::D3D11_CONSERVATIVE_RASTERIZATION_MODE_OFF]) });
                         answer.ok()
                     })
                 };
@@ -48729,6 +48834,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
@@ -48745,7 +48851,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, plane_slice: 0x6a696867_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32, plane_slice: 0x7271706f_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_2d_array_face: 0x6a696867_u32, num_cubes: 0x6e6d6c6b_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 } } }));
+                        let answer = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), plane_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]), plane_slice: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
                         answer.ok()
                     })
                 };
@@ -48760,6 +48866,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
@@ -48776,7 +48883,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } }));
+                        let answer = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
                         answer.ok()
                     })
                 };
@@ -48791,6 +48898,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
@@ -48807,7 +48915,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } }));
+                        let answer = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
                         answer.ok()
                     })
                 };
@@ -48829,9 +48937,23 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device3::create_query1(
                             this,
                             &direct3d_11::structures::QueryDesc1 {
-                                query: direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                                query: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                                    direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP,
+                                    direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP_DISJOINT,
+                                    direct3d_11::enumerations::D3D11_QUERY_PIPELINE_STATISTICS,
+                                    direct3d_11::enumerations::D3D11_QUERY_OCCLUSION_PREDICATE,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_OVERFLOW_PREDICATE,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS_STREAM0,
+                                ]),
                                 misc_flags: drawn.draw::<u32>(),
-                                context_type: direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                                context_type: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COMPUTE,
+                                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COPY,
+                                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_VIDEO,
+                                ]),
                             },
                         );
                         answer.ok()
@@ -48921,22 +49043,76 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device1::create_blend_state1(
                             this,
                             &direct3d_11::structures::BlendDesc1 {
-                                alpha_to_coverage_enable: true,
-                                independent_blend_enable: true,
+                                alpha_to_coverage_enable: drawn.truth(),
+                                independent_blend_enable: drawn.truth(),
                                 render_target: core::array::from_fn(|_| {
                                     direct3d_11::structures::RenderTargetBlendDesc1 {
-                                        blend_enable: true,
-                                        logic_op_enable: true,
-                                        src_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        dest_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        blend_op: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                                        src_blend_alpha:
+                                        blend_enable: drawn.truth(),
+                                        logic_op_enable: drawn.truth(),
+                                        src_blend: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        dest_blend_alpha:
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        dest_blend: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        blend_op_alpha:
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        blend_op: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                                        logic_op: direct3d_11::enumerations::D3D11_LOGIC_OP_SET,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                                        ]),
+                                        src_blend_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        dest_blend_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        blend_op_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                                        ]),
+                                        logic_op: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_SET,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_COPY,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_COPY_INVERTED,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_NOOP,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_INVERT,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_AND,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_NAND,
+                                            direct3d_11::enumerations::D3D11_LOGIC_OP_OR,
+                                        ]),
                                         render_target_write_mask: drawn.draw::<u8>(),
                                     }
                                 }),
@@ -48963,16 +49139,23 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device1::create_rasterizer_state1(
                             this,
                             &direct3d_11::structures::RasterizerDesc1 {
-                                fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
-                                cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE,
-                                front_counter_clockwise: true,
+                                fill_mode: drawn.either([
+                                    direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
+                                    direct3d_11::enumerations::D3D11_FILL_SOLID,
+                                ]),
+                                cull_mode: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_CULL_NONE,
+                                    direct3d_11::enumerations::D3D11_CULL_FRONT,
+                                    direct3d_11::enumerations::D3D11_CULL_BACK,
+                                ]),
+                                front_counter_clockwise: drawn.truth(),
                                 depth_bias: drawn.draw::<i32>(),
                                 depth_bias_clamp: drawn.draw_half::<f32>(),
                                 slope_scaled_depth_bias: drawn.draw_half::<f32>(),
-                                depth_clip_enable: true,
-                                scissor_enable: true,
-                                multisample_enable: true,
-                                antialiased_line_enable: true,
+                                depth_clip_enable: drawn.truth(),
+                                scissor_enable: drawn.truth(),
+                                multisample_enable: drawn.truth(),
+                                antialiased_line_enable: drawn.truth(),
                                 forced_sample_count: drawn.draw::<u32>(),
                             },
                         );
@@ -50123,7 +50306,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_AUTHENTICATED_CHANNEL,
                         );
@@ -50147,7 +50330,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_BLEND_STATE1,
                         );
@@ -50171,7 +50354,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_BUFFER,
                         );
@@ -50195,7 +50378,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_CLASS_INSTANCE,
                         );
@@ -50219,7 +50402,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_CLASS_LINKAGE,
                         );
@@ -50243,7 +50426,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_COMMAND_LIST,
                         );
@@ -50267,7 +50450,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_COMPUTE_SHADER,
                         );
@@ -50291,7 +50474,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_COUNTER,
                         );
@@ -50315,7 +50498,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_CRYPTO_SESSION,
                         );
@@ -50339,7 +50522,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DEBUG,
                         );
@@ -50363,7 +50546,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DEPTH_STENCIL_STATE,
                         );
@@ -50387,7 +50570,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DEPTH_STENCIL_VIEW,
                         );
@@ -50411,7 +50594,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DEVICE5,
                         );
@@ -50435,7 +50618,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DEVICE_CONTEXT4,
                         );
@@ -50459,7 +50642,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_DOMAIN_SHADER,
                         );
@@ -50483,7 +50666,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_FENCE,
                         );
@@ -50507,7 +50690,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_GEOMETRY_SHADER,
                         );
@@ -50531,7 +50714,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_HULL_SHADER,
                         );
@@ -50555,7 +50738,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_INFO_QUEUE,
                         );
@@ -50579,7 +50762,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_INPUT_LAYOUT,
                         );
@@ -50603,7 +50786,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_MULTITHREAD,
                         );
@@ -50627,7 +50810,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_PIXEL_SHADER,
                         );
@@ -50651,7 +50834,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_PREDICATE,
                         );
@@ -50675,7 +50858,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_QUERY1,
                         );
@@ -50699,7 +50882,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_RASTERIZER_STATE2,
                         );
@@ -50723,7 +50906,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_REF_DEFAULT_TRACKING_OPTIONS,
                         );
@@ -50747,7 +50930,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_REF_TRACKING_OPTIONS,
                         );
@@ -50771,7 +50954,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_RENDER_TARGET_VIEW1,
                         );
@@ -50795,7 +50978,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_SAMPLER_STATE,
                         );
@@ -50819,7 +51002,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_SHADER_RESOURCE_VIEW1,
                         );
@@ -50843,7 +51026,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_SHADER_TRACE,
                         );
@@ -50867,7 +51050,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_SHADER_TRACE_FACTORY,
                         );
@@ -50891,7 +51074,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_SWITCH_TO_REF,
                         );
@@ -50915,7 +51098,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_1D,
                         );
@@ -50939,7 +51122,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_2D1,
                         );
@@ -50963,7 +51146,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_TEXTURE_3D1,
                         );
@@ -50987,7 +51170,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_TRACING_DEVICE,
                         );
@@ -51011,7 +51194,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_UNORDERED_ACCESS_VIEW1,
                         );
@@ -51035,7 +51218,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VERTEX_SHADER,
                         );
@@ -51059,7 +51242,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_CONTEXT3,
                         );
@@ -51083,7 +51266,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DECODER,
                         );
@@ -51107,7 +51290,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DECODER_OUTPUT_VIEW,
                         );
@@ -51131,7 +51314,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_DEVICE2,
                         );
@@ -51155,7 +51338,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR,
                         );
@@ -51179,7 +51362,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_ENUMERATOR1,
                         );
@@ -51203,7 +51386,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_INPUT_VIEW,
                         );
@@ -51227,7 +51410,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D11_VIDEO_PROCESSOR_OUTPUT_VIEW,
                         );
@@ -51251,7 +51434,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D_DEVICE_CONTEXT_STATE,
                         );
@@ -51275,7 +51458,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device1::open_shared_resource_by_name(
                             this,
-                            &[drawn.draw::<u16>()],
+                            &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                             drawn.draw::<u32>(),
                             &direct3d_11::constants::IID_ID3D_USER_DEFINED_ANNOTATION,
                         );
@@ -51326,10 +51509,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_texture_1d(this, &direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]);
+                        let answer = direct3d_11::Device::create_texture_1d(this, &drawn.in_turn([direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }]), &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }], vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=36_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 26_u32 }]])[..]);
                         answer.ok()
                     })
                 };
@@ -51344,10 +51528,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]);
+                        let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }, &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }], vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=56_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 50_u32 }]])[..]);
                         answer.ok()
                     })
                 };
@@ -51362,10 +51547,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_texture_3d(this, &direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]);
+                        let answer = direct3d_11::Device::create_texture_3d(this, &drawn.in_turn([direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }]), &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }], vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (97_u8..=104_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 13_u32 }]])[..]);
                         answer.ok()
                     })
                 };
@@ -51380,6 +51566,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
@@ -51396,7 +51583,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_2d_array_face: 0x53525150_u32, num_cubes: 0x57565554_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 } } }));
+                        let answer = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
                         answer.ok()
                     })
                 };
@@ -51411,6 +51598,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
@@ -51427,7 +51615,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } }));
+                        let answer = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
                         answer.ok()
                     })
                 };
@@ -51489,7 +51677,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }], &[drawn.draw::<u8>()]);
+                        let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: drawn.text(), semantic_index: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: drawn.either([direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, direct3d_11::enumerations::D3D11_INPUT_PER_VERTEX_DATA]), instance_data_step_rate: drawn.draw::<u32>() }, direct3d_11::structures::InputElementDesc { semantic_name: drawn.text(), semantic_index: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: drawn.either([direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, direct3d_11::enumerations::D3D11_INPUT_PER_VERTEX_DATA]), instance_data_step_rate: drawn.draw::<u32>() }], &[drawn.draw::<u8>(), drawn.draw::<u8>()]);
                         answer.ok()
                     })
                 };
@@ -51510,7 +51698,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_vertex_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51533,7 +51721,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_geometry_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51556,16 +51744,26 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_geometry_shader_with_stream_output(
                             this,
-                            &[drawn.draw::<u8>()],
-                            &[direct3d_11::structures::SoDeclarationEntry {
-                                stream: drawn.draw::<u32>(),
-                                semantic_name: Some(std::ffi::CString::from(c"known")),
-                                semantic_index: drawn.draw::<u32>(),
-                                start_component: drawn.draw::<u8>(),
-                                component_count: drawn.draw::<u8>(),
-                                output_slot: drawn.draw::<u8>(),
-                            }],
-                            &[drawn.draw::<u32>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
+                            &[
+                                direct3d_11::structures::SoDeclarationEntry {
+                                    stream: drawn.draw::<u32>(),
+                                    semantic_name: Some(drawn.text()),
+                                    semantic_index: drawn.draw::<u32>(),
+                                    start_component: drawn.draw::<u8>(),
+                                    component_count: drawn.draw::<u8>(),
+                                    output_slot: drawn.draw::<u8>(),
+                                },
+                                direct3d_11::structures::SoDeclarationEntry {
+                                    stream: drawn.draw::<u32>(),
+                                    semantic_name: Some(drawn.text()),
+                                    semantic_index: drawn.draw::<u32>(),
+                                    start_component: drawn.draw::<u8>(),
+                                    component_count: drawn.draw::<u8>(),
+                                    output_slot: drawn.draw::<u8>(),
+                                },
+                            ],
+                            &[drawn.draw::<u32>(), drawn.draw::<u32>()],
                             drawn.draw::<u32>(),
                             o.k6.as_ref(),
                         );
@@ -51589,7 +51787,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_pixel_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51612,7 +51810,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_hull_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51635,7 +51833,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_domain_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51658,7 +51856,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         };
                         let answer = direct3d_11::Device::create_compute_shader(
                             this,
-                            &[drawn.draw::<u8>()],
+                            &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                             o.k6.as_ref(),
                         );
                         answer.ok()
@@ -51700,20 +51898,65 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device::create_blend_state(
                             this,
                             &direct3d_11::structures::BlendDesc {
-                                alpha_to_coverage_enable: true,
-                                independent_blend_enable: true,
+                                alpha_to_coverage_enable: drawn.truth(),
+                                independent_blend_enable: drawn.truth(),
                                 render_target: core::array::from_fn(|_| {
                                     direct3d_11::structures::RenderTargetBlendDesc {
-                                        blend_enable: true,
-                                        src_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        dest_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        blend_op: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                                        src_blend_alpha:
+                                        blend_enable: drawn.truth(),
+                                        src_blend: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        dest_blend_alpha:
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        dest_blend: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                                        blend_op_alpha:
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        blend_op: drawn.one_of(&[
                                             direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                                        ]),
+                                        src_blend_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        dest_blend_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                            direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                            direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                            direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                                        ]),
+                                        blend_op_alpha: drawn.one_of(&[
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                            direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                                        ]),
                                         render_target_write_mask: drawn.draw::<u8>(),
                                     }
                                 }),
@@ -51740,30 +51983,107 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device::create_depth_stencil_state(
                             this,
                             &direct3d_11::structures::DepthStencilDesc {
-                                depth_enable: true,
-                                depth_write_mask:
+                                depth_enable: drawn.truth(),
+                                depth_write_mask: drawn.either([
                                     direct3d_11::enumerations::D3D11_DEPTH_WRITE_MASK_ALL,
-                                depth_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
-                                stencil_enable: true,
+                                    direct3d_11::enumerations::D3D11_DEPTH_WRITE_MASK_ZERO,
+                                ]),
+                                depth_func: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                                    direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                                ]),
+                                stencil_enable: drawn.truth(),
                                 stencil_read_mask: drawn.draw::<u8>(),
                                 stencil_write_mask: drawn.draw::<u8>(),
                                 front_face: direct3d_11::structures::DepthStencilopDesc {
-                                    stencil_fail_op:
+                                    stencil_fail_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_depth_fail_op:
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_depth_fail_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_pass_op:
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_pass_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_func: drawn.one_of(&[
+                                        direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                                    ]),
                                 },
                                 back_face: direct3d_11::structures::DepthStencilopDesc {
-                                    stencil_fail_op:
+                                    stencil_fail_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_depth_fail_op:
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_depth_fail_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_pass_op:
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_pass_op: drawn.one_of(&[
                                         direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                                    stencil_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                                        direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                                    ]),
+                                    stencil_func: drawn.one_of(&[
+                                        direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                                        direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                                    ]),
                                 },
                             },
                         );
@@ -51788,16 +52108,23 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device::create_rasterizer_state(
                             this,
                             &direct3d_11::structures::RasterizerDesc {
-                                fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
-                                cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE,
-                                front_counter_clockwise: true,
+                                fill_mode: drawn.either([
+                                    direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
+                                    direct3d_11::enumerations::D3D11_FILL_SOLID,
+                                ]),
+                                cull_mode: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_CULL_NONE,
+                                    direct3d_11::enumerations::D3D11_CULL_FRONT,
+                                    direct3d_11::enumerations::D3D11_CULL_BACK,
+                                ]),
+                                front_counter_clockwise: drawn.truth(),
                                 depth_bias: drawn.draw::<i32>(),
                                 depth_bias_clamp: drawn.draw_half::<f32>(),
                                 slope_scaled_depth_bias: drawn.draw_half::<f32>(),
-                                depth_clip_enable: true,
-                                scissor_enable: true,
-                                multisample_enable: true,
-                                antialiased_line_enable: true,
+                                depth_clip_enable: drawn.truth(),
+                                scissor_enable: drawn.truth(),
+                                multisample_enable: drawn.truth(),
+                                antialiased_line_enable: drawn.truth(),
                             },
                         );
                         answer.ok()
@@ -51818,22 +52145,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_sampler_state(
-                            this,
-                            &direct3d_11::structures::SamplerDesc {
-                                filter:
-                                    direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR,
-                                address_u: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
-                                address_v: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
-                                address_w: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
-                                mip_lod_bias: drawn.draw_half::<f32>(),
-                                max_anisotropy: drawn.draw::<u32>(),
-                                comparison_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
-                                border_color: core::array::from_fn(|_| drawn.draw_half::<f32>()),
-                                min_lod: drawn.draw_half::<f32>(),
-                                max_lod: drawn.draw_half::<f32>(),
-                            },
-                        );
+                        let answer = direct3d_11::Device::create_sampler_state(this, &direct3d_11::structures::SamplerDesc { filter: drawn.one_of(&[direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR, direct3d_11::enumerations::D3D11_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT, direct3d_11::enumerations::D3D11_FILTER_MIN_POINT_MAG_MIP_LINEAR, direct3d_11::enumerations::D3D11_FILTER_MIN_LINEAR_MAG_MIP_POINT, direct3d_11::enumerations::D3D11_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR, direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT, direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_MIP_LINEAR, direct3d_11::enumerations::D3D11_FILTER_ANISOTROPIC]), address_u: drawn.one_of(&[direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE]), address_v: drawn.one_of(&[direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE]), address_w: drawn.one_of(&[direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER, direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE]), mip_lod_bias: drawn.draw_half::<f32>(), max_anisotropy: drawn.draw::<u32>(), comparison_func: drawn.one_of(&[direct3d_11::enumerations::D3D11_COMPARISON_NEVER, direct3d_11::enumerations::D3D11_COMPARISON_LESS, direct3d_11::enumerations::D3D11_COMPARISON_EQUAL, direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL, direct3d_11::enumerations::D3D11_COMPARISON_GREATER, direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL, direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL, direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS]), border_color: core::array::from_fn(|_| drawn.draw_half::<f32>()), min_lod: drawn.draw_half::<f32>(), max_lod: drawn.draw_half::<f32>() });
                         answer.ok()
                     })
                 };
@@ -51855,7 +52167,16 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let answer = direct3d_11::Device::create_predicate(
                             this,
                             &direct3d_11::structures::QueryDesc {
-                                query: direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                                query: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                                    direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP,
+                                    direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP_DISJOINT,
+                                    direct3d_11::enumerations::D3D11_QUERY_PIPELINE_STATISTICS,
+                                    direct3d_11::enumerations::D3D11_QUERY_OCCLUSION_PREDICATE,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_OVERFLOW_PREDICATE,
+                                    direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS_STREAM0,
+                                ]),
                                 misc_flags: drawn.draw::<u32>(),
                             },
                         );
@@ -53409,10 +53730,12 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k15.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::DeviceContext::finish_command_list(this, true);
+                        let answer =
+                            direct3d_11::DeviceContext::finish_command_list(this, drawn.truth());
                         answer.ok()
                     })
                 };
@@ -53538,46 +53861,93 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                             this,
                             v1,
                             &direct3d_11::structures::ShaderTraceDesc {
-                                type_: direct3d_11::enumerations::D3D11_VERTEX_SHADER,
+                                type_: drawn.one_of(&[
+                                    direct3d_11::enumerations::D3D11_VERTEX_SHADER,
+                                    direct3d_11::enumerations::D3D11_HULL_SHADER,
+                                    direct3d_11::enumerations::D3D11_DOMAIN_SHADER,
+                                    direct3d_11::enumerations::D3D11_GEOMETRY_SHADER,
+                                    direct3d_11::enumerations::D3D11_PIXEL_SHADER,
+                                    direct3d_11::enumerations::D3D11_COMPUTE_SHADER,
+                                ]),
                                 flags: drawn.draw::<u32>(),
-                                anonymous: direct3d_11::structures::ShaderTraceDescAnonymous {
-                                    vertex_shader_trace_desc:
-                                        direct3d_11::structures::VertexShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                        },
-                                    hull_shader_trace_desc:
-                                        direct3d_11::structures::HullShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                        },
-                                    domain_shader_trace_desc:
-                                        direct3d_11::structures::DomainShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                        },
-                                    geometry_shader_trace_desc:
-                                        direct3d_11::structures::GeometryShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                        },
-                                    pixel_shader_trace_desc:
-                                        direct3d_11::structures::PixelShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                            x: 0x5e5d5c5b_i32,
-                                            y: 0x6261605f_i32,
-                                            sample_mask: 0x6a69686766656463_u64,
-                                        },
-                                    compute_shader_trace_desc:
-                                        direct3d_11::structures::ComputeShaderTraceDesc {
-                                            invocation: 0x5a59585756555453_u64,
-                                            thread_id_in_group: [
-                                                0x5e5d5c5b_u32,
-                                                0x6261605f_u32,
-                                                0x66656463_u32,
-                                            ],
-                                            thread_group_id: [
-                                                0x6a696867_u32,
-                                                0x6e6d6c6b_u32,
-                                                0x7271706f_u32,
-                                            ],
-                                        },
+                                anonymous: {
+                                    let bytes = drawn.bytes([true; 32]);
+                                    direct3d_11::structures::ShaderTraceDescAnonymous {
+                                        vertex_shader_trace_desc:
+                                            direct3d_11::structures::VertexShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                            },
+                                        hull_shader_trace_desc:
+                                            direct3d_11::structures::HullShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                            },
+                                        domain_shader_trace_desc:
+                                            direct3d_11::structures::DomainShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                            },
+                                        geometry_shader_trace_desc:
+                                            direct3d_11::structures::GeometryShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                            },
+                                        pixel_shader_trace_desc:
+                                            direct3d_11::structures::PixelShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                                x: i32::from_le_bytes([
+                                                    bytes[8], bytes[9], bytes[10], bytes[11],
+                                                ]),
+                                                y: i32::from_le_bytes([
+                                                    bytes[12], bytes[13], bytes[14], bytes[15],
+                                                ]),
+                                                sample_mask: u64::from_le_bytes([
+                                                    bytes[16], bytes[17], bytes[18], bytes[19],
+                                                    bytes[20], bytes[21], bytes[22], bytes[23],
+                                                ]),
+                                            },
+                                        compute_shader_trace_desc:
+                                            direct3d_11::structures::ComputeShaderTraceDesc {
+                                                invocation: u64::from_le_bytes([
+                                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                                ]),
+                                                thread_id_in_group: [
+                                                    u32::from_le_bytes([
+                                                        bytes[8], bytes[9], bytes[10], bytes[11],
+                                                    ]),
+                                                    u32::from_le_bytes([
+                                                        bytes[12], bytes[13], bytes[14], bytes[15],
+                                                    ]),
+                                                    u32::from_le_bytes([
+                                                        bytes[16], bytes[17], bytes[18], bytes[19],
+                                                    ]),
+                                                ],
+                                                thread_group_id: [
+                                                    u32::from_le_bytes([
+                                                        bytes[20], bytes[21], bytes[22], bytes[23],
+                                                    ]),
+                                                    u32::from_le_bytes([
+                                                        bytes[24], bytes[25], bytes[26], bytes[27],
+                                                    ]),
+                                                    u32::from_le_bytes([
+                                                        bytes[28], bytes[29], bytes[30], bytes[31],
+                                                    ]),
+                                                ],
+                                            },
+                                    }
                                 },
                             },
                         );
@@ -55738,7 +56108,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k44.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() });
+                        let answer = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() });
                         answer.ok()
                     })
                 };
@@ -55779,13 +56149,11 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k44.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::VideoDevice::create_authenticated_channel(
-                            this,
-                            direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_D3D11,
-                        );
+                        let answer = direct3d_11::VideoDevice::create_authenticated_channel(this, drawn.one_of(&[direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_D3D11, direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_DRIVER_SOFTWARE, direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_DRIVER_HARDWARE]));
                         answer.ok()
                     })
                 };
@@ -55866,14 +56234,20 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                                     data3: drawn.draw::<u16>(),
                                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                                 },
-                                view_dimension:
+                                view_dimension: drawn.either([
                                     direct3d_11::enumerations::D3D11_VDOV_DIMENSION_TEXTURE2D,
-                                anonymous:
+                                    direct3d_11::enumerations::D3D11_VDOV_DIMENSION_UNKNOWN,
+                                ]),
+                                anonymous: {
+                                    let bytes = drawn.bytes([true; 4]);
                                     direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
                                         texture_2d: direct3d_11::structures::Tex2DVdov {
-                                            array_slice: 0x4b4a4948_u32,
+                                            array_slice: u32::from_le_bytes([
+                                                bytes[0], bytes[1], bytes[2], bytes[3],
+                                            ]),
                                         },
-                                    },
+                                    }
+                                },
                             },
                         );
                         answer.ok()
@@ -55916,15 +56290,23 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                             v2,
                             &direct3d_11::structures::VideoProcessorInputViewDesc {
                                 four_cc: drawn.draw::<u32>(),
-                                view_dimension:
+                                view_dimension: drawn.either([
                                     direct3d_11::enumerations::D3D11_VPIV_DIMENSION_TEXTURE2D,
-                                anonymous:
+                                    direct3d_11::enumerations::D3D11_VPIV_DIMENSION_UNKNOWN,
+                                ]),
+                                anonymous: {
+                                    let bytes = drawn.bytes([true; 8]);
                                     direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
                                         texture_2d: direct3d_11::structures::Tex2DVpiv {
-                                            mip_slice: 0x4b4a4948_u32,
-                                            array_slice: 0x4f4e4d4c_u32,
+                                            mip_slice: u32::from_le_bytes([
+                                                bytes[0], bytes[1], bytes[2], bytes[3],
+                                            ]),
+                                            array_slice: u32::from_le_bytes([
+                                                bytes[4], bytes[5], bytes[6], bytes[7],
+                                            ]),
                                         },
-                                    },
+                                    }
+                                },
                             },
                         );
                         answer.ok()
@@ -55941,6 +56323,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                 let answer = {
                     let o = &*o;
                     made(|| {
+                        let mut drawn = KnownValues::new();
                         let Some(this) = o.k44.as_ref() else {
                             return Default::default();
                         };
@@ -55965,19 +56348,31 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                             v1,
                             v2,
                             &direct3d_11::structures::VideoProcessorOutputViewDesc {
-                                view_dimension:
+                                view_dimension: drawn.either([
                                     direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2D,
-                                anonymous:
+                                    direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2DARRAY,
+                                ]),
+                                anonymous: {
+                                    let bytes = drawn.bytes([true; 12]);
                                     direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
                                         texture_2d: direct3d_11::structures::Tex2DVpov {
-                                            mip_slice: 0x44434241_u32,
+                                            mip_slice: u32::from_le_bytes([
+                                                bytes[0], bytes[1], bytes[2], bytes[3],
+                                            ]),
                                         },
                                         texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
-                                            mip_slice: 0x44434241_u32,
-                                            first_array_slice: 0x48474645_u32,
-                                            array_size: 0x4c4b4a49_u32,
+                                            mip_slice: u32::from_le_bytes([
+                                                bytes[0], bytes[1], bytes[2], bytes[3],
+                                            ]),
+                                            first_array_slice: u32::from_le_bytes([
+                                                bytes[4], bytes[5], bytes[6], bytes[7],
+                                            ]),
+                                            array_size: u32::from_le_bytes([
+                                                bytes[8], bytes[9], bytes[10], bytes[11],
+                                            ]),
                                         },
-                                    },
+                                    }
+                                },
                             },
                         );
                         answer.ok()
@@ -55998,7 +56393,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k44.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, input_width: drawn.draw::<u32>(), input_height: drawn.draw::<u32>(), output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, output_width: drawn.draw::<u32>(), output_height: drawn.draw::<u32>(), usage: direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED });
+                        let answer = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: drawn.either([direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_BOTTOM_FIELD_FIRST]), input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, input_width: drawn.draw::<u32>(), input_height: drawn.draw::<u32>(), output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, output_width: drawn.draw::<u32>(), output_height: drawn.draw::<u32>(), usage: drawn.either([direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED, direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_QUALITY]) });
                         answer.ok()
                     })
                 };
@@ -56747,7 +57142,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                         answer.ok()
                     })
                 };
@@ -56766,7 +57161,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                         answer.ok()
                     })
                 };
@@ -56785,7 +57180,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                         answer.ok()
                     })
                 };
@@ -56806,7 +57201,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                         answer.ok()
                     })
                 };
@@ -56825,7 +57220,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                         answer.ok()
                     })
                 };
@@ -56846,7 +57241,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                         answer.ok()
                     })
                 };
@@ -56865,7 +57260,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                         answer.ok()
                     })
                 };
@@ -56886,7 +57281,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                         answer.ok()
                     })
                 };
@@ -56906,7 +57301,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                         answer.ok()
                     })
                 };
@@ -56926,7 +57321,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                         answer.ok()
                     })
                 };
@@ -56945,7 +57340,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                         answer.ok()
                     })
                 };
@@ -56966,7 +57361,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                         answer.ok()
                     })
                 };
@@ -56985,7 +57380,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                         answer.ok()
                     })
                 };
@@ -57004,7 +57399,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                         answer.ok()
                     })
                 };
@@ -57024,7 +57419,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                         answer.ok()
                     })
                 };
@@ -57045,7 +57440,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                         answer.ok()
                     })
                 };
@@ -57452,7 +57847,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), windowed: drawn.truth() }), o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -57553,7 +57948,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -57613,7 +58008,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -57717,7 +58112,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
+                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), flags: drawn.draw::<u32>() });
                         answer.ok()
                     })
                 };
@@ -58122,7 +58517,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -58935,7 +59330,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+                        let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT])]);
                         answer.ok()
                     })
                 };
@@ -62226,7 +62621,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                     let o = &*o;
                     made(|| {
                         let mut drawn = KnownValues::new();
-                        let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], drawn.draw::<u32>(), Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }));
+                        let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), drawn.one_of(&[direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, direct3d_common::enumerations::D3D_DRIVER_TYPE_REFERENCE, direct3d_common::enumerations::D3D_DRIVER_TYPE_NULL, direct3d_common::enumerations::D3D_DRIVER_TYPE_SOFTWARE, direct3d_common::enumerations::D3D_DRIVER_TYPE_WARP]), component_object_model::structures::Hmodule(0), drawn.one_of(&[direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, direct3d_11::enumerations::D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT, direct3d_11::enumerations::D3D11_CREATE_DEVICE_DEBUGGABLE, direct3d_11::enumerations::D3D11_CREATE_DEVICE_PREVENT_ALTERING_LAYER_SETTINGS_FROM_REGISTRY, direct3d_11::enumerations::D3D11_CREATE_DEVICE_DISABLE_GPU_TIMEOUT, direct3d_11::enumerations::D3D11_CREATE_DEVICE_VIDEO_SUPPORT]), &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0], direct3d_11::constants::D3D11_SDK_VERSION, Some(&drawn.in_turn([directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }, directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }])));
                         answer.ok()
                     })
                 };
@@ -62350,7 +62745,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -62535,7 +62930,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -62741,7 +63136,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -62882,7 +63277,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -63007,12 +63402,19 @@ pub fn drive_where(
     // IDXGIResource::SetEvictionPriority on Buffer
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k4.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM,
+                ]),
             );
             true
         });
@@ -63100,7 +63502,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -63247,8 +63649,11 @@ pub fn drive_where(
             let Some(this) = o.k6.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::ClassLinkage::get_class_instance(this, c"known", drawn.draw::<u32>());
+            let _ = direct3d_11::ClassLinkage::get_class_instance(
+                this,
+                &drawn.text(),
+                drawn.draw::<u32>(),
+            );
             true
         });
     }
@@ -63261,7 +63666,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::ClassLinkage::create_class_instance(
                 this,
-                c"known",
+                &drawn.text(),
                 drawn.draw::<u32>(),
                 drawn.draw::<u32>(),
                 drawn.draw::<u32>(),
@@ -63295,7 +63700,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -63470,7 +63875,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -63635,7 +64040,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -63820,7 +64225,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -64043,7 +64448,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -64261,12 +64666,17 @@ pub fn drive_where(
     // ID3D11Debug::ReportLiveDeviceObjects on Debug
     if wanted(ID_3D11_DEBUG) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k11.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::Debug::report_live_device_objects(
                 this,
-                direct3d_11::enumerations::D3D11_RLDO_SUMMARY,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_RLDO_SUMMARY,
+                    direct3d_11::enumerations::D3D11_RLDO_DETAIL,
+                    direct3d_11::enumerations::D3D11_RLDO_IGNORE_INTERNAL,
+                ]),
             );
             true
         });
@@ -64333,7 +64743,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -64508,7 +64918,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -64678,7 +65088,11 @@ pub fn drive_where(
             let _ = direct3d_11::Device5::create_fence(
                 this,
                 drawn.draw::<u64>(),
-                direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED,
+                    direct3d_11::enumerations::D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER,
+                    direct3d_11::enumerations::D3D11_FENCE_FLAG_NON_MONITORED,
+                ]),
                 &component_object_model::structures::Guid {
                     data1: drawn.draw::<u32>(),
                     data2: drawn.draw::<u16>(),
@@ -64724,19 +65138,28 @@ pub fn drive_where(
             let _ = direct3d_11::Device3::create_rasterizer_state2(
                 this,
                 &direct3d_11::structures::RasterizerDesc2 {
-                    fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
-                    cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE,
-                    front_counter_clockwise: true,
+                    fill_mode: drawn.either([
+                        direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
+                        direct3d_11::enumerations::D3D11_FILL_SOLID,
+                    ]),
+                    cull_mode: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_CULL_NONE,
+                        direct3d_11::enumerations::D3D11_CULL_FRONT,
+                        direct3d_11::enumerations::D3D11_CULL_BACK,
+                    ]),
+                    front_counter_clockwise: drawn.truth(),
                     depth_bias: drawn.draw::<i32>(),
                     depth_bias_clamp: drawn.draw_half::<f32>(),
                     slope_scaled_depth_bias: drawn.draw_half::<f32>(),
-                    depth_clip_enable: true,
-                    scissor_enable: true,
-                    multisample_enable: true,
-                    antialiased_line_enable: true,
+                    depth_clip_enable: drawn.truth(),
+                    scissor_enable: drawn.truth(),
+                    multisample_enable: drawn.truth(),
+                    antialiased_line_enable: drawn.truth(),
                     forced_sample_count: drawn.draw::<u32>(),
-                    conservative_raster:
+                    conservative_raster: drawn.either([
                         direct3d_11::enumerations::D3D11_CONSERVATIVE_RASTERIZATION_MODE_ON,
+                        direct3d_11::enumerations::D3D11_CONSERVATIVE_RASTERIZATION_MODE_OFF,
+                    ]),
                 },
             );
             true
@@ -64745,27 +65168,30 @@ pub fn drive_where(
     // ID3D11Device3::CreateShaderResourceView1 on Device
     if wanted(ID_3D11_DEVICE3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, plane_slice: 0x6a696867_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_array_slice: 0x6a696867_u32, array_size: 0x6e6d6c6b_u32, plane_slice: 0x7271706f_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x6261605f_u32, mip_levels: 0x66656463_u32, first_2d_array_face: 0x6a696867_u32, num_cubes: 0x6e6d6c6b_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 } } }));
+        let _ = direct3d_11::Device3::create_shader_resource_view1(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 20]); direct3d_11::structures::ShaderResourceViewDesc1Anonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), plane_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]), plane_slice: u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
         true
         });
     }
     // ID3D11Device3::CreateUnorderedAccessView1 on Device
     if wanted(ID_3D11_DEVICE3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x6261605f_u32, num_elements: 0x66656463_u32, flags: 0x6a696867_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } }));
+        let _ = direct3d_11::Device3::create_unordered_access_view1(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::UnorderedAccessViewDesc1Anonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
         true
         });
     }
     // ID3D11Device3::CreateRenderTargetView1 on Device
     if wanted(ID_3D11_DEVICE3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x6261605f_u32, element_offset: 0x6261605f_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x66656463_u32, element_width: 0x66656463_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x6261605f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: 0x6261605f_u32, plane_slice: 0x66656463_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: 0x6261605f_u32, first_array_slice: 0x66656463_u32, array_size: 0x6a696867_u32, plane_slice: 0x6e6d6c6b_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x6261605f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x6261605f_u32, array_size: 0x66656463_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x6261605f_u32, first_w_slice: 0x66656463_u32, w_size: 0x6a696867_u32 } } }));
+        let _ = direct3d_11::Device3::create_render_target_view1(this, v1, Some(&direct3d_11::structures::RenderTargetViewDesc1 { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMS, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY, direct3d_11::enumerations::D3D11_RTV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::RenderTargetViewDesc1Anonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), plane_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), plane_slice: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
         true
         });
     }
@@ -64779,9 +65205,23 @@ pub fn drive_where(
             let _ = direct3d_11::Device3::create_query1(
                 this,
                 &direct3d_11::structures::QueryDesc1 {
-                    query: direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                    query: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP_DISJOINT,
+                        direct3d_11::enumerations::D3D11_QUERY_PIPELINE_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_OVERFLOW_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS_STREAM0,
+                    ]),
                     misc_flags: drawn.draw::<u32>(),
-                    context_type: direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                    context_type: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                        direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COMPUTE,
+                        direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COPY,
+                        direct3d_11::enumerations::D3D11_CONTEXT_TYPE_VIDEO,
+                    ]),
                 },
             );
             true
@@ -64832,17 +65272,10 @@ pub fn drive_where(
     // ID3D11Device2::CheckMultisampleQualityLevels1 on Device
     if wanted(ID_3D11_DEVICE2) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::Device2::check_multisample_quality_levels1(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::Device2::check_multisample_quality_levels1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>(), drawn.draw::<u32>());
+        true
         });
     }
     // ID3D11Device1::GetImmediateContext1 on Device
@@ -64876,19 +65309,76 @@ pub fn drive_where(
             let _ = direct3d_11::Device1::create_blend_state1(
                 this,
                 &direct3d_11::structures::BlendDesc1 {
-                    alpha_to_coverage_enable: true,
-                    independent_blend_enable: true,
+                    alpha_to_coverage_enable: drawn.truth(),
+                    independent_blend_enable: drawn.truth(),
                     render_target: core::array::from_fn(|_| {
                         direct3d_11::structures::RenderTargetBlendDesc1 {
-                            blend_enable: true,
-                            logic_op_enable: true,
-                            src_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            dest_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            blend_op: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                            src_blend_alpha: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            dest_blend_alpha: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            blend_op_alpha: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                            logic_op: direct3d_11::enumerations::D3D11_LOGIC_OP_SET,
+                            blend_enable: drawn.truth(),
+                            logic_op_enable: drawn.truth(),
+                            src_blend: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            dest_blend: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            blend_op: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                            ]),
+                            src_blend_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            dest_blend_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            blend_op_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                            ]),
+                            logic_op: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_SET,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_COPY,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_COPY_INVERTED,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_NOOP,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_INVERT,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_AND,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_NAND,
+                                direct3d_11::enumerations::D3D11_LOGIC_OP_OR,
+                            ]),
                             render_target_write_mask: drawn.draw::<u8>(),
                         }
                     }),
@@ -64907,16 +65397,23 @@ pub fn drive_where(
             let _ = direct3d_11::Device1::create_rasterizer_state1(
                 this,
                 &direct3d_11::structures::RasterizerDesc1 {
-                    fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
-                    cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE,
-                    front_counter_clockwise: true,
+                    fill_mode: drawn.either([
+                        direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
+                        direct3d_11::enumerations::D3D11_FILL_SOLID,
+                    ]),
+                    cull_mode: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_CULL_NONE,
+                        direct3d_11::enumerations::D3D11_CULL_FRONT,
+                        direct3d_11::enumerations::D3D11_CULL_BACK,
+                    ]),
+                    front_counter_clockwise: drawn.truth(),
                     depth_bias: drawn.draw::<i32>(),
                     depth_bias_clamp: drawn.draw_half::<f32>(),
                     slope_scaled_depth_bias: drawn.draw_half::<f32>(),
-                    depth_clip_enable: true,
-                    scissor_enable: true,
-                    multisample_enable: true,
-                    antialiased_line_enable: true,
+                    depth_clip_enable: drawn.truth(),
+                    scissor_enable: drawn.truth(),
+                    multisample_enable: drawn.truth(),
+                    antialiased_line_enable: drawn.truth(),
                     forced_sample_count: drawn.draw::<u32>(),
                 },
             );
@@ -64933,8 +65430,29 @@ pub fn drive_where(
             let _ = direct3d_11::Device1::create_device_context_state(
                 this,
                 2_u32,
-                &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC],
-                drawn.draw::<u32>(),
+                &[
+                    drawn.one_of(&[
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_CORE,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_1,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_2,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_3,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_0,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,
+                    ]),
+                    drawn.one_of(&[
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_CORE,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_1,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_2,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_3,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_0,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1,
+                        direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,
+                    ]),
+                ],
+                direct3d_11::constants::D3D11_SDK_VERSION,
                 &component_object_model::structures::Guid {
                     data1: drawn.draw::<u32>(),
                     data2: drawn.draw::<u16>(),
@@ -64974,7 +65492,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device1::open_shared_resource_by_name(
                 this,
-                &[drawn.draw::<u16>()],
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                 drawn.draw::<u32>(),
                 &component_object_model::structures::Guid {
                     data1: drawn.draw::<u32>(),
@@ -65014,41 +65532,16 @@ pub fn drive_where(
     // ID3D11Device::CreateTexture1D on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::Device::create_texture_1d(
-                this,
-                &direct3d_11::structures::Texture1DDesc {
-                    width: 6_u32,
-                    mip_levels: 1_u32,
-                    array_size: 2_u32,
-                    format:
-                        directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
-                    usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC,
-                    bind_flags: 8_u32,
-                    cpu_access_flags: 65536_u32,
-                    misc_flags: 128_u32,
-                },
-                &[
-                    direct3d_11::structures::SubresourceData {
-                        sys_mem: (1_u8..=24_u8).collect(),
-                        sys_mem_pitch: 24_u32,
-                        sys_mem_slice_pitch: 25_u32,
-                    },
-                    direct3d_11::structures::SubresourceData {
-                        sys_mem: (25_u8..=48_u8).collect(),
-                        sys_mem_pitch: 24_u32,
-                        sys_mem_slice_pitch: 26_u32,
-                    },
-                ],
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::Device::create_texture_1d(this, &drawn.in_turn([direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }]), &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }], vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=36_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 26_u32 }]])[..]);
+        true
         });
     }
     // ID3D11Device::CreateTexture2D on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
@@ -65070,18 +65563,32 @@ pub fn drive_where(
                     cpu_access_flags: 0_u32,
                     misc_flags: 128_u32,
                 },
-                &[
-                    direct3d_11::structures::SubresourceData {
-                        sys_mem: (1_u8..=48_u8).collect(),
-                        sys_mem_pitch: 16_u32,
-                        sys_mem_slice_pitch: 49_u32,
-                    },
-                    direct3d_11::structures::SubresourceData {
-                        sys_mem: (49_u8..=96_u8).collect(),
-                        sys_mem_pitch: 16_u32,
-                        sys_mem_slice_pitch: 50_u32,
-                    },
-                ],
+                &drawn.in_turn([
+                    vec![
+                        direct3d_11::structures::SubresourceData {
+                            sys_mem: (1_u8..=48_u8).collect(),
+                            sys_mem_pitch: 16_u32,
+                            sys_mem_slice_pitch: 49_u32,
+                        },
+                        direct3d_11::structures::SubresourceData {
+                            sys_mem: (49_u8..=96_u8).collect(),
+                            sys_mem_pitch: 16_u32,
+                            sys_mem_slice_pitch: 50_u32,
+                        },
+                    ],
+                    vec![
+                        direct3d_11::structures::SubresourceData {
+                            sys_mem: (1_u8..=48_u8).collect(),
+                            sys_mem_pitch: 16_u32,
+                            sys_mem_slice_pitch: 49_u32,
+                        },
+                        direct3d_11::structures::SubresourceData {
+                            sys_mem: (49_u8..=56_u8).collect(),
+                            sys_mem_pitch: 12_u32,
+                            sys_mem_slice_pitch: 50_u32,
+                        },
+                    ],
+                ])[..],
             );
             true
         });
@@ -65089,47 +65596,29 @@ pub fn drive_where(
     // ID3D11Device::CreateTexture3D on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::Device::create_texture_3d(
-                this,
-                &direct3d_11::structures::Texture3DDesc {
-                    width: 4_u32,
-                    height: 3_u32,
-                    depth: 2_u32,
-                    mip_levels: 1_u32,
-                    format:
-                        directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
-                    usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC,
-                    bind_flags: 8_u32,
-                    cpu_access_flags: 65536_u32,
-                    misc_flags: 128_u32,
-                },
-                &[direct3d_11::structures::SubresourceData {
-                    sys_mem: (1_u8..=96_u8).collect(),
-                    sys_mem_pitch: 16_u32,
-                    sys_mem_slice_pitch: 48_u32,
-                }],
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::Device::create_texture_3d(this, &drawn.in_turn([direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }]), &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }], vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (97_u8..=104_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 13_u32 }]])[..]);
+        true
         });
     }
     // ID3D11Device::CreateShaderResourceView on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_array_slice: 0x53525150_u32, array_size: 0x57565554_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32 }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: 0x4b4a4948_u32, mip_levels: 0x4f4e4d4c_u32, first_2d_array_face: 0x53525150_u32, num_cubes: 0x57565554_u32 }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 } } }));
+        let _ = direct3d_11::Device::create_shader_resource_view(this, v1, Some(&direct3d_11::structures::ShaderResourceViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_common::enumerations::D3D_SRV_DIMENSION_BUFFER, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE1DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2D, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMS, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE2DMSARRAY, direct3d_common::enumerations::D3D_SRV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 16]); direct3d_11::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_11::structures::BufferSrv { anonymous1: direct3d_11::structures::BufferSrvAnonymous1 { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), element_offset: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, anonymous2: direct3d_11::structures::BufferSrvAnonymous2 { num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), element_width: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) } }, texture_1d: direct3d_11::structures::Tex1DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_1d_array: direct3d_11::structures::Tex1DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2d: direct3d_11::structures::Tex2DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_2d_array: direct3d_11::structures::Tex2DArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_array_slice: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), array_size: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, texture_2dms: direct3d_11::structures::Tex2DmsSrv { unused_field_nothing_to_define: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv { first_array_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), array_size: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_3d: direct3d_11::structures::Tex3DSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube: direct3d_11::structures::TexcubeSrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) }, texture_cube_array: direct3d_11::structures::TexcubeArraySrv { most_detailed_mip: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), mip_levels: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), first_2d_array_face: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]), num_cubes: u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) }, buffer_ex: direct3d_11::structures::BufferexSrv { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
         true
         });
     }
     // ID3D11Device::CreateUnorderedAccessView on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
-        let _ = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: 0x4b4a4948_u32, num_elements: 0x4f4e4d4c_u32, flags: 0x53525150_u32 }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } }));
+        let _ = direct3d_11::Device::create_unordered_access_view(this, v1, Some(&direct3d_11::structures::UnorderedAccessViewDesc { format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), view_dimension: drawn.one_of(&[direct3d_11::enumerations::D3D11_UAV_DIMENSION_BUFFER, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE1DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2D, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE2DARRAY, direct3d_11::enumerations::D3D11_UAV_DIMENSION_TEXTURE3D]), anonymous: { let bytes = drawn.bytes([true; 12]); direct3d_11::structures::UnorderedAccessViewDescAnonymous { buffer: direct3d_11::structures::BufferUav { first_element: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), num_elements: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), flags: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_1d: direct3d_11::structures::Tex1DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_1d_array: direct3d_11::structures::Tex1DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_2d: direct3d_11::structures::Tex2DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) }, texture_2d_array: direct3d_11::structures::Tex2DArrayUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_array_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), array_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) }, texture_3d: direct3d_11::structures::Tex3DUav { mip_slice: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]), first_w_slice: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]), w_size: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) } } } }));
         true
         });
     }
@@ -65163,7 +65652,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: drawn.draw::<u32>() }], &[drawn.draw::<u8>()]);
+        let _ = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: drawn.text(), semantic_index: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: drawn.either([direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, direct3d_11::enumerations::D3D11_INPUT_PER_VERTEX_DATA]), instance_data_step_rate: drawn.draw::<u32>() }, direct3d_11::structures::InputElementDesc { semantic_name: drawn.text(), semantic_index: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), input_slot: drawn.draw::<u32>(), aligned_byte_offset: drawn.draw::<u32>(), input_slot_class: drawn.either([direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, direct3d_11::enumerations::D3D11_INPUT_PER_VERTEX_DATA]), instance_data_step_rate: drawn.draw::<u32>() }], &[drawn.draw::<u8>(), drawn.draw::<u8>()]);
         true
         });
     }
@@ -65176,7 +65665,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_vertex_shader(
                 this,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 o.k6.as_ref(),
             );
             true
@@ -65191,7 +65680,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_geometry_shader(
                 this,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 o.k6.as_ref(),
             );
             true
@@ -65206,16 +65695,26 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_geometry_shader_with_stream_output(
                 this,
-                &[drawn.draw::<u8>()],
-                &[direct3d_11::structures::SoDeclarationEntry {
-                    stream: drawn.draw::<u32>(),
-                    semantic_name: Some(std::ffi::CString::from(c"known")),
-                    semantic_index: drawn.draw::<u32>(),
-                    start_component: drawn.draw::<u8>(),
-                    component_count: drawn.draw::<u8>(),
-                    output_slot: drawn.draw::<u8>(),
-                }],
-                &[drawn.draw::<u32>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
+                &[
+                    direct3d_11::structures::SoDeclarationEntry {
+                        stream: drawn.draw::<u32>(),
+                        semantic_name: Some(drawn.text()),
+                        semantic_index: drawn.draw::<u32>(),
+                        start_component: drawn.draw::<u8>(),
+                        component_count: drawn.draw::<u8>(),
+                        output_slot: drawn.draw::<u8>(),
+                    },
+                    direct3d_11::structures::SoDeclarationEntry {
+                        stream: drawn.draw::<u32>(),
+                        semantic_name: Some(drawn.text()),
+                        semantic_index: drawn.draw::<u32>(),
+                        start_component: drawn.draw::<u8>(),
+                        component_count: drawn.draw::<u8>(),
+                        output_slot: drawn.draw::<u8>(),
+                    },
+                ],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
                 drawn.draw::<u32>(),
                 o.k6.as_ref(),
             );
@@ -65231,7 +65730,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_pixel_shader(
                 this,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 o.k6.as_ref(),
             );
             true
@@ -65244,8 +65743,11 @@ pub fn drive_where(
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::Device::create_hull_shader(this, &[drawn.draw::<u8>()], o.k6.as_ref());
+            let _ = direct3d_11::Device::create_hull_shader(
+                this,
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
+                o.k6.as_ref(),
+            );
             true
         });
     }
@@ -65258,7 +65760,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_domain_shader(
                 this,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 o.k6.as_ref(),
             );
             true
@@ -65273,7 +65775,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::Device::create_compute_shader(
                 this,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 o.k6.as_ref(),
             );
             true
@@ -65299,17 +65801,65 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_blend_state(
                 this,
                 &direct3d_11::structures::BlendDesc {
-                    alpha_to_coverage_enable: true,
-                    independent_blend_enable: true,
+                    alpha_to_coverage_enable: drawn.truth(),
+                    independent_blend_enable: drawn.truth(),
                     render_target: core::array::from_fn(|_| {
                         direct3d_11::structures::RenderTargetBlendDesc {
-                            blend_enable: true,
-                            src_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            dest_blend: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            blend_op: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
-                            src_blend_alpha: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            dest_blend_alpha: direct3d_11::enumerations::D3D11_BLEND_ZERO,
-                            blend_op_alpha: direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                            blend_enable: drawn.truth(),
+                            src_blend: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            dest_blend: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            blend_op: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                            ]),
+                            src_blend_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            dest_blend_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_ZERO,
+                                direct3d_11::enumerations::D3D11_BLEND_ONE,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_COLOR,
+                                direct3d_11::enumerations::D3D11_BLEND_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_SRC_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_DEST_ALPHA,
+                                direct3d_11::enumerations::D3D11_BLEND_INV_DEST_ALPHA,
+                            ]),
+                            blend_op_alpha: drawn.one_of(&[
+                                direct3d_11::enumerations::D3D11_BLEND_OP_ADD,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_REV_SUBTRACT,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MIN,
+                                direct3d_11::enumerations::D3D11_BLEND_OP_MAX,
+                            ]),
                             render_target_write_mask: drawn.draw::<u8>(),
                         }
                     }),
@@ -65328,23 +65878,107 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_depth_stencil_state(
                 this,
                 &direct3d_11::structures::DepthStencilDesc {
-                    depth_enable: true,
-                    depth_write_mask: direct3d_11::enumerations::D3D11_DEPTH_WRITE_MASK_ALL,
-                    depth_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
-                    stencil_enable: true,
+                    depth_enable: drawn.truth(),
+                    depth_write_mask: drawn.either([
+                        direct3d_11::enumerations::D3D11_DEPTH_WRITE_MASK_ALL,
+                        direct3d_11::enumerations::D3D11_DEPTH_WRITE_MASK_ZERO,
+                    ]),
+                    depth_func: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                        direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                        direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                        direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                    ]),
+                    stencil_enable: drawn.truth(),
                     stencil_read_mask: drawn.draw::<u8>(),
                     stencil_write_mask: drawn.draw::<u8>(),
                     front_face: direct3d_11::structures::DepthStencilopDesc {
-                        stencil_fail_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_depth_fail_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_pass_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                        stencil_fail_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_depth_fail_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_pass_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_func: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                            direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                            direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                            direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                        ]),
                     },
                     back_face: direct3d_11::structures::DepthStencilopDesc {
-                        stencil_fail_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_depth_fail_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_pass_op: direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
-                        stencil_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                        stencil_fail_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_depth_fail_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_pass_op: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_KEEP,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_ZERO,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_REPLACE,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR_SAT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INVERT,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_INCR,
+                            direct3d_11::enumerations::D3D11_STENCIL_OP_DECR,
+                        ]),
+                        stencil_func: drawn.one_of(&[
+                            direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                            direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                            direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                            direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                            direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                        ]),
                     },
                 },
             );
@@ -65361,16 +65995,23 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_rasterizer_state(
                 this,
                 &direct3d_11::structures::RasterizerDesc {
-                    fill_mode: direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
-                    cull_mode: direct3d_11::enumerations::D3D11_CULL_NONE,
-                    front_counter_clockwise: true,
+                    fill_mode: drawn.either([
+                        direct3d_11::enumerations::D3D11_FILL_WIREFRAME,
+                        direct3d_11::enumerations::D3D11_FILL_SOLID,
+                    ]),
+                    cull_mode: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_CULL_NONE,
+                        direct3d_11::enumerations::D3D11_CULL_FRONT,
+                        direct3d_11::enumerations::D3D11_CULL_BACK,
+                    ]),
+                    front_counter_clockwise: drawn.truth(),
                     depth_bias: drawn.draw::<i32>(),
                     depth_bias_clamp: drawn.draw_half::<f32>(),
                     slope_scaled_depth_bias: drawn.draw_half::<f32>(),
-                    depth_clip_enable: true,
-                    scissor_enable: true,
-                    multisample_enable: true,
-                    antialiased_line_enable: true,
+                    depth_clip_enable: drawn.truth(),
+                    scissor_enable: drawn.truth(),
+                    multisample_enable: drawn.truth(),
+                    antialiased_line_enable: drawn.truth(),
                 },
             );
             true
@@ -65386,13 +66027,49 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_sampler_state(
                 this,
                 &direct3d_11::structures::SamplerDesc {
-                    filter: direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR,
-                    address_u: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
-                    address_v: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
-                    address_w: direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
+                    filter: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_POINT_MIP_LINEAR,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_POINT_MAG_MIP_LINEAR,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_LINEAR_MAG_MIP_POINT,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+                        direct3d_11::enumerations::D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                        direct3d_11::enumerations::D3D11_FILTER_ANISOTROPIC,
+                    ]),
+                    address_u: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE,
+                    ]),
+                    address_v: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE,
+                    ]),
+                    address_w: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_WRAP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_CLAMP,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_BORDER,
+                        direct3d_11::enumerations::D3D11_TEXTURE_ADDRESS_MIRROR_ONCE,
+                    ]),
                     mip_lod_bias: drawn.draw_half::<f32>(),
                     max_anisotropy: drawn.draw::<u32>(),
-                    comparison_func: direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                    comparison_func: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_COMPARISON_NEVER,
+                        direct3d_11::enumerations::D3D11_COMPARISON_LESS,
+                        direct3d_11::enumerations::D3D11_COMPARISON_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_LESS_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER,
+                        direct3d_11::enumerations::D3D11_COMPARISON_NOT_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_GREATER_EQUAL,
+                        direct3d_11::enumerations::D3D11_COMPARISON_ALWAYS,
+                    ]),
                     border_color: core::array::from_fn(|_| drawn.draw_half::<f32>()),
                     min_lod: drawn.draw_half::<f32>(),
                     max_lod: drawn.draw_half::<f32>(),
@@ -65411,7 +66088,16 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_query(
                 this,
                 &direct3d_11::structures::QueryDesc {
-                    query: direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                    query: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP_DISJOINT,
+                        direct3d_11::enumerations::D3D11_QUERY_PIPELINE_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_OVERFLOW_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS_STREAM0,
+                    ]),
                     misc_flags: drawn.draw::<u32>(),
                 },
             );
@@ -65428,7 +66114,16 @@ pub fn drive_where(
             let _ = direct3d_11::Device::create_predicate(
                 this,
                 &direct3d_11::structures::QueryDesc {
-                    query: direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                    query: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP,
+                        direct3d_11::enumerations::D3D11_QUERY_TIMESTAMP_DISJOINT,
+                        direct3d_11::enumerations::D3D11_QUERY_PIPELINE_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_OCCLUSION_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_OVERFLOW_PREDICATE,
+                        direct3d_11::enumerations::D3D11_QUERY_SO_STATISTICS_STREAM0,
+                    ]),
                     misc_flags: drawn.draw::<u32>(),
                 },
             );
@@ -65486,29 +66181,19 @@ pub fn drive_where(
     // ID3D11Device::CheckFormatSupport on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::Device::check_format_support(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::Device::check_format_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]));
+        true
         });
     }
     // ID3D11Device::CheckMultisampleQualityLevels on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::Device::check_multisample_quality_levels(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::Device::check_multisample_quality_levels(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>());
+        true
         });
     }
     // ID3D11Device::CheckCounterInfo on Device
@@ -65524,6 +66209,7 @@ pub fn drive_where(
     // ID3D11Device::CheckFeatureSupport on Device
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
@@ -65531,7 +66217,16 @@ pub fn drive_where(
             let mut lent1_writer = MemoryWriter::new();
             let _ = direct3d_11::Device::check_feature_support(
                 this,
-                direct3d_11::enumerations::D3D11_FEATURE_DOUBLES,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_FEATURE_DOUBLES,
+                    direct3d_11::enumerations::D3D11_FEATURE_FORMAT_SUPPORT,
+                    direct3d_11::enumerations::D3D11_FEATURE_FORMAT_SUPPORT2,
+                    direct3d_11::enumerations::D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS,
+                    direct3d_11::enumerations::D3D11_FEATURE_D3D11_OPTIONS,
+                    direct3d_11::enumerations::D3D11_FEATURE_ARCHITECTURE_INFO,
+                    direct3d_11::enumerations::D3D11_FEATURE_D3D9_OPTIONS,
+                    direct3d_11::enumerations::D3D11_FEATURE_SHADER_MIN_PRECISION_SUPPORT,
+                ]),
                 component_object_model::structures::HeldBytesMut {
                     bytes: &mut lent1,
                     memory_writer: &mut lent1_writer,
@@ -65555,7 +66250,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -65756,7 +66451,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -65854,7 +66549,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
+        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
         true
         });
     }
@@ -65909,15 +66604,10 @@ pub fn drive_where(
     // IDXGIDevice2::OfferResources on Device
     if wanted(IDXGI_DEVICE2) {
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Device2::offer_resources(
-                this,
-                &[o.k72.as_ref()],
-                directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Device2::offer_resources(this, &[o.k72.as_ref(), o.k72.as_ref()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]));
+        true
         });
     }
     // IDXGIDevice2::ReclaimResources on Device
@@ -65928,7 +66618,7 @@ pub fn drive_where(
             };
             let _ = directx_graphics_infrastructure::Device2::reclaim_resources(
                 this,
-                &[o.k72.as_ref()],
+                &[o.k72.as_ref(), o.k72.as_ref()],
             );
             true
         });
@@ -65960,17 +66650,10 @@ pub fn drive_where(
     // IDXGIDevice4::OfferResources1 on Device
     if wanted(IDXGI_DEVICE4) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Device4::offer_resources1(
-                this,
-                &[o.k72.as_ref()],
-                directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Device4::offer_resources1(this, &[o.k72.as_ref(), o.k72.as_ref()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]), drawn.draw::<u32>());
+        true
         });
     }
     // IDXGIDevice4::ReclaimResources1 on Device
@@ -65981,7 +66664,7 @@ pub fn drive_where(
             };
             let _ = directx_graphics_infrastructure::Device4::reclaim_resources1(
                 this,
-                &[o.k72.as_ref()],
+                &[o.k72.as_ref(), o.k72.as_ref()],
             );
             true
         });
@@ -66009,10 +66692,11 @@ pub fn drive_where(
     // ID3D11Multithread::SetMultithreadProtected on Device
     if wanted(ID_3D11_MULTITHREAD) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::Multithread::set_multithread_protected(this, true);
+            let _ = direct3d_11::Multithread::set_multithread_protected(this, drawn.truth());
             true
         });
     }
@@ -66077,7 +66761,12 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext3::flush1(
                 this,
-                direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_3D,
+                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COMPUTE,
+                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_COPY,
+                    direct3d_11::enumerations::D3D11_CONTEXT_TYPE_VIDEO,
+                ]),
                 component_object_model::structures::Handle(drawn.draw()),
             );
             true
@@ -66086,10 +66775,11 @@ pub fn drive_where(
     // ID3D11DeviceContext3::SetHardwareProtectionState on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT3) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::DeviceContext3::set_hardware_protection_state(this, true);
+            let _ = direct3d_11::DeviceContext3::set_hardware_protection_state(this, drawn.truth());
             true
         });
     }
@@ -66126,23 +66816,40 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext2::update_tile_mappings(
                 this,
                 v1,
-                &[direct3d_11::structures::TiledResourceCoordinate {
-                    x: drawn.draw::<u32>(),
-                    y: drawn.draw::<u32>(),
-                    z: drawn.draw::<u32>(),
-                    subresource: drawn.draw::<u32>(),
-                }],
-                &[direct3d_11::structures::TileRegionSize {
-                    num_tiles: drawn.draw::<u32>(),
-                    b_use_box: true,
-                    width: drawn.draw::<u32>(),
-                    height: drawn.draw::<u16>(),
-                    depth: drawn.draw::<u16>(),
-                }],
+                &[
+                    direct3d_11::structures::TiledResourceCoordinate {
+                        x: drawn.draw::<u32>(),
+                        y: drawn.draw::<u32>(),
+                        z: drawn.draw::<u32>(),
+                        subresource: drawn.draw::<u32>(),
+                    },
+                    direct3d_11::structures::TiledResourceCoordinate {
+                        x: drawn.draw::<u32>(),
+                        y: drawn.draw::<u32>(),
+                        z: drawn.draw::<u32>(),
+                        subresource: drawn.draw::<u32>(),
+                    },
+                ],
+                &[
+                    direct3d_11::structures::TileRegionSize {
+                        num_tiles: drawn.draw::<u32>(),
+                        b_use_box: drawn.truth(),
+                        width: drawn.draw::<u32>(),
+                        height: drawn.draw::<u16>(),
+                        depth: drawn.draw::<u16>(),
+                    },
+                    direct3d_11::structures::TileRegionSize {
+                        num_tiles: drawn.draw::<u32>(),
+                        b_use_box: drawn.truth(),
+                        width: drawn.draw::<u32>(),
+                        height: drawn.draw::<u16>(),
+                        depth: drawn.draw::<u16>(),
+                    },
+                ],
                 o.k4.as_ref(),
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
                 drawn.draw::<u32>(),
             );
             true
@@ -66199,7 +66906,7 @@ pub fn drive_where(
                 },
                 &direct3d_11::structures::TileRegionSize {
                     num_tiles: drawn.draw::<u32>(),
-                    b_use_box: true,
+                    b_use_box: drawn.truth(),
                     width: drawn.draw::<u32>(),
                     height: drawn.draw::<u16>(),
                     depth: drawn.draw::<u16>(),
@@ -66243,7 +66950,7 @@ pub fn drive_where(
                 },
                 &direct3d_11::structures::TileRegionSize {
                     num_tiles: drawn.draw::<u32>(),
-                    b_use_box: true,
+                    b_use_box: drawn.truth(),
                     width: drawn.draw::<u32>(),
                     height: drawn.draw::<u16>(),
                     depth: drawn.draw::<u16>(),
@@ -66452,7 +67159,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext2::set_marker_int(
                 this,
-                &[drawn.draw::<u16>()],
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                 drawn.draw::<i32>(),
             );
             true
@@ -66467,7 +67174,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext2::begin_event_int(
                 this,
-                &[drawn.draw::<u16>()],
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
                 drawn.draw::<i32>(),
             );
             true
@@ -66551,18 +67258,34 @@ pub fn drive_where(
                     Some(texture) => direct3d_11::ResourceRef::Texture2D(texture),
                     None => return false,
                 },
-                1_u32,
-                Some(&direct3d_11::structures::Box {
-                    left: 1_u32,
-                    top: 1_u32,
-                    front: 0_u32,
-                    right: 2_u32,
-                    bottom: 2_u32,
-                    back: 1_u32,
-                }),
-                &[9_u8, 8_u8, 7_u8, 6_u8],
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
+                drawn.in_turn([1_u32, 0_u32]),
+                Some(&drawn.in_turn([
+                    direct3d_11::structures::Box {
+                        left: 2_u32,
+                        top: 1_u32,
+                        front: 0_u32,
+                        right: 3_u32,
+                        bottom: 2_u32,
+                        back: 1_u32,
+                    },
+                    direct3d_11::structures::Box {
+                        left: 1_u32,
+                        top: 2_u32,
+                        front: 0_u32,
+                        right: 4_u32,
+                        bottom: 3_u32,
+                        back: 1_u32,
+                    },
+                ])),
+                &drawn.in_turn([
+                    vec![9_u8, 8_u8, 7_u8, 6_u8],
+                    vec![
+                        21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8,
+                        31_u8, 32_u8,
+                    ],
+                ])[..],
+                12_u32,
+                13_u32,
                 2_u32,
             );
             true
@@ -66630,9 +67353,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::vs_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66647,9 +67370,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::hs_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66664,9 +67387,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::ds_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66681,9 +67404,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::gs_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66698,9 +67421,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::ps_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66715,9 +67438,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::cs_set_constant_buffers1(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -66855,12 +67578,20 @@ pub fn drive_where(
                 this,
                 v1,
                 &core::array::from_fn(|_| drawn.draw_half::<f32>()),
-                &[component_object_model::structures::Rect {
-                    left: drawn.draw::<i32>(),
-                    top: drawn.draw::<i32>(),
-                    right: drawn.draw::<i32>(),
-                    bottom: drawn.draw::<i32>(),
-                }],
+                &[
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                ],
             );
             true
         });
@@ -66894,12 +67625,20 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext1::discard_view1(
                 this,
                 v1,
-                &[component_object_model::structures::Rect {
-                    left: drawn.draw::<i32>(),
-                    top: drawn.draw::<i32>(),
-                    right: drawn.draw::<i32>(),
-                    bottom: drawn.draw::<i32>(),
-                }],
+                &[
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                ],
             );
             true
         });
@@ -66914,7 +67653,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::vs_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -66929,7 +67668,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ps_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -66940,8 +67679,11 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::ps_set_shader(this, o.k23.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::ps_set_shader(
+                this,
+                o.k23.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
@@ -66955,7 +67697,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ps_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -66966,8 +67708,11 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::vs_set_shader(this, o.k40.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::vs_set_shader(
+                this,
+                o.k40.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
@@ -67002,6 +67747,7 @@ pub fn drive_where(
     // ID3D11DeviceContext::Map on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
@@ -67012,7 +67758,13 @@ pub fn drive_where(
                     None => return false,
                 },
                 1_u32,
-                direct3d_11::enumerations::D3D11_MAP_READ,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MAP_READ,
+                    direct3d_11::enumerations::D3D11_MAP_WRITE,
+                    direct3d_11::enumerations::D3D11_MAP_READ_WRITE,
+                    direct3d_11::enumerations::D3D11_MAP_WRITE_DISCARD,
+                    direct3d_11::enumerations::D3D11_MAP_WRITE_NO_OVERWRITE,
+                ]),
                 1048576_u32,
             );
             true
@@ -67045,7 +67797,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ps_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -67070,9 +67822,9 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ia_set_vertex_buffers(
                 this,
                 1_u32,
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -67080,17 +67832,10 @@ pub fn drive_where(
     // ID3D11DeviceContext::IASetIndexBuffer on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k15.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::DeviceContext::ia_set_index_buffer(
-                this,
-                o.k4.as_ref(),
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k15.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::DeviceContext::ia_set_index_buffer(this, o.k4.as_ref(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>());
+        true
         });
     }
     // ID3D11DeviceContext::DrawIndexedInstanced on DeviceContext
@@ -67138,7 +67883,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::gs_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -67149,20 +67894,33 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::gs_set_shader(this, o.k18.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::gs_set_shader(
+                this,
+                o.k18.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
     // ID3D11DeviceContext::IASetPrimitiveTopology on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::DeviceContext::ia_set_primitive_topology(
                 this,
-                direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
+                drawn.one_of(&[
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_LINELIST,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_LINESTRIP,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_TRIANGLEFAN,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ,
+                    direct3d_common::enumerations::D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ,
+                ]),
             );
             true
         });
@@ -67177,7 +67935,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::vs_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -67192,7 +67950,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::vs_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -67274,10 +68032,12 @@ pub fn drive_where(
     // ID3D11DeviceContext::SetPredication on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::DeviceContext::set_predication(this, o.k24.as_ref(), true);
+            let _ =
+                direct3d_11::DeviceContext::set_predication(this, o.k24.as_ref(), drawn.truth());
             true
         });
     }
@@ -67291,7 +68051,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::gs_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -67306,7 +68066,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::gs_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -67319,7 +68079,7 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext::om_set_render_targets(
                 this,
-                &[o.k29.as_ref()],
+                &[o.k29.as_ref(), o.k29.as_ref()],
                 o.k13.as_ref(),
             );
             true
@@ -67334,11 +68094,11 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext::om_set_render_targets_and_unordered_access_views(
                 this,
-                Some(&[o.k29.as_ref()]),
+                Some(&[o.k29.as_ref(), o.k29.as_ref()]),
                 o.k13.as_ref(),
-                1_u32,
-                Some(&[o.k39.as_ref()]),
-                Some(&[drawn.draw::<u32>()]),
+                5_u32,
+                Some(&[o.k39.as_ref(), o.k39.as_ref()]),
+                Some(&[drawn.draw::<u32>(), drawn.draw::<u32>()]),
             );
             true
         });
@@ -67383,8 +68143,8 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext::so_set_targets(
                 this,
-                &[o.k4.as_ref()],
-                &[drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -67481,14 +68241,24 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext::rs_set_viewports(
                 this,
-                &[direct3d_11::structures::Viewport {
-                    top_left_x: drawn.draw_half::<f32>(),
-                    top_left_y: drawn.draw_half::<f32>(),
-                    width: drawn.draw_half::<f32>(),
-                    height: drawn.draw_half::<f32>(),
-                    min_depth: drawn.draw_half::<f32>(),
-                    max_depth: drawn.draw_half::<f32>(),
-                }],
+                &[
+                    direct3d_11::structures::Viewport {
+                        top_left_x: drawn.draw_half::<f32>(),
+                        top_left_y: drawn.draw_half::<f32>(),
+                        width: drawn.draw_half::<f32>(),
+                        height: drawn.draw_half::<f32>(),
+                        min_depth: drawn.draw_half::<f32>(),
+                        max_depth: drawn.draw_half::<f32>(),
+                    },
+                    direct3d_11::structures::Viewport {
+                        top_left_x: drawn.draw_half::<f32>(),
+                        top_left_y: drawn.draw_half::<f32>(),
+                        width: drawn.draw_half::<f32>(),
+                        height: drawn.draw_half::<f32>(),
+                        min_depth: drawn.draw_half::<f32>(),
+                        max_depth: drawn.draw_half::<f32>(),
+                    },
+                ],
             );
             true
         });
@@ -67502,12 +68272,20 @@ pub fn drive_where(
             };
             let _ = direct3d_11::DeviceContext::rs_set_scissor_rects(
                 this,
-                &[component_object_model::structures::Rect {
-                    left: drawn.draw::<i32>(),
-                    top: drawn.draw::<i32>(),
-                    right: drawn.draw::<i32>(),
-                    bottom: drawn.draw::<i32>(),
-                }],
+                &[
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                    component_object_model::structures::Rect {
+                        left: drawn.draw::<i32>(),
+                        top: drawn.draw::<i32>(),
+                        right: drawn.draw::<i32>(),
+                        bottom: drawn.draw::<i32>(),
+                    },
+                ],
             );
             true
         });
@@ -67615,18 +68393,34 @@ pub fn drive_where(
                     Some(texture) => direct3d_11::ResourceRef::Texture2D(texture),
                     None => return false,
                 },
-                1_u32,
-                Some(&direct3d_11::structures::Box {
-                    left: 1_u32,
-                    top: 1_u32,
-                    front: 0_u32,
-                    right: 2_u32,
-                    bottom: 2_u32,
-                    back: 1_u32,
-                }),
-                &[9_u8, 8_u8, 7_u8, 6_u8],
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
+                drawn.in_turn([1_u32, 0_u32]),
+                Some(&drawn.in_turn([
+                    direct3d_11::structures::Box {
+                        left: 2_u32,
+                        top: 1_u32,
+                        front: 0_u32,
+                        right: 3_u32,
+                        bottom: 2_u32,
+                        back: 1_u32,
+                    },
+                    direct3d_11::structures::Box {
+                        left: 1_u32,
+                        top: 2_u32,
+                        front: 0_u32,
+                        right: 4_u32,
+                        bottom: 3_u32,
+                        back: 1_u32,
+                    },
+                ])),
+                &drawn.in_turn([
+                    vec![9_u8, 8_u8, 7_u8, 6_u8],
+                    vec![
+                        21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8,
+                        31_u8, 32_u8,
+                    ],
+                ])[..],
+                12_u32,
+                13_u32,
             );
             true
         });
@@ -67790,57 +68584,25 @@ pub fn drive_where(
     // ID3D11DeviceContext::ResolveSubresource on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k15.as_ref() else {
-                return Default::default();
-            };
-            let Some(v1) = (if let Some(x) = o.k4.as_ref() {
-                Some(direct3d_11::ResourceRef::Buffer(x))
-            } else if let Some(x) = o.k35.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture1D(x))
-            } else if let Some(x) = o.k36.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture2D(x))
-            } else if let Some(x) = o.k37.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture3D(x))
-            } else {
-                None
-            }) else {
-                return Default::default();
-            };
-            let Some(v2) = (if let Some(x) = o.k4.as_ref() {
-                Some(direct3d_11::ResourceRef::Buffer(x))
-            } else if let Some(x) = o.k35.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture1D(x))
-            } else if let Some(x) = o.k36.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture2D(x))
-            } else if let Some(x) = o.k37.as_ref() {
-                Some(direct3d_11::ResourceRef::Texture3D(x))
-            } else {
-                None
-            }) else {
-                return Default::default();
-            };
-            let _ = direct3d_11::DeviceContext::resolve_subresource(
-                this,
-                v1,
-                drawn.draw::<u32>(),
-                v2,
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k15.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
+        let Some(v2) = (if let Some(x) = o.k4.as_ref() { Some(direct3d_11::ResourceRef::Buffer(x)) } else if let Some(x) = o.k35.as_ref() { Some(direct3d_11::ResourceRef::Texture1D(x)) } else if let Some(x) = o.k36.as_ref() { Some(direct3d_11::ResourceRef::Texture2D(x)) } else if let Some(x) = o.k37.as_ref() { Some(direct3d_11::ResourceRef::Texture3D(x)) } else { None }) else { return Default::default(); };
+        let _ = direct3d_11::DeviceContext::resolve_subresource(this, v1, drawn.draw::<u32>(), v2, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]));
+        true
         });
     }
     // ID3D11DeviceContext::ExecuteCommandList on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
             let Some(v1) = o.k7.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::DeviceContext::execute_command_list(this, v1, true);
+            let _ = direct3d_11::DeviceContext::execute_command_list(this, v1, drawn.truth());
             true
         });
     }
@@ -67854,7 +68616,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::hs_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -67865,8 +68627,11 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::hs_set_shader(this, o.k19.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::hs_set_shader(
+                this,
+                o.k19.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
@@ -67880,7 +68645,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::hs_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -67895,7 +68660,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::hs_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -67910,7 +68675,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ds_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -67921,8 +68686,11 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::ds_set_shader(this, o.k16.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::ds_set_shader(
+                this,
+                o.k16.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
@@ -67936,7 +68704,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ds_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -67951,7 +68719,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::ds_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -67966,7 +68734,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::cs_set_shader_resources(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k31.as_ref()],
+                &[o.k31.as_ref(), o.k31.as_ref()],
             );
             true
         });
@@ -67981,8 +68749,8 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::cs_set_unordered_access_views(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k39.as_ref()],
-                &[drawn.draw::<u32>()],
+                &[o.k39.as_ref(), o.k39.as_ref()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -67993,8 +68761,11 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::DeviceContext::cs_set_shader(this, o.k8.as_ref(), &[o.k5.as_ref()]);
+            let _ = direct3d_11::DeviceContext::cs_set_shader(
+                this,
+                o.k8.as_ref(),
+                &[o.k5.as_ref(), o.k5.as_ref()],
+            );
             true
         });
     }
@@ -68008,7 +68779,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::cs_set_samplers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k30.as_ref()],
+                &[o.k30.as_ref(), o.k30.as_ref()],
             );
             true
         });
@@ -68023,7 +68794,7 @@ pub fn drive_where(
             let _ = direct3d_11::DeviceContext::cs_set_constant_buffers(
                 this,
                 drawn.draw::<u32>(),
-                &[o.k4.as_ref()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -68499,10 +69270,11 @@ pub fn drive_where(
     // ID3D11DeviceContext::FinishCommandList on DeviceContext
     if wanted(ID_3D11_DEVICE_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::DeviceContext::finish_command_list(this, true);
+            let _ = direct3d_11::DeviceContext::finish_command_list(this, drawn.truth());
             true
         });
     }
@@ -68531,7 +69303,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -68680,10 +69452,11 @@ pub fn drive_where(
     // ID3D11Multithread::SetMultithreadProtected on DeviceContext
     if wanted(ID_3D11_MULTITHREAD) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::Multithread::set_multithread_protected(this, true);
+            let _ = direct3d_11::Multithread::set_multithread_protected(this, drawn.truth());
             true
         });
     }
@@ -68704,7 +69477,10 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::UserDefinedAnnotation::begin_event(this, &[drawn.draw::<u16>()]);
+            let _ = direct3d_11::UserDefinedAnnotation::begin_event(
+                this,
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
+            );
             true
         });
     }
@@ -68725,7 +69501,10 @@ pub fn drive_where(
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::UserDefinedAnnotation::set_marker(this, &[drawn.draw::<u16>()]);
+            let _ = direct3d_11::UserDefinedAnnotation::set_marker(
+                this,
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
+            );
             true
         });
     }
@@ -68778,7 +69557,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -68968,7 +69747,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -69133,7 +69912,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -69298,7 +70077,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -69623,15 +70402,39 @@ pub fn drive_where(
     // ID3D11InfoQueue::AddMessage on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::add_message(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
-                direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
-                direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
-                c"known",
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_INITIALIZATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_CLEANUP,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_COMPILATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_CREATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_SETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_GETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_RESOURCE_MANIPULATION,
+                ]),
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_WARNING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_INFO,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_MESSAGE,
+                ]),
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETINDEXBUFFER_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETCONSTANTBUFFERS_HAZARD,
+                ]),
+                &drawn.text(),
             );
             true
         });
@@ -69639,13 +70442,19 @@ pub fn drive_where(
     // ID3D11InfoQueue::AddApplicationMessage on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::add_application_message(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
-                c"known",
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_WARNING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_INFO,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_MESSAGE,
+                ]),
+                &drawn.text(),
             );
             true
         });
@@ -69653,12 +70462,22 @@ pub fn drive_where(
     // ID3D11InfoQueue::SetBreakOnCategory on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::set_break_on_category(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_INITIALIZATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_CLEANUP,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_COMPILATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_CREATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_SETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_GETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_RESOURCE_MANIPULATION,
+                ]),
                 false,
             );
             true
@@ -69667,12 +70486,18 @@ pub fn drive_where(
     // ID3D11InfoQueue::SetBreakOnSeverity on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::set_break_on_severity(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_WARNING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_INFO,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_MESSAGE,
+                ]),
                 false,
             );
             true
@@ -69681,12 +70506,22 @@ pub fn drive_where(
     // ID3D11InfoQueue::SetBreakOnID on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::set_break_on_id(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETINDEXBUFFER_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETCONSTANTBUFFERS_HAZARD,
+                ]),
                 false,
             );
             true
@@ -69695,12 +70530,22 @@ pub fn drive_where(
     // ID3D11InfoQueue::GetBreakOnCategory on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::get_break_on_category(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_MISCELLANEOUS,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_INITIALIZATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_CLEANUP,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_COMPILATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_CREATION,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_SETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_STATE_GETTING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_CATEGORY_RESOURCE_MANIPULATION,
+                ]),
             );
             true
         });
@@ -69708,12 +70553,18 @@ pub fn drive_where(
     // ID3D11InfoQueue::GetBreakOnSeverity on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::get_break_on_severity(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_ERROR,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_WARNING,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_INFO,
+                    direct3d_11::enumerations::D3D11_MESSAGE_SEVERITY_MESSAGE,
+                ]),
             );
             true
         });
@@ -69721,12 +70572,22 @@ pub fn drive_where(
     // ID3D11InfoQueue::GetBreakOnID on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::InfoQueue::get_break_on_id(
                 this,
-                direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETVERTEXBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_IASETINDEXBUFFER_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_VSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_GSSETCONSTANTBUFFERS_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETSHADERRESOURCES_HAZARD,
+                    direct3d_11::enumerations::D3D11_MESSAGE_ID_DEVICE_PSSETCONSTANTBUFFERS_HAZARD,
+                ]),
             );
             true
         });
@@ -69734,10 +70595,11 @@ pub fn drive_where(
     // ID3D11InfoQueue::SetMuteDebugOutput on InfoQueue
     if wanted(ID_3D11_INFO_QUEUE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::InfoQueue::set_mute_debug_output(this, true);
+            let _ = direct3d_11::InfoQueue::set_mute_debug_output(this, drawn.truth());
             true
         });
     }
@@ -69790,7 +70652,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -69953,10 +70815,11 @@ pub fn drive_where(
     // ID3D11Multithread::SetMultithreadProtected on Multithread
     if wanted(ID_3D11_MULTITHREAD) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k22.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::Multithread::set_multithread_protected(this, true);
+            let _ = direct3d_11::Multithread::set_multithread_protected(this, drawn.truth());
             true
         });
     }
@@ -70009,7 +70872,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -70194,7 +71057,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -70389,7 +71252,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -70584,7 +71447,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -70824,7 +71687,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -70999,7 +71862,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -71184,7 +72047,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -71375,10 +72238,25 @@ pub fn drive_where(
             let _ = direct3d_11::ShaderTrace::get_initial_register_contents(
                 this,
                 &direct3d_11::structures::TraceRegister {
-                    reg_type: direct3d_11::enumerations::D3D11_TRACE_INPUT_REGISTER,
-                    anonymous: direct3d_11::structures::TraceRegisterAnonymous {
-                        index_1d: 0x5150_u16,
-                        index_2d: [0x5150_u16, 0x5352_u16],
+                    reg_type: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_TRACE_INPUT_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_INPUT_PRIMITIVE_ID_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_IMMEDIATE_CONSTANT_BUFFER,
+                        direct3d_11::enumerations::D3D11_TRACE_TEMP_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_INDEXABLE_TEMP_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_OUTPUT_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_OUTPUT_DEPTH_REGISTER,
+                        direct3d_11::enumerations::D3D11_TRACE_CONSTANT_BUFFER,
+                    ]),
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 4]);
+                        direct3d_11::structures::TraceRegisterAnonymous {
+                            index_1d: u16::from_le_bytes([bytes[0], bytes[1]]),
+                            index_2d: [
+                                u16::from_le_bytes([bytes[0], bytes[1]]),
+                                u16::from_le_bytes([bytes[2], bytes[3]]),
+                            ],
+                        }
                     },
                     operand_index: drawn.draw::<u8>(),
                     flags: drawn.draw::<u8>(),
@@ -71556,38 +72434,92 @@ pub fn drive_where(
                 this,
                 v1,
                 &direct3d_11::structures::ShaderTraceDesc {
-                    type_: direct3d_11::enumerations::D3D11_VERTEX_SHADER,
+                    type_: drawn.one_of(&[
+                        direct3d_11::enumerations::D3D11_VERTEX_SHADER,
+                        direct3d_11::enumerations::D3D11_HULL_SHADER,
+                        direct3d_11::enumerations::D3D11_DOMAIN_SHADER,
+                        direct3d_11::enumerations::D3D11_GEOMETRY_SHADER,
+                        direct3d_11::enumerations::D3D11_PIXEL_SHADER,
+                        direct3d_11::enumerations::D3D11_COMPUTE_SHADER,
+                    ]),
                     flags: drawn.draw::<u32>(),
-                    anonymous: direct3d_11::structures::ShaderTraceDescAnonymous {
-                        vertex_shader_trace_desc: direct3d_11::structures::VertexShaderTraceDesc {
-                            invocation: 0x5a59585756555453_u64,
-                        },
-                        hull_shader_trace_desc: direct3d_11::structures::HullShaderTraceDesc {
-                            invocation: 0x5a59585756555453_u64,
-                        },
-                        domain_shader_trace_desc: direct3d_11::structures::DomainShaderTraceDesc {
-                            invocation: 0x5a59585756555453_u64,
-                        },
-                        geometry_shader_trace_desc:
-                            direct3d_11::structures::GeometryShaderTraceDesc {
-                                invocation: 0x5a59585756555453_u64,
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 32]);
+                        direct3d_11::structures::ShaderTraceDescAnonymous {
+                            vertex_shader_trace_desc:
+                                direct3d_11::structures::VertexShaderTraceDesc {
+                                    invocation: u64::from_le_bytes([
+                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                        bytes[6], bytes[7],
+                                    ]),
+                                },
+                            hull_shader_trace_desc: direct3d_11::structures::HullShaderTraceDesc {
+                                invocation: u64::from_le_bytes([
+                                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                    bytes[6], bytes[7],
+                                ]),
                             },
-                        pixel_shader_trace_desc: direct3d_11::structures::PixelShaderTraceDesc {
-                            invocation: 0x5a59585756555453_u64,
-                            x: 0x5e5d5c5b_i32,
-                            y: 0x6261605f_i32,
-                            sample_mask: 0x6a69686766656463_u64,
-                        },
-                        compute_shader_trace_desc:
-                            direct3d_11::structures::ComputeShaderTraceDesc {
-                                invocation: 0x5a59585756555453_u64,
-                                thread_id_in_group: [
-                                    0x5e5d5c5b_u32,
-                                    0x6261605f_u32,
-                                    0x66656463_u32,
-                                ],
-                                thread_group_id: [0x6a696867_u32, 0x6e6d6c6b_u32, 0x7271706f_u32],
-                            },
+                            domain_shader_trace_desc:
+                                direct3d_11::structures::DomainShaderTraceDesc {
+                                    invocation: u64::from_le_bytes([
+                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                        bytes[6], bytes[7],
+                                    ]),
+                                },
+                            geometry_shader_trace_desc:
+                                direct3d_11::structures::GeometryShaderTraceDesc {
+                                    invocation: u64::from_le_bytes([
+                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                        bytes[6], bytes[7],
+                                    ]),
+                                },
+                            pixel_shader_trace_desc:
+                                direct3d_11::structures::PixelShaderTraceDesc {
+                                    invocation: u64::from_le_bytes([
+                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                        bytes[6], bytes[7],
+                                    ]),
+                                    x: i32::from_le_bytes([
+                                        bytes[8], bytes[9], bytes[10], bytes[11],
+                                    ]),
+                                    y: i32::from_le_bytes([
+                                        bytes[12], bytes[13], bytes[14], bytes[15],
+                                    ]),
+                                    sample_mask: u64::from_le_bytes([
+                                        bytes[16], bytes[17], bytes[18], bytes[19], bytes[20],
+                                        bytes[21], bytes[22], bytes[23],
+                                    ]),
+                                },
+                            compute_shader_trace_desc:
+                                direct3d_11::structures::ComputeShaderTraceDesc {
+                                    invocation: u64::from_le_bytes([
+                                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+                                        bytes[6], bytes[7],
+                                    ]),
+                                    thread_id_in_group: [
+                                        u32::from_le_bytes([
+                                            bytes[8], bytes[9], bytes[10], bytes[11],
+                                        ]),
+                                        u32::from_le_bytes([
+                                            bytes[12], bytes[13], bytes[14], bytes[15],
+                                        ]),
+                                        u32::from_le_bytes([
+                                            bytes[16], bytes[17], bytes[18], bytes[19],
+                                        ]),
+                                    ],
+                                    thread_group_id: [
+                                        u32::from_le_bytes([
+                                            bytes[20], bytes[21], bytes[22], bytes[23],
+                                        ]),
+                                        u32::from_le_bytes([
+                                            bytes[24], bytes[25], bytes[26], bytes[27],
+                                        ]),
+                                        u32::from_le_bytes([
+                                            bytes[28], bytes[29], bytes[30], bytes[31],
+                                        ]),
+                                    ],
+                                },
+                        }
                     },
                 },
             );
@@ -71611,10 +72543,11 @@ pub fn drive_where(
     // ID3D11SwitchToRef::SetUseRef on SwitchToRef
     if wanted(ID_3D11_SWITCH_TO_REF) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k34.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::SwitchToRef::set_use_ref(this, true);
+            let _ = direct3d_11::SwitchToRef::set_use_ref(this, drawn.truth());
             true
         });
     }
@@ -71708,7 +72641,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -71849,7 +72782,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -71974,12 +72907,19 @@ pub fn drive_where(
     // IDXGIResource::SetEvictionPriority on Texture1D
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k35.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM,
+                ]),
             );
             true
         });
@@ -72098,7 +73038,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -72239,7 +73179,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -72364,12 +73304,19 @@ pub fn drive_where(
     // IDXGIResource::SetEvictionPriority on Texture2D
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM,
+                ]),
             );
             true
         });
@@ -72421,10 +73368,11 @@ pub fn drive_where(
     // IDXGISurface1::GetDC on Texture2D
     if wanted(IDXGI_SURFACE1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
-            let _ = directx_graphics_infrastructure::Surface1::get_dc(this, true);
+            let _ = directx_graphics_infrastructure::Surface1::get_dc(this, drawn.truth());
             true
         });
     }
@@ -72556,7 +73504,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -72697,7 +73645,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -72822,12 +73770,19 @@ pub fn drive_where(
     // IDXGIResource::SetEvictionPriority on Texture3D
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k37.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM,
+                ]),
             );
             true
         });
@@ -73062,7 +74017,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -73227,7 +74182,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -73384,9 +74339,9 @@ pub fn drive_where(
                 this,
                 v1,
                 v2,
-                Some(&[drawn.draw::<u8>()]),
-                &[drawn.draw::<u32>()],
-                &[o.k4.as_ref()],
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
+                &[o.k4.as_ref(), o.k4.as_ref()],
             );
             true
         });
@@ -73404,8 +74359,11 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext2::video_processor_set_output_hdr_meta_data(
                 this,
                 v1,
-                directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                Some(&[drawn.draw::<u8>()]),
+                drawn.either([
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS,
+                ]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -73446,8 +74404,11 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                Some(&[drawn.draw::<u8>()]),
+                drawn.either([
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS,
+                ]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -73489,7 +74450,7 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext1::get_data_for_new_hardware_key(
                 this,
                 v1,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -73513,7 +74474,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k42.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoContext1::decoder_enable_downsampling(this, v1, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, color_space: directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 }, drawn.draw::<u32>());
+        let _ = direct3d_11::VideoContext1::decoder_enable_downsampling(this, v1, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), color_space: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]) }, drawn.draw::<u32>());
         true
         });
     }
@@ -73523,30 +74484,35 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k42.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoContext1::decoder_update_downsampling(this, v1, &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, color_space: directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 });
+        let _ = direct3d_11::VideoContext1::decoder_update_downsampling(this, v1, &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), color_space: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]) });
         true
         });
     }
     // ID3D11VideoContext1::VideoProcessorSetOutputColorSpace1 on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT1) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoContext1::video_processor_set_output_color_space1(this, v1, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        let _ = direct3d_11::VideoContext1::video_processor_set_output_color_space1(this, v1, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
         true
         });
     }
     // ID3D11VideoContext1::VideoProcessorSetOutputShaderUsage on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
                 return Default::default();
             };
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::VideoContext1::video_processor_set_output_shader_usage(this, v1, true);
+            let _ = direct3d_11::VideoContext1::video_processor_set_output_shader_usage(
+                this,
+                v1,
+                drawn.truth(),
+            );
             true
         });
     }
@@ -73582,7 +74548,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoContext1::video_processor_set_stream_color_space1(this, v1, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        let _ = direct3d_11::VideoContext1::video_processor_set_stream_color_space1(this, v1, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
         true
         });
     }
@@ -73600,9 +74566,9 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
-                true,
-                true,
+                drawn.truth(),
+                drawn.truth(),
+                drawn.truth(),
             );
             true
         });
@@ -73649,25 +74615,18 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoContext1::video_processor_get_behavior_hints(this, v1, drawn.draw::<u32>(), drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, &[direct3d_11::structures::VideoProcessorStreamBehaviorHint { enable: true, width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }]);
+        let _ = direct3d_11::VideoContext1::video_processor_get_behavior_hints(this, v1, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), &[direct3d_11::structures::VideoProcessorStreamBehaviorHint { enable: drawn.truth(), width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, direct3d_11::structures::VideoProcessorStreamBehaviorHint { enable: drawn.truth(), width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }]);
         true
         });
     }
     // ID3D11VideoContext::ReleaseDecoderBuffer on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT) {
         driven.attempt(|| {
-            let Some(this) = o.k41.as_ref() else {
-                return Default::default();
-            };
-            let Some(v1) = o.k42.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::VideoContext::release_decoder_buffer(
-                this,
-                v1,
-                direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MACROBLOCK_CONTROL,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k41.as_ref() else { return Default::default(); };
+        let Some(v1) = o.k42.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::VideoContext::release_decoder_buffer(this, v1, drawn.one_of(&[direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MACROBLOCK_CONTROL, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_RESIDUAL_DIFFERENCE, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_DEBLOCKING_CONTROL, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MOTION_VECTOR, direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_FILM_GRAIN]));
+        true
         });
     }
     // ID3D11VideoContext::DecoderBeginFrame on VideoContext
@@ -73687,7 +74646,7 @@ pub fn drive_where(
                 this,
                 v1,
                 v2,
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -73718,7 +74677,7 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext::video_processor_set_output_target_rect(
                 this,
                 v1,
-                true,
+                drawn.truth(),
                 Some(&component_object_model::structures::Rect {
                     left: drawn.draw::<i32>(),
                     top: drawn.draw::<i32>(),
@@ -73732,6 +74691,7 @@ pub fn drive_where(
     // ID3D11VideoContext::VideoProcessorSetOutputBackgroundColor on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
                 return Default::default();
             };
@@ -73741,21 +74701,24 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext::video_processor_set_output_background_color(
                 this,
                 v1,
-                true,
+                drawn.truth(),
                 &direct3d_11::structures::VideoColor {
-                    anonymous: direct3d_11::structures::VideoColorAnonymous {
-                        y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
-                            y: f32::from_bits(0x5251504f),
-                            cb: f32::from_bits(0x56555453),
-                            cr: f32::from_bits(0x5a595857),
-                            a: f32::from_bits(0x5e5d5c5b),
-                        },
-                        rgba: direct3d_11::structures::VideoColorRgba {
-                            r: f32::from_bits(0x5251504f),
-                            g: f32::from_bits(0x56555453),
-                            b: f32::from_bits(0x5a595857),
-                            a: f32::from_bits(0x5e5d5c5b),
-                        },
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 16]);
+                        direct3d_11::structures::VideoColorAnonymous {
+                            y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
+                                y: f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+                                cb: f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+                                cr: f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
+                                a: f32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+                            },
+                            rgba: direct3d_11::structures::VideoColorRgba {
+                                r: f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+                                g: f32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+                                b: f32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
+                                a: f32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]),
+                            },
+                        }
                     },
                 },
             );
@@ -73795,7 +74758,11 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext::video_processor_set_output_alpha_fill_mode(
                 this,
                 v1,
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_BACKGROUND,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_BACKGROUND,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_DESTINATION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_SOURCE_STREAM,
+                ]),
                 drawn.draw::<u32>(),
             );
             true
@@ -73804,14 +74771,18 @@ pub fn drive_where(
     // ID3D11VideoContext::VideoProcessorSetOutputStereoMode on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k41.as_ref() else {
                 return Default::default();
             };
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let _ =
-                direct3d_11::VideoContext::video_processor_set_output_stereo_mode(this, v1, true);
+            let _ = direct3d_11::VideoContext::video_processor_set_output_stereo_mode(
+                this,
+                v1,
+                drawn.truth(),
+            );
             true
         });
     }
@@ -73926,20 +74897,11 @@ pub fn drive_where(
     // ID3D11VideoContext::VideoProcessorSetStreamFrameFormat on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k41.as_ref() else {
-                return Default::default();
-            };
-            let Some(v1) = o.k45.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::VideoContext::video_processor_set_stream_frame_format(
-                this,
-                v1,
-                drawn.draw::<u32>(),
-                direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k41.as_ref() else { return Default::default(); };
+        let Some(v1) = o.k45.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::VideoContext::video_processor_set_stream_frame_format(this, v1, drawn.draw::<u32>(), drawn.either([direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_BOTTOM_FIELD_FIRST]));
+        true
         });
     }
     // ID3D11VideoContext::VideoProcessorSetStreamColorSpace on VideoContext
@@ -73977,8 +74939,11 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_OUTPUT_RATE_HALF,
-                true,
+                drawn.either([
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_OUTPUT_RATE_HALF,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_OUTPUT_RATE_CUSTOM,
+                ]),
+                drawn.truth(),
                 Some(&directx_graphics_infrastructure::structures::Rational {
                     numerator: drawn.draw::<u32>(),
                     denominator: drawn.draw::<u32>(),
@@ -74001,7 +74966,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
                 Some(&component_object_model::structures::Rect {
                     left: drawn.draw::<i32>(),
                     top: drawn.draw::<i32>(),
@@ -74026,7 +74991,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
                 Some(&component_object_model::structures::Rect {
                     left: drawn.draw::<i32>(),
                     top: drawn.draw::<i32>(),
@@ -74051,7 +75016,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
                 drawn.draw_half::<f32>(),
             );
             true
@@ -74071,7 +75036,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                &[drawn.draw::<u32>()],
+                &[drawn.draw::<u32>(), drawn.draw::<u32>()],
             );
             true
         });
@@ -74090,7 +75055,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
                 Some(&directx_graphics_infrastructure::structures::Rational {
                     numerator: drawn.draw::<u32>(),
                     denominator: drawn.draw::<u32>(),
@@ -74117,7 +75082,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
                 drawn.draw_half::<f32>(),
                 drawn.draw_half::<f32>(),
             );
@@ -74127,25 +75092,11 @@ pub fn drive_where(
     // ID3D11VideoContext::VideoProcessorSetStreamStereoFormat on VideoContext
     if wanted(ID_3D11_VIDEO_CONTEXT) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k41.as_ref() else {
-                return Default::default();
-            };
-            let Some(v1) = o.k45.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::VideoContext::video_processor_set_stream_stereo_format(
-                this,
-                v1,
-                drawn.draw::<u32>(),
-                true,
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_HORIZONTAL,
-                true,
-                true,
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FLIP_FRAME0,
-                drawn.draw::<i32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k41.as_ref() else { return Default::default(); };
+        let Some(v1) = o.k45.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::VideoContext::video_processor_set_stream_stereo_format(this, v1, drawn.draw::<u32>(), drawn.truth(), drawn.one_of(&[direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_HORIZONTAL, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_VERTICAL, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_SEPARATE, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_MONO_OFFSET, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_ROW_INTERLEAVED, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_COLUMN_INTERLEAVED, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FORMAT_CHECKERBOARD]), drawn.truth(), drawn.truth(), drawn.either([direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FLIP_FRAME0, direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_STEREO_FLIP_FRAME1]), drawn.draw::<i32>());
+        true
         });
     }
     // ID3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode on VideoContext
@@ -74162,7 +75113,7 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
+                drawn.truth(),
             );
             true
         });
@@ -74181,8 +75132,16 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
-                true,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_HUE,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_SATURATION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_NOISE_REDUCTION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_EDGE_ENHANCEMENT,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_ANAMORPHIC_SCALING,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_STEREO_ADJUSTMENT,
+                ]),
+                drawn.truth(),
                 drawn.draw::<i32>(),
             );
             true
@@ -74401,7 +75360,15 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_HUE,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_SATURATION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_NOISE_REDUCTION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_EDGE_ENHANCEMENT,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_ANAMORPHIC_SCALING,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_STEREO_ADJUSTMENT,
+                ]),
             );
             true
         });
@@ -74516,7 +75483,7 @@ pub fn drive_where(
                     num_bytes_in_skip_pattern: drawn.draw::<u32>(),
                     num_bytes_in_encrypt_pattern: drawn.draw::<u32>(),
                 }),
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
                 Some(component_object_model::structures::HeldBytesMut {
                     bytes: &mut lent4,
                     memory_writer: &mut lent4_writer,
@@ -74619,7 +75586,7 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext::query_authenticated_channel(
                 this,
                 v1,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
                 component_object_model::structures::HeldBytesMut {
                     bytes: &mut lent2,
                     memory_writer: &mut lent2_writer,
@@ -74641,7 +75608,7 @@ pub fn drive_where(
             let _ = direct3d_11::VideoContext::configure_authenticated_channel(
                 this,
                 v1,
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -74660,8 +75627,12 @@ pub fn drive_where(
                 this,
                 v1,
                 drawn.draw::<u32>(),
-                true,
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ROTATION_90,
+                drawn.truth(),
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ROTATION_90,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ROTATION_180,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_ROTATION_270,
+                ]),
             );
             true
         });
@@ -74709,7 +75680,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -74894,7 +75865,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -75069,7 +76040,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -75319,7 +76290,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice1::check_video_decoder_downsampling(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() }, &directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, color_space: directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 });
+        let _ = direct3d_11::VideoDevice1::check_video_decoder_downsampling(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() }, &directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, &direct3d_11::structures::VideoSampleDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), color_space: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]) });
         true
         });
     }
@@ -75328,7 +76299,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice1::recommend_video_decoder_downsample_parameters(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() }, &directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() });
+        let _ = direct3d_11::VideoDevice1::recommend_video_decoder_downsample_parameters(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() }, &directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() });
         true
         });
     }
@@ -75337,7 +76308,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() });
+        let _ = direct3d_11::VideoDevice::create_video_decoder(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, &direct3d_11::structures::VideoDecoderConfig { guid_config_bitstream_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_m_bcontrol_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, guid_config_resid_diff_encryption: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, config_bitstream_raw: drawn.draw::<u32>(), config_m_bcontrol_raster_order: drawn.draw::<u32>(), config_resid_diff_host: drawn.draw::<u32>(), config_spatial_resid8: drawn.draw::<u32>(), config_resid8_subtraction: drawn.draw::<u32>(), config_spatial_host8or9_clipping: drawn.draw::<u32>(), config_spatial_resid_interleaved: drawn.draw::<u32>(), config_intra_resid_unsigned: drawn.draw::<u32>(), config_resid_diff_accelerator: drawn.draw::<u32>(), config_host_inverse_scan: drawn.draw::<u32>(), config_specific_idct: drawn.draw::<u32>(), config4_grouped_coefs: drawn.draw::<u32>(), config_min_render_target_buff_count: drawn.draw::<u16>(), config_decoder_specific: drawn.draw::<u16>() });
         true
         });
     }
@@ -75358,12 +76329,17 @@ pub fn drive_where(
     // ID3D11VideoDevice::CreateAuthenticatedChannel on VideoDevice
     if wanted(ID_3D11_VIDEO_DEVICE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::VideoDevice::create_authenticated_channel(
                 this,
-                direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_D3D11,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_D3D11,
+                    direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_DRIVER_SOFTWARE,
+                    direct3d_11::enumerations::D3D11_AUTHENTICATED_CHANNEL_DRIVER_HARDWARE,
+                ]),
             );
             true
         });
@@ -75429,11 +76405,19 @@ pub fn drive_where(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    view_dimension: direct3d_11::enumerations::D3D11_VDOV_DIMENSION_TEXTURE2D,
-                    anonymous: direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
-                        texture_2d: direct3d_11::structures::Tex2DVdov {
-                            array_slice: 0x4b4a4948_u32,
-                        },
+                    view_dimension: drawn.either([
+                        direct3d_11::enumerations::D3D11_VDOV_DIMENSION_TEXTURE2D,
+                        direct3d_11::enumerations::D3D11_VDOV_DIMENSION_UNKNOWN,
+                    ]),
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 4]);
+                        direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
+                            texture_2d: direct3d_11::structures::Tex2DVdov {
+                                array_slice: u32::from_le_bytes([
+                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                ]),
+                            },
+                        }
                     },
                 },
             );
@@ -75469,12 +76453,22 @@ pub fn drive_where(
                 v2,
                 &direct3d_11::structures::VideoProcessorInputViewDesc {
                     four_cc: drawn.draw::<u32>(),
-                    view_dimension: direct3d_11::enumerations::D3D11_VPIV_DIMENSION_TEXTURE2D,
-                    anonymous: direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
-                        texture_2d: direct3d_11::structures::Tex2DVpiv {
-                            mip_slice: 0x4b4a4948_u32,
-                            array_slice: 0x4f4e4d4c_u32,
-                        },
+                    view_dimension: drawn.either([
+                        direct3d_11::enumerations::D3D11_VPIV_DIMENSION_TEXTURE2D,
+                        direct3d_11::enumerations::D3D11_VPIV_DIMENSION_UNKNOWN,
+                    ]),
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 8]);
+                        direct3d_11::structures::VideoProcessorInputViewDescAnonymous {
+                            texture_2d: direct3d_11::structures::Tex2DVpiv {
+                                mip_slice: u32::from_le_bytes([
+                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                ]),
+                                array_slice: u32::from_le_bytes([
+                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                ]),
+                            },
+                        }
                     },
                 },
             );
@@ -75484,6 +76478,7 @@ pub fn drive_where(
     // ID3D11VideoDevice::CreateVideoProcessorOutputView on VideoDevice
     if wanted(ID_3D11_VIDEO_DEVICE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k44.as_ref() else {
                 return Default::default();
             };
@@ -75508,16 +76503,30 @@ pub fn drive_where(
                 v1,
                 v2,
                 &direct3d_11::structures::VideoProcessorOutputViewDesc {
-                    view_dimension: direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2D,
-                    anonymous: direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
-                        texture_2d: direct3d_11::structures::Tex2DVpov {
-                            mip_slice: 0x44434241_u32,
-                        },
-                        texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
-                            mip_slice: 0x44434241_u32,
-                            first_array_slice: 0x48474645_u32,
-                            array_size: 0x4c4b4a49_u32,
-                        },
+                    view_dimension: drawn.either([
+                        direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2D,
+                        direct3d_11::enumerations::D3D11_VPOV_DIMENSION_TEXTURE2DARRAY,
+                    ]),
+                    anonymous: {
+                        let bytes = drawn.bytes([true; 12]);
+                        direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
+                            texture_2d: direct3d_11::structures::Tex2DVpov {
+                                mip_slice: u32::from_le_bytes([
+                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                ]),
+                            },
+                            texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
+                                mip_slice: u32::from_le_bytes([
+                                    bytes[0], bytes[1], bytes[2], bytes[3],
+                                ]),
+                                first_array_slice: u32::from_le_bytes([
+                                    bytes[4], bytes[5], bytes[6], bytes[7],
+                                ]),
+                                array_size: u32::from_le_bytes([
+                                    bytes[8], bytes[9], bytes[10], bytes[11],
+                                ]),
+                            },
+                        }
                     },
                 },
             );
@@ -75529,7 +76538,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, input_width: drawn.draw::<u32>(), input_height: drawn.draw::<u32>(), output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, output_width: drawn.draw::<u32>(), output_height: drawn.draw::<u32>(), usage: direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED });
+        let _ = direct3d_11::VideoDevice::create_video_processor_enumerator(this, &direct3d_11::structures::VideoProcessorContentDesc { input_frame_format: drawn.either([direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_TOP_FIELD_FIRST, direct3d_11::enumerations::D3D11_VIDEO_FRAME_FORMAT_INTERLACED_BOTTOM_FIELD_FIRST]), input_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, input_width: drawn.draw::<u32>(), input_height: drawn.draw::<u32>(), output_frame_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, output_width: drawn.draw::<u32>(), output_height: drawn.draw::<u32>(), usage: drawn.either([direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_SPEED, direct3d_11::enumerations::D3D11_VIDEO_USAGE_OPTIMAL_QUALITY]) });
         true
         });
     }
@@ -75557,21 +76566,10 @@ pub fn drive_where(
     // ID3D11VideoDevice::CheckVideoDecoderFormat on VideoDevice
     if wanted(ID_3D11_VIDEO_DEVICE) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k44.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::VideoDevice::check_video_decoder_format(
-                this,
-                &component_object_model::structures::Guid {
-                    data1: drawn.draw::<u32>(),
-                    data2: drawn.draw::<u16>(),
-                    data3: drawn.draw::<u16>(),
-                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
-                },
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k44.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::VideoDevice::check_video_decoder_format(this, &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]));
+        true
         });
     }
     // ID3D11VideoDevice::GetVideoDecoderConfigCount on VideoDevice
@@ -75579,7 +76577,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice::get_video_decoder_config_count(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS });
+        let _ = direct3d_11::VideoDevice::get_video_decoder_config_count(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) });
         true
         });
     }
@@ -75588,7 +76586,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoDevice::get_video_decoder_config(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }, drawn.draw::<u32>());
+        let _ = direct3d_11::VideoDevice::get_video_decoder_config(this, &direct3d_11::structures::VideoDecoderDesc { guid: component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, sample_width: drawn.draw::<u32>(), sample_height: drawn.draw::<u32>(), output_format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]) }, drawn.draw::<u32>());
         true
         });
     }
@@ -75658,7 +76656,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -75843,7 +76841,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -75986,8 +76984,9 @@ pub fn drive_where(
     // ID3D11VideoProcessorEnumerator1::CheckVideoProcessorFormatConversion on VideoProcessorEnumerator
     if wanted(ID_3D11_VIDEO_PROCESSOR_ENUMERATOR1) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k46.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::VideoProcessorEnumerator1::check_video_processor_format_conversion(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        let _ = direct3d_11::VideoProcessorEnumerator1::check_video_processor_format_conversion(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
         true
         });
     }
@@ -76004,14 +77003,10 @@ pub fn drive_where(
     // ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat on VideoProcessorEnumerator
     if wanted(ID_3D11_VIDEO_PROCESSOR_ENUMERATOR) {
         driven.attempt(|| {
-            let Some(this) = o.k46.as_ref() else {
-                return Default::default();
-            };
-            let _ = direct3d_11::VideoProcessorEnumerator::check_video_processor_format(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k46.as_ref() else { return Default::default(); };
+        let _ = direct3d_11::VideoProcessorEnumerator::check_video_processor_format(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]));
+        true
         });
     }
     // ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps on VideoProcessorEnumerator
@@ -76056,12 +77051,21 @@ pub fn drive_where(
     // ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange on VideoProcessorEnumerator
     if wanted(ID_3D11_VIDEO_PROCESSOR_ENUMERATOR) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k46.as_ref() else {
                 return Default::default();
             };
             let _ = direct3d_11::VideoProcessorEnumerator::get_video_processor_filter_range(
                 this,
-                direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
+                drawn.one_of(&[
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_CONTRAST,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_HUE,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_SATURATION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_NOISE_REDUCTION,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_EDGE_ENHANCEMENT,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_ANAMORPHIC_SCALING,
+                    direct3d_11::enumerations::D3D11_VIDEO_PROCESSOR_FILTER_STEREO_ADJUSTMENT,
+                ]),
             );
             true
         });
@@ -76091,7 +77095,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -76266,7 +77270,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -76441,7 +77445,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -76606,7 +77610,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                Some(&[drawn.draw::<u8>()]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -76753,7 +77757,10 @@ pub fn drive_where(
             let Some(this) = o.k50.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::UserDefinedAnnotation::begin_event(this, &[drawn.draw::<u16>()]);
+            let _ = direct3d_11::UserDefinedAnnotation::begin_event(
+                this,
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
+            );
             true
         });
     }
@@ -76774,7 +77781,10 @@ pub fn drive_where(
             let Some(this) = o.k50.as_ref() else {
                 return Default::default();
             };
-            let _ = direct3d_11::UserDefinedAnnotation::set_marker(this, &[drawn.draw::<u16>()]);
+            let _ = direct3d_11::UserDefinedAnnotation::set_marker(
+                this,
+                &[drawn.draw::<u16>(), drawn.draw::<u16>()],
+            );
             true
         });
     }
@@ -76833,32 +77843,19 @@ pub fn drive_where(
     // IDXGIAdapter3::QueryVideoMemoryInfo on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k61.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Adapter3::query_video_memory_info(
-                this,
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Adapter3::query_video_memory_info(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL]));
+        true
         });
     }
     // IDXGIAdapter3::SetVideoMemoryReservation on Adapter
     if wanted(IDXGI_ADAPTER3) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k61.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(
-                this,
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                drawn.draw::<u64>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k61.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL]), drawn.draw::<u64>());
+        true
         });
     }
     // IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent on Adapter
@@ -76955,7 +77952,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -77084,7 +78081,12 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY,
+                    directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_DETAIL,
+                    directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_IGNORE_INTERNAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_ALL,
+                ]),
             );
             true
         });
@@ -77092,17 +78094,10 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::PresentBuffer on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k63.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(
-                this,
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k63.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION]));
+        true
         });
     }
     // IDXGIDecodeSwapChain::SetSourceRect on DecodeSwapChain
@@ -77191,8 +78186,9 @@ pub fn drive_where(
     // IDXGIDecodeSwapChain::SetColorSpace on DecodeSwapChain
     if wanted(IDXGI_DECODE_SWAP_CHAIN) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k63.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE);
+        let _ = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_BT709, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_XVYCC]));
         true
         });
     }
@@ -77209,17 +78205,10 @@ pub fn drive_where(
     // IDXGIDevice4::OfferResources1 on Device
     if wanted(IDXGI_DEVICE4) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k64.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Device4::offer_resources1(
-                this,
-                &[o.k72.as_ref()],
-                directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k64.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Device4::offer_resources1(this, &[o.k72.as_ref(), o.k72.as_ref()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]), drawn.draw::<u32>());
+        true
         });
     }
     // IDXGIDevice4::ReclaimResources1 on Device
@@ -77230,7 +78219,7 @@ pub fn drive_where(
             };
             let _ = directx_graphics_infrastructure::Device4::reclaim_resources1(
                 this,
-                &[o.k72.as_ref()],
+                &[o.k72.as_ref(), o.k72.as_ref()],
             );
             true
         });
@@ -77248,15 +78237,10 @@ pub fn drive_where(
     // IDXGIDevice2::OfferResources on Device
     if wanted(IDXGI_DEVICE2) {
         driven.attempt(|| {
-            let Some(this) = o.k64.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Device2::offer_resources(
-                this,
-                &[o.k72.as_ref()],
-                directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k64.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Device2::offer_resources(this, &[o.k72.as_ref(), o.k72.as_ref()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]));
+        true
         });
     }
     // IDXGIDevice2::ReclaimResources on Device
@@ -77267,7 +78251,7 @@ pub fn drive_where(
             };
             let _ = directx_graphics_infrastructure::Device2::reclaim_resources(
                 this,
-                &[o.k72.as_ref()],
+                &[o.k72.as_ref(), o.k72.as_ref()],
             );
             true
         });
@@ -77325,7 +78309,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k64.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
+        let _ = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
         true
         });
     }
@@ -77368,7 +78352,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -77464,10 +78448,14 @@ pub fn drive_where(
     // IDXGIDisplayControl::SetStereoEnabled on DisplayControl
     if wanted(IDXGI_DISPLAY_CONTROL) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k65.as_ref() else {
                 return Default::default();
             };
-            let _ = directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(this, true);
+            let _ = directx_graphics_infrastructure::DisplayControl::set_stereo_enabled(
+                this,
+                drawn.truth(),
+            );
             true
         });
     }
@@ -77502,22 +78490,10 @@ pub fn drive_where(
     // IDXGIFactory6::EnumAdapterByGpuPreference on Factory
     if wanted(IDXGI_FACTORY6) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k66.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(
-                this,
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-                &component_object_model::structures::Guid {
-                    data1: drawn.draw::<u32>(),
-                    data2: drawn.draw::<u16>(),
-                    data3: drawn.draw::<u16>(),
-                    data4: core::array::from_fn(|_| drawn.draw::<u8>()),
-                },
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k66.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) });
+        true
         });
     }
     // IDXGIFactory5::CheckFeatureSupport on Factory
@@ -77584,7 +78560,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, windowed: true }), o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), windowed: drawn.truth() }), o.k70.as_ref());
         true
         });
     }
@@ -77595,7 +78571,7 @@ pub fn drive_where(
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let Some(v2) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
@@ -77705,7 +78681,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
@@ -77755,7 +78731,12 @@ pub fn drive_where(
             let _ = directx_graphics_infrastructure::Factory::make_window_association(
                 this,
                 component_object_model::structures::Hwnd(drawn.draw()),
-                directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES,
+                    directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_ALT_ENTER,
+                    directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_PRINT_SCREEN,
+                    directx_graphics_infrastructure::enumerations::DXGI_MWA_VALID,
+                ]),
             );
             true
         });
@@ -77776,7 +78757,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, flags: drawn.draw::<u32>() });
+        let _ = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), flags: drawn.draw::<u32>() });
         true
         });
     }
@@ -77795,7 +78776,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -77884,7 +78865,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, stereo: true, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, buffer_count: drawn.draw::<u32>(), scaling: directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, swap_effect: directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, alpha_mode: directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, flags: drawn.draw::<u32>() }, o.k70.as_ref());
+        let _ = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
         true
         });
     }
@@ -78245,15 +79226,16 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, drawn.draw::<i32>(), c"known");
+        let _ = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.draw::<i32>(), &drawn.text());
         true
         });
     }
     // IDXGIInfoQueue::AddApplicationMessage on InfoQueue
     if wanted(IDXGI_INFO_QUEUE) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::add_application_message(this, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, c"known");
+        let _ = directx_graphics_infrastructure::InfoQueue::add_application_message(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), &drawn.text());
         true
         });
     }
@@ -78262,7 +79244,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, false);
+        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), false);
         true
         });
     }
@@ -78271,7 +79253,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, false);
+        let _ = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), false);
         true
         });
     }
@@ -78301,7 +79283,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS);
+        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]));
         true
         });
     }
@@ -78310,7 +79292,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k68.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR);
+        let _ = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]));
         true
         });
     }
@@ -78349,7 +79331,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                true,
+                drawn.truth(),
             );
             true
         });
@@ -78436,7 +79418,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -78546,72 +79528,28 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS]);
+        let _ = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT])]);
         true
         });
     }
     // IDXGIOutput4::CheckOverlayColorSpaceSupport on Output
     if wanted(IDXGI_OUTPUT4) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, v1);
+        let _ = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), v1);
         true
         });
     }
     // IDXGIOutput3::CheckOverlaySupport on Output
     if wanted(IDXGI_OUTPUT3) {
         driven.attempt(|| {
-            let Some(this) = o.k70.as_ref() else {
-                return Default::default();
-            };
-            let Some(v1) = (if let Some(x) = o.k61.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Adapter(x))
-            } else if let Some(x) = o.k62.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Debug(x))
-            } else if let Some(x) = o.k63.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x))
-            } else if let Some(x) = o.k64.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Device(x))
-            } else if let Some(x) = o.k65.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(
-                    x,
-                ))
-            } else if let Some(x) = o.k66.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Factory(x))
-            } else if let Some(x) = o.k67.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x))
-            } else if let Some(x) = o.k68.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x))
-            } else if let Some(x) = o.k69.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x))
-            } else if let Some(x) = o.k70.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Output(x))
-            } else if let Some(x) = o.k71.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x))
-            } else if let Some(x) = o.k72.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Resource(x))
-            } else if let Some(x) = o.k73.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::Surface(x))
-            } else if let Some(x) = o.k74.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x))
-            } else if let Some(x) = o.k75.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(
-                    x,
-                ))
-            } else if let Some(x) = o.k76.as_ref() {
-                Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x))
-            } else {
-                None
-            }) else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Output3::check_overlay_support(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                v1,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Output3::check_overlay_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), v1);
+        true
         });
     }
     // IDXGIOutput2::SupportsOverlays on Output
@@ -78627,15 +79565,10 @@ pub fn drive_where(
     // IDXGIOutput1::GetDisplayModeList1 on Output
     if wanted(IDXGI_OUTPUT1) {
         driven.attempt(|| {
-            let Some(this) = o.k70.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Output1::get_display_mode_list1(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+        true
         });
     }
     // IDXGIOutput1::FindClosestMatchingMode1 on Output
@@ -78644,7 +79577,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        let _ = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, stereo: true }, v1);
+        let _ = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), stereo: drawn.truth() }, v1);
         true
         });
     }
@@ -78725,15 +79658,10 @@ pub fn drive_where(
     // IDXGIOutput::GetDisplayModeList on Output
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
-            let Some(this) = o.k70.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::Output::get_display_mode_list(
-                this,
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::Output::get_display_mode_list(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+        true
         });
     }
     // IDXGIOutput::FindClosestMatchingMode on Output
@@ -78742,7 +79670,7 @@ pub fn drive_where(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k70.as_ref() else { return Default::default(); };
         let v1 = if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None };
-        let _ = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED }, v1);
+        let _ = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, v1);
         true
         });
     }
@@ -78759,6 +79687,7 @@ pub fn drive_where(
     // IDXGIOutput::TakeOwnership on Output
     if wanted(IDXGI_OUTPUT) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k70.as_ref() else {
                 return Default::default();
             };
@@ -78803,7 +79732,8 @@ pub fn drive_where(
             }) else {
                 return Default::default();
             };
-            let _ = directx_graphics_infrastructure::Output::take_ownership(this, v1, true);
+            let _ =
+                directx_graphics_infrastructure::Output::take_ownership(this, v1, drawn.truth());
             true
         });
     }
@@ -78920,7 +79850,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -79117,7 +80047,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -79237,12 +80167,19 @@ pub fn drive_where(
     // IDXGIResource::SetEvictionPriority on Resource
     if wanted(IDXGI_RESOURCE) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k72.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::Resource::set_eviction_priority(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH,
+                    directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM,
+                ]),
             );
             true
         });
@@ -79291,7 +80228,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -79396,10 +80333,11 @@ pub fn drive_where(
     // IDXGISurface1::GetDC on Surface
     if wanted(IDXGI_SURFACE1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return Default::default();
             };
-            let _ = directx_graphics_infrastructure::Surface1::get_dc(this, true);
+            let _ = directx_graphics_infrastructure::Surface1::get_dc(this, drawn.truth());
             true
         });
     }
@@ -79476,7 +80414,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -79568,8 +80506,11 @@ pub fn drive_where(
             };
             let _ = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
-                Some(&[drawn.draw::<u8>()]),
+                drawn.either([
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS,
+                ]),
+                Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]),
             );
             true
         });
@@ -79588,16 +80529,18 @@ pub fn drive_where(
     // IDXGISwapChain3::CheckColorSpaceSupport on SwapChain
     if wanted(IDXGI_SWAP_CHAIN3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        let _ = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
         true
         });
     }
     // IDXGISwapChain3::SetColorSpace1 on SwapChain
     if wanted(IDXGI_SWAP_CHAIN3) {
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+        let _ = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
         true
         });
     }
@@ -79794,12 +80737,18 @@ pub fn drive_where(
     // IDXGISwapChain1::SetRotation on SwapChain
     if wanted(IDXGI_SWAP_CHAIN1) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain1::set_rotation(
                 this,
-                directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_IDENTITY,
+                drawn.one_of(&[
+                    directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_IDENTITY,
+                    directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE90,
+                    directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE180,
+                    directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE270,
+                ]),
             );
             true
         });
@@ -79817,16 +80766,10 @@ pub fn drive_where(
     // IDXGISwapChain::Present on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k74.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::SwapChain::present(
-                this,
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST,
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k74.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::SwapChain::present(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION]));
+        true
         });
     }
     // IDXGISwapChain::GetBuffer on SwapChain
@@ -79842,12 +80785,13 @@ pub fn drive_where(
     // IDXGISwapChain::SetFullscreenState on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
+            let mut drawn = KnownValues::new();
             let Some(this) = o.k74.as_ref() else {
                 return Default::default();
             };
             let _ = directx_graphics_infrastructure::SwapChain::set_fullscreen_state(
                 this,
-                true,
+                drawn.truth(),
                 o.k70.as_ref(),
             );
             true
@@ -79876,19 +80820,10 @@ pub fn drive_where(
     // IDXGISwapChain::ResizeBuffers on SwapChain
     if wanted(IDXGI_SWAP_CHAIN) {
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
-            let Some(this) = o.k74.as_ref() else {
-                return Default::default();
-            };
-            let _ = directx_graphics_infrastructure::SwapChain::resize_buffers(
-                this,
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
-                drawn.draw::<u32>(),
-                directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS,
-                drawn.draw::<u32>(),
-            );
-            true
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k74.as_ref() else { return Default::default(); };
+        let _ = directx_graphics_infrastructure::SwapChain::resize_buffers(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>());
+        true
         });
     }
     // IDXGISwapChain::ResizeTarget on SwapChain
@@ -79896,7 +80831,7 @@ pub fn drive_where(
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
         let Some(this) = o.k74.as_ref() else { return Default::default(); };
-        let _ = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, scanline_ordering: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, scaling: directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED });
+        let _ = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) });
         true
         });
     }
@@ -79964,7 +80899,7 @@ pub fn drive_where(
                     data3: drawn.draw::<u16>(),
                     data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                 },
-                &[drawn.draw::<u8>()],
+                &[drawn.draw::<u8>(), drawn.draw::<u8>()],
             );
             true
         });
@@ -80125,7 +81060,7 @@ pub fn drive_where(
     if wanted(direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN) {
         driven.attempt(|| {
         let mut drawn = KnownValues::new();
-        let _ = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC], drawn.draw::<u32>(), Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }));
+        let _ = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), drawn.one_of(&[direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, direct3d_common::enumerations::D3D_DRIVER_TYPE_REFERENCE, direct3d_common::enumerations::D3D_DRIVER_TYPE_NULL, direct3d_common::enumerations::D3D_DRIVER_TYPE_SOFTWARE, direct3d_common::enumerations::D3D_DRIVER_TYPE_WARP]), component_object_model::structures::Hmodule(0), drawn.one_of(&[direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, direct3d_11::enumerations::D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT, direct3d_11::enumerations::D3D11_CREATE_DEVICE_DEBUGGABLE, direct3d_11::enumerations::D3D11_CREATE_DEVICE_PREVENT_ALTERING_LAYER_SETTINGS_FROM_REGISTRY, direct3d_11::enumerations::D3D11_CREATE_DEVICE_DISABLE_GPU_TIMEOUT, direct3d_11::enumerations::D3D11_CREATE_DEVICE_VIDEO_SUPPORT]), &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0], direct3d_11::constants::D3D11_SDK_VERSION, Some(&drawn.in_turn([directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }, directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 }])));
         true
         });
     }
@@ -82001,7 +82936,11 @@ fn fuzz_107(o: &Objects, r: &mut Rng) -> bool {
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_common::enumerations::FeatureLevel(r.value()))
         .collect();
-    let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device1>::create_device_context_state(this, v1, s2.as_slice(), r.value::<u32>(), &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
+    let v3 = match r.below(2) {
+        0 => direct3d_11::constants::D3D11_SDK_VERSION,
+        _ => r.value::<u32>(),
+    };
+    let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device1>::create_device_context_state(this, v1, s2.as_slice(), v3, &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
     true
 }
 
@@ -82153,7 +83092,7 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(4) {
+    let v1 = match r.below(6) {
         0 => &direct3d_11::structures::Texture1DDesc {
             width: 6_u32,
             mip_levels: 1_u32,
@@ -82165,6 +83104,16 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
             misc_flags: 128_u32,
         },
         1 => &direct3d_11::structures::Texture1DDesc {
+            width: 6_u32,
+            mip_levels: 2_u32,
+            array_size: 1_u32,
+            format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
+            usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT,
+            bind_flags: 8_u32,
+            cpu_access_flags: 0_u32,
+            misc_flags: 128_u32,
+        },
+        2 => &direct3d_11::structures::Texture1DDesc {
             width: 1_u32,
             mip_levels: 0_u32,
             array_size: 1_u32,
@@ -82194,7 +83143,7 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(2) {
+    let v3 = match r.below(4) {
         0 => &[
             direct3d_11::structures::SubresourceData {
                 sys_mem: (1_u8..=24_u8).collect(),
@@ -82204,6 +83153,18 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
             direct3d_11::structures::SubresourceData {
                 sys_mem: (25_u8..=48_u8).collect(),
                 sys_mem_pitch: 24_u32,
+                sys_mem_slice_pitch: 26_u32,
+            },
+        ][..],
+        1 => &[
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (1_u8..=24_u8).collect(),
+                sys_mem_pitch: 24_u32,
+                sys_mem_slice_pitch: 25_u32,
+            },
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (25_u8..=36_u8).collect(),
+                sys_mem_pitch: 12_u32,
                 sys_mem_slice_pitch: 26_u32,
             },
         ][..],
@@ -82258,7 +83219,7 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(6) {
+    let v1 = match r.below(8) {
         0 => &direct3d_11::structures::Texture2DDesc {
             width: 4_u32,
             height: 3_u32,
@@ -82277,6 +83238,21 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
         1 => &direct3d_11::structures::Texture2DDesc {
             width: 4_u32,
             height: 3_u32,
+            mip_levels: 2_u32,
+            array_size: 1_u32,
+            format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
+            sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                count: 1_u32,
+                quality: 0_u32,
+            },
+            usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT,
+            bind_flags: 8_u32,
+            cpu_access_flags: 0_u32,
+            misc_flags: 128_u32,
+        },
+        2 => &direct3d_11::structures::Texture2DDesc {
+            width: 4_u32,
+            height: 3_u32,
             mip_levels: 1_u32,
             array_size: 2_u32,
             format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -82289,7 +83265,7 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
             cpu_access_flags: 0_u32,
             misc_flags: 128_u32,
         },
-        2 => &direct3d_11::structures::Texture2DDesc {
+        3 => &direct3d_11::structures::Texture2DDesc {
             width: 1_u32,
             height: 1_u32,
             mip_levels: 0_u32,
@@ -82329,7 +83305,7 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(2) {
+    let v3 = match r.below(4) {
         0 => &[
             direct3d_11::structures::SubresourceData {
                 sys_mem: (1_u8..=48_u8).collect(),
@@ -82339,6 +83315,18 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
             direct3d_11::structures::SubresourceData {
                 sys_mem: (49_u8..=96_u8).collect(),
                 sys_mem_pitch: 16_u32,
+                sys_mem_slice_pitch: 50_u32,
+            },
+        ][..],
+        1 => &[
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (1_u8..=48_u8).collect(),
+                sys_mem_pitch: 16_u32,
+                sys_mem_slice_pitch: 49_u32,
+            },
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (49_u8..=56_u8).collect(),
+                sys_mem_pitch: 12_u32,
                 sys_mem_slice_pitch: 50_u32,
             },
         ][..],
@@ -82389,7 +83377,7 @@ fn fuzz_117(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(4) {
+    let v1 = match r.below(6) {
         0 => &direct3d_11::structures::Texture3DDesc {
             width: 4_u32,
             height: 3_u32,
@@ -82402,6 +83390,17 @@ fn fuzz_117(o: &Objects, r: &mut Rng) -> bool {
             misc_flags: 128_u32,
         },
         1 => &direct3d_11::structures::Texture3DDesc {
+            width: 4_u32,
+            height: 3_u32,
+            depth: 2_u32,
+            mip_levels: 2_u32,
+            format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
+            usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT,
+            bind_flags: 8_u32,
+            cpu_access_flags: 0_u32,
+            misc_flags: 128_u32,
+        },
+        2 => &direct3d_11::structures::Texture3DDesc {
             width: 2_u32,
             height: 1_u32,
             depth: 1_u32,
@@ -82433,12 +83432,24 @@ fn fuzz_117(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(2) {
+    let v3 = match r.below(4) {
         0 => &[direct3d_11::structures::SubresourceData {
             sys_mem: (1_u8..=96_u8).collect(),
             sys_mem_pitch: 16_u32,
             sys_mem_slice_pitch: 48_u32,
         }][..],
+        1 => &[
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (1_u8..=96_u8).collect(),
+                sys_mem_pitch: 16_u32,
+                sys_mem_slice_pitch: 48_u32,
+            },
+            direct3d_11::structures::SubresourceData {
+                sys_mem: (97_u8..=104_u8).collect(),
+                sys_mem_pitch: 12_u32,
+                sys_mem_slice_pitch: 13_u32,
+            },
+        ][..],
         _ => s2.as_slice(),
     };
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_texture_3d(
@@ -83888,8 +84899,9 @@ fn fuzz_191(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(2) {
+    let v1 = match r.below(4) {
         0 => 1_u32,
+        1 => 0_u32,
         _ => r.value::<u32>(),
     };
     let v2 = if r.coin() {
@@ -83904,27 +84916,46 @@ fn fuzz_191(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let v3 = match r.below(2) {
+    let v3 = match r.below(4) {
         0 => Some(&direct3d_11::structures::Box {
-            left: 1_u32,
+            left: 2_u32,
             top: 1_u32,
             front: 0_u32,
-            right: 2_u32,
+            right: 3_u32,
             bottom: 2_u32,
+            back: 1_u32,
+        }),
+        1 => Some(&direct3d_11::structures::Box {
+            left: 1_u32,
+            top: 2_u32,
+            front: 0_u32,
+            right: 4_u32,
+            bottom: 3_u32,
             back: 1_u32,
         }),
         _ => v2,
     };
     let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
-    let v5 = match r.below(2) {
+    let v5 = match r.below(4) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
+        1 => &[
+            21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8,
+        ][..],
         _ => s4.as_slice(),
     };
     let v6 = match r.below(2) {
+        0 => 12_u32,
+        _ => r.value::<u32>(),
+    };
+    let v7 = match r.below(2) {
+        0 => 13_u32,
+        _ => r.value::<u32>(),
+    };
+    let v8 = match r.below(2) {
         0 => 2_u32,
         _ => r.value::<u32>(),
     };
-    let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext1>::update_subresource1(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }, v1, v3, v5, r.value::<u32>(), r.value::<u32>(), v6);
+    let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext1>::update_subresource1(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }, v1, v3, v5, v6, v7, v8);
     true
 }
 
@@ -84866,7 +85897,7 @@ fn fuzz_240(o: &Objects, r: &mut Rng) -> bool {
         .collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let v3 = match r.below(2) {
-        0 => 1_u32,
+        0 => 5_u32,
         _ => r.value::<u32>(),
     };
     let s4: Vec<_> = (0..count)
@@ -85200,8 +86231,9 @@ fn fuzz_255(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(2) {
+    let v1 = match r.below(4) {
         0 => 1_u32,
+        1 => 0_u32,
         _ => r.value::<u32>(),
     };
     let v2 = if r.coin() {
@@ -85216,23 +86248,42 @@ fn fuzz_255(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let v3 = match r.below(2) {
+    let v3 = match r.below(4) {
         0 => Some(&direct3d_11::structures::Box {
-            left: 1_u32,
+            left: 2_u32,
             top: 1_u32,
             front: 0_u32,
-            right: 2_u32,
+            right: 3_u32,
             bottom: 2_u32,
+            back: 1_u32,
+        }),
+        1 => Some(&direct3d_11::structures::Box {
+            left: 1_u32,
+            top: 2_u32,
+            front: 0_u32,
+            right: 4_u32,
+            bottom: 3_u32,
             back: 1_u32,
         }),
         _ => v2,
     };
     let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
-    let v5 = match r.below(2) {
+    let v5 = match r.below(4) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
+        1 => &[
+            21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8,
+        ][..],
         _ => s4.as_slice(),
     };
-    let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext>::update_subresource(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }, v1, v3, v5, r.value::<u32>(), r.value::<u32>());
+    let v6 = match r.below(2) {
+        0 => 12_u32,
+        _ => r.value::<u32>(),
+    };
+    let v7 = match r.below(2) {
+        0 => 13_u32,
+        _ => r.value::<u32>(),
+    };
+    let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext>::update_subresource(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }, v1, v3, v5, v6, v7);
     true
 }
 
@@ -94456,8 +95507,12 @@ fn fuzz_871(o: &Objects, r: &mut Rng) -> bool {
     let s5: Vec<_> = (0..count)
         .map(|_| direct3d_common::enumerations::FeatureLevel(r.value()))
         .collect();
-    let v6 = match r.below(2) {
-        0 => &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0][..],
+    let v6 = match r.below(4) {
+        0 => &[
+            direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0,
+            direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1,
+        ][..],
+        1 => &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0][..],
         _ => s5.as_slice(),
     };
     let v7 = match r.below(2) {
@@ -94523,7 +95578,15 @@ fn fuzz_873(o: &Objects, r: &mut Rng) -> bool {
     let s1: Vec<_> = (0..count)
         .map(|_| direct3d_common::enumerations::FeatureLevel(r.value()))
         .collect();
-    let v2 = if r.coin() {
+    let v2 = match r.below(2) {
+        0 => &[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0][..],
+        _ => s1.as_slice(),
+    };
+    let v3 = match r.below(2) {
+        0 => direct3d_11::constants::D3D11_SDK_VERSION,
+        _ => r.value::<u32>(),
+    };
+    let v4 = if r.coin() {
         Some(
             &directx_graphics_infrastructure::structures::SwapChainDesc {
                 buffer_desc: directx_graphics_infrastructure::structures::ModeDesc {
@@ -94553,15 +95616,15 @@ fn fuzz_873(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let v3 = match r.below(2) {
+    let v5 = match r.below(4) {
         0 => Some(
             &directx_graphics_infrastructure::structures::SwapChainDesc {
                 buffer_desc: directx_graphics_infrastructure::structures::ModeDesc {
                     width: 64_u32,
-                    height: 32_u32,
+                    height: 48_u32,
                     refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                        numerator: 60_u32,
-                        denominator: 1_u32,
+                        numerator: 120_u32,
+                        denominator: 5_u32,
                     },
                     format:
                         directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -94571,17 +95634,44 @@ fn fuzz_873(o: &Objects, r: &mut Rng) -> bool {
                 },
                 sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
                     count: 1_u32,
-                    quality: 2_u32,
+                    quality: 4_u32,
                 },
                 buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32),
-                buffer_count: 2_u32,
+                buffer_count: 3_u32,
                 output_window: component_object_model::structures::Hwnd(29),
                 windowed: true,
                 swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3),
                 flags: 2_u32,
             },
         ),
-        _ => v2,
+        1 => Some(
+            &directx_graphics_infrastructure::structures::SwapChainDesc {
+                buffer_desc: directx_graphics_infrastructure::structures::ModeDesc {
+                    width: 64_u32,
+                    height: 48_u32,
+                    refresh_rate: directx_graphics_infrastructure::structures::Rational {
+                        numerator: 120_u32,
+                        denominator: 5_u32,
+                    },
+                    format:
+                        directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM,
+                    scanline_ordering:
+                        directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1),
+                    scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1),
+                },
+                sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                    count: 1_u32,
+                    quality: 4_u32,
+                },
+                buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32),
+                buffer_count: 3_u32,
+                output_window: component_object_model::structures::Hwnd(29),
+                windowed: false,
+                swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3),
+                flags: 2_u32,
+            },
+        ),
+        _ => v4,
     };
     let _ = <Api as direct3d_11::Direct3D11>::create_device_and_swap_chain(
         &o.api,
@@ -94589,9 +95679,9 @@ fn fuzz_873(o: &Objects, r: &mut Rng) -> bool {
         direct3d_common::enumerations::DriverType(r.value()),
         component_object_model::structures::Hmodule(r.value()),
         direct3d_11::enumerations::CreateDeviceFlag(r.value()),
-        s1.as_slice(),
-        r.value::<u32>(),
+        v2,
         v3,
+        v5,
     );
     true
 }

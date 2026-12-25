@@ -17,22 +17,24 @@ use wcontainers_direct3d_common as direct3d_common;
 
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use wcontainers_component_object_model_conformance::known::KnownValues;
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
-/// Every call any object of this crate received, oldest first: the place, and the values passed by value.
-static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call any object of this crate received by its place, oldest first: the place, and the values passed by value.
+static LOG: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
 /// The next object's identity.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Objects alive now.
 static LIVE: AtomicI64 = AtomicI64::new(0);
 
-/// Every call's arguments as the recorder received them, oldest first: the place and each argument of plain data
-/// (`Debug`, every field), an object named only as one.
-static ARGUMENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call as the recorder received it, oldest first: its place and each argument of plain data (`Debug`, every field), each
+/// object by its kind and identity; and then the object it was called on (none for an export).
+static ARGUMENTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// What the next call of a place runs first, by the place (`Interface::Method`), and what it runs: a test's code that
 /// does what another thread of the caller's could do during the call (release the caller's own object).
@@ -60,8 +62,11 @@ fn record(call: String) {
     if let Some(run) = due {
         run();
     }
+    let place = call.split('(').next().unwrap_or_default().to_string();
     LOG.lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .entry(place)
+        .or_default()
         .push(call);
 }
 
@@ -167,25 +172,39 @@ fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
 
-/// The most bytes of a call's arguments logged whole, unless they name an object: a text at the glues' limit is.
+/// The most bytes of one list, or of one call's arguments with none, logged whole: one at the glues' limit is longer.
 const LONGEST_LOGGED: usize = 1 << 20;
-/// The bytes logged of the start of longer arguments.
-const LOGGED_OF_LONGER: usize = 1 << 10;
+/// The bytes logged of the start of a longer one.
+const LOGGED_OF_LONGER: usize = 1 << 12;
 
-/// Returns `call` as it is logged: past `LONGEST_LOGGED` bytes, its start, its length and a digest of all of it, so that a
-/// list at the glues' limit is not held as text.
+/// Returns `call` as it is logged: of each list past `LONGEST_LOGGED` bytes its start, its length and a digest of all of it, so that one
+/// at the glues' limit is not held as text.
 ///
-/// Objects are named by identities a suite numbers anew, so arguments naming one are logged whole.
+/// Objects are named by identities a suite numbers anew, so a list of them is logged whole.
 fn shortened(call: String) -> String {
-    if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
+    if call.len() <= LONGEST_LOGGED {
         return call;
     }
-    let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
-    format!(
-        "{start}, {} bytes of digest {:016x}",
-        call.len(),
-        digest(&call)
-    )
+    let mut out = String::new();
+    // (Each part ends a list, whose start is the last bracket before it.)
+    for part in call.split_inclusive(']') {
+        let (before, list) = part.split_at(part.rfind('[').map_or(0, |at| at + 1));
+        out.push_str(before);
+        if list.len() <= LONGEST_LOGGED || list.contains(IDENTITY_MARK) {
+            out.push_str(list);
+            continue;
+        }
+        let (list, end) = list
+            .strip_suffix(']')
+            .map_or((list, ""), |list| (list, "]"));
+        out.extend(list.chars().take(LOGGED_OF_LONGER));
+        out.push_str(&format!(
+            ", {} bytes of digest {:016x}{end}",
+            list.len(),
+            digest(list)
+        ));
+    }
+    out
 }
 
 /// What the 64-bit FNV-1a digest starts from, and what it is multiplied by after each byte.
@@ -200,12 +219,12 @@ fn digest(text: &str) -> u64 {
     })
 }
 
-/// Logs one call's arguments (`shortened`).
-fn record_arguments(call: String) {
+/// Logs one call's arguments (`shortened`), with the object it was called on as `receiver` shows it (empty for an export).
+fn record_arguments(call: String, receiver: &str) {
     ARGUMENTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(shortened(call));
+        .push((shortened(call), receiver.to_string()));
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
@@ -229,24 +248,39 @@ pub fn arguments_since(from: usize) -> Vec<String> {
     ARGUMENTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .get(from..)
-        .map(<[String]>::to_vec)
-        .unwrap_or_default()
+        .iter()
+        .skip(from)
+        .map(|(call, _)| call.clone())
+        .collect()
 }
 
-/// Returns every call logged so far whose text starts with `place` (a method's `Interface::Method`, or an export).
+/// Returns what `arguments_since` does, each call with the object it was called on after its arguments.
+pub fn received_since(from: usize) -> Vec<String> {
+    ARGUMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .skip(from)
+        .map(|(call, receiver)| [call.as_str(), receiver].concat())
+        .collect()
+}
+
+/// Returns every call of `place` (a method's `Interface::Method`, or an export) logged so far.
 pub fn calls(place: &str) -> Vec<String> {
     LOG.lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .filter(|call| call.starts_with(place) && call[place.len()..].starts_with('('))
+        .get(place)
         .cloned()
-        .collect()
+        .unwrap_or_default()
 }
 
 /// Returns how many calls were logged so far.
 pub fn logged() -> usize {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).len()
+    LOG.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .map(Vec::len)
+        .sum()
 }
 
 /// Returns how many objects of this crate are alive.
@@ -314,13 +348,14 @@ impl Drop for Live {
 #[cfg(test)]
 mod shortened_tests {
     use super::{
-        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, record_arguments,
+        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, received_since,
+        record_arguments,
     };
 
     /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
     fn logged(call: String) -> Vec<String> {
         let from = arguments_logged();
-        record_arguments(call);
+        record_arguments(call, "");
         arguments_since(from)
             .into_iter()
             .filter(|logged| logged.starts_with("aa"))
@@ -340,115 +375,35 @@ mod shortened_tests {
         );
     }
 
-    /// Only longer arguments that name no object are shortened, to their start, their length and their digest.
+    #[test]
+    fn a_call_is_logged_with_the_object_it_was_called_on() {
+        let from = arguments_logged();
+        record_arguments("aA::B(1)".to_string(), " on #Kind@7");
+        assert!(received_since(from).contains(&"aA::B(1) on #Kind@7".to_string()));
+        assert!(arguments_since(from).contains(&"aA::B(1)".to_string()));
+    }
+
+    /// Only a longer list, or longer arguments of none, is shortened, to its start, its length and its digest; one that names objects is not.
     #[test]
     fn long_arguments_are_logged_by_start_length_and_digest() {
         let whole = "a".repeat(LONGEST_LOGGED);
         assert_eq!(logged(whole.clone()), [whole.as_str()]);
-        let start = "a".repeat(1024);
+        let start = "a".repeat(4096);
         // (The digests were computed apart from this code.)
+        let [of_b, of_c] = [
+            "1048577 bytes of digest 68d9aa470ef1f1a5",
+            "1048577 bytes of digest 68d9a9470ef1eff2",
+        ];
+        assert_eq!(logged(format!("{whole}b")), [format!("{start}, {of_b}")]);
+        assert_eq!(logged(format!("{whole}c")), [format!("{start}, {of_c}")]);
         assert_eq!(
-            logged(format!("{whole}b")),
-            [format!("{start}, 1048577 bytes of digest 68d9aa470ef1f1a5")]
+            logged(format!("aa(b=[1, 2], c=[{whole}b], d=[{whole}c], e=[3])")),
+            [format!(
+                "aa(b=[1, 2], c=[{start}, {of_b}], d=[{start}, {of_c}], e=[3])"
+            )]
         );
-        assert_eq!(
-            logged(format!("{whole}c")),
-            [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]
-        );
-        let named = format!("{whole}{IDENTITY_MARK}Kind@7");
+        let named = format!("aa(b=[{whole}{IDENTITY_MARK}Kind@7], c=[1])");
         assert_eq!(logged(named.clone()), [named]);
-    }
-}
-
-/// A source of the known values of this file's calls, drawn one after another from one seed.
-///
-/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
-/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
-/// through both glues, and the values of one call differ.
-#[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues {
-    last: u8,
-    /// Whether each value is nothing: zero, and false.
-    nothing: bool,
-}
-
-#[allow(dead_code, reason = "a file of no known value draws none")]
-impl KnownValues {
-    /// A source at its seed: its first value is 1.
-    fn new() -> KnownValues {
-        KnownValues::answering(false)
-    }
-
-    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
-    fn answering(nothing: bool) -> KnownValues {
-        KnownValues {
-            last: u8::MIN,
-            nothing,
-        }
-    }
-
-    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
-    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        if self.nothing {
-            return T::default();
-        }
-        self.last = self.last % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.last).unwrap_or_default()
-    }
-
-    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
-    fn draw_half<T: From<f32>>(&mut self) -> T {
-        let whole = f32::from(self.draw::<u8>());
-        T::from(if self.nothing {
-            whole
-        } else {
-            (whole * 2.0 + 1.0) / 2.0
-        })
-    }
-
-    /// True, or false where the source's values are nothing.
-    fn truth(&self) -> bool {
-        !self.nothing
-    }
-}
-
-#[cfg(test)]
-mod known_values_tests {
-    use super::KnownValues;
-
-    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
-    #[test]
-    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
-        let mut drawn = KnownValues::new();
-        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
-        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
-        assert_eq!(drawn.draw::<i8>(), 1);
-        assert_eq!(drawn.draw::<u64>(), 2);
-        assert_eq!(drawn.draw_half::<f32>(), 3.5);
-        assert_eq!(drawn.draw_half::<f64>(), 4.5);
-        let mut again = KnownValues::new();
-        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
-        assert!(again.truth());
-    }
-
-    /// A source of nothing draws zeros and false, whatever it drew before.
-    #[test]
-    fn a_source_of_nothing_is_zeros_and_false() {
-        let mut drawn = KnownValues::answering(true);
-        assert_eq!(
-            (
-                drawn.draw::<u64>(),
-                drawn.draw_half::<f32>(),
-                drawn.draw::<i32>(),
-                drawn.truth()
-            ),
-            (0, 0.0, 0, false)
-        );
-        let mut known = KnownValues::answering(false);
-        assert_eq!(
-            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
-            (1, 2.5, true)
-        );
     }
 }
 
@@ -568,7 +523,7 @@ pub trait Recorded:
     /// Logs a call one of this API value's objects received (`calls`).
     fn record(call: String);
     /// Logs the arguments of one (`arguments_since`).
-    fn record_arguments(call: String);
+    fn record_arguments(call: String, receiver: &str);
     /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
     fn answered_list_length() -> u32;
     /// Whether each method that may fail fails now (`answer_failures`).
@@ -584,17 +539,25 @@ pub trait Recorded:
 impl<A: Recorded> direct3d_common::Blob for RecordedBlob<A> {
     fn get_buffer_pointer(&self) -> u8 {
         <A as Recorded>::record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
-        <A as Recorded>::record_arguments(called(
-            direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
-        ));
+        <A as Recorded>::record_arguments(
+            called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER),
+            &format!(
+                " on {}",
+                named(direct3d_common::names::BLOB_KIND, self.identity())
+            ),
+        );
         Default::default()
     }
     fn get_buffer_size(&self) -> usize {
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
-        <A as Recorded>::record_arguments(called(
-            direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE),
+            &format!(
+                " on {}",
+                named(direct3d_common::names::BLOB_KIND, self.identity())
+            ),
+        );
         drawn.draw::<usize>()
     }
 }
@@ -613,12 +576,21 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
         <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(callback_fn={:?}, data={:?})",
-            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn,
-            byte_count(&data)
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(callback_fn={:?}, data={:?})",
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
+                callback_fn,
+                byte_count(&data)
+            ),
+            &format!(
+                " on {}",
+                named(
+                    direct3d_common::names::DESTRUCTION_NOTIFIER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
@@ -636,11 +608,20 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(callback_id={:?})",
-            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
-            callback_id
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(callback_id={:?})",
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+                callback_id
+            ),
+            &format!(
+                " on {}",
+                named(
+                    direct3d_common::names::DESTRUCTION_NOTIFIER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
@@ -663,8 +644,8 @@ impl Recorded for Recorder {
     fn record(call: String) {
         record(call);
     }
-    fn record_arguments(call: String) {
-        record_arguments(call);
+    fn record_arguments(call: String, receiver: &str) {
+        record_arguments(call, receiver);
     }
     fn answered_list_length() -> u32 {
         answered_list_length()
@@ -691,4 +672,13 @@ fn byte_count(
     >,
 ) -> String {
     format!("{} bytes", held.bytes.len())
+}
+
+/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from(IDENTITY_MARK);
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
 }

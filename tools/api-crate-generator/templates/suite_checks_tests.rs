@@ -289,17 +289,28 @@ fn a_place_is_the_text_before_each_mark_of_a_line() {
 }
 
 #[test]
-fn an_extra_call_is_taken_out_first_last_or_alone() {
-    let extra = [(PLACE, "I::Get()")];
-    assert_eq!(without_extra("I::M: x [\"I::Get()\", \"I::M(a=1)\"]", PLACE, &extra), "I::M: x [\"I::M(a=1)\"]");
-    assert_eq!(without_extra("I::M: x [\"I::M(a=1)\", \"I::Get()\"]", PLACE, &extra), "I::M: x [\"I::M(a=1)\"]");
-    assert_eq!(without_extra("I::M: x [\"I::Get()\"]", PLACE, &extra), "I::M: x []");
+fn an_extra_call_is_taken_out_wherever_it_stands_and_on_whichever_object() {
+    let extra = [(PLACE, "I::Get(on=true)")];
+    let line = |logged: &str| format!("{PLACE} on api::Kind{RECEIVED}{logged}");
+    let without = |logged: &str| without_extra(&line(logged), PLACE, &extra);
+    let own = line("[\"I::M(a=1)\"]");
+    assert_eq!(without("[\"I::Get(on=true)\", \"I::M(a=1)\"]"), own);
+    assert_eq!(without("[\"I::M(a=1)\", \"I::Get(on=true)\"]"), own);
+    assert_eq!(without("[\"I::Get(on=true) on #K@3\", \"I::M(a=1)\", \"I::Get(on=true) on #K@4\"]"), own);
+    assert_eq!(without("[\"I::Get(on=true)\"]"), line("[]"));
+    assert_eq!(without("[]"), line("[]"));
+    // Another call of its name, one that only starts as it does, and one of another place are not it.
+    for kept in ["[\"I::Get(on=false)\"]", "[\"I::Get(on=true), more\"]", "[\"an I::Get(on=true)\"]"] {
+        assert_eq!(without(kept), line(kept));
+    }
+    assert_eq!(without_extra(&line("[\"I::Get(on=true)\"]"), OTHER, &extra), line("[\"I::Get(on=true)\"]"));
+    assert_eq!(without_extra("I::M -> 1", PLACE, &extra), "I::M -> 1");
 }
 
 #[test]
-fn an_extra_call_of_another_place_is_kept() {
-    let extra = [(OTHER, "I::Get()")];
-    assert_eq!(without_extra("I::M: x [\"I::Get()\"]", PLACE, &extra), "I::M: x [\"I::Get()\"]");
+fn the_lines_logged_are_each_whole() {
+    assert_eq!(logged_lines("[\"I::M(a=1)\", \"J::N(b=[\\\"x\\\", \\\"y\\\"])\"]"), ["I::M(a=1)", "J::N(b=[\\\"x\\\", \\\"y\\\"])"]);
+    assert_eq!([logged_lines("[]"), logged_lines("I::M")], [Vec::<&str>::new(), Vec::new()]);
 }
 
 #[test]
@@ -375,26 +386,62 @@ fn a_method_named_may_answer_otherwise_and_no_other() {
     assert_eq!(compare_otherwise(&got, &wanted, &[OTHER, PLACE], &[]), (Vec::new(), lines(&[PLACE, OTHER])));
     assert_eq!(compare_otherwise(&wanted, &wanted, &[OTHER], &[]), (Vec::new(), Vec::new()));
     // A call of the calling glue's own is taken out here too.
-    let extra = lines(&["I::M on K: the implementation received [\"I::Get()\", 2]"]);
-    let without = lines(&["I::M on K: the implementation received [2]"]);
+    let extra = lines(&["I::M on K: the implementation received [\"I::Get()\", \"I::M(a=2)\"]"]);
+    let without = lines(&["I::M on K: the implementation received [\"I::M(a=2)\"]"]);
     assert_eq!(compare_otherwise(&extra, &without, &[], &[(PLACE, "I::Get()")]), (Vec::new(), Vec::new()));
 }
 
+/// An object held is named by its place among those of its kind asked first, and one first met in a call by the order made, so that a
+/// reversed list differs.
 #[test]
-fn each_object_is_numbered_by_the_order_met_within_its_kind() {
-    let mut met = Vec::new();
-    assert_eq!(numbered(&mut met, "I::M(a=#K@70, b=#K@50, c=#L@70, d=#K@70)"), "I::M(a=#K@0, b=#K@1, c=#L@0, d=#K@0)");
-    assert_eq!(numbered(&mut met, "J::N(#K@50)"), "J::N(#K@1)");
-    assert_eq!(met, vec![("K".to_string(), 70), ("K".to_string(), 50), ("L".to_string(), 70)]);
+fn each_object_is_numbered_by_its_place_within_its_kind() {
+    let mut met = Met::default();
+    met.meet(&lines(&["I::Get() on #K@70", "I::Get(a=#L@9) on #K@50", "J::Get() on #L@70", "no object"]));
+    assert_eq!(numbered(&mut met, &lines(&["I::M(a=#K@70, b=#K@50, c=#L@70, d=#K@70) on #L@9"])), ["I::M(a=#K@0, b=#K@1, c=#L@0, d=#K@0) on #L@new0"]);
+    assert_eq!(numbered(&mut met, &lines(&["I::M(#K@90, #K@80)", "J::N() on #K@85", "J::N() on #K@50"])), ["I::M(#K@new2, #K@new0)", "J::N() on #K@new1", "J::N() on #K@1"]);
+    assert_eq!(numbered(&mut met, &lines(&["J::N() on #K@90"])), ["J::N() on #K@new0"], "each call's new objects are its own");
+    // Objects of a kind none of which was asked are numbered on from call to call.
+    assert_eq!(numbered(&mut met, &lines(&["(#O@6, #O@5)"])), ["(#O@1, #O@0)"]);
+    assert_eq!(numbered(&mut met, &lines(&["(#O@4, #O@6)"])), ["(#O@2, #O@1)"]);
+    // One asked twice keeps its first place, and the next still has its own.
+    let mut twice = Met::default();
+    twice.meet(&lines(&["I::Get() on #K@7", "I::Get() on #K@7", "I::Get() on #K@8"]));
+    assert_eq!(numbered(&mut twice, &lines(&["(#K@7, #K@8)"])), ["(#K@0, #K@2)"]);
 }
 
 #[test]
-fn a_mark_that_names_no_object_is_kept() {
-    let mut met = Vec::new();
-    assert_eq!(numbered(&mut met, "no mark"), "no mark");
-    assert_eq!(numbered(&mut met, "a # b"), "a # b");
-    assert_eq!(numbered(&mut met, "#K@x, #K@12y"), "#K@x, #K@0y");
-    assert_eq!(met, vec![("K".to_string(), 12)]);
+fn a_line_that_names_no_object_is_kept() {
+    let mut met = Met::default();
+    assert_eq!(numbered(&mut met, &lines(&["no mark", "a # b", "#K@x"])), ["no mark", "a # b", "#K@x"]);
+    assert_eq!(numbered(&mut met, &lines(&["#K@12y"])), ["#K@0y"]);
+}
+
+/// The objects held are the first made first, and past the last the last again.
+#[test]
+fn held_objects_are_given_in_the_order_made() {
+    let mut held = Held::none();
+    assert_eq!((held.is_none(), held.len(), held.as_ref(), held.get(0), held.at(0)), (true, 0, None, None, None));
+    held.hold('a');
+    held.hold('b');
+    assert_eq!((held.is_none(), held.len(), held.as_ref()), (false, 2, Some(&'a')));
+    assert_eq!([held.get(0), held.get(1), held.get(2)], [Some(&'a'), Some(&'b'), None]);
+    assert_eq!(held.iter().collect::<String>(), "ab");
+    assert_eq!([held.at(0), held.at(1), held.at(2)], [Some(&'a'), Some(&'b'), Some(&'b')]);
+}
+
+/// The steps run are told once, in order.
+#[test]
+fn the_steps_run_are_told_in_order_and_once() {
+    ran("one");
+    ran("two");
+    assert_eq!(steps_run(), ["one", "two"]);
+    assert_eq!(steps_run(), Vec::<String>::new());
+}
+
+/// The run through both glues is these drives, each once, those of other answers by what SUITE_ANSWERS says of them.
+#[test]
+fn the_steps_are_the_six_drives_of_the_run() {
+    assert_eq!(STEPS, ["each method answers", "each answer and argument compared", "each method failing", "each method answering nothing", "each list of objects one short", "each list at its limit"]);
 }
 
 #[test]
@@ -425,6 +472,7 @@ fn the_last_value_digit_is_after_the_bracket_and_outside_identities() {
     assert_eq!(last_value_digit("I::M3"), None);
     assert_eq!(last_value_digit("I1::M(#K@3)"), None);
     assert_eq!(last_value_digit("I::M(#K@3 5)"), Some((10, '5')));
+    assert_eq!(last_value_digit("I::M(a=7, b=#K11::L@34, c=x) on #K11::L@35"), Some((7, '7')), "no digit of a kind's name");
 }
 
 #[test]
@@ -442,6 +490,15 @@ fn each_change_changes_every_line_as_it_says() {
     assert_eq!(changed(Change::PlaceLengthened, lines(&["no bracket"])), lines(&["no bracket"]));
 }
 
+/// Only what the implementation received is changed, each line it logged, and one is added to none.
+#[test]
+fn what_was_received_is_changed_line_by_line() {
+    let given = vec!["I::M -> 1".to_string(), received("[\"I::M(a=1)\", \"J::N(b=2)\"]"), received("[]")];
+    assert_eq!(received_changed(Change::Unchanged, &given), given);
+    assert_eq!(received_changed(Change::DigitChanged, &given), ["I::M -> 1".to_string(), received("[\"I::M(a=2)\", \"J::N(b=3)\"]"), received("[]")]);
+    assert_eq!(received_changed(Change::LineAdded, &given), ["I::M -> 1".to_string(), received("[\"I::M(a=1)\", \"J::N(b=2)\", \"NoInterface::NoMethod()\"]"), received("[\"NoInterface::NoMethod()\"]")]);
+}
+
 #[test]
 fn only_a_refused_answer_line_is_changed() {
     let past = vec![format!("{PLACE} -> {REFUSED}"), received("[]"), format!("{PLACE} -> Ok(())"), format!("{OTHER} -> {REFUSED}")];
@@ -456,7 +513,11 @@ fn a_drive_counts_each_call_by_how_it_ended() {
     driven.attempt(|| false);
     driven.attempt(|| false);
     driven.attempt(|| panic!("a planted panic"));
-    assert_eq!(driven, Driven { called: 2, skipped: 2, panicked: 1 });
+    assert_eq!(driven, Driven { again: 0, called: 2, skipped: 2, panicked: 1 });
+    // A call made in two rounds is made again in the second, called or not.
+    let mut twice = Driven::default();
+    known::in_rounds(|| twice.attempt(|| known::KnownValues::new().truth()));
+    assert_eq!(twice, Driven { again: 1, called: 1, skipped: 1, panicked: 0 });
 }
 
 #[test]
@@ -501,8 +562,8 @@ fn every_call_that_panicked_or_noted_nothing_is_noted() {
 
 #[test]
 fn what_the_implementation_received_is_numbered_and_each_repeat_in_a_row_once() {
-    let mut met = Vec::new();
-    let logged = lines(&["I::M(#K@9)", "I::M(#K@9)", "J::N(#K@4)", "I::M(#K@9)"]);
+    let mut met = Met::default();
+    let logged = lines(&["I::M(#K@4)", "I::M(#K@4)", "J::N(#K@9)", "I::M(#K@4)"]);
     assert_eq!(received_line(PLACE, &mut met, &logged), format!("I::M{RECEIVED}[\"I::M(#K@0)\", \"J::N(#K@1)\", \"I::M(#K@0)\"]"));
     assert_eq!(received_line(PLACE, &mut met, &[]), format!("I::M{RECEIVED}[]"));
 }
@@ -533,8 +594,8 @@ fn no_other_answer_is_one_number() {
 
 #[test]
 fn an_answer_of_one_number_is_the_first_known_value_whatever_bytes_the_method_wrote() {
-    let lines = lines(&["I::M -> Ok(1)", "J::N -> 2", "J::N wrote [2, 3]", "I::M -> Ok(Hdc(2))", "I::M -> Desc { a: 2 }", "I::M wrote [1]", "J::N -> 1", "I::M wrote [1]", "J::N -> Ok(Hdc(1))"]);
-    assert_eq!(not_first_known_values(&lines), (5, vec!["J::N -> 2".to_string(), "I::M -> Ok(Hdc(2))".to_string()]));
+    let lines = lines(&["I::M -> Ok(2)", "J::N -> 3", "J::N wrote [2, 3]", "I::M -> Ok(Hdc(1))", "I::M -> Desc { a: 1 }", "I::M wrote [1]", "J::N -> 2", "I::M wrote [1]", "J::N -> Ok(Hdc(2))"]);
+    assert_eq!(not_first_known_values(&lines), (5, vec!["J::N -> 3".to_string(), "I::M -> Ok(Hdc(1))".to_string()]));
     assert_eq!(not_first_known_values(&[]), (0, Vec::new()));
 }
 
@@ -551,20 +612,24 @@ fn a_known_byte_is_one_past_the_salt_and_twenty_nine_times_its_place_within_a_hu
     assert_eq!(known_byte(126, 0), 1);
 }
 
+/// The first bytes a call writes are of the first number drawn, 2, and each other's of the next: 1 + (2 + 29 * at) % 126, worked out by hand.
 #[test]
-fn written_bytes_are_the_known_bytes_of_the_first_salt() {
+fn written_bytes_are_the_known_bytes_of_the_numbers_drawn() {
     let noted = lines(&[
         "I::M -> Ok(())",
-        "I::M wrote [2, 31, 60, 89, 118, 21]",
-        "J::N wrote [3, 32, 61]",
-        "J::N wrote [2, 31, 61]",
-        "J::N wrote [2, 31]",
-        "J::N wrote [2, 31, 60, 0]",
+        "I::M wrote [3, 32, 61, 90, 119, 22]",
+        "I::M wrote [4, 33, 62]",
+        "J::N -> Ok(())",
+        "J::N wrote [4, 33, 62]",
+        "J::N wrote [4, 33, 63]",
+        "J::N -> Ok(())",
+        "J::N wrote [3, 32]",
+        "J::N wrote [4, 33, 62, 0]",
         "J::N -> 2",
     ]);
     let (written, other) = not_known_bytes(&noted);
-    assert_eq!(written, 5);
-    assert_eq!(other, vec![noted[2].clone(), noted[3].clone(), noted[5].clone()]);
+    assert_eq!(written, 6);
+    assert_eq!(other, vec![noted[4].clone(), noted[5].clone(), noted[8].clone()]);
     assert_eq!(not_known_bytes(&lines(&["I::M -> 2"])), (0, Vec::new()));
 }
 

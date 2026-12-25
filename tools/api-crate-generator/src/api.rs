@@ -846,7 +846,7 @@ const DIRECT3D_11_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"], why: "make a device (and a swap chain); a module is refused (rows), single threading cleared and the debug layer refused (special values)" },
 ];
 
-/// The library d3d12.dll (AC6, NEEDED-FROM-API-CRATES.md D3): its trait layer first.
+/// The library d3d12.dll (AC6): its trait layer first.
 ///
 /// The shader compiler's reflection (d3dcompiler_47.dll) left out as for Direct3D 11.
 pub const DIRECT3D_12: Api = Api {
@@ -995,7 +995,7 @@ const DIRECT3D_12_EFFECTS: &[Effects] = &[
 
 /// What the shader tests call of Direct3D 12, and what makes and runs the objects they call it on.
 ///
-/// The tests call 30 methods (NEEDED-FROM-API-CRATES.md D3); graphics-test's d3d12 helpers, which move with them, call
+/// The tests call 30 methods; graphics-test's d3d12 helpers, which move with them, call
 /// the rest.
 const DIRECT3D_12_SUBSET: &[&str] = &[
     // D3's methods.
@@ -1256,6 +1256,9 @@ pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
 ///
 /// A library makes no view of a description of known values, nor a render target view of a dynamic texture.
 pub const MAKER_ARGUMENTS: &[(&str, &str, &str)] = &[
+    // One level asked: of two the hostile implementation answers neither, and no device would be made.
+    ("D3D11CreateDevice", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
+    ("D3D11CreateDeviceAndSwapChain", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
     // The texture `SUITE_ARGUMENTS` describes, of default usage, bound for shader resources and render targets (0x8 | 0x20).
     ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"),
     // A view of the whole of its first level (CreateRenderTargetView's and CreateDepthStencilView's pages: no description views
@@ -1264,115 +1267,126 @@ pub const MAKER_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateDepthStencilView", "desc", crate::rust_types::NONE_TEXT),
 ];
 
-/// Arguments the conformance suite passes in place of its known values (method, argument, Rust expression in the suite's names).
+/// Arguments the conformance suite passes in place of its known values (method, argument, Rust expressions in the suite's names, one for each round of the call).
 ///
 /// Each valid by the method's documented rules and the length rules of lengths.rs, every field or value not the type's
 /// default where the glue lets another pass, so that the call reaches the implementation through both glues and every
 /// value is compared. Initial and uploaded bytes are exactly the length the rule gives: the serving glue copies that
 /// many, so a longer slice would differ by design.
-pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
+pub const SUITE_ARGUMENTS: &[(&str, &str, &[&str])] = &[
     // D3D11CreateDevice's arguments as its page allows them, so that a library makes its device and immediate context and
     // the suite drives them: no adapter and the hardware driver, no software module, BGRA support (a flag every level
-    // takes), 11_0 asked, and the SDK version the header names.
-    ("D3D11CreateDevice", "adapter", crate::rust_types::NONE_TEXT),
-    ("D3D11CreateDevice", "driver_type", "direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"),
-    ("D3D11CreateDevice", "software", "component_object_model::structures::Hmodule::default()"),
-    ("D3D11CreateDevice", "flags", "direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"),
-    ("D3D11CreateDevice", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
-    ("D3D11CreateDevice", "sdk_version", "direct3d_11::constants::D3D11_SDK_VERSION"),
+    // takes), 11_0 asked before 10_1, and the SDK version the header names.
+    ("D3D11CreateDevice", "adapter", &[crate::rust_types::NONE_TEXT]),
+    ("D3D11CreateDevice", "driver_type", &["direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"]),
+    ("D3D11CreateDevice", "software", &["component_object_model::structures::Hmodule::default()"]),
+    ("D3D11CreateDevice", "flags", &["direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"]),
+    ("D3D11CreateDevice", "feature_levels", &["&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1]"]),
+    ("D3D11CreateDevice", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
     // D3D11_BUFFER_DESC of a 12-byte structured buffer of three 4-byte elements for shader resource views the CPU writes
     // (D3D11_USAGE_DYNAMIC, BIND_SHADER_RESOURCE 0x8, CPU_ACCESS_WRITE 0x10000, MISC_BUFFER_STRUCTURED 0x40, stride 4:
     // CreateBuffer's page lets a structured buffer be no vertex or index buffer), and its 12 initial bytes.
-    ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 12_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"),
-    ("ID3D11Device::CreateBuffer", "initial_data", "Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(), sys_mem_pitch: 13_u32, sys_mem_slice_pitch: 14_u32 })"),
+    ("ID3D11Device::CreateBuffer", "desc", &["&direct3d_11::structures::BufferDesc { byte_width: 12_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"]),
+    ("ID3D11Device::CreateBuffer", "initial_data", &["Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(), sys_mem_pitch: 13_u32, sys_mem_slice_pitch: 14_u32 })"]),
     // Each texture below is clamped to a level (D3D11_RESOURCE_MISC_RESOURCE_CLAMP, 0x80), a flag a dynamic texture may
     // carry; 0x800 is D3D11_RESOURCE_MISC_SHARED_NTHANDLE, which CreateTexture's page refuses without a kind of sharing.
-    // 6 texels of R8G8B8A8_UNORM, one level, two slices: each one row of 24 bytes.
-    ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
-    ("ID3D11Device::CreateTexture1D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]"),
+    // Each is made in two rounds: dynamic, of one level (all a dynamic texture may have) and two slices, then of default usage, two
+    // levels and one slice, so that no two numbers of a description, and no two of its initial data, are one in both.
+    // 6 texels of R8G8B8A8_UNORM: a slice is one row of 24 bytes, and its second level one of 12.
+    ("ID3D11Device::CreateTexture1D", "desc", &["&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture1D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=36_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 26_u32 }]"]),
     // Every number of a description here is its own, so that one field read for another is seen.
-    // 4 x 3 texels of R8G8B8A8_UNORM, one level, two slices (subresources 0 and 1), each at a row pitch of 16: three rows,
-    // 48 bytes. One sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page).
-    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
-    ("ID3D11Device::CreateTexture2D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]"),
-    // 4 x 3 x 2 texels of R8G8B8A8_UNORM, one level, at a row pitch of 16 and a slice pitch of 48: 96 bytes.
-    ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
-    ("ID3D11Device::CreateTexture3D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]"),
+    // 4 x 3 texels of R8G8B8A8_UNORM at a row pitch of 16: three rows, 48 bytes; the second level is one row of 2 texels, 8 bytes. One
+    // sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page).
+    ("ID3D11Device::CreateTexture2D", "desc", &["&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture2D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=56_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 50_u32 }]"]),
+    // 4 x 3 x 2 texels of R8G8B8A8_UNORM at a row pitch of 16 and a slice pitch of 48: 96 bytes; the second level is 2 texels, 8 bytes.
+    ("ID3D11Device::CreateTexture3D", "desc", &["&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture3D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (97_u8..=104_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 13_u32 }]"]),
     // The views' resources: the 2D texture held, and one of D24_UNORM_S8_UINT the device makes in the same call (5 x 3 texels,
     // one level, two slices, of default usage, bound for depth stencil (0x40) alone; each number its own), or the texture
     // held where the device makes none. With no texture, no call (each closure's own nothing).
-    ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
+    ("ID3D11Device::CreateRenderTargetView", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"]),
+    ("ID3D11Device::CreateDepthStencilView", "resource", &["match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"]),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
-    // its texel (1, 1) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
-    ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
-    ("ID3D11DeviceContext::UpdateSubresource", "dst_subresource", "1_u32"),
-    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 0_u32, right: 2_u32, bottom: 2_u32, back: 1_u32 })"),
-    ("ID3D11DeviceContext::UpdateSubresource", "src_data", "&[9_u8, 8_u8, 7_u8, 6_u8]"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_subresource", "1_u32"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 0_u32, right: 2_u32, bottom: 2_u32, back: 1_u32 })"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "src_data", "&[9_u8, 8_u8, 7_u8, 6_u8]"),
+    // its texel (2, 1): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded; then its first, and three texels of its last row.
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_subresource", &["1_u32", "0_u32"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", &["Some(&direct3d_11::structures::Box { left: 2_u32, top: 1_u32, front: 0_u32, right: 3_u32, bottom: 2_u32, back: 1_u32 })", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 2_u32, front: 0_u32, right: 4_u32, bottom: 3_u32, back: 1_u32 })"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_data", &["&[9_u8, 8_u8, 7_u8, 6_u8]", "&[21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8]"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_row_pitch", &["12_u32"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_depth_pitch", &["13_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_subresource", &["1_u32", "0_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", &["Some(&direct3d_11::structures::Box { left: 2_u32, top: 1_u32, front: 0_u32, right: 3_u32, bottom: 2_u32, back: 1_u32 })", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 2_u32, front: 0_u32, right: 4_u32, bottom: 3_u32, back: 1_u32 })"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_data", &["&[9_u8, 8_u8, 7_u8, 6_u8]", "&[21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8]"]),
     // D3D11_COPY_DISCARD (0x2).
-    ("ID3D11DeviceContext1::UpdateSubresource1", "copy_flags", "2_u32"),
-    // DXGI_SWAP_CHAIN_DESC within its documented ranges (checked_swap_chain): two 64 x 32 buffers of R8G8B8A8_UNORM at
-    // 60 Hz, one sample, for render target output (DXGI_USAGE_RENDER_TARGET_OUTPUT, 0x20), flipped in sequence
+    ("ID3D11DeviceContext1::UpdateSubresource1", "copy_flags", &["2_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_row_pitch", &["12_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_depth_pitch", &["13_u32"]),
+    // DXGI_SWAP_CHAIN_DESC within its documented ranges (checked_swap_chain): three 64 x 48 buffers of R8G8B8A8_UNORM at
+    // 24 Hz, in a window and then on the whole output, one sample, for render target output (DXGI_USAGE_RENDER_TARGET_OUTPUT, 0x20), flipped in sequence
     // (DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, 3), allowed to switch mode (DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH, 0x2).
-    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc", "Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })"),
+    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc", &["Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })", "Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 4_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 3_u32, output_window: component_object_model::structures::Hwnd(29), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })"]),
+    ("D3D11CreateDeviceAndSwapChain", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
     // A feature value past DXGI_FEATURE_PRESENT_ALLOW_TEARING (0, the only one declared), which the glue passes on (no
     // row judges it): what reaches the implementation is then the value given.
-    ("IDXGIFactory5::CheckFeatureSupport", "feature", "directx_graphics_infrastructure::enumerations::Feature(1)"),
+    ("IDXGIFactory5::CheckFeatureSupport", "feature", &["directx_graphics_infrastructure::enumerations::Feature(1)"]),
     // The same of the video device's: D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM and D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE are 0,
     // the only ones declared.
-    ("ID3D11VideoDevice2::CheckFeatureSupport", "feature", "direct3d_11::enumerations::FeatureVideo(1)"),
-    ("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT", "flags", "direct3d_11::enumerations::CryptoSessionKeyExchangeFlags(1)"),
+    ("ID3D11VideoDevice2::CheckFeatureSupport", "feature", &["direct3d_11::enumerations::FeatureVideo(1)"]),
+    ("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT", "flags", &["direct3d_11::enumerations::CryptoSessionKeyExchangeFlags(1)"]),
     // The swap chain's second buffer: within the two its description made.
-    ("IDXGISwapChain::GetBuffer", "buffer", "1_u32"),
+    ("IDXGISwapChain::GetBuffer", "buffer", &["1_u32"]),
     // A break is never turned on (its row refuses TRUE), an exception never raised (its row refuses any flag): the one
     // value each row passes.
-    ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", "false"),
-    ("IDXGIInfoQueue::SetBreakOnSeverity", "b_enable", "false"),
-    ("IDXGIInfoQueue::SetBreakOnID", "b_enable", "false"),
-    ("ID3D11InfoQueue::SetBreakOnCategory", "b_enable", "false"),
-    ("ID3D11InfoQueue::SetBreakOnSeverity", "b_enable", "false"),
-    ("ID3D11InfoQueue::SetBreakOnID", "b_enable", "false"),
-    ("ID3D11Device::SetExceptionMode", "raise_flags", "0_u32"),
+    ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", &["false"]),
+    ("IDXGIInfoQueue::SetBreakOnSeverity", "b_enable", &["false"]),
+    ("IDXGIInfoQueue::SetBreakOnID", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnCategory", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnSeverity", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnID", "b_enable", &["false"]),
+    ("ID3D11Device::SetExceptionMode", "raise_flags", &["0_u32"]),
     // Bit 1, which the row passes (it clears only D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED, bit 0): what
     // reaches the implementation is then the bit given.
-    ("ID3D11Device1::CreateDeviceContextState", "flags", "2_u32"),
+    ("ID3D11Device1::CreateDeviceContextState", "flags", &["2_u32"]),
+    ("ID3D11Device1::CreateDeviceContextState", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
     // Vertex input slot 1 of 32, one buffer.
-    ("ID3D11DeviceContext::IASetVertexBuffers", "start_slot", "1_u32"),
-    // One render target in slot 0, then one unordered access view in slot 1 of 8.
-    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_start_slot", "1_u32"),
+    ("ID3D11DeviceContext::IASetVertexBuffers", "start_slot", &["1_u32"]),
+    // Unordered access views from slot 5 of 8, past the render targets.
+    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_start_slot", &["5_u32"]),
     // The 2D texture's second subresource, read (D3D11_MAP_READ) without waiting (D3D11_MAP_FLAG_DO_NOT_WAIT, 0x100000),
     // then that subresource unmapped.
-    ("ID3D11DeviceContext::Map", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
-    ("ID3D11DeviceContext::Map", "subresource", "1_u32"),
-    ("ID3D11DeviceContext::Map", "map_flags", "1048576_u32"),
-    ("ID3D11DeviceContext::Unmap", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
-    ("ID3D11DeviceContext::Unmap", "subresource", "1_u32"),
+    ("ID3D11DeviceContext::Map", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::Map", "subresource", &["1_u32"]),
+    ("ID3D11DeviceContext::Map", "map_flags", &["1048576_u32"]),
+    ("ID3D11DeviceContext::Unmap", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::Unmap", "subresource", &["1_u32"]),
 ];
 
 /// The description of the heap the conformance suite and the hostile driver make of each descriptor heap type.
 ///
-/// `{}` is the type, as its enumeration's constant. It holds two descriptors, so that the suite's index 1 is the
-/// second, not the first; is not shader visible; and has node mask 1, a value other than zero, so that a glue zeroing
+/// `{}` is the type, as its enumeration's constant. It holds eight descriptors, so that each a call names has an index of its
+/// own from 1, none the first; is not shader visible; and has node mask 1, a value other than zero, so that a glue zeroing
 /// it is seen.
-pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
+pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 8_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
 
 /// The arguments with which the conformance suite and the hostile driver make the buffer whose addresses they pass.
 ///
 /// They stand between the device and the clear value of the GPU address line's making method (CreateCommittedResource):
 /// an upload heap (D3D12_HEAP_TYPE_UPLOAD, 2) of node 1, no heap flags, a buffer (D3D12_RESOURCE_DIMENSION_BUFFER) of
-/// `SUITE_BUFFER_WIDTH` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one
+/// `{}` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one
 /// sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ, an upload heap's state).
-pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: 256_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ";
+pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: {}_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ";
 
-/// The width of the buffer `SUITE_BUFFER` makes.
-pub const SUITE_BUFFER_WIDTH: u64 = 256;
+/// The width of the buffers of the hostile driver, whose fuzz passes addresses up to past their end.
+pub const DRIVER_BUFFER_WIDTH: u64 = 256;
+
+/// The width of the suite's buffers: past every address and size its calls pass, those of a list at a limit too.
+pub const SUITE_BUFFER_WIDTH: u64 = 1 << 20;
 
 /// The same, shader visible, for the GPU descriptors the line's methods take (`DescriptorOf`'s `gpu`).
-pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";
+pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 8_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";
 
 /// The calls the calling glue makes of its own during a method, which the implementation receives only through it.
 ///

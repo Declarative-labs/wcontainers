@@ -84,7 +84,7 @@ fn list_text(length: usize, mut each: impl FnMut() -> Option<String>) -> Option<
     items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)))
 }
 
-/// The source a recorder's method draws the salts of the caller's bytes it fills from (recorder.rs `known_fill`).
+/// The source a recorder's method draws from for the caller's bytes it fills (recorder.rs `known_fill`).
 ///
 /// It is apart from the source of the method's answer (src/glue_hostile.rs `KNOWN_SOURCE`).
 const FILL_SOURCE: &str = "filled";
@@ -95,14 +95,6 @@ const FILL_SOURCE: &str = "filled";
 /// when a test asked for one (`answer_bound`), else none. None of its answers is noted, so a held place fails generation.
 fn bound_object_answer(result: &str, made: String) -> String {
     if result.starts_with(RESULT_START) { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
-}
-
-/// Returns the generator's failure where an element of a recorder's known list at `place` holds a C union.
-///
-/// A union's known bytes are folded from a salt (`why`, src/glue_hostile.rs `Shapes::known_without_union`), and a
-/// list's elements take none, since each is the same expression.
-fn known_element_failure(place: &str, why: &str) -> String {
-    format!("KNOWN LIST {place}: {why}, and a list's elements take no salt")
 }
 
 /// Returns the crate alias of an API's recorder.
@@ -130,14 +122,6 @@ const KNOWN_LIST_MARK: &str = "@KNOWN LIST@";
 /// The room C gave, or the count the trait drops as an array in's length, is the glue's to respect, not the recorder's.
 const LIST_LENGTH: usize = 2;
 
-/// Returns a method's salt: its place's bytes folded (FNV-1a), so that different methods answer different known values.
-pub(super) fn salt_of(place: &str) -> usize {
-    const OFFSET: u32 = 0x811c_9dc5;
-    const PRIME: u32 = 0x0100_0193;
-    let folded = place.bytes().fold(OFFSET, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(PRIME));
-    usize::try_from(folded % 1_000_003).unwrap_or(0)
-}
-
 /// Returns the expression the log shows of the caller's bytes, the argument `name` of type `ty`; none for any other type.
 fn lent_shown(name: &str, ty: &str) -> Option<String> {
     let optional = ty.trim_start().starts_with(OPTION_START);
@@ -147,22 +131,23 @@ fn lent_shown(name: &str, ty: &str) -> Option<String> {
 /// The recorder's log, objects, bytes and helpers, the same in every recorder crate.
 pub(super) const RECORDER_BASE: &str = r#"use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
-/// Every call any object of this crate received, oldest first: the place, and the values passed by value.
-static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call any object of this crate received by its place, oldest first: the place, and the values passed by value.
+static LOG: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
 /// The next object's identity.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Objects alive now.
 static LIVE: AtomicI64 = AtomicI64::new(0);
 
-/// Every call's arguments as the recorder received them, oldest first: the place and each argument of plain data
-/// (`Debug`, every field), an object named only as one.
-static ARGUMENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call as the recorder received it, oldest first: its place and each argument of plain data (`Debug`, every field), each
+/// object by its kind and identity; and then the object it was called on (none for an export).
+static ARGUMENTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// What the next call of a place runs first, by the place (`Interface::Method`), and what it runs: a test's code that
 /// does what another thread of the caller's could do during the call (release the caller's own object).
@@ -185,7 +170,8 @@ fn record(call: String) {
     if let Some(run) = due {
         run();
     }
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).push(call);
+    let place = call.split('(').next().unwrap_or_default().to_string();
+    LOG.lock().unwrap_or_else(PoisonError::into_inner).entry(place).or_default().push(call);
 }
 
 /// How many elements a list the C side asks how many of first (a count by pointer) holds: two, or what a test set.
@@ -288,21 +274,33 @@ fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
 
-/// The most bytes of a call's arguments logged whole, unless they name an object: a text at the glues' limit is.
+/// The most bytes of one list, or of one call's arguments with none, logged whole: one at the glues' limit is longer.
 const LONGEST_LOGGED: usize = 1 << 20;
-/// The bytes logged of the start of longer arguments.
-const LOGGED_OF_LONGER: usize = 1 << 10;
+/// The bytes logged of the start of a longer one.
+const LOGGED_OF_LONGER: usize = 1 << 12;
 
-/// Returns `call` as it is logged: past `LONGEST_LOGGED` bytes, its start, its length and a digest of all of it, so that a
-/// list at the glues' limit is not held as text.
+/// Returns `call` as it is logged: of each list past `LONGEST_LOGGED` bytes its start, its length and a digest of all of it, so that one
+/// at the glues' limit is not held as text.
 ///
-/// Objects are named by identities a suite numbers anew, so arguments naming one are logged whole.
+/// Objects are named by identities a suite numbers anew, so a list of them is logged whole.
 fn shortened(call: String) -> String {
-    if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
+    if call.len() <= LONGEST_LOGGED {
         return call;
     }
-    let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
-    format!("{start}, {} bytes of digest {:016x}", call.len(), digest(&call))
+    let mut out = String::new();
+    // (Each part ends a list, whose start is the last bracket before it.)
+    for part in call.split_inclusive(']') {
+        let (before, list) = part.split_at(part.rfind('[').map_or(0, |at| at + 1));
+        out.push_str(before);
+        if list.len() <= LONGEST_LOGGED || list.contains(IDENTITY_MARK) {
+            out.push_str(list);
+            continue;
+        }
+        let (list, end) = list.strip_suffix(']').map_or((list, ""), |list| (list, "]"));
+        out.extend(list.chars().take(LOGGED_OF_LONGER));
+        out.push_str(&format!(", {} bytes of digest {:016x}{end}", list.len(), digest(list)));
+    }
+    out
 }
 
 /// What the 64-bit FNV-1a digest starts from, and what it is multiplied by after each byte.
@@ -315,9 +313,9 @@ fn digest(text: &str) -> u64 {
     text.bytes().fold(DIGEST_START, |digest, byte| (digest ^ u64::from(byte)).wrapping_mul(DIGEST_FACTOR))
 }
 
-/// Logs one call's arguments (`shortened`).
-fn record_arguments(call: String) {
-    ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).push(shortened(call));
+/// Logs one call's arguments (`shortened`), with the object it was called on as `receiver` shows it (empty for an export).
+fn record_arguments(call: String, receiver: &str) {
+    ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).push((shortened(call), receiver.to_string()));
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
@@ -335,17 +333,22 @@ pub fn arguments_logged() -> usize {
 
 /// Returns the arguments of every call logged after the first `from`, oldest first.
 pub fn arguments_since(from: usize) -> Vec<String> {
-    ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).get(from..).map(<[String]>::to_vec).unwrap_or_default()
+    ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(from).map(|(call, _)| call.clone()).collect()
 }
 
-/// Returns every call logged so far whose text starts with `place` (a method's `Interface::Method`, or an export).
+/// Returns what `arguments_since` does, each call with the object it was called on after its arguments.
+pub fn received_since(from: usize) -> Vec<String> {
+    ARGUMENTS.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(from).map(|(call, receiver)| [call.as_str(), receiver].concat()).collect()
+}
+
+/// Returns every call of `place` (a method's `Interface::Method`, or an export) logged so far.
 pub fn calls(place: &str) -> Vec<String> {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|call| call.starts_with(place) && call[place.len()..].starts_with('(')).cloned().collect()
+    LOG.lock().unwrap_or_else(PoisonError::into_inner).get(place).cloned().unwrap_or_default()
 }
 
 /// Returns how many calls were logged so far.
 pub fn logged() -> usize {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).len()
+    LOG.lock().unwrap_or_else(PoisonError::into_inner).values().map(Vec::len).sum()
 }
 
 /// Returns how many objects of this crate are alive.
@@ -401,12 +404,12 @@ impl Drop for Live {
 
 #[cfg(test)]
 mod shortened_tests {
-    use super::{IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, record_arguments};
+    use super::{IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, received_since, record_arguments};
 
     /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
     fn logged(call: String) -> Vec<String> {
         let from = arguments_logged();
-        record_arguments(call);
+        record_arguments(call, "");
         arguments_since(from).into_iter().filter(|logged| logged.starts_with("aa")).collect()
     }
 
@@ -416,16 +419,26 @@ mod shortened_tests {
         assert_eq!(["", "a", "foobar"].map(digest), [0xcbf2_9ce4_8422_2325, 0xaf63_dc4c_8601_ec8c, 0x8594_4171_f739_67e8]);
     }
 
-    /// Only longer arguments that name no object are shortened, to their start, their length and their digest.
+    #[test]
+    fn a_call_is_logged_with_the_object_it_was_called_on() {
+        let from = arguments_logged();
+        record_arguments("aA::B(1)".to_string(), " on #Kind@7");
+        assert!(received_since(from).contains(&"aA::B(1) on #Kind@7".to_string()));
+        assert!(arguments_since(from).contains(&"aA::B(1)".to_string()));
+    }
+
+    /// Only a longer list, or longer arguments of none, is shortened, to its start, its length and its digest; one that names objects is not.
     #[test]
     fn long_arguments_are_logged_by_start_length_and_digest() {
         let whole = "a".repeat(LONGEST_LOGGED);
         assert_eq!(logged(whole.clone()), [whole.as_str()]);
-        let start = "a".repeat(1024);
+        let start = "a".repeat(4096);
         // (The digests were computed apart from this code.)
-        assert_eq!(logged(format!("{whole}b")), [format!("{start}, 1048577 bytes of digest 68d9aa470ef1f1a5")]);
-        assert_eq!(logged(format!("{whole}c")), [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]);
-        let named = format!("{whole}{IDENTITY_MARK}Kind@7");
+        let [of_b, of_c] = ["1048577 bytes of digest 68d9aa470ef1f1a5", "1048577 bytes of digest 68d9a9470ef1eff2"];
+        assert_eq!(logged(format!("{whole}b")), [format!("{start}, {of_b}")]);
+        assert_eq!(logged(format!("{whole}c")), [format!("{start}, {of_c}")]);
+        assert_eq!(logged(format!("aa(b=[1, 2], c=[{whole}b], d=[{whole}c], e=[3])")), [format!("aa(b=[1, 2], c=[{start}, {of_b}], d=[{start}, {of_c}], e=[3])")]);
+        let named = format!("aa(b=[{whole}{IDENTITY_MARK}Kind@7], c=[1])");
         assert_eq!(logged(named.clone()), [named]);
     }
 }
@@ -656,8 +669,8 @@ fn named(kind: &str, identity: u64) -> String {
 /// The logs and the list length of an API value of the recorder's, as its trait `Recorded` declares them and `Recorder` writes them.
 ///
 /// The objects of the APIs one extends are types of those APIs' own recorder crates, each with a log of its own.
-const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n    /// Whether each method that may fail fails now (`answer_failures`).\n    fn answering_failures() -> bool;\n    /// Whether each method answers nothing now (`answer_none`).\n    fn answering_none() -> bool;\n    /// Whether each list of objects ends in none now (`answer_last_none`).\n    fn answering_last_none() -> bool;\n    /// How many objects fewer than asked each list of them holds now (`answer_one_short`).\n    fn answered_short_by() -> u32;\n";
-const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String) {\n        record_arguments(call);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n    fn answering_failures() -> bool {\n        answering_failures()\n    }\n    fn answering_none() -> bool {\n        answering_none()\n    }\n    fn answering_last_none() -> bool {\n        answering_last_none()\n    }\n    fn answered_short_by() -> u32 {\n        answered_short_by()\n    }\n";
+const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String, receiver: &str);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n    /// Whether each method that may fail fails now (`answer_failures`).\n    fn answering_failures() -> bool;\n    /// Whether each method answers nothing now (`answer_none`).\n    fn answering_none() -> bool;\n    /// Whether each list of objects ends in none now (`answer_last_none`).\n    fn answering_last_none() -> bool;\n    /// How many objects fewer than asked each list of them holds now (`answer_one_short`).\n    fn answered_short_by() -> u32;\n";
+const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String, receiver: &str) {\n        record_arguments(call, receiver);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n    fn answering_failures() -> bool {\n        answering_failures()\n    }\n    fn answering_none() -> bool {\n        answering_none()\n    }\n    fn answering_last_none() -> bool {\n        answering_last_none()\n    }\n    fn answered_short_by() -> u32 {\n        answered_short_by()\n    }\n";
 
 impl Writer<'_, '_> {
     /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default.
@@ -675,19 +688,9 @@ impl Writer<'_, '_> {
         })
     }
 
-    /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it takes no salt.
-    ///
-    /// None where the element has no known value (the caller fails generation); an error names the C union an element
-    /// holds (whose known bytes are folded from a salt), which the caller fails generation with (`fail_known_list`).
-    fn known_list(&self, element: &str, number: &str) -> Result<Option<String>, String> {
-        let known = self.shapes.borrow().known_answer_without_union(element.trim())?;
-        Ok(known.map(|value| format!("(0..{number}).map(|_| {value}).collect()")))
-    }
-
-    /// Fails generation where a known list at `place` holds a C union (`why`): `known_element_failure`'s message.
-    fn fail_known_list(&self, place: &str, why: &str) -> Option<String> {
-        self.failures.borrow_mut().push(known_element_failure(place, why));
-        None
+    /// Returns the recorder's known list of `number` elements of type `element`, each drawn anew; none where the element has no known value.
+    fn known_list(&self, element: &str, number: &str) -> Option<String> {
+        self.shapes.borrow().known_answer(element.trim(), &super::hostile::Lists::default()).map(|value| format!("(0..{number}).map(|_| {value}).collect()"))
     }
 
     /// Returns the text an answer's line shows (`answer_summary`'s form) of `made_value`'s value of type `ty`.
@@ -988,6 +991,8 @@ impl Writer<'_, '_> {
         // The recorder logs every argument it received, so that the suite can compare what reaches it through both glues
         // with what the same call made directly passes.
         if !self.hostile.get() {
+            // The object called on, by its identity as every other: a glue calling another of its kind is seen.
+            let receiver = self.recorded_kind.get().map_or("\"\"".to_string(), |kind| format!("&format!(\" on {{}}\", named({}, self.identity()))", self.g.kind_path(kind)));
             let mut shown: Vec<String> = Vec::new();
             let mut shown_values = String::new();
             for (name, ty) in inputs {
@@ -1002,9 +1007,9 @@ impl Writer<'_, '_> {
                 }
             }
             if shown.is_empty() {
-                let _ = writeln!(text, "        {logs}record_arguments(called({named_place}));");
+                let _ = writeln!(text, "        {logs}record_arguments(called({named_place}), {receiver});");
             } else {
-                let _ = writeln!(text, "        {logs}record_arguments(format!(\"{{}}({})\", {named_place}{shown_values}));", shown.join(NAME_LIST_SEPARATOR));
+                let _ = writeln!(text, "        {logs}record_arguments(format!(\"{{}}({})\", {named_place}{shown_values}), {receiver});", shown.join(NAME_LIST_SEPARATOR));
             }
             // A method that may fail fails when a test asks it to (`answer_failures`), whatever it would answer.
             if result.starts_with(RESULT_START) {
@@ -1171,7 +1176,7 @@ impl Writer<'_, '_> {
                         // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
                         let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default().to_string();
-                        let made = self.known_list(&element, &number).unwrap_or_else(|why| self.fail_known_list(place, &why));
+                        let made = self.known_list(&element, &number);
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                             DEFAULT_VALUE.to_string()
@@ -1241,7 +1246,8 @@ impl Writer<'_, '_> {
             }
         }
         // The answer's values are its source's first (the caller's bytes take their salts from `FILL_SOURCE`).
-        let mut drawn = 0;
+        let mut drawn = super::hostile::Drawn::default();
+        let lists = super::hostile::Lists::default();
         // Each known answer's type: the result's, or its tuple's part.
         let types = if answers.len() == 1 { vec![inner.clone()] } else { tuple_types.clone() };
         for (at, answer) in answers.iter_mut().enumerate() {
@@ -1254,17 +1260,15 @@ impl Writer<'_, '_> {
             let made = if listed {
                 let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default();
                 texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
-                self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
+                self.known_list(element, &format!("{LIST_LENGTH}_u32"))
             } else {
                 // A known answer, never the type's default where the type has another value, so that a glue dropping,
                 // zeroing or mixing up what the implementation gave is seen: the suite compares every answer through both
-                // glues with the recorder's own. Made of the recorder file's own source of known values and the interface
-                // crates' constants (src/glue_hostile.rs `Shapes`, `KNOWN_VALUES`), never of the glue's own decoders, so
-                // that it shares no code with them; the salt folds the known bytes of a C union it holds.
+                // glues with the recorder's own. Made of the source of known values and the interface crates' constants
+                // (src/glue_hostile.rs `Shapes`), never of the glue's own decoders, so that it shares no code with them.
                 // (None known fails generation, below.)
                 texts[at] = self.shapes.borrow().known_text(&ty, &mut drawn);
-                // Each part of its own salt, as each method is.
-                self.shapes.borrow().known_answer(&ty, salt_of(&names::path(place, &at.to_string())))
+                self.shapes.borrow().known_answer(&ty, &lists)
             };
             *answer = made.unwrap_or_else(|| {
                 self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
@@ -1278,13 +1282,13 @@ impl Writer<'_, '_> {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
             ([], Some(_)) if self.hostile.get() => false.to_string(),
-            ([], Some(_)) => format!("{}{}", super::hostile::KNOWN_SOURCE, super::hostile::KNOWN_TRUTH),
+            ([], Some(_)) => format!("{}{}", super::hostile::KNOWN_SOURCE, super::hostile::IS_KNOWN),
             ([answer], _) => answer.clone(),
             _ => format!("({})", answers.join(NAME_LIST_SEPARATOR)),
         };
         if !fills.is_empty() {
             // (An answer of nothing, data not ready too, writes none of the caller's bytes.)
-            fills = format!("        if {}{} {{\n{fills}        }}\n", super::hostile::KNOWN_SOURCE, super::hostile::KNOWN_TRUTH);
+            fills = format!("        if {}{} {{\n{fills}        }}\n", super::hostile::KNOWN_SOURCE, super::hostile::IS_KNOWN);
         }
         text.push_str(&fills);
         let shown = shown_answer(texts, &value);
@@ -1318,7 +1322,6 @@ impl Writer<'_, '_> {
         let hostile = self.hostile.get();
         self.listed_choices.borrow_mut().clear();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
-        text.push_str(super::hostile::KNOWN_VALUES);
         let lies = hostile && super::hostile::lies_tested(spec.folder);
         if lies {
             text.push_str(super::hostile::HOSTILE_IDENTITY);
@@ -1383,6 +1386,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "\n/// An API value whose objects are this recorder's.\npub trait Recorded: {bound} {{\n{makers}}}\n");
         // Each kind's traits, as the calling glue implements them.
         for &kind in &own_kinds {
+            self.recorded_kind.set(Some(kind));
             let k = &g.kinds[kind];
             let name = format!("Recorded{}", k.name);
             let traits = g.kind_traits(k);
@@ -1427,6 +1431,7 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.recorded_kind.set(None);
         // The API value: the library's exports, and those of the APIs it extends.
         if let Some(top_name) = spec.top_trait {
             let _ = writeln!(text, "/// The recorder's library: `{top_name}` and every API it extends.\n#[derive(Clone, Copy, Debug, Default)]\npub struct Recorder;\n");
@@ -1525,7 +1530,8 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     writer.struct_values.borrow_mut().clear();
     let mut aliases = super::write::interface_aliases(g);
     aliases.extend(g.apis.iter().map(|other| (recorder_alias(other.folder), format!("{}_recorder", names::crate_name(&package(other))))));
-    let mut text = super::write::with_aliases(&text, &aliases);
+    let known = super::hostile::known_import(&text);
+    let mut text = super::write::with_aliases(&text, &aliases).replacen("use core::marker::PhantomData;\n", &format!("use core::marker::PhantomData;\n{known}"), 1);
     let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(RECORDER_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
@@ -1547,6 +1553,9 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}");
+    if !known.is_empty() {
+        let _ = writeln!(manifest, "{} = {{ path = \"../../../{}\" }}", super::hostile::SUITE_CHECKS_PACKAGE, super::hostile::SUITE_CHECKS_FOLDER);
+    }
     // The direct crates of the set: their data modules make structures, and the hostile tests reach the recorder
     // through both glues.
     for other_spec in g.apis.iter() {
@@ -1563,24 +1572,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
 
 #[cfg(test)]
 mod answer_tests {
-    use super::{Answer, bound_object_answer, known_element_failure, list_text, not_implemented_text, shown_answer};
-
-    /// Checks that a place's salt is the 32-bit FNV-1a its authors publish for these texts, folded below 1,000,003.
-    ///
-    /// The published values are 0x811c9dc5, 0xe40c292c and 0xbf9cf968.
-    #[test]
-    fn a_salt_is_the_published_digest_of_its_place() {
-        assert_eq!(["", "a", "foobar"].map(super::salt_of), [129_763, 990_745, 726_078]);
-    }
-
-    /// Checks that a known list whose element holds a C union fails generation with a message naming its place and the union.
-    #[test]
-    fn a_list_of_an_element_holding_a_union_fails_generation_naming_its_place() {
-        assert_eq!(
-            known_element_failure("A::Get", "a::Either is a C union, whose known bytes are folded from a salt"),
-            "KNOWN LIST A::Get: a::Either is a C union, whose known bytes are folded from a salt, and a list's elements take no salt"
-        );
-    }
+    use super::{Answer, bound_object_answer, list_text, not_implemented_text, shown_answer};
 
     #[test]
     fn a_method_of_no_result_is_logged_and_any_other_shows_its_text_or_none() {
@@ -1638,7 +1630,7 @@ mod known_answer_tests {
 
     use super::super::hostile::Shapes;
     use super::super::{Glued, Part, ValueForm, generation_with, with_writer_of_no_api};
-    use super::{Answer, known_element_failure};
+    use super::Answer;
     use crate::metadata::{Method, Param};
 
     fn u32_value() -> Part {
@@ -1665,8 +1657,7 @@ mod known_answer_tests {
 
     /// Checks that a known answer of several parts draws its values in the order of the parts.
     ///
-    /// A list's elements each draw, as recorder.rs `KnownValues` documents (each number the next of 1, 2 and on): its
-    /// line shows each part's own draws.
+    /// A list's elements each draw, as known.rs documents (each number the next from 2 on): its line shows each part's own draws.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_known_answers_parts_show_the_values_drawn_in_order() {
@@ -1676,8 +1667,8 @@ mod known_answer_tests {
             let (method, glued) = made_up(vec![("count", Part::Count { c: crate::rust_types::U32.to_string() }), ("list", values_out(0)), ("last", value_out())]);
             let _ = writer.recorded_method_text(&method, Some(&glued), "list", &[], "Result<(Vec<u32>, u32), HResult>", "A::List", 0);
             let answers = writer.recorded_answers.borrow();
-            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok((1, 2))".to_string())));
-            assert_eq!(answers.get("A::List"), Some(&Answer::Shown("Ok(([1, 2], 3))".to_string())));
+            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok((2, 3))".to_string())));
+            assert_eq!(answers.get("A::List"), Some(&Answer::Shown("Ok(([2, 3], 4))".to_string())));
         });
     }
 
@@ -1690,7 +1681,7 @@ mod known_answer_tests {
     /// Checks that a value is one of a list only at the method and the value its line names.
     ///
     /// Another value of that method, and a value of the same name of another method, are known values (the first draw,
-    /// 1).
+    /// 2).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn only_the_value_its_line_names_is_answered_as_one_of_a_list() {
@@ -1700,8 +1691,8 @@ mod known_answer_tests {
             let (method, glued) = made_up(vec![("level", value_out())]);
             let _ = writer.recorded_method_text(&method, Some(&glued), "other", &[], "Result<u32, HResult>", "A::Other", 0);
             let answers = writer.recorded_answers.borrow();
-            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok(1)".to_string())));
-            assert_eq!(answers.get("A::Other"), Some(&Answer::Shown("Ok(1)".to_string())));
+            assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok(2)".to_string())));
+            assert_eq!(answers.get("A::Other"), Some(&Answer::Shown("Ok(2)".to_string())));
         });
     }
 
@@ -1728,27 +1719,19 @@ mod known_answer_tests {
         });
     }
 
-    /// Checks that a recorder's known list whose element holds a C union fails generation.
-    ///
-    /// The failure is `known_element_failure`'s message, as a list of the recorder's own length and as one of the
-    /// caller's: its element takes no salt.
+    /// Checks that a recorder's known list whose element has no known value fails generation, as a list of the recorder's own length and as one of the caller's.
     #[test]
     #[ignore = "needs GAC_WINMD"]
-    fn a_known_list_of_an_element_holding_a_union_fails_generation() {
-        let why = "a::structures::Either is a C union, whose known bytes are folded from a salt";
+    fn a_known_list_of_an_element_of_no_known_value_fails_generation() {
         let counts = [("A::Fixed", Part::Count { c: crate::rust_types::U32.to_string() }), ("A::Counted", u32_value())];
         for (place, count) in counts {
             with_writer_of_no_api(|writer| {
-                *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Either", &[("x", crate::rust_types::U32), ("y", crate::rust_types::F32)], true)]);
+                *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Unlaid", &[("flag", crate::rust_types::BOOL)], true)]);
                 let (method, glued) = made_up(vec![("count", count), ("list", values_out(0))]);
-                let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<Vec<a::structures::Either>, HResult>", place, 0);
-                let failures = vec![
-                    format!("NO NAMED TEXT {place}"),
-                    known_element_failure(place, why),
-                    format!("PANIC BODY recorder {place}: no known value of Vec<a::structures::Either>"),
-                ];
+                let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<Vec<a::structures::Unlaid>, HResult>", place, 0);
+                let failures = vec![format!("NO NAMED TEXT {place}"), format!("PANIC BODY recorder {place}: no known value of Vec<a::structures::Unlaid>")];
                 assert_eq!(*writer.failures.borrow(), failures, "{place}");
-                assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 3 findings\n{}\n", failures.join("\n"))));
+                assert_eq!(generation_with(&writer.failures.borrow()), Err(format!("COMPLETE FAILED: 2 findings\n{}\n", failures.join("\n"))));
             });
         }
     }

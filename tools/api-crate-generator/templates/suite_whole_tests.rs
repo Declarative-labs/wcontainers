@@ -84,13 +84,23 @@ fn lines(answers: &[&str], label: &str, received: &str) -> Vec<String> {
     answers.iter().map(|answer| answer.to_string()).chain([format!("{label}: the implementation received {received}")]).collect()
 }
 
-/// Returns what one call of `ID3D12CommandQueue::Signal`, `ExecuteCommandLists` or the like leaves out.
+/// Returns what one call of `ID3D12CommandQueue::Signal`, `ExecuteCommandLists` or the like leaves out, `lines` those of its rounds.
 fn held(place: &str, lines: &[String]) -> Vec<(String, &'static str)> {
+    held_of("direct3d_12", place, lines)
+}
+
+/// Returns `held` of a method of the API `alias`.
+fn held_of(alias: &str, place: &str, lines: &[String]) -> Vec<(String, &'static str)> {
     let interfaces = Interfaces::of_every_api();
-    let methods = methods_of(&interfaces, "direct3d_12");
+    let methods = methods_of(&interfaces, alias);
     let mut found = Found::default();
-    calls(lines).iter().for_each(|call| hold(&interfaces, call, methods[&key_of(place)].0, &mut found));
+    hold(&interfaces, &calls(lines), methods[&key_of(place)].0, &mut found);
     found.0.into_iter().map(|(_, part, what)| (part, what)).collect()
+}
+
+/// Returns the one line an implementation logged, as a line of the drive shows it.
+fn logged(line: &str) -> String {
+    format!("{:?}", [line])
 }
 
 #[test]
@@ -106,45 +116,206 @@ fn a_call_is_its_answer_its_bytes_and_what_was_received() {
     assert_eq!(calls(&told), expected);
 }
 
+const SIGNAL: &str = "ID3D12CommandQueue::Signal";
+const SIGNAL_ON: &str = "ID3D12CommandQueue::Signal on direct3d_12::CommandQueue";
+const SIGNALED: &str = "ID3D12CommandQueue::Signal -> Ok(())";
+
 #[test]
 fn a_call_says_what_it_leaves_out() {
-    let place = "ID3D12CommandQueue::Signal";
-    let label = "ID3D12CommandQueue::Signal on direct3d_12::CommandQueue";
-    let answer = "ID3D12CommandQueue::Signal -> Ok(())";
-    let received = |arguments: &str| format!("[\"{place}({arguments})\"]");
-    let whole = received("fence=\\\"#direct3d_12::Fence@0\\\", value=1");
-    assert_eq!(held(place, &lines(&[answer], label, &whole)), []);
-    assert_eq!(held(place, &lines(&[], label, &whole)), [(ANSWER.to_string(), NOT_COMPARED)]);
-    assert_eq!(held(place, &lines(&["ID3D12CommandQueue::Signal -> Err(HResult(-1))"], label, &whole)), [(ANSWER.to_string(), FAILURE)]);
-    assert_eq!(held(place, &lines(&["ID3D12CommandQueue::Signal -> Ok(()) more"], label, &whole)), [(ANSWER.to_string(), NOT_SHOWN)]);
-    assert_eq!(held(place, &lines(&[answer], label, "[]")), [(String::new(), NOT_LOGGED)]);
-    assert_eq!(held(place, &lines(&[answer], label, "[\"ID3D12CommandQueue::Signal2(value=1)\"]")), [(String::new(), NOT_LOGGED)]);
-    // Among the calls the glue makes of its own, the method's is the one read.
+    let received = |arguments: &str| logged(&format!("{SIGNAL}({arguments}) on #direct3d_12::CommandQueue@0"));
+    let whole = received("fence=\"#direct3d_12::Fence@0\", value=2");
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &whole)), []);
+    assert_eq!(held(SIGNAL, &lines(&[], SIGNAL_ON, &whole)), [(ANSWER.to_string(), NOT_COMPARED)]);
+    assert_eq!(held(SIGNAL, &lines(&["ID3D12CommandQueue::Signal -> Err(HResult(-1))"], SIGNAL_ON, &whole)), [(ANSWER.to_string(), FAILURE)]);
+    assert_eq!(held(SIGNAL, &lines(&["ID3D12CommandQueue::Signal -> Ok(()) more"], SIGNAL_ON, &whole)), [(ANSWER.to_string(), NOT_SHOWN)]);
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, "[]")), [(String::new(), NOT_LOGGED)]);
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, "[\"ID3D12CommandQueue::Signal2(value=1)\"]")), [(String::new(), NOT_LOGGED)]);
+    // Before the method's own line stand the calls the glue makes of its own.
     let among = format!("[\"Other::Call(a=1)\", {}", &whole[1..]);
-    assert_eq!(held(place, &lines(&[answer], label, &among)), []);
-    // Nothing follows the arguments, whether there is one or none.
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &among)), []);
+    // Nothing follows the arguments but the object called on.
     let more = [(ARGUMENTS.to_string(), NOT_SHOWN)];
-    assert_eq!(held(place, &lines(&[answer], label, &received("fence=#direct3d_12::Fence@0, value=1, more=2"))), more);
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &received("fence=#direct3d_12::Fence@0, value=2, more=3"))), more);
     let (none, on) = ("ID3D12GraphicsCommandList::Close", "ID3D12GraphicsCommandList::Close on direct3d_12::GraphicsCommandList");
-    let closed = |arguments: &str| held(none, &lines(&["ID3D12GraphicsCommandList::Close -> Ok(())"], on, &format!("[\"{none}({arguments})\"]")));
-    assert_eq!(closed(""), []);
-    assert_eq!(closed("more"), more);
+    let closed = |line: &str| held(none, &lines(&["ID3D12GraphicsCommandList::Close -> Ok(())"], on, &logged(&format!("{none}({line}"))));
+    let receiver = [(RECEIVER.to_string(), NOT_SHOWN)];
+    assert_eq!(closed(") on #direct3d_12::GraphicsCommandList@0"), []);
+    assert_eq!(closed("more) on #direct3d_12::GraphicsCommandList@0"), more);
+    assert_eq!(closed(")"), receiver);
+    assert_eq!(closed(") on #direct3d_12::GraphicsCommandList@0 and more"), receiver);
+    assert_eq!(closed(") on #direct3d_12::Fence@0"), [(RECEIVER.to_string(), ANOTHER_KIND)]);
     // An argument not shown leaves the next ones read.
     let unshown = received("fence=an object or the caller's bytes, value=0");
-    assert_eq!(held(place, &lines(&[answer], label, &unshown)), [("fence".to_string(), NOT_SHOWN), ("value".to_string(), ZERO)]);
-    assert_eq!(held(place, &lines(&[answer], label, &received("value=1"))), [("fence".to_string(), NOT_SHOWN), ("value".to_string(), NOT_SHOWN)]);
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &unshown)), [("fence".to_string(), NOT_SHOWN), ("value".to_string(), ZERO)]);
+    assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &received("value=2"))), [("fence".to_string(), NOT_SHOWN), ("value".to_string(), NOT_SHOWN)]);
+}
+
+/// An export is called on no object, and says so.
+#[test]
+fn an_export_is_called_on_no_object() {
+    let place = "DXGIDisableVBlankVirtualization";
+    let called = |line: &str| held_of("directx_graphics_infrastructure", place, &lines(&[&format!("{place} -> Ok(())")], place, &logged(line)));
+    assert_eq!(called(&format!("{place}()")), []);
+    assert_eq!(called(&format!("{place}() on #direct3d_12::Fence@0")), [(RECEIVER.to_string(), NOT_SHOWN)]);
+}
+
+/// The lines of a call of `CopyBufferRegion` in one round, its numbers `offsets` and `bytes`, its buffers `into` and `from`.
+fn copied([into, from]: [u32; 2], [to, at, bytes]: [u32; 3]) -> Vec<String> {
+    let place = "ID3D12GraphicsCommandList::CopyBufferRegion";
+    let line = format!("{place}(dst_buffer=\"#direct3d_12::Resource@{into}\", dst_offset={to}, src_buffer=\"#direct3d_12::Resource@{from}\", src_offset={at}, num_bytes={bytes}) on #direct3d_12::GraphicsCommandList@0");
+    lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_12::GraphicsCommandList"), &logged(&line))
 }
 
 #[test]
-fn a_method_that_answers_nothing_says_so_and_no_more() {
+fn two_arguments_of_one_type_differ_in_some_round() {
     let place = "ID3D12GraphicsCommandList::CopyBufferRegion";
-    let label = "ID3D12GraphicsCommandList::CopyBufferRegion on direct3d_12::GraphicsCommandList";
-    let received = |other: u32| format!("[\"{place}(dst_buffer=\\\"#direct3d_12::Resource@0\\\", dst_offset=1, src_buffer=\\\"#direct3d_12::Resource@{other}\\\", src_offset=2, num_bytes=3)\"]");
-    let answer = format!("{place} -> nothing");
-    assert_eq!(held(place, &lines(&[&answer], label, &received(1))), []);
-    assert_eq!(held(place, &lines(&[&format!("{place} -> 1")], label, &received(1))), [(ANSWER.to_string(), NOT_SHOWN)]);
+    let of = |rounds: &[Vec<String>]| held(place, &rounds.concat());
+    assert_eq!(of(&[copied([0, 1], [2, 3, 4])]), []);
     // One object passed for both.
-    assert_eq!(held(place, &lines(&[&answer], label, &received(0))), [("src_buffer".to_string(), SAME)]);
+    assert_eq!(of(&[copied([0, 0], [2, 3, 4])]), [("src_buffer".to_string(), SAME)]);
+    let new: Vec<String> = copied([0, 1], [2, 3, 4]).iter().map(|line| line.replace("Resource@1", "Resource@new1")).collect();
+    assert_eq!(of(&[new]), [("src_buffer".to_string(), NOT_HELD)]);
+    // Two numbers the same in the one round, and told apart by another.
+    let same = [("dst_offset and src_offset".to_string(), SAME_VALUE)];
+    assert_eq!(of(&[copied([0, 1], [2, 2, 4])]), same);
+    assert_eq!(of(&[copied([0, 1], [2, 2, 4]), copied([0, 1], [5, 5, 4])]), same);
+    assert_eq!(of(&[copied([0, 1], [2, 2, 4]), copied([0, 1], [5, 6, 4])]), []);
+    // Nothing in one round alone is no shortage; in every round it is.
+    assert_eq!(of(&[copied([0, 1], [0, 3, 4]), copied([0, 1], [2, 3, 4])]), []);
+    assert_eq!(of(&[copied([0, 1], [0, 3, 4]), copied([0, 1], [0, 5, 4])]), [("dst_offset".to_string(), ZERO)]);
+    let another = held(place, &lines(&[&format!("{place} -> 1")], &format!("{place} on direct3d_12::GraphicsCommandList"), copied([0, 1], [2, 3, 4])[1].split_once("received ").expect("a line").1));
+    assert_eq!(another, [(ANSWER.to_string(), NOT_SHOWN)]);
+}
+
+/// What holds nothing in one round is told of its own place in a list, not of its neighbor's.
+#[test]
+fn nothing_is_told_of_the_element_that_holds_it() {
+    let place = "ID3D11VideoContext::VideoProcessorSetStreamPalette";
+    let of = |rounds: &[&str]| {
+        let line = |entries: &&str| logged(&format!("{place}(video_processor=\"#direct3d_11::VideoProcessor@0\", stream_index=9, entries=[{entries}]) on #direct3d_11::VideoContext@0"));
+        let rounds: Vec<String> = rounds.iter().flat_map(|entries| lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_11::VideoContext"), &line(entries))).collect();
+        held_of("direct3d_11", place, &rounds)
+    };
+    assert_eq!(of(&["0, 3", "2, 0"]), []);
+    assert_eq!(of(&["0, 3", "0, 2"]), [("entries[]".to_string(), ZERO)]);
+}
+
+/// A Boolean argument is false in some round, and true in another; one of an answer need only differ from the others.
+#[test]
+fn a_boolean_argument_is_both() {
+    let place = "ID3D11VideoContext1::VideoProcessorSetStreamMirror";
+    let round = |[enable, horizontal, vertical]: [bool; 3]| {
+        let line = format!("{place}(video_processor=\"#direct3d_11::VideoProcessor@0\", stream_index=2, enable={enable}, flip_horizontal={horizontal}, flip_vertical={vertical}) on #direct3d_11::VideoContext@0");
+        lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_11::VideoContext"), &logged(&line))
+    };
+    let of = |rounds: &[[bool; 3]]| held_of("direct3d_11", place, &rounds.iter().flat_map(|each| round(*each)).collect::<Vec<_>>());
+    assert_eq!(of(&[[true, false, true], [false, true, true], [false, false, false]]), []);
+    assert_eq!(of(&[[true, false, true], [false, true, true]]), [("flip_vertical".to_string(), NEVER_FALSE)]);
+    assert_eq!(of(&[[true, false, false], [false, true, false]]), [("flip_vertical".to_string(), FALSE)]);
+    assert_eq!(of(&[[true, false, false], [false, true, true]]), [("flip_horizontal and flip_vertical".to_string(), SAME_VALUE)]);
+}
+
+/// The answer's parts differ as arguments do, and its Booleans need not be both.
+#[test]
+fn two_parts_of_an_answer_differ_in_some_round() {
+    let place = "ID3D11VideoContext1::VideoProcessorGetStreamMirror";
+    let of = |answers: &[&str]| {
+        let line = logged(&format!("{place}(video_processor=\"#direct3d_11::VideoProcessor@0\", stream_index=2) on #direct3d_11::VideoContext@0"));
+        let rounds: Vec<String> = answers.iter().flat_map(|answer| lines(&[&format!("{place} -> {answer}")], &format!("{place} on direct3d_11::VideoContext"), &line)).collect();
+        held_of("direct3d_11", place, &rounds)
+    };
+    assert_eq!(of(&["(true, false, true)", "(false, true, true)"]), []);
+    assert_eq!(of(&["(true, true, true)", "(false, true, true)"]), [("the answer.1 and the answer.2".to_string(), SAME_VALUE)]);
+}
+
+/// Each object an answer holds is asked which it is: the implementation logs it after the call, of its kind and in its place.
+#[test]
+fn each_object_answered_is_asked_which_it_is() {
+    let place = "ID3D11DeviceContext::PSGetSamplers";
+    let of = |answer: &str, asked: &[&str]| {
+        let own = format!("{place}(start_slot=2, num_samplers=3) on #direct3d_11::DeviceContext@0");
+        let received: Vec<String> = [own].into_iter().chain(asked.iter().map(|object| format!("A::B(c=1) on {object}"))).collect();
+        held_of("direct3d_11", place, &lines(&[&format!("{place} -> {answer}")], &format!("{place} on direct3d_11::DeviceContext"), &format!("{received:?}")))
+    };
+    let two = "[Some(an object), Some(an object)]";
+    let not_asked = [(ANSWER.to_string(), NOT_ASKED)];
+    assert_eq!(of(two, &["#direct3d_11::SamplerState@0", "#direct3d_11::SamplerState@1"]), []);
+    assert_eq!(of(two, &["#direct3d_11::SamplerState@0"]), not_asked);
+    assert_eq!(of(two, &["#direct3d_11::SamplerState@0", "#direct3d_11::Buffer@1"]), not_asked);
+    assert_eq!(of(two, &["#direct3d_11::SamplerState@0", "#direct3d_11::SamplerState@0"]), [(ANSWER.to_string(), SAME)]);
+    assert_eq!(of("[Some(an object)]", &["#direct3d_11::SamplerState@0"]), [(ANSWER.to_string(), ONE_ELEMENT)]);
+}
+
+/// A list holds two elements at least, and one count is told from another by its length.
+#[test]
+fn each_list_is_of_a_length_of_its_own() {
+    let place = "ID3D11Device::CreateInputLayout";
+    let of = |elements: &[(&str, u32)], bytes: &str| {
+        let elements: Vec<String> = elements.iter().map(|(name, first)| {
+            let [index, format, slot, offset, class, rate] = [0, 1, 2, 3, 4, 5].map(|at| first + at);
+            format!("InputElementDesc {{ semantic_name: {name:?}, semantic_index: {index}, format: Format({format}), input_slot: {slot}, aligned_byte_offset: {offset}, input_slot_class: InputClassification({class}), instance_data_step_rate: {rate} }}")
+        }).collect();
+        let line = format!("{place}(input_element_descs=[{}], shader_bytecode_with_input_signature=[{bytes}]) on #direct3d_11::Device@0", elements.join(", "));
+        let received = format!("{:?}", [line, "A::B() on #direct3d_11::InputLayout@0".to_string()]);
+        held_of("direct3d_11", place, &lines(&[&format!("{place} -> Ok(an object)")], &format!("{place} on direct3d_11::Device"), &received))
+    };
+    let two = [("a", 2), ("b", 9)];
+    assert_eq!(of(&two, "2, 3, 4"), []);
+    assert_eq!(of(&two, "2, 3"), [("input_element_descs and shader_bytecode_with_input_signature".to_string(), SAME_LENGTH)]);
+    assert_eq!(of(&two[..1], "2, 3"), [("input_element_descs".to_string(), ONE_ELEMENT)]);
+    assert_eq!(of(&two, "2, 3, 2"), [("shader_bytecode_with_input_signature[0] and shader_bytecode_with_input_signature[2]".to_string(), SAME_VALUE)]);
+    assert_eq!(of(&[("a", 2), ("a", 9)], "2, 3, 4"), [("input_element_descs[0].semantic_name and input_element_descs[1].semantic_name".to_string(), SAME_VALUE)]);
+}
+
+/// What differs in one round of several is no twin, one element in one round of several no shortage, and a value of one round alone is
+/// compared there.
+#[test]
+fn a_part_of_some_rounds_is_told_by_those() {
+    let place = "ID3D11VideoContext::VideoProcessorSetStreamPalette";
+    let of = |rounds: &[&str]| {
+        let line = |entries: &&str| logged(&format!("{place}(video_processor=\"#direct3d_11::VideoProcessor@0\", stream_index=9, entries=[{entries}]) on #direct3d_11::VideoContext@0"));
+        let rounds: Vec<String> = rounds.iter().flat_map(|entries| lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_11::VideoContext"), &line(entries))).collect();
+        held_of("direct3d_11", place, &rounds)
+    };
+    assert_eq!(of(&["2", "2, 3"]), []);
+    assert_eq!(of(&["2", "3"]), [("entries".to_string(), ONE_ELEMENT)]);
+    assert_eq!(of(&["2", "3, 3"]), [("entries[0] and entries[1]".to_string(), SAME_VALUE)]);
+    assert_eq!(of(&["2", "3, 9"]), [("stream_index and entries[1]".to_string(), SAME_VALUE)]);
+    assert_eq!(of(&["2, 3", "2, 3, 3"]), [("entries[1] and entries[2]".to_string(), SAME_VALUE)]);
+}
+
+/// The members of a C union are read from the same bytes: they may be the same, and what is beside them may not.
+#[test]
+fn the_members_of_a_union_share_their_bytes() {
+    let interfaces = Interfaces::of_every_api();
+    let leaves = |ty: &str, text: &str| {
+        let mut shown = Shown::new(&interfaces, text);
+        assert!(shown.read("a", &typed(ty), None).is_some() && shown.rest.is_empty(), "{text}");
+        shown.leaves
+    };
+    assert!(interfaces.unions.contains("direct3d_12::ClearValueAnonymous") && !interfaces.unions.contains("direct3d_12::ClearValue"));
+    let clear = |format: u32, first: &str| {
+        let text = format!("ClearValue {{ format: Format({format}), anonymous: ClearValueAnonymous {{ color: [{first}, 2.5, 3.5, 4.5], depth_stencil: DepthStencilValue {{ depth: 1.5, stencil: 7 }} }} }}");
+        leaves("structures::ClearValue", &text)
+    };
+    assert_eq!(twins(&[clear(2, "1.5")]), Vec::<String>::new());
+    assert_eq!(twins(&[clear(2, "2.5")]), ["a.anonymous.color[0] and a.anonymous.color[1]"]);
+    let paths: Vec<String> = clear(2, "1.5").into_iter().map(|leaf| leaf.path).collect();
+    assert_eq!(paths, ["a.format", "a.anonymous.color[0]", "a.anonymous.color[1]", "a.anonymous.color[2]", "a.anonymous.color[3]", "a.anonymous.depth_stencil.depth", "a.anonymous.depth_stencil.stencil"]);
+}
+
+/// An interface's id is one value, whatever numbers it holds.
+#[test]
+fn an_id_is_one_value() {
+    let interfaces = Interfaces::of_every_api();
+    let id = |last: u32| format!("Guid {{ data1: 1, data2: 1, data3: 1, data4: [0, 0, 0, 0, 0, 0, 0, {last}] }}");
+    let read = |text: &str| {
+        let mut shown = Shown::new(&interfaces, text);
+        shown.read("a", &typed("(component_object_model::structures::Guid, component_object_model::structures::Guid)"), None).expect("two ids");
+        shown.leaves
+    };
+    assert_eq!(twins(&[read(&format!("({}, {})", id(1), id(2)))]), Vec::<String>::new());
+    assert_eq!(twins(&[read(&format!("({0}, {0})", id(1)))]), ["a.0 and a.1"]);
 }
 
 #[test]
@@ -152,12 +323,45 @@ fn the_null_element_drive_passes_each_list_none() {
     let place = "ID3D12CommandQueue::ExecuteCommandLists";
     let label = "ID3D12CommandQueue::ExecuteCommandLists on direct3d_12::CommandQueue with every object element and optional list none";
     let answer = format!("{place} -> nothing");
-    let received = |lists: &str| format!("[\"{place}(command_lists=[\\\"{lists}\\\"])\"]");
-    assert_eq!(held(place, &lines(&[&answer], label, &received("none"))), []);
-    assert_eq!(held(place, &lines(&[&answer], label, &received("#direct3d_12::GraphicsCommandList@0"))), [("command_lists".to_string(), NEVER_NONE)]);
-    assert_eq!(held(place, &lines(&[&answer], label, &format!("[\"{place}(command_lists=[])\"]"))), [("command_lists".to_string(), NEVER_NONE)], "a list of nothing is none of none");
+    let object = "\"#direct3d_12::GraphicsCommandList@0\"";
+    let of = |rounds: &[&str]| -> Vec<(String, &'static str)> {
+        held(place, &rounds.iter().flat_map(|lists| lines(&[&answer], label, &logged(&format!("{place}(command_lists=[{lists}]) on #direct3d_12::CommandQueue@0")))).collect::<Vec<_>>())
+    };
+    let none = "\"none\", \"none\"";
+    let [never, never_before] = [NEVER_NONE, NEVER_NONE_BEFORE].map(|what| ("command_lists".to_string(), what));
+    assert_eq!(of(&[none, &format!("\"none\", {object}")]), []);
+    assert_eq!(of(&[none]), [never_before.clone()]);
+    assert_eq!(of(&[none, &format!("{object}, \"none\"")]), [never_before.clone()], "none after an object alone");
+    assert_eq!(of(&[&format!("\"none\", {object}")]), [never.clone()]);
+    assert_eq!(of(&["", &format!("\"none\", {object}")]), [never], "a list of nothing is none of none");
+    // An optional list is none itself.
+    let data = "ID3D11Device::SetPrivateData";
+    let given = |list: &str| {
+        let line = logged(&format!("{data}(guid=Guid {{ data1: 2, data2: 3, data3: 4, data4: [5, 6, 7, 8, 9, 10, 11, 12] }}, data={list}) on #direct3d_11::Device@0"));
+        held_of("direct3d_11", data, &lines(&[&format!("{data} -> Ok(())")], &format!("{data} on direct3d_11::Device with every object element and optional list none"), &line))
+    };
+    assert_eq!(given("None"), []);
+    assert_eq!(given("Some([2, 3])").first(), Some(&("data".to_string(), NEVER_NONE)));
     assert!(may_be_nulled(&typed("Option<&[u8]>")) && may_be_nulled(&typed("&[Option<UnknownRef<'_, Self::Api>>]")));
     assert!(!may_be_nulled(&typed("Option<u32>")) && !may_be_nulled(&typed("&[u32]")) && !may_be_nulled(&typed("Result<&[u8], HResult>")));
+}
+
+/// Two lists are of one length where the header counts both by one parameter alone.
+#[test]
+fn lists_counted_together_are_named() {
+    let interfaces = Interfaces::of_every_api();
+    let methods: BTreeMap<String, _> = ["direct3d_11", "direct3d_12"].iter().flat_map(|alias| methods_of(&interfaces, alias)).collect();
+    for (places, lists) in COUNTED_TOGETHER {
+        assert!(!places.is_empty() && lists.len() > 1, "{places:?}");
+        for place in *places {
+            let (method, _) = methods[&key_of(place)];
+            let mut of_it = Vec::new();
+            method.parameters.iter().for_each(|(parameter, ty)| lists_of(&interfaces, parameter, ty, &mut of_it));
+            lists_of(&interfaces, ANSWER, &method.answer, &mut of_it);
+            assert!(lists.iter().all(|one| of_it.iter().any(|list| list == one) && lists.iter().all(|other| counted_together(place, one, other))), "{place}");
+        }
+    }
+    assert!(!counted_together("ID3D11Device::CreateInputLayout", "input_element_descs", "shader_bytecode_with_input_signature"));
 }
 
 /// The caller's bytes are written whole with known bytes, none zero, and logged by how many the suite lent.
@@ -165,14 +369,14 @@ fn the_null_element_drive_passes_each_list_none() {
 fn bytes_lent_are_written_with_known_bytes() {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, "direct3d_11");
-    let (method, _) = methods["id3d11cryptosession::getcertificate"];
+    let (method, _) = methods[&key_of("ID3D11CryptoSession::GetCertificate")];
     let place = "ID3D11CryptoSession::GetCertificate";
     let label = "ID3D11CryptoSession::GetCertificate on direct3d_11::CryptoSession";
     let logged_as = |wrote: &[&str], shown: &str| {
         let mut found = Found::default();
         let answers: Vec<String> = [format!("{place} -> Ok(())")].into_iter().chain(wrote.iter().map(|wrote| format!("{place} wrote {wrote}"))).collect();
-        let lines = lines(&answers.iter().map(String::as_str).collect::<Vec<_>>(), label, &format!("[\"{place}(certificate={shown})\"]"));
-        calls(&lines).iter().for_each(|call| hold(&interfaces, call, method, &mut found));
+        let lines = lines(&answers.iter().map(String::as_str).collect::<Vec<_>>(), label, &format!("[\"{place}(certificate={shown}) on #direct3d_11::CryptoSession@0\"]"));
+        hold(&interfaces, &calls(&lines), method, &mut found);
         found.0.into_iter().map(|(_, part, what)| (part, what)).collect::<Vec<_>>()
     };
     let of = |wrote: &[&str]| logged_as(wrote, "\\\"2 bytes\\\"");
@@ -208,23 +412,31 @@ fn each_list_of_a_value_is_named_by_its_part() {
     assert_eq!(lists("component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>"), Vec::<String>::new());
 }
 
-/// A list is long past the ordinary two elements, in an answer or in what was received, whole or cut short by its digest.
+/// Each list of a line is told with how many elements it holds, in an answer or in what was received, whole or cut short by its digest.
 #[test]
-fn a_list_at_a_limit_is_told_from_an_ordinary_one() {
+fn each_list_of_a_line_is_counted() {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, "direct3d_12");
-    let long = |line: &str| long_lists(line, &methods, &interfaces);
+    let listed = |line: &str| limited_lists(line, &methods, &interfaces);
     let place = "ID3D12Device::CreateRootSignature";
     let blob = |bytes: &str| format!("{place} count blobLengthInBytes: the implementation received [\"{place}(node_mask=1, blob_with_root_signature=[{bytes}], riid=Guid {{ data1: 1 }})\"]");
-    let found = vec![(key_of(place), "blob_with_root_signature".to_string())];
-    assert_eq!(long(&blob("2, 2")), []);
-    assert_eq!(long(&blob("2, 2, 2")), found);
-    // (The cut falls inside an element: "2, 23" is all there is of the list.)
-    assert_eq!(long(&format!("{place} count blobLengthInBytes: the implementation received [\"{place}(node_mask=1, blob_with_root_signature=[2, 2, 2, 23, 1048577 bytes of digest 0123456789abcdef\"]")), found);
+    let found = |count: usize| vec![(key_of(place), "blob_with_root_signature".to_string(), count, false)];
+    assert_eq!(listed(&blob("2, 2")), found(2));
+    // (The cut falls inside an element, and what the digest tells is read as one more.)
+    assert_eq!(listed(&format!("{place} count blobLengthInBytes: the implementation received [\"{place}(node_mask=1, blob_with_root_signature=[2, 2, 2, 23, 1048577 bytes of digest 0123456789abcdef], riid=Guid {{ data1: 1 }}) on #direct3d_12::Device@0\"]")), found(5));
+    let tiles = "ID3D11DeviceContext1::ClearView";
+    let of_eleven = methods_of(&interfaces, "direct3d_11");
+    let cleared = format!("{tiles} count NumRects: the implementation received [\"{tiles}(view=\\\"#direct3d_11::RenderTargetView@0\\\", color=[1, 2, 3 bytes of digest 0], rect=[]) on #direct3d_11::DeviceContext@0\"]");
+    assert_eq!(limited_lists(&cleared, &of_eleven, &interfaces), [(key_of(tiles), "rect".to_string(), 0, false)], "what follows a list cut short is read");
     let footprints = "ID3D12Device::GetCopyableFootprints";
-    assert_eq!(long(&format!("{footprints} -> ([], [1, 2, 3], [1, 2], 4)")), [(key_of(footprints), "the answer.1".to_string())]);
-    assert_eq!(long("NoInterface::NoMethod -> [1, 2, 3]"), []);
-    assert_eq!(long(&format!("{place} wrote [1, 2, 3]")), []);
+    let of = |part: &str, count: usize| (key_of(footprints), part.to_string(), count, false);
+    assert_eq!(listed(&format!("{footprints} -> ([], [1, 2, 3], [1, 2], 4)")), [of("the answer.0", 0), of("the answer.1", 3), of("the answer.2", 2)]);
+    // Two elements that are one object are told.
+    let lists = "ID3D12CommandQueue::ExecuteCommandLists";
+    let executed = |second: u32| listed(&format!("{lists} count NumCommandLists: the implementation received {}", logged(&format!("{lists}(command_lists=[\"#direct3d_12::GraphicsCommandList@0\", \"#direct3d_12::GraphicsCommandList@{second}\"])"))));
+    assert_eq!([executed(1), executed(0)], [false, true].map(|twice| vec![(key_of(lists), "command_lists".to_string(), 2, twice)]));
+    assert_eq!(listed("NoInterface::NoMethod -> [1, 2, 3]"), []);
+    assert_eq!(listed(&format!("{place} wrote [1, 2, 3]")), []);
 }
 
 /// A kind answers the methods of its traits and of all they extend, and an export is of no kind.
@@ -260,7 +472,7 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
 #[test]
 fn a_drive_of_no_call_leaves_out_everything() {
     let told = differences("direct3d_12", &[], &[], &[("direct3d_12::Fence", 1, ""), ("direct3d_12::Device", 2, "D3D12CreateDevice for Device")]);
-    for line in ["id3d12fence::getcompletedvalue  is not compared, and nothing says why", "d3d12createdevice  is not compared, and nothing says why", "direct3d12::fence  is made once, and nothing says why", "direct3d12::queryheap  is never made, and nothing says why", "id3d12graphicscommandlist::sosettargets views[].buffer_filled_size_location is the object of another part, as SHORT says, and it is not so"] {
+    for line in ["id3d12fence::getcompletedvalue  is not compared, and nothing says why", "d3d12createdevice  is not compared, and nothing says why", "direct3d12::fence  is made once, and nothing says why", "direct3d12::queryheap  is never made, and nothing says why"] {
         assert!(told.iter().any(|told| told == line), "{line}: {told:?}");
     }
     assert!(!told.iter().any(|told| told.contains("direct3d12::device ") || told.contains("id3d12resource::map")), "made twice, and left out by name: {told:?}");
@@ -292,22 +504,22 @@ fn a_shortage_is_of_the_kinds_the_suite_made() {
     assert_eq!(of_the_fence(&[], 0), Vec::<String>::new(), "no call on a kind never made");
     assert_eq!(of_the_fence(&[], 1), ["id3d12fence::getcompletedvalue  is not compared, and nothing says why"]);
     let evicted = "ID3D11Resource::GetEvictionPriority";
-    let call = lines(&[&format!("{evicted} -> 1")], &format!("{evicted} on direct3d_11::Buffer"), &format!("[\"{evicted}()\"]"));
+    let call = lines(&[&format!("{evicted} -> 1")], &format!("{evicted} on direct3d_11::Buffer"), &format!("[\"{evicted}() on #direct3d_11::Buffer@0\"]"));
     let made = [("direct3d_11::Buffer", 1, ""), ("direct3d_11::Texture1D", 1, "")];
     let told: Vec<String> = differences("direct3d_11", &call, &[], &made).into_iter().filter(|told| told.starts_with("id3d11resource::getevictionpriority ")).collect();
     assert_eq!(told, ["id3d11resource::getevictionpriority direct3d_11::Texture1D is not compared, and nothing says why"]);
 }
 
-/// A list is told as never long where its method is called and no line of the limit drive shows it long.
+/// A list is told as never long where its method is called and no line of the limit drive shows it longer than the drive itself.
 #[test]
-fn a_list_is_long_where_the_limit_drive_shows_it() {
+fn a_list_is_long_where_the_limit_drive_shows_it_longer() {
     let place = "ID3D12CommandQueue::ExecuteCommandLists";
-    let lists = |count: usize| format!("[\"{place}(command_lists=[{}])\"]", vec!["\\\"#direct3d_12::GraphicsCommandList@0\\\""; count].join(", "));
-    let call = lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_12::CommandQueue"), &lists(1));
+    let lists = |count: usize| format!("[\"{place}(command_lists=[{}])\"]", (0..count).map(|at| format!("\\\"#direct3d_12::GraphicsCommandList@{at}\\\"")).collect::<Vec<_>>().join(", "));
+    let call = lines(&[&format!("{place} -> nothing")], &format!("{place} on direct3d_12::CommandQueue"), &lists(3));
     let told = |calls: &[String], limits: &[String]| differences("direct3d_12", calls, limits, &[("direct3d_12::CommandQueue", 2, "")]).iter().any(|told| told == "id3d12commandqueue::executecommandlists command_lists is never as long as a limit, and nothing says why");
     let limits = |count: usize| lines(&[], &format!("{place} count NumCommandLists"), &lists(count));
-    assert!(told(&call, &[]) && told(&call, &limits(ORDINARY)));
-    assert!(!told(&call, &limits(ORDINARY + 1)), "shown long");
+    assert!(told(&call, &[]) && told(&call, &limits(3)));
+    assert!(!told(&call, &limits(4)), "shown longer");
     assert!(!told(&[], &[]), "never called, which is told of the method");
 }
 

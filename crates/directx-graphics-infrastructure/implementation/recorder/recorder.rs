@@ -17,22 +17,24 @@ use wcontainers_directx_graphics_infrastructure as directx_graphics_infrastructu
 
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use wcontainers_component_object_model_conformance::known::KnownValues;
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
-/// Every call any object of this crate received, oldest first: the place, and the values passed by value.
-static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call any object of this crate received by its place, oldest first: the place, and the values passed by value.
+static LOG: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
 /// The next object's identity.
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Objects alive now.
 static LIVE: AtomicI64 = AtomicI64::new(0);
 
-/// Every call's arguments as the recorder received them, oldest first: the place and each argument of plain data
-/// (`Debug`, every field), an object named only as one.
-static ARGUMENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Every call as the recorder received it, oldest first: its place and each argument of plain data (`Debug`, every field), each
+/// object by its kind and identity; and then the object it was called on (none for an export).
+static ARGUMENTS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// What the next call of a place runs first, by the place (`Interface::Method`), and what it runs: a test's code that
 /// does what another thread of the caller's could do during the call (release the caller's own object).
@@ -60,8 +62,11 @@ fn record(call: String) {
     if let Some(run) = due {
         run();
     }
+    let place = call.split('(').next().unwrap_or_default().to_string();
     LOG.lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .entry(place)
+        .or_default()
         .push(call);
 }
 
@@ -167,25 +172,39 @@ fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
 
-/// The most bytes of a call's arguments logged whole, unless they name an object: a text at the glues' limit is.
+/// The most bytes of one list, or of one call's arguments with none, logged whole: one at the glues' limit is longer.
 const LONGEST_LOGGED: usize = 1 << 20;
-/// The bytes logged of the start of longer arguments.
-const LOGGED_OF_LONGER: usize = 1 << 10;
+/// The bytes logged of the start of a longer one.
+const LOGGED_OF_LONGER: usize = 1 << 12;
 
-/// Returns `call` as it is logged: past `LONGEST_LOGGED` bytes, its start, its length and a digest of all of it, so that a
-/// list at the glues' limit is not held as text.
+/// Returns `call` as it is logged: of each list past `LONGEST_LOGGED` bytes its start, its length and a digest of all of it, so that one
+/// at the glues' limit is not held as text.
 ///
-/// Objects are named by identities a suite numbers anew, so arguments naming one are logged whole.
+/// Objects are named by identities a suite numbers anew, so a list of them is logged whole.
 fn shortened(call: String) -> String {
-    if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
+    if call.len() <= LONGEST_LOGGED {
         return call;
     }
-    let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
-    format!(
-        "{start}, {} bytes of digest {:016x}",
-        call.len(),
-        digest(&call)
-    )
+    let mut out = String::new();
+    // (Each part ends a list, whose start is the last bracket before it.)
+    for part in call.split_inclusive(']') {
+        let (before, list) = part.split_at(part.rfind('[').map_or(0, |at| at + 1));
+        out.push_str(before);
+        if list.len() <= LONGEST_LOGGED || list.contains(IDENTITY_MARK) {
+            out.push_str(list);
+            continue;
+        }
+        let (list, end) = list
+            .strip_suffix(']')
+            .map_or((list, ""), |list| (list, "]"));
+        out.extend(list.chars().take(LOGGED_OF_LONGER));
+        out.push_str(&format!(
+            ", {} bytes of digest {:016x}{end}",
+            list.len(),
+            digest(list)
+        ));
+    }
+    out
 }
 
 /// What the 64-bit FNV-1a digest starts from, and what it is multiplied by after each byte.
@@ -200,12 +219,12 @@ fn digest(text: &str) -> u64 {
     })
 }
 
-/// Logs one call's arguments (`shortened`).
-fn record_arguments(call: String) {
+/// Logs one call's arguments (`shortened`), with the object it was called on as `receiver` shows it (empty for an export).
+fn record_arguments(call: String, receiver: &str) {
     ARGUMENTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(shortened(call));
+        .push((shortened(call), receiver.to_string()));
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
@@ -229,24 +248,39 @@ pub fn arguments_since(from: usize) -> Vec<String> {
     ARGUMENTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .get(from..)
-        .map(<[String]>::to_vec)
-        .unwrap_or_default()
+        .iter()
+        .skip(from)
+        .map(|(call, _)| call.clone())
+        .collect()
 }
 
-/// Returns every call logged so far whose text starts with `place` (a method's `Interface::Method`, or an export).
+/// Returns what `arguments_since` does, each call with the object it was called on after its arguments.
+pub fn received_since(from: usize) -> Vec<String> {
+    ARGUMENTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .skip(from)
+        .map(|(call, receiver)| [call.as_str(), receiver].concat())
+        .collect()
+}
+
+/// Returns every call of `place` (a method's `Interface::Method`, or an export) logged so far.
 pub fn calls(place: &str) -> Vec<String> {
     LOG.lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .filter(|call| call.starts_with(place) && call[place.len()..].starts_with('('))
+        .get(place)
         .cloned()
-        .collect()
+        .unwrap_or_default()
 }
 
 /// Returns how many calls were logged so far.
 pub fn logged() -> usize {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner).len()
+    LOG.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .values()
+        .map(Vec::len)
+        .sum()
 }
 
 /// Returns how many objects of this crate are alive.
@@ -314,13 +348,14 @@ impl Drop for Live {
 #[cfg(test)]
 mod shortened_tests {
     use super::{
-        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, record_arguments,
+        IDENTITY_MARK, LONGEST_LOGGED, arguments_logged, arguments_since, digest, received_since,
+        record_arguments,
     };
 
     /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
     fn logged(call: String) -> Vec<String> {
         let from = arguments_logged();
-        record_arguments(call);
+        record_arguments(call, "");
         arguments_since(from)
             .into_iter()
             .filter(|logged| logged.starts_with("aa"))
@@ -340,115 +375,35 @@ mod shortened_tests {
         );
     }
 
-    /// Only longer arguments that name no object are shortened, to their start, their length and their digest.
+    #[test]
+    fn a_call_is_logged_with_the_object_it_was_called_on() {
+        let from = arguments_logged();
+        record_arguments("aA::B(1)".to_string(), " on #Kind@7");
+        assert!(received_since(from).contains(&"aA::B(1) on #Kind@7".to_string()));
+        assert!(arguments_since(from).contains(&"aA::B(1)".to_string()));
+    }
+
+    /// Only a longer list, or longer arguments of none, is shortened, to its start, its length and its digest; one that names objects is not.
     #[test]
     fn long_arguments_are_logged_by_start_length_and_digest() {
         let whole = "a".repeat(LONGEST_LOGGED);
         assert_eq!(logged(whole.clone()), [whole.as_str()]);
-        let start = "a".repeat(1024);
+        let start = "a".repeat(4096);
         // (The digests were computed apart from this code.)
+        let [of_b, of_c] = [
+            "1048577 bytes of digest 68d9aa470ef1f1a5",
+            "1048577 bytes of digest 68d9a9470ef1eff2",
+        ];
+        assert_eq!(logged(format!("{whole}b")), [format!("{start}, {of_b}")]);
+        assert_eq!(logged(format!("{whole}c")), [format!("{start}, {of_c}")]);
         assert_eq!(
-            logged(format!("{whole}b")),
-            [format!("{start}, 1048577 bytes of digest 68d9aa470ef1f1a5")]
+            logged(format!("aa(b=[1, 2], c=[{whole}b], d=[{whole}c], e=[3])")),
+            [format!(
+                "aa(b=[1, 2], c=[{start}, {of_b}], d=[{start}, {of_c}], e=[3])"
+            )]
         );
-        assert_eq!(
-            logged(format!("{whole}c")),
-            [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]
-        );
-        let named = format!("{whole}{IDENTITY_MARK}Kind@7");
+        let named = format!("aa(b=[{whole}{IDENTITY_MARK}Kind@7], c=[1])");
         assert_eq!(logged(named.clone()), [named]);
-    }
-}
-
-/// A source of the known values of this file's calls, drawn one after another from one seed.
-///
-/// Each value is the one after the last, from 1 to `i8::MAX` and then from 1 again, so never zero and within every
-/// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
-/// through both glues, and the values of one call differ.
-#[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues {
-    last: u8,
-    /// Whether each value is nothing: zero, and false.
-    nothing: bool,
-}
-
-#[allow(dead_code, reason = "a file of no known value draws none")]
-impl KnownValues {
-    /// A source at its seed: its first value is 1.
-    fn new() -> KnownValues {
-        KnownValues::answering(false)
-    }
-
-    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
-    fn answering(nothing: bool) -> KnownValues {
-        KnownValues {
-            last: u8::MIN,
-            nothing,
-        }
-    }
-
-    /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
-    fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        if self.nothing {
-            return T::default();
-        }
-        self.last = self.last % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.last).unwrap_or_default()
-    }
-
-    /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
-    fn draw_half<T: From<f32>>(&mut self) -> T {
-        let whole = f32::from(self.draw::<u8>());
-        T::from(if self.nothing {
-            whole
-        } else {
-            (whole * 2.0 + 1.0) / 2.0
-        })
-    }
-
-    /// True, or false where the source's values are nothing.
-    fn truth(&self) -> bool {
-        !self.nothing
-    }
-}
-
-#[cfg(test)]
-mod known_values_tests {
-    use super::KnownValues;
-
-    /// A source's values are 1, 2 and on to `i8::MAX`, then 1 again, each as the type asked, as `KnownValues` says.
-    #[test]
-    fn a_source_counts_from_one_to_the_largest_i8_then_from_one_again() {
-        let mut drawn = KnownValues::new();
-        let first: Vec<u8> = (0..i8::MAX).map(|_| drawn.draw::<u8>()).collect();
-        assert_eq!(first, (1..=127).collect::<Vec<u8>>());
-        assert_eq!(drawn.draw::<i8>(), 1);
-        assert_eq!(drawn.draw::<u64>(), 2);
-        assert_eq!(drawn.draw_half::<f32>(), 3.5);
-        assert_eq!(drawn.draw_half::<f64>(), 4.5);
-        let mut again = KnownValues::new();
-        assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
-        assert!(again.truth());
-    }
-
-    /// A source of nothing draws zeros and false, whatever it drew before.
-    #[test]
-    fn a_source_of_nothing_is_zeros_and_false() {
-        let mut drawn = KnownValues::answering(true);
-        assert_eq!(
-            (
-                drawn.draw::<u64>(),
-                drawn.draw_half::<f32>(),
-                drawn.draw::<i32>(),
-                drawn.truth()
-            ),
-            (0, 0.0, 0, false)
-        );
-        let mut known = KnownValues::answering(false);
-        assert_eq!(
-            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
-            (1, 2.5, true)
-        );
     }
 }
 
@@ -1324,7 +1279,7 @@ pub trait Recorded:
     /// Logs a call one of this API value's objects received (`calls`).
     fn record(call: String);
     /// Logs the arguments of one (`arguments_since`).
-    fn record_arguments(call: String);
+    fn record_arguments(call: String, receiver: &str);
     /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
     fn answered_list_length() -> u32;
     /// Whether each method that may fail fails now (`answer_failures`).
@@ -1351,9 +1306,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter4 for RecordedAdapter<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3,
@@ -1393,7 +1355,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &h_event;
         <A as Recorded>::record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event));
-        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event));
+        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, h_event), &format!(" on {}", named(directx_graphics_infrastructure::names::ADAPTER_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT));
         }
@@ -1402,7 +1364,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
     fn unregister_hardware_content_protection_teardown_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         <A as Recorded>::record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
-        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
+        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie), &format!(" on {}", named(directx_graphics_infrastructure::names::ADAPTER_KIND, self.identity())));
     }
     fn query_video_memory_info(
         &self,
@@ -1421,12 +1383,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
             node_index,
             memory_segment_group
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(node_index={:?}, memory_segment_group={:?})",
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
-            node_index,
-            memory_segment_group
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(node_index={:?}, memory_segment_group={:?})",
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+                node_index,
+                memory_segment_group
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
@@ -1457,13 +1428,22 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
             memory_segment_group,
             reservation
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
-            node_index,
-            memory_segment_group,
-            reservation
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(node_index={:?}, memory_segment_group={:?}, reservation={:?})",
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+                node_index,
+                memory_segment_group,
+                reservation
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
@@ -1478,7 +1458,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &h_event;
         <A as Recorded>::record(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event));
-        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event));
+        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT, h_event), &format!(" on {}", named(directx_graphics_infrastructure::names::ADAPTER_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION_EVENT));
         }
@@ -1487,7 +1467,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter3 for RecordedAdapter<
     fn unregister_video_memory_budget_change_notification(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         <A as Recorded>::record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
-        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
+        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie), &format!(" on {}", named(directx_graphics_infrastructure::names::ADAPTER_KIND, self.identity())));
     }
 }
 
@@ -1502,9 +1482,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter2 for RecordedAdapter<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER2_GET_DESC2,
@@ -1547,9 +1534,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter1 for RecordedAdapter<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER1_GET_DESC1,
@@ -1587,11 +1581,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
             directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
             output
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(output={:?})",
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
-            output
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(output={:?})",
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+                output
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
@@ -1609,9 +1612,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER_GET_DESC,
@@ -1641,11 +1651,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Adapter for RecordedAdapter<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(interface_name={:?})",
-            directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
-            interface_name
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(interface_name={:?})",
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
+                interface_name
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_ADAPTER_CHECK_INTERFACE_SUPPORT,
@@ -1668,12 +1687,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -1691,82 +1719,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -1789,12 +1826,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -1813,11 +1859,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::ADAPTER_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -1974,22 +2029,18 @@ impl<A: Recorded> directx_graphics_infrastructure::Debug1 for RecordedDebug<A> {
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_ENABLE_LEAK_TRACKING_FOR_THREAD), &format!(" on {}", named(directx_graphics_infrastructure::names::DEBUG_KIND, self.identity())));
     }
     fn disable_leak_tracking_for_thread(&self) {
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_DISABLE_LEAK_TRACKING_FOR_THREAD), &format!(" on {}", named(directx_graphics_infrastructure::names::DEBUG_KIND, self.identity())));
     }
     fn is_leak_tracking_enabled_for_thread(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD));
-        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_DEBUG1_IS_LEAK_TRACKING_ENABLED_FOR_THREAD), &format!(" on {}", named(directx_graphics_infrastructure::names::DEBUG_KIND, self.identity())));
         drawn.truth()
     }
 }
@@ -2008,12 +2059,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Debug for RecordedDebug<A> {
             apiid,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(apiid={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
-            apiid,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(apiid={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
+                apiid,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEBUG_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEBUG_REPORT_LIVE_OBJECTS,
@@ -2040,13 +2100,22 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
             sync_interval,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
-            buffer_to_present,
-            sync_interval,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(buffer_to_present={:?}, sync_interval={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+                buffer_to_present,
+                sync_interval,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
@@ -2062,11 +2131,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(rect={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
-            rect
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(rect={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+                rect
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
@@ -2082,11 +2160,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(rect={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
-            rect
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(rect={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+                rect
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
@@ -2107,12 +2194,21 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
             width,
             height
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(width={:?}, height={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
-            width,
-            height
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(width={:?}, height={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+                width,
+                height
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
@@ -2128,9 +2224,16 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_SOURCE_RECT,
@@ -2151,9 +2254,16 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_TARGET_RECT,
@@ -2171,9 +2281,16 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_DEST_SIZE,
@@ -2191,11 +2308,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
             color_space
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(color_space={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
-            color_space
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(color_space={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
+                color_space
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_COLOR_SPACE,
@@ -2210,9 +2336,16 @@ impl<A: Recorded> directx_graphics_infrastructure::DecodeSwapChain for RecordedD
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_GET_COLOR_SPACE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         directx_graphics_infrastructure::enumerations::MultiplaneOverlayYcbcrFlags(drawn.draw())
     }
 }
@@ -2233,22 +2366,31 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
             priority,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(resources={:?}, priority={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
-            resources
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
-                    || "none".to_string(),
-                    |object| named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        object.identity()
-                    )
-                ))
-                .collect::<Vec<_>>(),
-            priority,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(resources={:?}, priority={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>(),
+                priority,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
@@ -2268,20 +2410,29 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(resources={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
-            resources
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
-                    || "none".to_string(),
-                    |object| named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        object.identity()
-                    )
-                ))
-                .collect::<Vec<_>>()
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(resources={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
@@ -2300,9 +2451,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Device3 for RecordedDevice<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
 }
 
@@ -2319,21 +2477,30 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             priority
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(resources={:?}, priority={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
-            resources
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
-                    || "none".to_string(),
-                    |object| named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        object.identity()
-                    )
-                ))
-                .collect::<Vec<_>>(),
-            priority
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(resources={:?}, priority={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>(),
+                priority
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
@@ -2345,25 +2512,34 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
         &self,
         resources: &[Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>],
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &resources;
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(resources={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
-            resources
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
-                    || "none".to_string(),
-                    |object| named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        object.identity()
-                    )
-                ))
-                .collect::<Vec<_>>()
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(resources={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            object.identity()
+                        )
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
@@ -2381,11 +2557,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
-            h_event
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(h_event={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
+                h_event
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
@@ -2406,11 +2591,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(max_latency={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
-            max_latency
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(max_latency={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
+                max_latency
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
@@ -2425,9 +2619,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
@@ -2447,9 +2648,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
@@ -2468,14 +2676,23 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
             num_surfaces,
             usage
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
-            desc,
-            num_surfaces,
-            usage,
-            shared_resource
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                desc,
+                num_surfaces,
+                usage,
+                shared_resource
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
@@ -2506,12 +2723,211 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(resources={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
-            resources
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(resources={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
+                resources
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| match &object {
+                            directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                                directx_graphics_infrastructure::names::ADAPTER_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                                directx_graphics_infrastructure::names::DEBUG_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                                directx_graphics_infrastructure::names::DEVICE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                                directx_graphics_infrastructure::names::OUTPUT_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                                directx_graphics_infrastructure::names::SURFACE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                                "foreign".to_string(),
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
+            ));
+        }
+        Err(E_NOTIMPL)
+    }
+    fn set_gpu_thread_priority(
+        &self,
+        priority: i32,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &priority;
+        <A as Recorded>::record(format!(
+            "{}(priority={:?})",
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
+            priority
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(priority={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
+                priority
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
+            ));
+        }
+        Ok(())
+    }
+    fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
+            ));
+        }
+        Ok(drawn.draw::<i32>())
+    }
+}
+
+impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> {
+    type Api = A;
+
+    fn set_private_data(
+        &self,
+        name: &component_object_model::structures::Guid,
+        data: &[u8],
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &name;
+        let _ = &data;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            ));
+        }
+        Ok(())
+    }
+    fn set_private_data_interface(
+        &self,
+        name: &component_object_model::structures::Guid,
+        unknown: Option<directx_graphics_infrastructure::UnknownRef<'_, Self::Api>>,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &name;
+        let _ = &unknown;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
                     || "none".to_string(),
                     |object| match &object {
                         directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
@@ -2581,167 +2997,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
                         directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
                             "foreign".to_string(),
                     }
-                ))
-                .collect::<Vec<_>>()
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
-            ));
-        }
-        Err(E_NOTIMPL)
-    }
-    fn set_gpu_thread_priority(
-        &self,
-        priority: i32,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &priority;
-        <A as Recorded>::record(format!(
-            "{}(priority={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
-            priority
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(priority={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
-            priority
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
-            ));
-        }
-        Ok(())
-    }
-    fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
-        ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
-            ));
-        }
-        Ok(drawn.draw::<i32>())
-    }
-}
-
-impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> {
-    type Api = A;
-
-    fn set_private_data(
-        &self,
-        name: &component_object_model::structures::Guid,
-        data: &[u8],
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &name;
-        let _ = &data;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            ));
-        }
-        Ok(())
-    }
-    fn set_private_data_interface(
-        &self,
-        name: &component_object_model::structures::Guid,
-        unknown: Option<directx_graphics_infrastructure::UnknownRef<'_, Self::Api>>,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &name;
-        let _ = &unknown;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -2764,12 +3029,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -2788,11 +3062,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DEVICE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -2946,13 +3229,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
 
 impl<A: Recorded> directx_graphics_infrastructure::DisplayControl for RecordedDisplayControl<A> {
     fn is_stereo_enabled(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_IS_STEREO_ENABLED),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
     fn set_stereo_enabled(&self, enabled: bool) {
@@ -2962,11 +3252,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DisplayControl for RecordedDi
             directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
             enabled
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(enabled={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
-            enabled
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(enabled={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED,
+                enabled
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
 }
 
@@ -2982,11 +3281,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory7 for RecordedFactory<
             directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
             h_event
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT,
-            h_event
-        ));
+        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT, h_event), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY7_REGISTER_ADAPTERS_CHANGED_EVENT));
         }
@@ -2998,7 +3293,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory7 for RecordedFactory<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dw_cookie;
         <A as Recorded>::record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
-        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
+        <A as Recorded>::record_arguments(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT));
         }
@@ -3025,13 +3320,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory6 for RecordedFactory<
             adapter,
             gpu_preference
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(adapter={:?}, gpu_preference={:?}, riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE,
-            adapter,
-            gpu_preference,
-            riid
-        ));
+        <A as Recorded>::record_arguments(format!("{}(adapter={:?}, gpu_preference={:?}, riid={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, adapter, gpu_preference, riid), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE));
         }
@@ -3198,18 +3487,27 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
             directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             feature
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(feature={:?}, feature_support_data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
-            feature,
-            byte_count(&feature_support_data)
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(feature={:?}, feature_support_data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
+                feature,
+                byte_count(&feature_support_data)
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
             ));
         }
-        if drawn.truth() {
+        if drawn.is_known() {
             let mut filled = KnownValues::new();
             known_fill(feature_support_data, filled.draw::<usize>());
         }
@@ -3231,12 +3529,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory4 for RecordedFactory<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(adapter_luid={:?}, riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
-            adapter_luid,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(adapter_luid={:?}, riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
+                adapter_luid,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID,
@@ -3255,11 +3562,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory4 for RecordedFactory<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_WARP_ADAPTER,
@@ -3419,22 +3735,38 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory3 for RecordedFactory<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_FACTORY3_GET_CREATION_FLAGS),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         directx_graphics_infrastructure::enumerations::CreateFactoryFlags(drawn.draw())
     }
 }
 
 impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<A> {
     fn is_windowed_stereo_enabled(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
-        ));
+        <A as Recorded>::record_arguments(
+            called(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_IS_WINDOWED_STEREO_ENABLED,
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
     fn create_swap_chain_for_hwnd(
@@ -3462,555 +3794,11 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory2 for RecordedFactory<
             directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
             h_wnd
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(device={:?}, h_wnd={:?}, desc={:?}, fullscreen_desc={:?}, restrict_to_output={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            h_wnd,
-            desc,
-            fullscreen_desc,
-            restrict_to_output.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named(
-                    directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    object.identity()
-                )
-            )
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(device={:?}, h_wnd={:?}, desc={:?}, fullscreen_desc={:?}, restrict_to_output={:?})",
                 directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
-            ));
-        }
-        Ok(RecordedSwapChain::new())
-    }
-    fn create_swap_chain_for_core_window(
-        &self,
-        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
-        window: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
-        desc: &directx_graphics_infrastructure::structures::SwapChainDesc1,
-        restrict_to_output: Option<
-            &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
-        >,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &device;
-        let _ = &window;
-        let _ = &desc;
-        let _ = &restrict_to_output;
-        <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
-        <A as Recorded>::record_arguments(format!("{}(device={:?}, window={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, match &window { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
-        }
-        Ok(RecordedSwapChain::new())
-    }
-    fn get_shared_resource_adapter_luid(
-        &self,
-        h_resource: component_object_model::structures::Handle,
-    ) -> Result<component_object_model::structures::Luid, component_object_model::structures::HResult>
-    {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        let _ = &h_resource;
-        <A as Recorded>::record(format!(
-            "{}(h_resource={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
-            h_resource
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(h_resource={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
-            h_resource
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID));
-        }
-        Ok(component_object_model::structures::Luid {
-            low_part: drawn.draw::<u32>(),
-            high_part: drawn.draw::<i32>(),
-        })
-    }
-    fn register_stereo_status_window(
-        &self,
-        window_handle: component_object_model::structures::Hwnd,
-        w_msg: u32,
-    ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        let _ = &window_handle;
-        let _ = &w_msg;
-        <A as Recorded>::record(format!(
-            "{}(window_handle={:?}, w_msg={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
-            window_handle,
-            w_msg
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(window_handle={:?}, w_msg={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
-            window_handle,
-            w_msg
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW));
-        }
-        Ok(drawn.draw::<u32>())
-    }
-    fn register_stereo_status_event(
-        &self,
-        h_event: component_object_model::structures::Handle,
-    ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        let _ = &h_event;
-        <A as Recorded>::record(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
-            h_event
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
-            h_event
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
-            ));
-        }
-        Ok(drawn.draw::<u32>())
-    }
-    fn unregister_stereo_status(&self, dw_cookie: u32) {
-        let _ = &dw_cookie;
-        <A as Recorded>::record(format!(
-            "{}(dw_cookie={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
-            dw_cookie
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(dw_cookie={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
-            dw_cookie
-        ));
-    }
-    fn register_occlusion_status_window(
-        &self,
-        window_handle: component_object_model::structures::Hwnd,
-        w_msg: u32,
-    ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        let _ = &window_handle;
-        let _ = &w_msg;
-        <A as Recorded>::record(format!(
-            "{}(window_handle={:?}, w_msg={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
-            window_handle,
-            w_msg
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(window_handle={:?}, w_msg={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
-            window_handle,
-            w_msg
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW));
-        }
-        Ok(drawn.draw::<u32>())
-    }
-    fn register_occlusion_status_event(
-        &self,
-        h_event: component_object_model::structures::Handle,
-    ) -> Result<u32, component_object_model::structures::HResult> {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        let _ = &h_event;
-        <A as Recorded>::record(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
-            h_event
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(h_event={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
-            h_event
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT));
-        }
-        Ok(drawn.draw::<u32>())
-    }
-    fn unregister_occlusion_status(&self, dw_cookie: u32) {
-        let _ = &dw_cookie;
-        <A as Recorded>::record(format!(
-            "{}(dw_cookie={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
-            dw_cookie
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(dw_cookie={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
-            dw_cookie
-        ));
-    }
-    fn create_swap_chain_for_composition(
-        &self,
-        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
-        desc: &directx_graphics_infrastructure::structures::SwapChainDesc1,
-        restrict_to_output: Option<
-            &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
-        >,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &device;
-        let _ = &desc;
-        let _ = &restrict_to_output;
-        <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
-        <A as Recorded>::record_arguments(format!("{}(device={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
-        }
-        Ok(RecordedSwapChain::new())
-    }
-}
-
-impl<A: Recorded> directx_graphics_infrastructure::Factory1 for RecordedFactory<A> {
-    fn enum_adapters1(
-        &self,
-        adapter: u32,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &adapter;
-        <A as Recorded>::record(format!(
-            "{}(adapter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
-            adapter
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(adapter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
-            adapter
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
-            ));
-        }
-        Ok(RecordedAdapter::new())
-    }
-    fn is_current(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
-        ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
-        ));
-        drawn.truth()
-    }
-}
-
-impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A> {
-    fn enum_adapters(
-        &self,
-        adapter: u32,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &adapter;
-        <A as Recorded>::record(format!(
-            "{}(adapter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
-            adapter
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(adapter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
-            adapter
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
-            ));
-        }
-        Ok(RecordedAdapter::new())
-    }
-    fn make_window_association(
-        &self,
-        window_handle: component_object_model::structures::Hwnd,
-        flags: directx_graphics_infrastructure::enumerations::MwaFlags,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &window_handle;
-        let _ = &flags;
-        <A as Recorded>::record(format!(
-            "{}(window_handle={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
-            window_handle,
-            flags
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(window_handle={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
-            window_handle,
-            flags
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
-            ));
-        }
-        Ok(())
-    }
-    fn get_window_association(
-        &self,
-    ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
-    {
-        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
-        ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
-            ));
-        }
-        Ok(component_object_model::structures::Hwnd(drawn.draw()))
-    }
-    fn create_swap_chain(
-        &self,
-        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
-        desc: &directx_graphics_infrastructure::structures::SwapChainDesc,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &device;
-        let _ = &desc;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(device={:?}, desc={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            desc
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
-            ));
-        }
-        Ok(RecordedSwapChain::new())
-    }
-    fn create_software_adapter(
-        &self,
-        module: component_object_model::structures::Hmodule,
-    ) -> Result<
-        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
-        component_object_model::structures::HResult,
-    > {
-        let _ = &module;
-        <A as Recorded>::record(format!(
-            "{}(module={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
-            module
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(module={:?})",
-            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
-            module
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
-            ));
-        }
-        Ok(RecordedAdapter::new())
-    }
-}
-
-impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A> {
-    type Api = A;
-
-    fn set_private_data(
-        &self,
-        name: &component_object_model::structures::Guid,
-        data: &[u8],
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &name;
-        let _ = &data;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            ));
-        }
-        Ok(())
-    }
-    fn set_private_data_interface(
-        &self,
-        name: &component_object_model::structures::Guid,
-        unknown: Option<directx_graphics_infrastructure::UnknownRef<'_, Self::Api>>,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &name;
-        let _ = &unknown;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
+                match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
                         directx_graphics_infrastructure::names::ADAPTER_KIND,
                         x.identity()
@@ -4077,9 +3865,650 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
                         "foreign".to_string(),
-                }
-            )
+                },
+                h_wnd,
+                desc,
+                fullscreen_desc,
+                restrict_to_output.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        object.identity()
+                    )
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+            ));
+        }
+        Ok(RecordedSwapChain::new())
+    }
+    fn create_swap_chain_for_core_window(
+        &self,
+        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
+        window: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
+        desc: &directx_graphics_infrastructure::structures::SwapChainDesc1,
+        restrict_to_output: Option<
+            &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
+        >,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &device;
+        let _ = &window;
+        let _ = &desc;
+        let _ = &restrict_to_output;
+        <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
+        <A as Recorded>::record_arguments(format!("{}(device={:?}, window={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, match &window { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
+        }
+        Ok(RecordedSwapChain::new())
+    }
+    fn get_shared_resource_adapter_luid(
+        &self,
+        h_resource: component_object_model::structures::Handle,
+    ) -> Result<component_object_model::structures::Luid, component_object_model::structures::HResult>
+    {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let _ = &h_resource;
+        <A as Recorded>::record(format!(
+            "{}(h_resource={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID,
+            h_resource
         ));
+        <A as Recorded>::record_arguments(format!("{}(h_resource={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID, h_resource), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_GET_SHARED_RESOURCE_ADAPTER_LUID));
+        }
+        Ok(component_object_model::structures::Luid {
+            low_part: drawn.draw::<u32>(),
+            high_part: drawn.draw::<i32>(),
+        })
+    }
+    fn register_stereo_status_window(
+        &self,
+        window_handle: component_object_model::structures::Hwnd,
+        w_msg: u32,
+    ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let _ = &window_handle;
+        let _ = &w_msg;
+        <A as Recorded>::record(format!(
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW,
+            window_handle,
+            w_msg
+        ));
+        <A as Recorded>::record_arguments(format!("{}(window_handle={:?}, w_msg={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW, window_handle, w_msg), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW));
+        }
+        Ok(drawn.draw::<u32>())
+    }
+    fn register_stereo_status_event(
+        &self,
+        h_event: component_object_model::structures::Handle,
+    ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let _ = &h_event;
+        <A as Recorded>::record(format!(
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
+            h_event
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(h_event={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
+                h_event
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_EVENT,
+            ));
+        }
+        Ok(drawn.draw::<u32>())
+    }
+    fn unregister_stereo_status(&self, dw_cookie: u32) {
+        let _ = &dw_cookie;
+        <A as Recorded>::record(format!(
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
+            dw_cookie
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(dw_cookie={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
+                dw_cookie
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+    }
+    fn register_occlusion_status_window(
+        &self,
+        window_handle: component_object_model::structures::Hwnd,
+        w_msg: u32,
+    ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let _ = &window_handle;
+        let _ = &w_msg;
+        <A as Recorded>::record(format!(
+            "{}(window_handle={:?}, w_msg={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW,
+            window_handle,
+            w_msg
+        ));
+        <A as Recorded>::record_arguments(format!("{}(window_handle={:?}, w_msg={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW, window_handle, w_msg), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW));
+        }
+        Ok(drawn.draw::<u32>())
+    }
+    fn register_occlusion_status_event(
+        &self,
+        h_event: component_object_model::structures::Handle,
+    ) -> Result<u32, component_object_model::structures::HResult> {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let _ = &h_event;
+        <A as Recorded>::record(format!(
+            "{}(h_event={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT,
+            h_event
+        ));
+        <A as Recorded>::record_arguments(format!("{}(h_event={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT, h_event), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_EVENT));
+        }
+        Ok(drawn.draw::<u32>())
+    }
+    fn unregister_occlusion_status(&self, dw_cookie: u32) {
+        let _ = &dw_cookie;
+        <A as Recorded>::record(format!(
+            "{}(dw_cookie={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
+            dw_cookie
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(dw_cookie={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
+                dw_cookie
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+    }
+    fn create_swap_chain_for_composition(
+        &self,
+        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
+        desc: &directx_graphics_infrastructure::structures::SwapChainDesc1,
+        restrict_to_output: Option<
+            &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output,
+        >,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &device;
+        let _ = &desc;
+        let _ = &restrict_to_output;
+        <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
+        <A as Recorded>::record_arguments(format!("{}(device={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_KIND, self.identity())));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
+        }
+        Ok(RecordedSwapChain::new())
+    }
+}
+
+impl<A: Recorded> directx_graphics_infrastructure::Factory1 for RecordedFactory<A> {
+    fn enum_adapters1(
+        &self,
+        adapter: u32,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &adapter;
+        <A as Recorded>::record(format!(
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
+            adapter
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(adapter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
+                adapter
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
+            ));
+        }
+        Ok(RecordedAdapter::new())
+    }
+    fn is_current(&self) -> bool {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT,
+        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_FACTORY1_IS_CURRENT),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        drawn.truth()
+    }
+}
+
+impl<A: Recorded> directx_graphics_infrastructure::Factory for RecordedFactory<A> {
+    fn enum_adapters(
+        &self,
+        adapter: u32,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &adapter;
+        <A as Recorded>::record(format!(
+            "{}(adapter={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            adapter
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(adapter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+                adapter
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+            ));
+        }
+        Ok(RecordedAdapter::new())
+    }
+    fn make_window_association(
+        &self,
+        window_handle: component_object_model::structures::Hwnd,
+        flags: directx_graphics_infrastructure::enumerations::MwaFlags,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &window_handle;
+        let _ = &flags;
+        <A as Recorded>::record(format!(
+            "{}(window_handle={:?}, flags={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            window_handle,
+            flags
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(window_handle={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+                window_handle,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_MAKE_WINDOW_ASSOCIATION,
+            ));
+        }
+        Ok(())
+    }
+    fn get_window_association(
+        &self,
+    ) -> Result<component_object_model::structures::Hwnd, component_object_model::structures::HResult>
+    {
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_GET_WINDOW_ASSOCIATION,
+            ));
+        }
+        Ok(component_object_model::structures::Hwnd(drawn.draw()))
+    }
+    fn create_swap_chain(
+        &self,
+        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
+        desc: &directx_graphics_infrastructure::structures::SwapChainDesc,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &device;
+        let _ = &desc;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(device={:?}, desc={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                match &device {
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                        "foreign".to_string(),
+                },
+                desc
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+            ));
+        }
+        Ok(RecordedSwapChain::new())
+    }
+    fn create_software_adapter(
+        &self,
+        module: component_object_model::structures::Hmodule,
+    ) -> Result<
+        <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
+        component_object_model::structures::HResult,
+    > {
+        let _ = &module;
+        <A as Recorded>::record(format!(
+            "{}(module={:?})",
+            directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
+            module
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(module={:?})",
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
+                module
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER,
+            ));
+        }
+        Ok(RecordedAdapter::new())
+    }
+}
+
+impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A> {
+    type Api = A;
+
+    fn set_private_data(
+        &self,
+        name: &component_object_model::structures::Guid,
+        data: &[u8],
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &name;
+        let _ = &data;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+            ));
+        }
+        Ok(())
+    }
+    fn set_private_data_interface(
+        &self,
+        name: &component_object_model::structures::Guid,
+        unknown: Option<directx_graphics_infrastructure::UnknownRef<'_, Self::Api>>,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &name;
+        let _ = &unknown;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -4102,12 +4531,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -4126,11 +4564,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::FACTORY_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -4302,7 +4749,7 @@ impl<A: Recorded> directx_graphics_infrastructure::FactoryMedia for RecordedFact
         let _ = &desc;
         let _ = &restrict_to_output;
         <A as Recorded>::record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
-        <A as Recorded>::record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
+        <A as Recorded>::record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE));
         }
@@ -4315,7 +4762,7 @@ impl<A: Recorded> directx_graphics_infrastructure::FactoryMedia for RecordedFact
         let _ = &yuv_decode_buffers;
         let _ = &restrict_to_output;
         <A as Recorded>::record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
-        <A as Recorded>::record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, yuv_decode_buffers={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, named(directx_graphics_infrastructure::names::RESOURCE_KIND, yuv_decode_buffers.identity()), restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))));
+        <A as Recorded>::record_arguments(format!("{}(device={:?}, h_surface={:?}, desc={:?}, yuv_decode_buffers={:?}, restrict_to_output={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }, h_surface, desc, named(directx_graphics_infrastructure::names::RESOURCE_KIND, yuv_decode_buffers.identity()), restrict_to_output.as_ref().map_or_else(|| "none".to_string(), |object| named(directx_graphics_infrastructure::names::OUTPUT_KIND, object.identity()))), &format!(" on {}", named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE));
         }
@@ -4337,12 +4784,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             producer,
             message_count_limit
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, message_count_limit={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
-            producer,
-            message_count_limit
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, message_count_limit={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+                producer,
+                message_count_limit
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
@@ -4357,11 +4813,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORED_MESSAGES,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn get_message(
         &self,
@@ -4380,13 +4845,22 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, message_index={:?}, message={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
-            producer,
-            message_index,
-            message.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, message_index={:?}, message={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
+                producer,
+                message_index,
+                message.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE,
@@ -4401,7 +4875,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer));
-        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTERS, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u64>()
     }
     fn get_num_stored_messages(&self, producer: component_object_model::structures::Guid) -> u64 {
@@ -4412,11 +4886,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.draw::<u64>()
     }
     fn get_num_messages_discarded_by_message_count_limit(
@@ -4426,7 +4909,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer));
-        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u64>()
     }
     fn get_message_count_limit(&self, producer: component_object_model::structures::Guid) -> u64 {
@@ -4437,11 +4920,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.draw::<u64>()
     }
     fn get_num_messages_allowed_by_storage_filter(
@@ -4451,7 +4943,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer));
-        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u64>()
     }
     fn get_num_messages_denied_by_storage_filter(
@@ -4461,7 +4953,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer));
-        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u64>()
     }
     fn add_storage_filter_entries(
@@ -4474,12 +4966,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
-            producer,
-            filter
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, filter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
+                producer,
+                filter
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
@@ -4502,12 +5003,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
-            producer,
-            filter.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, filter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
+                producer,
+                filter.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER,
@@ -4522,11 +5032,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_STORAGE_FILTER,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn push_empty_storage_filter(
         &self,
@@ -4538,11 +5057,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
@@ -4560,11 +5088,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_STORAGE_FILTER));
         }
@@ -4580,11 +5104,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER));
         }
@@ -4600,12 +5120,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
-            producer,
-            filter
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, filter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
+                producer,
+                filter
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_STORAGE_FILTER,
@@ -4620,11 +5149,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_STORAGE_FILTER,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn get_storage_filter_stack_size(
         &self,
@@ -4637,11 +5175,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u32>()
     }
     fn add_retrieval_filter_entries(
@@ -4654,12 +5188,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
-            producer,
-            filter
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?}, filter={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES, producer, filter), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES));
         }
@@ -4680,12 +5209,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
-            producer,
-            filter.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, filter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
+                producer,
+                filter.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER,
@@ -4700,11 +5238,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn push_empty_retrieval_filter(
         &self,
@@ -4716,11 +5263,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER));
         }
@@ -4736,11 +5279,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_DENY_ALL_RETRIEVAL_FILTER));
         }
@@ -4756,11 +5295,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER));
         }
@@ -4776,12 +5311,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, filter={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
-            producer,
-            filter
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, filter={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
+                producer,
+                filter
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
@@ -4796,11 +5340,20 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_POP_RETRIEVAL_FILTER,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn get_retrieval_filter_stack_size(
         &self,
@@ -4809,7 +5362,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer));
-        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer));
+        <A as Recorded>::record_arguments(format!("{}(producer={:?})", directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE, producer), &format!(" on {}", named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, self.identity())));
         drawn.draw::<u32>()
     }
     fn add_message(
@@ -4833,15 +5386,24 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             severity,
             id
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, category={:?}, severity={:?}, id={:?}, description={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
-            producer,
-            category,
-            severity,
-            id,
-            description
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, category={:?}, severity={:?}, id={:?}, description={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+                producer,
+                category,
+                severity,
+                id,
+                description
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
@@ -4861,12 +5423,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
             severity
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(severity={:?}, description={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
-            severity,
-            description
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(severity={:?}, description={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
+                severity,
+                description
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
@@ -4890,13 +5461,22 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             category,
             b_enable
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, category={:?}, b_enable={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
-            producer,
-            category,
-            b_enable
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, category={:?}, b_enable={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
+                producer,
+                category,
+                b_enable
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
@@ -4920,13 +5500,22 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             severity,
             b_enable
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, severity={:?}, b_enable={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
-            producer,
-            severity,
-            b_enable
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, severity={:?}, b_enable={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
+                producer,
+                severity,
+                b_enable
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
@@ -4950,13 +5539,22 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             id,
             b_enable
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, id={:?}, b_enable={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
-            producer,
-            id,
-            b_enable
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, id={:?}, b_enable={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+                producer,
+                id,
+                b_enable
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
@@ -4969,7 +5567,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         producer: component_object_model::structures::Guid,
         category: directx_graphics_infrastructure::enumerations::InfoQueueMessageCategory,
     ) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         let _ = &category;
         <A as Recorded>::record(format!(
@@ -4978,12 +5576,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             producer,
             category
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, category={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
-            producer,
-            category
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, category={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
+                producer,
+                category
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
     fn get_break_on_severity(
@@ -4991,7 +5598,7 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         producer: component_object_model::structures::Guid,
         severity: directx_graphics_infrastructure::enumerations::InfoQueueMessageSeverity,
     ) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         let _ = &severity;
         <A as Recorded>::record(format!(
@@ -5000,16 +5607,25 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             producer,
             severity
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, severity={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
-            producer,
-            severity
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, severity={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
+                producer,
+                severity
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
     fn get_break_on_id(&self, producer: component_object_model::structures::Guid, id: i32) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         let _ = &id;
         <A as Recorded>::record(format!(
@@ -5018,12 +5634,21 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             producer,
             id
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, id={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
-            producer,
-            id
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, id={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+                producer,
+                id
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
     fn set_mute_debug_output(
@@ -5039,26 +5664,44 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
             producer,
             b_mute
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?}, b_mute={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
-            producer,
-            b_mute
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?}, b_mute={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
+                producer,
+                b_mute
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn get_mute_debug_output(&self, producer: component_object_model::structures::Guid) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &producer;
         <A as Recorded>::record(format!(
             "{}(producer={:?})",
             directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
             producer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(producer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
-            producer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(producer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
+                producer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
 }
@@ -5077,12 +5720,21 @@ impl<A: Recorded> directx_graphics_infrastructure::KeyedMutex for RecordedKeyedM
             key,
             dw_milliseconds
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(key={:?}, dw_milliseconds={:?})",
-            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
-            key,
-            dw_milliseconds
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(key={:?}, dw_milliseconds={:?})",
+                directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+                key,
+                dw_milliseconds
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
@@ -5097,11 +5749,20 @@ impl<A: Recorded> directx_graphics_infrastructure::KeyedMutex for RecordedKeyedM
             directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
             key
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(key={:?})",
-            directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
-            key
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(key={:?})",
+                directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+                key
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
@@ -5123,11 +5784,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedK
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
@@ -5292,12 +5962,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -5315,82 +5994,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -5413,12 +6101,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -5437,11 +6134,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -5604,9 +6310,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Output6 for RecordedOutput<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT6_GET_DESC1,
@@ -5641,7 +6354,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Output6 for RecordedOutput<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
-        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT6_CHECK_HARDWARE_COMPOSITION_SUPPORT));
         }
@@ -5659,79 +6372,89 @@ impl<A: Recorded> directx_graphics_infrastructure::Output5 for RecordedOutput<A>
             directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(device={:?}, flags={:?}, supported_formats={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(device={:?}, flags={:?}, supported_formats={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+                match &device {
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                        "foreign".to_string(),
+                },
+                flags,
+                supported_formats
+            ),
+            &format!(
+                " on {}",
+                named(
                     directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            flags,
-            supported_formats
-        ));
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
@@ -5758,79 +6481,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Output4 for RecordedOutput<A>
             format,
             color_space
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(format={:?}, color_space={:?}, concerned_device={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT,
-            format,
-            color_space,
-            match &concerned_device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            }
-        ));
+        <A as Recorded>::record_arguments(format!("{}(format={:?}, color_space={:?}, concerned_device={:?})", directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, format, color_space, match &concerned_device { directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(directx_graphics_infrastructure::names::ADAPTER_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Debug(x) => named(directx_graphics_infrastructure::names::DEBUG_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Device(x) => named(directx_graphics_infrastructure::names::DEVICE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Factory(x) => named(directx_graphics_infrastructure::names::FACTORY_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(directx_graphics_infrastructure::names::INFO_QUEUE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(directx_graphics_infrastructure::names::KEYED_MUTEX_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Output(x) => named(directx_graphics_infrastructure::names::OUTPUT_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Resource(x) => named(directx_graphics_infrastructure::names::RESOURCE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Surface(x) => named(directx_graphics_infrastructure::names::SURFACE_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND, x.identity()), directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string() }), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT));
         }
@@ -5852,78 +6503,88 @@ impl<A: Recorded> directx_graphics_infrastructure::Output3 for RecordedOutput<A>
             directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
             enum_format
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(enum_format={:?}, concerned_device={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
-            enum_format,
-            match &concerned_device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(enum_format={:?}, concerned_device={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
+                enum_format,
+                match &concerned_device {
+                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                        directx_graphics_infrastructure::names::ADAPTER_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                        directx_graphics_infrastructure::names::DEBUG_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                        directx_graphics_infrastructure::names::DEVICE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                        directx_graphics_infrastructure::names::RESOURCE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                        directx_graphics_infrastructure::names::SURFACE_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                        x.identity()
+                    ),
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                        "foreign".to_string(),
+                }
+            ),
+            &format!(
+                " on {}",
+                named(
                     directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            }
-        ));
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT,
@@ -5935,13 +6596,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Output3 for RecordedOutput<A>
 
 impl<A: Recorded> directx_graphics_infrastructure::Output2 for RecordedOutput<A> {
     fn supports_overlays(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT2_SUPPORTS_OVERLAYS),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         drawn.truth()
     }
 }
@@ -5964,12 +6632,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
             enum_format,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(enum_format={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
-            enum_format,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(enum_format={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+                enum_format,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
@@ -6006,13 +6683,153 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(mode_to_match={:?}, concerned_device={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
-            mode_to_match,
-            concerned_device.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(mode_to_match={:?}, concerned_device={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+                mode_to_match,
+                concerned_device.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+            ));
+        }
+        Ok(directx_graphics_infrastructure::structures::ModeDesc1 {
+            width: drawn.draw::<u32>(),
+            height: drawn.draw::<u32>(),
+            refresh_rate: directx_graphics_infrastructure::structures::Rational {
+                numerator: drawn.draw::<u32>(),
+                denominator: drawn.draw::<u32>(),
+            },
+            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
+            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
+                drawn.draw(),
+            ),
+            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
+            stereo: drawn.truth(),
+        })
+    }
+    fn get_display_surface_data1(
+        &self,
+        destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &destination;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(destination={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    destination.identity()
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
+            ));
+        }
+        Ok(())
+    }
+    fn duplicate_output(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication, component_object_model::structures::HResult>{
+        let _ = &device;
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(device={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
+                match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
                         directx_graphics_infrastructure::names::ADAPTER_KIND,
                         x.identity()
@@ -6080,127 +6897,15 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
                         "foreign".to_string(),
                 }
-            )
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
-            ));
-        }
-        Ok(directx_graphics_infrastructure::structures::ModeDesc1 {
-            width: drawn.draw::<u32>(),
-            height: drawn.draw::<u32>(),
-            refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: drawn.draw::<u32>(),
-                denominator: drawn.draw::<u32>(),
-            },
-            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
-            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                drawn.draw(),
             ),
-            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
-            stereo: drawn.truth(),
-        })
-    }
-    fn get_display_surface_data1(
-        &self,
-        destination: &<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &destination;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(destination={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
-            named(
-                directx_graphics_infrastructure::names::RESOURCE_KIND,
-                destination.identity()
-            )
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_SURFACE_DATA1,
-            ));
-        }
-        Ok(())
-    }
-    fn duplicate_output(&self, device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>) -> Result<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication, component_object_model::structures::HResult>{
-        let _ = &device;
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(device={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+            &format!(
+                " on {}",
+                named(
                     directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            }
-        ));
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT,
@@ -6221,9 +6926,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DESC,
@@ -6259,12 +6971,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
             enum_format,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(enum_format={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
-            enum_format,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(enum_format={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+                enum_format,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
@@ -6300,13 +7021,148 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(mode_to_match={:?}, concerned_device={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
-            mode_to_match,
-            concerned_device.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(mode_to_match={:?}, concerned_device={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+                mode_to_match,
+                concerned_device.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+            ));
+        }
+        Ok(directx_graphics_infrastructure::structures::ModeDesc {
+            width: drawn.draw::<u32>(),
+            height: drawn.draw::<u32>(),
+            refresh_rate: directx_graphics_infrastructure::structures::Rational {
+                numerator: drawn.draw::<u32>(),
+                denominator: drawn.draw::<u32>(),
+            },
+            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
+            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
+                drawn.draw(),
+            ),
+            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
+        })
+    }
+    fn wait_for_v_blank(&self) -> Result<(), component_object_model::structures::HResult> {
+        <A as Recorded>::record(called(
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
+            ));
+        }
+        Ok(())
+    }
+    fn take_ownership(
+        &self,
+        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
+        exclusive: bool,
+    ) -> Result<(), component_object_model::structures::HResult> {
+        let _ = &device;
+        let _ = &exclusive;
+        <A as Recorded>::record(format!(
+            "{}(exclusive={:?})",
+            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
+            exclusive
+        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(device={:?}, exclusive={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
+                match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
                         directx_graphics_infrastructure::names::ADAPTER_KIND,
                         x.identity()
@@ -6373,126 +7229,17 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
                     ),
                     directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
                         "foreign".to_string(),
-                }
-            )
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
-            ));
-        }
-        Ok(directx_graphics_infrastructure::structures::ModeDesc {
-            width: drawn.draw::<u32>(),
-            height: drawn.draw::<u32>(),
-            refresh_rate: directx_graphics_infrastructure::structures::Rational {
-                numerator: drawn.draw::<u32>(),
-                denominator: drawn.draw::<u32>(),
-            },
-            format: directx_graphics_infrastructure::enumerations::Format(drawn.draw()),
-            scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(
-                drawn.draw(),
+                },
+                exclusive
             ),
-            scaling: directx_graphics_infrastructure::enumerations::ModeScaling(drawn.draw()),
-        })
-    }
-    fn wait_for_v_blank(&self) -> Result<(), component_object_model::structures::HResult> {
-        <A as Recorded>::record(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
-        ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
-        ));
-        if <A as Recorded>::answering_failures() {
-            return Err(failure_of(
-                directx_graphics_infrastructure::names::IDXGI_OUTPUT_WAIT_FOR_V_BLANK,
-            ));
-        }
-        Ok(())
-    }
-    fn take_ownership(
-        &self,
-        device: directx_graphics_infrastructure::UnknownRef<'_, Self::Api>,
-        exclusive: bool,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = &device;
-        let _ = &exclusive;
-        <A as Recorded>::record(format!(
-            "{}(exclusive={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
-            exclusive
-        ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(device={:?}, exclusive={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
-            match &device {
-                directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                    directx_graphics_infrastructure::names::ADAPTER_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                    directx_graphics_infrastructure::names::DEBUG_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                    directx_graphics_infrastructure::names::DEVICE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                    directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                    directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                    directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+            &format!(
+                " on {}",
+                named(
                     directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                    directx_graphics_infrastructure::names::RESOURCE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                    directx_graphics_infrastructure::names::SURFACE_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                    x.identity()
-                ),
-                directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign".to_string(),
-            },
-            exclusive
-        ));
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP,
@@ -6504,9 +7251,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_RELEASE_OWNERSHIP),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn get_gamma_control_capabilities(
         &self,
@@ -6518,9 +7272,18 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
-        ));
+        <A as Recorded>::record_arguments(
+            called(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL_CAPABILITIES,
@@ -6544,11 +7307,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(array={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
-            array
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(array={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+                array
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_GAMMA_CONTROL,
@@ -6566,9 +7338,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_GAMMA_CONTROL,
@@ -6602,14 +7381,23 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(scanout_surface={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
-            named(
-                directx_graphics_infrastructure::names::SURFACE_KIND,
-                scanout_surface.identity()
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(scanout_surface={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    scanout_surface.identity()
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_SET_DISPLAY_SURFACE,
@@ -6625,14 +7413,23 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(destination={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
-            named(
-                directx_graphics_infrastructure::names::SURFACE_KIND,
-                destination.identity()
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(destination={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    destination.identity()
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_SURFACE_DATA,
@@ -6650,9 +7447,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_FRAME_STATISTICS,
@@ -6683,12 +7487,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -6706,82 +7519,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -6804,12 +7626,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -6828,11 +7659,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -6992,9 +7832,16 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         directx_graphics_infrastructure::structures::OutduplDesc {
             mode_desc: directx_graphics_infrastructure::structures::ModeDesc {
                 width: drawn.draw::<u32>(),
@@ -7030,11 +7877,20 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
             timeout_in_milliseconds
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(timeout_in_milliseconds={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
-            timeout_in_milliseconds
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(timeout_in_milliseconds={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
+                timeout_in_milliseconds
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
@@ -7073,15 +7929,11 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(dirty_rects_buffer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS,
-            byte_count(&dirty_rects_buffer)
-        ));
+        <A as Recorded>::record_arguments(format!("{}(dirty_rects_buffer={:?})", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, byte_count(&dirty_rects_buffer)), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS));
         }
-        if drawn.truth() {
+        if drawn.is_known() {
             let mut filled = KnownValues::new();
             known_fill(dirty_rects_buffer, filled.draw::<usize>());
         }
@@ -7099,15 +7951,11 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(move_rect_buffer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS,
-            byte_count(&move_rect_buffer)
-        ));
+        <A as Recorded>::record_arguments(format!("{}(move_rect_buffer={:?})", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, byte_count(&move_rect_buffer)), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS));
         }
-        if drawn.truth() {
+        if drawn.is_known() {
             let mut filled = KnownValues::new();
             known_fill(move_rect_buffer, filled.draw::<usize>());
         }
@@ -7129,11 +7977,11 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &pointer_shape_buffer;
         <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
-        <A as Recorded>::record_arguments(format!("{}(pointer_shape_buffer={:?})", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, byte_count(&pointer_shape_buffer)));
+        <A as Recorded>::record_arguments(format!("{}(pointer_shape_buffer={:?})", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, byte_count(&pointer_shape_buffer)), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE));
         }
-        if drawn.truth() {
+        if drawn.is_known() {
             let mut filled = KnownValues::new();
             known_fill(pointer_shape_buffer, filled.draw::<usize>());
         }
@@ -7160,9 +8008,7 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE));
         }
@@ -7172,9 +8018,7 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE), &format!(" on {}", named(directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE));
         }
@@ -7184,9 +8028,16 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_RELEASE_FRAME,
@@ -7209,12 +8060,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -7232,82 +8092,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -7330,12 +8199,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -7354,11 +8232,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -7524,11 +8411,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedResourc
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(index={:?})",
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
-            index
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(index={:?})",
+                directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
+                index
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
@@ -7551,13 +8447,22 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedResourc
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
-            attributes,
-            dw_access,
-            lp_name
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
+                directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
+                attributes,
+                dw_access,
+                lp_name
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
@@ -7578,9 +8483,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
@@ -7598,9 +8510,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
@@ -7620,11 +8539,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(eviction_priority={:?})",
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
-            eviction_priority
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(eviction_priority={:?})",
+                directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
+                eviction_priority
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
@@ -7642,9 +8570,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedResource
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
@@ -7666,11 +8601,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedR
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
@@ -7835,12 +8779,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -7858,82 +8811,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -7956,12 +8918,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -7980,11 +8951,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::RESOURCE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -8152,11 +9132,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface2 for RecordedSurface<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
@@ -8322,11 +9311,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface1 for RecordedSurface<
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
             discard
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(discard={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
-            discard
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(discard={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
+                discard
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
@@ -8342,11 +9340,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface1 for RecordedSurface<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(dirty_rect={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
-            dirty_rect
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(dirty_rect={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
+                dirty_rect
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
@@ -8367,9 +9374,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedSurface<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
@@ -8396,11 +9410,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedSurface<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(map_flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
-            map_flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(map_flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
+                map_flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
@@ -8412,9 +9435,16 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedSurface<A
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
@@ -8436,11 +9466,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedS
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
@@ -8605,12 +9644,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -8628,82 +9676,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -8726,12 +9783,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -8750,11 +9816,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SURFACE_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -8919,12 +9994,21 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain4 for RecordedSwapCh
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
             type_
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(type_={:?}, meta_data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
-            type_,
-            meta_data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(type_={:?}, meta_data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                type_,
+                meta_data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
@@ -8940,9 +10024,7 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_GET_CURRENT_BACK_BUFFER_INDEX), &format!(" on {}", named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, self.identity())));
         drawn.draw::<u32>()
     }
     fn check_color_space_support(
@@ -8956,11 +10038,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
             color_space
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(color_space={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
-            color_space
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(color_space={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
+                color_space
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_CHECK_COLOR_SPACE_SUPPORT,
@@ -8978,11 +10069,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
             color_space
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(color_space={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
-            color_space
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(color_space={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
+                color_space
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_SET_COLOR_SPACE1,
@@ -9008,89 +10108,103 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain3 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(width={:?}, height={:?}, format={:?}, swap_chain_flags={:?}, creation_node_mask={:?}, present_queue={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
-            width,
-            height,
-            format,
-            swap_chain_flags,
-            creation_node_mask,
-            present_queue
-                .iter()
-                .map(|item| item.as_ref().map_or_else(
-                    || "none".to_string(),
-                    |object| match &object {
-                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                            directx_graphics_infrastructure::names::ADAPTER_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                            directx_graphics_infrastructure::names::DEBUG_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                            directx_graphics_infrastructure::names::DEVICE_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                            directx_graphics_infrastructure::names::FACTORY_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                            directx_graphics_infrastructure::names::OUTPUT_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                            directx_graphics_infrastructure::names::RESOURCE_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                            directx_graphics_infrastructure::names::SURFACE_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                            x.identity()
-                        ),
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                            "foreign".to_string(),
-                    }
-                ))
-                .collect::<Vec<_>>()
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(width={:?}, height={:?}, format={:?}, swap_chain_flags={:?}, creation_node_mask={:?}, present_queue={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
+                width,
+                height,
+                format,
+                swap_chain_flags,
+                creation_node_mask,
+                present_queue
+                    .iter()
+                    .map(|item| item.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |object| match &object {
+                            directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                                directx_graphics_infrastructure::names::ADAPTER_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                                directx_graphics_infrastructure::names::DEBUG_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                                directx_graphics_infrastructure::names::DEVICE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::DisplayControl(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                                directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                                directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                                directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                                directx_graphics_infrastructure::names::OUTPUT_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                                directx_graphics_infrastructure::names::RESOURCE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                                directx_graphics_infrastructure::names::SURFACE_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                                directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                                x.identity()
+                            ),
+                            directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) =>
+                                named(
+                                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                                    x.identity()
+                                ),
+                            directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                                "foreign".to_string(),
+                        }
+                    ))
+                    .collect::<Vec<_>>()
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1,
@@ -9114,12 +10228,21 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
             width,
             height
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(width={:?}, height={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
-            width,
-            height
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(width={:?}, height={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+                width,
+                height
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
@@ -9132,9 +10255,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_SOURCE_SIZE,
@@ -9152,11 +10282,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(max_latency={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
-            max_latency
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(max_latency={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
+                max_latency
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
@@ -9171,9 +10310,18 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
-        ));
+        <A as Recorded>::record_arguments(
+            called(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MAXIMUM_FRAME_LATENCY,
@@ -9184,7 +10332,7 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
     fn get_frame_latency_waitable_object(&self) -> component_object_model::structures::Handle {
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT));
-        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_FRAME_LATENCY_WAITABLE_OBJECT), &format!(" on {}", named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, self.identity())));
         component_object_model::structures::Handle(drawn.draw())
     }
     fn set_matrix_transform(
@@ -9195,11 +10343,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(matrix={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
-            matrix
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(matrix={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
+                matrix
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MATRIX_TRANSFORM,
@@ -9217,9 +10374,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain2 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_GET_MATRIX_TRANSFORM,
@@ -9247,9 +10411,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_DESC1,
@@ -9286,9 +10457,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_FULLSCREEN_DESC,
@@ -9316,9 +10494,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_HWND,
@@ -9337,11 +10522,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(refiid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
-            refiid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(refiid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
+                refiid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_CORE_WINDOW,
@@ -9503,13 +10697,22 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(sync_interval={:?}, present_flags={:?}, present_parameters={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
-            sync_interval,
-            present_flags,
-            present_parameters
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(sync_interval={:?}, present_flags={:?}, present_parameters={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
+                sync_interval,
+                present_flags,
+                present_parameters
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1,
@@ -9518,13 +10721,11 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         Err(E_NOTIMPL)
     }
     fn is_temporary_mono_supported(&self) -> bool {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED,
-        ));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_IS_TEMPORARY_MONO_SUPPORTED), &format!(" on {}", named(directx_graphics_infrastructure::names::SWAP_CHAIN_KIND, self.identity())));
         drawn.truth()
     }
     fn get_restrict_to_output(
@@ -9538,9 +10739,18 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
-        ));
+        <A as Recorded>::record_arguments(
+            called(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_RESTRICT_TO_OUTPUT,
@@ -9560,11 +10770,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(color={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
-            color
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(color={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
+                color
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_BACKGROUND_COLOR,
@@ -9582,9 +10801,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_BACKGROUND_COLOR,
@@ -9607,11 +10833,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
             rotation
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(rotation={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
-            rotation
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(rotation={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
+                rotation
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_SET_ROTATION,
@@ -9629,9 +10864,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain1 for RecordedSwapCh
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_GET_ROTATION,
@@ -9657,12 +10899,21 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
             sync_interval,
             flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(sync_interval={:?}, flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
-            sync_interval,
-            flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(sync_interval={:?}, flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+                sync_interval,
+                flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
@@ -9683,11 +10934,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
             buffer
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(buffer={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
-            buffer
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(buffer={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+                buffer
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
@@ -9709,18 +10969,27 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
             fullscreen
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(fullscreen={:?}, target={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
-            fullscreen,
-            target.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| named(
-                    directx_graphics_infrastructure::names::OUTPUT_KIND,
-                    object.identity()
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(fullscreen={:?}, target={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
+                fullscreen,
+                target.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named(
+                        directx_graphics_infrastructure::names::OUTPUT_KIND,
+                        object.identity()
+                    )
                 )
-            )
-        ));
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE,
@@ -9737,13 +11006,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         ),
         component_object_model::structures::HResult,
     > {
-        let drawn = KnownValues::answering(<A as Recorded>::answering_none());
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FULLSCREEN_STATE,
@@ -9761,9 +11037,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC,
@@ -9817,15 +11100,24 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
             new_format,
             swap_chain_flags
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
-            buffer_count,
-            width,
-            height,
-            new_format,
-            swap_chain_flags
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(buffer_count={:?}, width={:?}, height={:?}, new_format={:?}, swap_chain_flags={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+                buffer_count,
+                width,
+                height,
+                new_format,
+                swap_chain_flags
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
@@ -9841,11 +11133,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(new_target_parameters={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
-            new_target_parameters
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(new_target_parameters={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+                new_target_parameters
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
@@ -9862,9 +11163,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_CONTAINING_OUTPUT,
@@ -9882,9 +11190,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_FRAME_STATISTICS,
@@ -9905,9 +11220,16 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChain for RecordedSwapCha
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_LAST_PRESENT_COUNT,
@@ -9929,11 +11251,20 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedS
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
@@ -10098,12 +11429,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-            name,
-            data
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                name,
+                data
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
@@ -10121,82 +11461,91 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, unknown={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-            name,
-            unknown.as_ref().map_or_else(
-                || "none".to_string(),
-                |object| match &object {
-                    directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
-                        directx_graphics_infrastructure::names::ADAPTER_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
-                        directx_graphics_infrastructure::names::DEBUG_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
-                        directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Device(x) => named(
-                        directx_graphics_infrastructure::names::DEVICE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
-                        directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
-                        directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
-                        directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
-                        directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Output(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
-                        directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
-                        directx_graphics_infrastructure::names::RESOURCE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
-                        directx_graphics_infrastructure::names::SURFACE_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
-                        directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
-                        directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
-                        x.identity()
-                    ),
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
-                        "foreign".to_string(),
-                }
-            )
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, unknown={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+                name,
+                unknown.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        directx_graphics_infrastructure::UnknownRef::Adapter(x) => named(
+                            directx_graphics_infrastructure::names::ADAPTER_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Debug(x) => named(
+                            directx_graphics_infrastructure::names::DEBUG_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x) => named(
+                            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Device(x) => named(
+                            directx_graphics_infrastructure::names::DEVICE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::DisplayControl(x) => named(
+                            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Factory(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::FactoryMedia(x) => named(
+                            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::InfoQueue(x) => named(
+                            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::KeyedMutex(x) => named(
+                            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Output(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::OutputDuplication(x) => named(
+                            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Resource(x) => named(
+                            directx_graphics_infrastructure::names::RESOURCE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Surface(x) => named(
+                            directx_graphics_infrastructure::names::SURFACE_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChain(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x) => named(
+                            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x) => named(
+                            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                            x.identity()
+                        ),
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) =>
+                            "foreign".to_string(),
+                    }
+                )
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
@@ -10219,12 +11568,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(name={:?}, data={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name,
-            data.as_ref().map(|held| byte_count(held))
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(name={:?}, data={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
+                name,
+                data.as_ref().map(|held| byte_count(held))
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
@@ -10243,11 +11601,20 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
-            riid
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
+                riid
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
@@ -10408,7 +11775,7 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
     > {
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
-        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
+        <A as Recorded>::record_arguments(called(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA), &format!(" on {}", named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_GET_FRAME_STATISTICS_MEDIA));
         }
@@ -10437,11 +11804,20 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
             duration
         ));
-        <A as Recorded>::record_arguments(format!(
-            "{}(duration={:?})",
-            directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
-            duration
-        ));
+        <A as Recorded>::record_arguments(
+            format!(
+                "{}(duration={:?})",
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
+                duration
+            ),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+                    self.identity()
+                )
+            ),
+        );
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
@@ -10456,7 +11832,7 @@ impl<A: Recorded> directx_graphics_infrastructure::SwapChainMedia for RecordedSw
         let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &desired_present_duration;
         <A as Recorded>::record(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
-        <A as Recorded>::record_arguments(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
+        <A as Recorded>::record_arguments(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration), &format!(" on {}", named(directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND, self.identity())));
         if <A as Recorded>::answering_failures() {
             return Err(failure_of(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT));
         }
@@ -10471,17 +11847,31 @@ impl<A: Recorded> directx_graphics_infrastructure::GraphicsAnalysis
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_BEGIN_CAPTURE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
     fn end_capture(&self) {
         <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
         ));
-        <A as Recorded>::record_arguments(called(
-            directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE,
-        ));
+        <A as Recorded>::record_arguments(
+            called(directx_graphics_infrastructure::names::IDX_GRAPHICS_ANALYSIS_END_CAPTURE),
+            &format!(
+                " on {}",
+                named(
+                    directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+                    self.identity()
+                )
+            ),
+        );
     }
 }
 
@@ -10519,11 +11909,14 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         record(called(
             directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
         ));
-        record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
-            riid
-        ));
+        record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
+                riid
+            ),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY,
@@ -10684,11 +12077,14 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         record(called(
             directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
         ));
-        record_arguments(format!(
-            "{}(riid={:?})",
-            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
-            riid
-        ));
+        record_arguments(
+            format!(
+                "{}(riid={:?})",
+                directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
+                riid
+            ),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY1,
@@ -10853,12 +12249,15 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
             directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
             flags
         ));
-        record_arguments(format!(
-            "{}(flags={:?}, riid={:?})",
-            directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
-            flags,
-            riid
-        ));
+        record_arguments(
+            format!(
+                "{}(flags={:?}, riid={:?})",
+                directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
+                flags,
+                riid
+            ),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::CREATE_DXGI_FACTORY2,
@@ -11014,9 +12413,10 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         record(called(
             directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
         ));
-        record_arguments(called(
-            directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
-        ));
+        record_arguments(
+            called(directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::DXGI_DECLARE_ADAPTER_REMOVAL_SUPPORT,
@@ -11030,9 +12430,10 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
         record(called(
             directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
         ));
-        record_arguments(called(
-            directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
-        ));
+        record_arguments(
+            called(directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::DXGI_DISABLE_V_BLANK_VIRTUALIZATION,
@@ -11055,12 +12456,15 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
             directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
             flags
         ));
-        record_arguments(format!(
-            "{}(flags={:?}, riid={:?})",
-            directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
-            flags,
-            riid
-        ));
+        record_arguments(
+            format!(
+                "{}(flags={:?}, riid={:?})",
+                directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+                flags,
+                riid
+            ),
+            "",
+        );
         if answering_failures() {
             return Err(failure_of(
                 directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
@@ -11216,8 +12620,8 @@ impl Recorded for Recorder {
     fn record(call: String) {
         record(call);
     }
-    fn record_arguments(call: String) {
-        record_arguments(call);
+    fn record_arguments(call: String, receiver: &str) {
+        record_arguments(call, receiver);
     }
     fn answered_list_length() -> u32 {
         answered_list_length()

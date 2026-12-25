@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
 use super::interfaces::{
-    BOOL, FOREIGN, GROUPS, HELD_BYTES, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type,
-    alias_of, ends_a_word, export_key, interface_of, key, key_of,
+    BOOL, FOREIGN, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape,
+    Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters,
 };
 
 /// The logs an implementation writes to, each by the function that writes it.
@@ -23,10 +23,25 @@ const SHOWN: &str = "={:?}";
 const METHOD: &str = "\n    fn ";
 const BLOCK: &str = "\nimpl";
 const FOR: &str = " for ";
+/// How many words tell what a block is of: the trait, `for` and the type.
+const BLOCK_HEAD: usize = 3;
 const BLOCK_START: &str = "{";
 /// An object's identity, by which the log names it, and the function that does.
 const IDENTITY: &str = ".identity()";
 const NAMED: &str = "named(";
+/// How the log of arguments shows the object a method is called on, after them: a text of its kind's constant and its identity.
+const CALLED_ON: &str = "\"on{}\"";
+const ITS_IDENTITY: &str = "self.identity()";
+/// What the name of a kind's type starts with in an implementation for tests, and its constant ends with.
+const IMPLEMENTED: &str = "Recorded";
+const KIND: &str = "_KIND";
+/// The marks of a structure shown field by field: before its first field and after its last in a format's text, after a field's name
+/// there, and after one's name in a value.
+const FIELDS_SHOWN: [&str; 2] = ["{{", "}}"];
+const PLACEHOLDERS: [&str; 2] = [":{:?}", ":{}"];
+const FIELD: &str = ":";
+/// What an expression may start with before the value it shows.
+const BEFORE_A_VALUE: [&str; 2] = ["match&", "&"];
 /// The marks of a text, and those before a parameter's name in a log line's text and between two values.
 const QUOTE: char = '"';
 const ESCAPE: char = '\\';
@@ -40,6 +55,8 @@ const PARAMETER: &str = "@";
 /// Each method an implementation's text writes: its trait's name, its own, and its body with no white space in it.
 struct Written<'a> {
     of: &'a str,
+    /// The kind of object the block is of, by its type's name.
+    kind: &'a str,
     name: &'a str,
     body: String,
 }
@@ -57,15 +74,20 @@ fn written(text: &str) -> Vec<Written<'_>> {
             continue;
         };
         // The trait's path is the last word before `for`: `<A: Recorded> alias::Trait for ..`.
-        let Some(of) = head
-            .split_once(FOR)
-            .and_then(|(of, _)| of.split_whitespace().last())
+        // (rustfmt puts `for` on a line of its own where the two are long.)
+        let words: Vec<&str> = head.split_whitespace().collect();
+        let Some([of, _, on]) = words
+            .windows(BLOCK_HEAD)
+            .find(|words| words[1] == FOR.trim())
+            .and_then(|words| <[&str; BLOCK_HEAD]>::try_from(words).ok())
         else {
             continue;
         };
+        let kind = word(on).trim_start_matches(IMPLEMENTED);
         let body = inside(block, BLOCK_START).unwrap_or_default();
         methods.extend(body.split(METHOD).skip(1).map(|method| Written {
             of,
+            kind,
             name: word(method),
             body: method.split_whitespace().collect(),
         }));
@@ -97,7 +119,7 @@ fn bracketed(text: &str) -> impl Iterator<Item = (usize, char, i32)> {
 }
 
 /// Returns the text after the first `opened`, which ends with a bracket, up to the bracket that closes it.
-fn inside<'a>(text: &'a str, opened: &str) -> Option<&'a str> {
+pub fn inside<'a>(text: &'a str, opened: &str) -> Option<&'a str> {
     let (_, rest) = text.split_once(opened)?;
     bracketed(rest)
         .find(|(.., open)| *open < 0)
@@ -105,7 +127,7 @@ fn inside<'a>(text: &'a str, opened: &str) -> Option<&'a str> {
 }
 
 /// Splits `text` at each comma outside every bracket and text.
-fn split(text: &str) -> Vec<&str> {
+pub fn split(text: &str) -> Vec<&str> {
     let ends = bracketed(text)
         .filter(|(_, character, open)| *character == BETWEEN && *open == 0)
         .map(|(at, ..)| at)
@@ -134,7 +156,7 @@ fn logged<'a>(body: &'a str, log: &str) -> BTreeMap<&'a str, &'a str> {
 }
 
 /// Returns whether a value of type `ty` holds an object, which a log shows by its identity and never whole.
-fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
+pub fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
     let holds = |ty: &Type| holds_an_object(interfaces, ty);
     match ty {
         Type::Object(_) => true,
@@ -191,15 +213,161 @@ fn names_its_objects(expression: &str, parameter: &str) -> bool {
         && expression.matches(NAMED).count() == expression.matches(IDENTITY).count()
 }
 
-/// Returns each method of the API `alias` that a call reaches and `text` writes, and each it does not write.
+/// Returns the field each value of the text of a structure `shown` stands after, with the value: `{f: {:?}, g: {}}` and its values.
+fn fields_of_a_text<'a>(shown: &'a str, values: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    let Some((_, fields)) = shown.split_once(FIELDS_SHOWN[0]) else {
+        return Vec::new();
+    };
+    let named = split(
+        fields
+            .rsplit_once(FIELDS_SHOWN[1])
+            .map_or(fields, |(fields, _)| fields),
+    )
+    .into_iter()
+    .filter_map(|field| {
+        PLACEHOLDERS
+            .iter()
+            .find_map(|mark| field.strip_suffix(mark))
+    });
+    named.zip(values.iter().copied()).collect()
+}
+
+/// Returns each field a structure's value in `expression` is shown or made by, with what stands for it.
+fn fields_shown(expression: &str) -> Vec<(&str, &str)> {
+    let mut fields = Vec::new();
+    for (at, _) in expression.match_indices(FORMAT) {
+        let given = inside(&expression[at..], FORMAT)
+            .map(split)
+            .unwrap_or_default();
+        let Some((text, values)) = given.split_first() else {
+            continue;
+        };
+        // (The text's own braces are no brackets here: it is a text.)
+        fields.extend(fields_of_a_text(text, values));
+        // A structure made of the texts of its fields: `Name{f:value.f,g:..}`.
+        for made in values.iter().filter(|value| {
+            value.ends_with('}') && !BEFORE_A_VALUE.iter().any(|mark| value.starts_with(mark))
+        }) {
+            fields.extend(
+                inside(made, BLOCK_START)
+                    .map(split)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|field| field.split_once(FIELD)),
+            );
+        }
+    }
+    fields
+}
+
+/// How an address and a descriptor are shown: a format's text, and the object and the number of the value it is of.
+const PLACES: [(&str, &str, &str); 2] = [
+    ("\"{}atbyte{}\"", ".resource.identity()", ".offset"),
+    ("\"{}at{}\"", ".heap.identity()", ".index"),
+];
+
+/// Returns each address and descriptor `expression` shows otherwise than by its own object and its own number.
+fn places_misnamed(expression: &str) -> Vec<String> {
+    let mut misnamed = Vec::new();
+    for (at, _) in expression.match_indices(FORMAT) {
+        let given = inside(&expression[at..], FORMAT)
+            .map(arguments)
+            .unwrap_or_default();
+        let Some((_, object, number)) =
+            PLACES.iter().find(|(text, ..)| given.first() == Some(text))
+        else {
+            continue;
+        };
+        let of = given
+            .get(1)
+            .and_then(|named| inside(named, NAMED))
+            .map(arguments)
+            .and_then(|named| named.get(1)?.strip_suffix(object))
+            .unwrap_or_default();
+        if of.is_empty()
+            || given.get(2) != Some(&format!("{of}{number}").as_str())
+            || given.len() != 3
+        {
+            misnamed.push(format!(
+                "{} is shown as {}",
+                number.trim_start_matches(IN_PART),
+                given[1..].join(",")
+            ));
+        }
+    }
+    misnamed
+}
+
+/// Returns each field `expression` shows by another's value: what stands for a field reads that field of the value, and no other.
+fn fields_misnamed(expression: &str) -> Vec<String> {
+    let read = |value: &str| -> Option<String> {
+        let value = BEFORE_A_VALUE.iter().fold(value, |value, mark| {
+            value.strip_prefix(mark).unwrap_or(value)
+        });
+        // (An address is a text of two parts of one field: `format!("{}atbyte{}",named(K,value.f.resource.identity()),value.f.offset)`.)
+        let value = inside(value, NAMED)
+            .filter(|_| value.starts_with(FORMAT))
+            .and_then(|named| split(named).get(1).copied())
+            .unwrap_or(value);
+        value
+            .split(IN_PART)
+            .nth(1)
+            .map(|field| word(field).to_string())
+    };
+    let misnamed = fields_shown(expression)
+        .into_iter()
+        .filter(|(field, value)| read(value).as_deref() != Some(*field));
+    misnamed
+        .map(|(field, value)| format!("{field} by {value}"))
+        .collect()
+}
+
+/// Returns the parts of `text` between its commas, a last one that ends it left out.
+fn arguments(text: &str) -> Vec<&str> {
+    split(text.trim_end_matches(BETWEEN))
+}
+
+/// Returns whether a method's `body` logs, after its arguments, the object it is called on: of the kind `kind`, and by its own identity.
+fn names_its_receiver(body: &str, kind: &str) -> bool {
+    let given = inside(body, LOG_OF_ARGUMENTS)
+        .map(arguments)
+        .unwrap_or_default();
+    let on = given
+        .get(1)
+        .and_then(|on| inside(on, FORMAT))
+        .map(arguments)
+        .unwrap_or_default();
+    let [CALLED_ON, named] = on.as_slice() else {
+        return false;
+    };
+    let named = inside(named, NAMED).map(arguments).unwrap_or_default();
+    let [constant, ITS_IDENTITY] = named.as_slice() else {
+        return false;
+    };
+    letters(
+        constant
+            .rsplit(PATH)
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(KIND),
+    ) == letters(kind)
+}
+
+/// Returns each method of the API `alias` that a call reaches and `text` writes, with the kind it is written for, and each it does not write.
 fn reached<'a>(
     interfaces: &'a Interfaces,
     alias: &str,
     text: &'a str,
-) -> (Vec<(String, &'a Method, String)>, Vec<String>) {
+) -> (Vec<(String, &'a Method, &'a str, String)>, Vec<String>) {
     let mut methods = Vec::new();
     let mut found = Vec::new();
-    for Written { of, name, body } in written(text) {
+    for Written {
+        of,
+        kind,
+        name,
+        body,
+    } in written(text)
+    {
         let Some((read, method)) = interfaces.traits.get(of).and_then(|read| {
             Some((
                 read,
@@ -218,7 +386,12 @@ fn reached<'a>(
             .iter()
             .any(|(left_out, _)| key_of(left_out) == place)
         {
-            methods.push((place, method, body));
+            methods.push((
+                place,
+                method,
+                if read.kinds.is_empty() { kind } else { "" },
+                body,
+            ));
         }
     }
     let own = interfaces
@@ -240,12 +413,18 @@ fn reached<'a>(
 
 /// Returns each parameter of a method of the API `alias` that the recorder `text` writes leaves out of a log.
 ///
-/// The log of arguments shows every one: a value whole, the caller's bytes by their length, an object by its identity. The
-/// log of calls shows each that is one number.
+/// The log of arguments shows every one: a value whole, the caller's bytes by their length, an object by its identity, a structure
+/// that holds one field by field, each by its own; and then the object the method is called on. The log of calls shows each that is
+/// one number.
 pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
     let interfaces = Interfaces::of_every_api();
     let (methods, mut found) = reached(&interfaces, alias, text);
-    for (place, method, body) in &methods {
+    for (place, method, kind, body) in &methods {
+        if !kind.is_empty() && !names_its_receiver(body, kind) {
+            found.push(format!(
+                "{place} is not logged with the object of the kind {kind} it is called on"
+            ));
+        }
         let (arguments, calls) = (logged(body, LOG_OF_ARGUMENTS), logged(body, LOG_OF_CALLS));
         for (name, ty) in &method.parameters {
             let argument = arguments.get(name.as_str()).copied().unwrap_or_default();
@@ -256,6 +435,12 @@ pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
             if !held {
                 found.push(format!("{place} {name} is logged as {argument:?}"));
             }
+            found.extend(
+                fields_misnamed(argument)
+                    .into_iter()
+                    .chain(places_misnamed(argument))
+                    .map(|field| format!("{place} {name} is logged with its field {field}")),
+            );
             if is_a_number(&interfaces, ty) && calls.get(name.as_str()) != Some(&name.as_str()) {
                 found.push(format!("{place} {name} is not in the log of calls"));
             }
@@ -270,7 +455,7 @@ pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
 pub fn unused(alias: &str, text: &str) -> Vec<String> {
     let interfaces = Interfaces::of_every_api();
     let (methods, mut found) = reached(&interfaces, alias, text);
-    for (place, method, body) in &methods {
+    for (place, method, _, body) in &methods {
         let calls = logged(body, LOG_OF_CALLS);
         for (name, ty) in &method.parameters {
             let used = match lent(ty) {

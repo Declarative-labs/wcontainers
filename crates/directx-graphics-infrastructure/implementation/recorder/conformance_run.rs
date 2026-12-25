@@ -8,7 +8,7 @@ wcontainers_directx_graphics_infrastructure_conformance::tests!(
 
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
 /// (`holds_a_zero`), an answer of one number is the method's first known value (`not_first_known_values`), and the
-/// caller's bytes it wrote are the known bytes of the first salt (`not_known_bytes`).
+/// caller's bytes it wrote are the known bytes of the first number drawn (`not_known_bytes`).
 ///
 /// Every such answer holds known values, never a type's default (recorder.rs `KnownValues`), so that a glue zeroing one
 /// is seen, and a method draws them from a new source, so that one that drew another value first is seen; a method the
@@ -49,7 +49,19 @@ fn every_answer_holds_known_values() {
     assert_eq!(
         other_bytes,
         Vec::<String>::new(),
-        "the caller's bytes written are not the known bytes of the first salt"
+        "the caller's bytes written are not the known bytes of the first number drawn"
+    );
+}
+
+/// Checks that each limit the suite drives a list to is one its method has, with the answer its type gives a refusal.
+#[test]
+fn every_limit_is_one_its_method_has() {
+    assert_eq!(
+        wcontainers_component_object_model_conformance::limits::differences(
+            "directx_graphics_infrastructure",
+            &wcontainers_directx_graphics_infrastructure_conformance::LIMITS
+        ),
+        Vec::<String>::new()
     );
 }
 
@@ -57,18 +69,18 @@ fn every_answer_holds_known_values() {
 #[test]
 fn every_call_is_whole_or_says_why_not() {
     use wcontainers_directx_graphics_infrastructure_recorder::{
-        answer_lists_of, arguments_logged, arguments_since,
+        answer_lists_of, arguments_logged, received_since,
     };
     let lines = wcontainers_directx_graphics_infrastructure_conformance::answers_received_of(
         wcontainers_directx_graphics_infrastructure_recorder::Recorder,
         arguments_logged,
-        arguments_since,
+        received_since,
     );
     let limits = wcontainers_directx_graphics_infrastructure_conformance::limits_received_of(
         wcontainers_directx_graphics_infrastructure_recorder::Recorder,
         false,
         arguments_logged,
-        arguments_since,
+        received_since,
         answer_lists_of,
     );
     assert_eq!(
@@ -89,14 +101,14 @@ fn every_call_is_whole_or_says_why_not() {
 #[test]
 fn every_method_answers_otherwise_where_asked_to() {
     use wcontainers_directx_graphics_infrastructure_recorder::{
-        answer_failures, answer_last_none, answer_none, arguments_logged, arguments_since,
+        answer_failures, answer_last_none, answer_none, arguments_logged, received_since,
     };
     let answers = [answer_failures, answer_none, answer_last_none].map(|set| {
         wcontainers_directx_graphics_infrastructure_conformance::answers_received_while(
             wcontainers_directx_graphics_infrastructure_recorder::Recorder,
             set,
             arguments_logged,
-            arguments_since,
+            received_since,
         )
     });
     assert_eq!(
@@ -126,9 +138,9 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     let none_makes: &[&str] = &[];
     let places: &[(&str, &str)] = &[
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, "Ok(())"),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, "Ok([true, true])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, "Ok([true, false])"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1, "Ok(())"),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, "Ok([ReclaimResourceResults(1), ReclaimResourceResults(2)])"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1, "Ok([ReclaimResourceResults(2), ReclaimResourceResults(3)])"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY, "Err(HResult(-2147467263))"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY4_ENUM_ADAPTER_BY_LUID, "Err(0x80004001)"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER, "Ok(an object)"),
@@ -143,14 +155,14 @@ fn every_answer_not_compared_holds_the_recorders_values() {
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_MAP_DESKTOP_SURFACE, "Err(HResult(-2147467263))"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_UN_MAP_DESKTOP_SURFACE, "Ok(())"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE, "Err(HResult(-2147467263))"),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, "Ok(Hdc(1))"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC, "Ok(Hdc(2))"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC, "Ok(())"),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, "Ok(SurfaceDesc { width: 1, height: 2, format: Format(3), sample_desc: SampleDesc { count: 4, quality: 5 } })"),
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC, "Ok(SurfaceDesc { width: 2, height: 3, format: Format(4), sample_desc: SampleDesc { count: 5, quality: 6 } })"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP, "Err(HResult(-2147467263))"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP, "Ok(())"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN1_PRESENT1, "Err(HResult(-2147467263))"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN3_RESIZE_BUFFERS1, "Err(HResult(-2147467263))"),
-        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, "Ok(SwapChainDesc { buffer_desc: ModeDesc { width: 1, height: 2, refresh_rate: Rational { numerator: 3, denominator: 4 }, format: Format(5), scanline_ordering: ModeScanlineOrder(6), scaling: ModeScaling(7) }, sample_desc: SampleDesc { count: 8, quality: 9 }, buffer_usage: Usage(10), buffer_count: 11, output_window: Hwnd(12), windowed: true, swap_effect: SwapEffect(13), flags: 14 })"),];
+        (wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_DESC, "Ok(SwapChainDesc { buffer_desc: ModeDesc { width: 2, height: 3, refresh_rate: Rational { numerator: 4, denominator: 5 }, format: Format(6), scanline_ordering: ModeScanlineOrder(7), scaling: ModeScaling(8) }, sample_desc: SampleDesc { count: 9, quality: 10 }, buffer_usage: Usage(11), buffer_count: 12, output_window: Hwnd(13), windowed: true, swap_effect: SwapEffect(14), flags: 15 })"),];
     let report = wcontainers_component_object_model_conformance::held_answers(&every, places);
     println!(
         "ANSWERS NOT COMPARED: {} methods, {} answers held, {} unreached, {} other",

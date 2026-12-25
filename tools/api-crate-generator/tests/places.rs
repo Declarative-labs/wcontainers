@@ -487,13 +487,13 @@ fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let shown = file.display().to_string();
     let resolve = |(alias, constant): &(String, String)| names.get(alias).and_then(|table| table.get(constant)).cloned();
-    // The kind of each object the suite holds (`kN: Option<<A as alias::Top>::Kind>`), the declaration read with its
+    // The kind of each object the suite holds (`kN: Held<<A as alias::Top>::Kind>`), the declaration read with its
     // spaces and line breaks taken out of the type.
     let mut kinds = BTreeMap::new();
     let declared = text.split("struct Objects<").nth(1).and_then(|rest| rest.split("\n}\n").next()).unwrap_or_default();
     let declared = declared.split_whitespace().collect::<Vec<_>>().join(" ").replace("< ", "<").replace(", >", ">").replace(" >", ">");
     for field in declared.split(" k").skip(1) {
-        let Some((number, ty)) = field.split_once(": Option<<A as ") else { continue };
+        let Some((number, ty)) = field.split_once(": Held<<A as ") else { continue };
         let ty = ty.split(">,").next().unwrap_or_default();
         let Some((top, kind)) = ty.split_once(">::") else { continue };
         let Some((alias, _)) = top.split_once("::") else { continue };

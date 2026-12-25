@@ -6,12 +6,91 @@
 
 pub mod arguments;
 mod interfaces;
+pub mod known;
+pub mod limits;
 pub mod logged;
 pub mod otherwise;
+pub mod shown;
 pub mod swept;
 pub mod whole;
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
 pub use interfaces::key_of as method_key;
+
+/// The steps of a suite's run through both glues, by what the implementation does during each drive.
+pub const EVERY_METHOD: &str = "each method answers";
+pub const EVERY_ANSWER: &str = "each answer and argument compared";
+pub const EVERY_LIMIT: &str = "each list at its limit";
+
+/// Every step of a suite's run through both glues, in order (a suite's `every_step_ran`).
+pub const STEPS: [&str; 6] = [
+    EVERY_METHOD,
+    EVERY_ANSWER,
+    "each method failing",
+    "each method answering nothing",
+    "each list of objects one short",
+    EVERY_LIMIT,
+];
+
+thread_local! {
+    /// The steps run on this thread that `steps_run` has not told yet.
+    static RAN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes that the run made the step `step`, once its checks held.
+pub fn ran(step: &str) {
+    RAN.with_borrow_mut(|ran| ran.push(step.to_string()));
+}
+
+/// Returns the steps run on this thread since it was last asked, in order.
+pub fn steps_run() -> Vec<String> {
+    RAN.take()
+}
+
+/// The objects of one kind a suite made, in the order made.
+#[derive(Debug)]
+pub struct Held<T>(Vec<T>);
+
+impl<T> Held<T> {
+    /// Returns no object.
+    pub fn none() -> Held<T> {
+        Held(Vec::new())
+    }
+
+    pub fn is_none(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Returns the first object, if any is held.
+    pub fn as_ref(&self) -> Option<&T> {
+        self.0.first()
+    }
+
+    /// Returns each object, in the order made.
+    pub fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.0.iter()
+    }
+
+    /// Returns the object at `at`, if as many are held.
+    pub fn get(&self, at: usize) -> Option<&T> {
+        self.0.get(at)
+    }
+
+    /// Returns the object at `at`, or the last where fewer are held: an implementation that makes one alone is called with it.
+    pub fn at(&self, at: usize) -> Option<&T> {
+        self.0.get(at).or(self.0.last())
+    }
+
+    pub fn hold(&mut self, object: T) {
+        self.0.push(object);
+    }
+}
 
 /// What the text of a line of what the implementation received holds after its label.
 pub const RECEIVED: &str = ": the implementation received ";
@@ -199,20 +278,55 @@ pub fn answer_place(line: &str) -> &str {
         })
 }
 
-/// `line` with each call the calling glue makes of its own for `place` (`extra`: the method and the line) taken out of
-/// the list of what the implementation received: first, last or alone in it.
+/// The mark between two lines the implementation logged, and those around them all, as a line of what it received shows them.
+const BETWEEN_LOGGED: &str = "\", \"";
+const LOGGED: [&str; 2] = ["[\"", "\"]"];
+/// What a logged call shows the object it was called on after.
+const ON_AN_OBJECT: &str = " on #";
+
+/// Returns the lines the implementation logged that `received` (the text after `RECEIVED`) shows, in order.
+pub fn logged_lines(received: &str) -> Vec<&str> {
+    let Some(inside) = received
+        .strip_prefix(LOGGED[0])
+        .and_then(|rest| rest.strip_suffix(LOGGED[1]))
+    else {
+        return Vec::new();
+    };
+    inside.split(BETWEEN_LOGGED).collect()
+}
+
+/// Returns whether the logged line `logged` is the call `call`, on whichever object.
+fn is_the_call(logged: &str, call: &str) -> bool {
+    logged
+        .strip_prefix(call)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(ON_AN_OBJECT))
+}
+
+/// `line` with each call the calling glue makes of its own for `place` (`extra`: the method and the call) taken out of
+/// the list of what the implementation received, on whichever object it is made.
 pub fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
-    let mut without = line.to_string();
-    for (_, call) in extra.iter().filter(|(of, _)| *of == place) {
-        for form in [
-            format!(", \"{call}\""),
-            format!("\"{call}\", "),
-            format!("\"{call}\""),
-        ] {
-            without = without.replace(&form, "");
-        }
+    let own: Vec<&str> = extra
+        .iter()
+        .filter(|(of, _)| *of == place)
+        .map(|(_, call)| *call)
+        .collect();
+    let Some((label, received)) = line.split_once(RECEIVED).filter(|_| !own.is_empty()) else {
+        return line.to_string();
+    };
+    let left: Vec<&str> = logged_lines(received)
+        .into_iter()
+        .filter(|logged| !own.iter().any(|call| is_the_call(logged, call)))
+        .collect();
+    format!("{label}{RECEIVED}{}", shown_lines(&left))
+}
+
+/// Returns the lines the implementation logged as a line of what it received shows them (`logged_lines` reads them again).
+fn shown_lines(logged: &[impl AsRef<str>]) -> String {
+    if logged.is_empty() {
+        return "[]".to_string();
     }
-    without
+    let logged: Vec<&str> = logged.iter().map(AsRef::as_ref).collect();
+    format!("{}{}{}", LOGGED[0], logged.join(BETWEEN_LOGGED), LOGGED[1])
 }
 
 /// Whether `line`, of what the implementation received, is one `refused` names as differing by design: its label starts
@@ -302,8 +416,14 @@ pub fn needless(
             .any(|line| line.contains(RECEIVED) && answer_place(line) == place)
     };
     let received = |place: &str, call: &str| {
-        got.iter()
-            .any(|line| answer_place(line) == place && line.contains(call))
+        got.iter().any(|line| {
+            answer_place(line) == place
+                && line.split_once(RECEIVED).is_some_and(|(_, received)| {
+                    logged_lines(received)
+                        .iter()
+                        .any(|logged| is_the_call(logged, call))
+                })
+        })
     };
     let refused = refused
         .iter()
@@ -319,46 +439,114 @@ pub fn needless(
         .collect()
 }
 
-/// The line with each object the implementation logged (`#`, its kind, `@`, its identity) as its kind and the order in
-/// which the drive first met it among the objects of that kind (`met`: every object met so far, by kind and identity).
-///
-/// The same drive passes the same objects in the same order, directly and through both glues (an object one glue hands
-/// out by an interface id is the object it is of, so that only the order within a kind is compared).
-pub fn numbered(met: &mut Vec<(String, u64)>, line: &str) -> String {
-    let mut out = String::new();
-    let mut rest = line;
-    while let Some(at) = rest.find('#') {
-        out.push_str(&rest[..=at]);
-        rest = &rest[at + 1..];
-        let Some((kind, after)) = rest.split_once('@') else {
-            continue;
-        };
-        let digits = after.len()
-            - after
-                .trim_start_matches(|character: char| character.is_ascii_digit())
-                .len();
-        let Ok(identity) = after[..digits].parse::<u64>() else {
-            continue;
-        };
-        let of_kind: Vec<u64> = met
-            .iter()
-            .filter(|(seen, _)| seen == kind)
-            .map(|(_, seen)| *seen)
-            .collect();
-        let order = of_kind
-            .iter()
-            .position(|seen| *seen == identity)
-            .unwrap_or_else(|| {
-                met.push((kind.to_string(), identity));
-                of_kind.len()
-            });
-        out.push_str(kind);
-        out.push('@');
-        out.push_str(&order.to_string());
-        rest = &after[digits..];
+/// The objects a drive's calls name: the number of each among those of its kind, by its kind and its identity.
+#[derive(Debug, Default)]
+pub struct Met {
+    /// Those the drive holds, of each kind that can be asked which object it is.
+    held: BTreeMap<String, BTreeMap<u64, usize>>,
+    /// Those of every other kind met so far.
+    others: BTreeMap<String, BTreeMap<u64, usize>>,
+}
+
+impl Met {
+    /// Notes the object each of `lines` was called on, as the implementation logged them while each object held was asked in order.
+    pub fn meet(&mut self, lines: &[String]) {
+        let mut asked: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, kind, identity, _) in lines.iter().filter_map(|line| {
+            line.rfind(ON_AN_OBJECT)
+                .and_then(|at| first_object(&line[at..]))
+        }) {
+            let place = asked.entry(kind).or_default();
+            self.held
+                .entry(kind.to_string())
+                .or_default()
+                .entry(identity)
+                .or_insert(*place);
+            *place += 1;
+        }
     }
-    out.push_str(rest);
-    out
+}
+
+/// What stands before the number of an object no drive holds, as a line names it.
+pub const NEW: &str = "new";
+
+/// Splits `text` after the first object it names (`#`, its kind, `@`, its identity): the text before it, its kind and
+/// identity, and the text after.
+fn first_object(text: &str) -> Option<(&str, &str, u64, &str)> {
+    let (before, named) = text.split_once('#')?;
+    let (kind, after) = named.split_once('@')?;
+    let end = after
+        .find(|character: char| !character.is_ascii_digit())
+        .unwrap_or(after.len());
+    Some((before, kind, after[..end].parse().ok()?, &after[end..]))
+}
+
+/// Returns the lines the implementation logged during one call with each object named by its kind and a number in place of its identity.
+///
+/// Identities are the whole program's, and the same drive holds and passes the same objects, directly and through both glues: one
+/// held is named by its place among those held (`Met`), and one the drive does not hold by the order those first met in the call were
+/// made in (`NEW`), so that a list reversed, or one object passed for another in every call alike, is seen. An object of a kind that
+/// cannot be asked is numbered on from call to call, those first met in one by the order they were made in.
+pub fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
+    let mut first_met: BTreeMap<&str, std::collections::BTreeSet<u64>> = BTreeMap::new();
+    for line in lines {
+        let mut rest = line.as_str();
+        while let Some((_, kind, identity, after)) = first_object(rest) {
+            if !met.held.contains_key(kind)
+                && !met
+                    .others
+                    .get(kind)
+                    .is_some_and(|of| of.contains_key(&identity))
+            {
+                first_met.entry(kind).or_default().insert(identity);
+            }
+            rest = after;
+        }
+    }
+    for (kind, identities) in first_met {
+        let of = met.others.entry(kind.to_string()).or_default();
+        for identity in identities {
+            of.insert(identity, of.len());
+        }
+    }
+    let held = |kind: &str, identity: u64| {
+        met.held
+            .get(kind)
+            .or(met.others.get(kind))
+            .and_then(|of| of.get(&identity))
+    };
+    let mut new: BTreeMap<&str, std::collections::BTreeSet<u64>> = BTreeMap::new();
+    for line in lines {
+        let mut rest = line.as_str();
+        while let Some((_, kind, identity, after)) = first_object(rest) {
+            if held(kind, identity).is_none() {
+                new.entry(kind).or_default().insert(identity);
+            }
+            rest = after;
+        }
+    }
+    let new: BTreeMap<(&str, u64), usize> = new
+        .into_iter()
+        .flat_map(|(kind, of)| {
+            of.into_iter()
+                .enumerate()
+                .map(move |(at, identity)| ((kind, identity), at))
+        })
+        .collect();
+    let number = |line: &String| {
+        let mut out = String::with_capacity(line.len());
+        let mut rest = line.as_str();
+        while let Some((before, kind, identity, after)) = first_object(rest) {
+            let name = held(kind, identity).map_or_else(
+                || format!("{NEW}{}", new[&(kind, identity)]),
+                usize::to_string,
+            );
+            out.extend([before, "#", kind, "@", &name]);
+            rest = after;
+        }
+        out + rest
+    };
+    lines.iter().map(number).collect()
 }
 
 /// Returns whether the answer of a line `answers_of` notes holds a number that is zero.
@@ -383,6 +571,8 @@ pub fn holds_a_zero(line: &str) -> bool {
 /// What one drive did: methods called, skipped for want of an object or an argument, and calls that panicked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Driven {
+    /// How many of the calls called or skipped were made again, in a round after the first (known.rs `in_rounds`).
+    pub again: usize,
     pub called: usize,
     pub skipped: usize,
     pub panicked: usize,
@@ -391,6 +581,7 @@ pub struct Driven {
 impl Driven {
     /// Makes `call`, which answers whether it was made: a call that panicked was made, and is counted as panicked too.
     pub fn attempt(&mut self, call: impl FnOnce() -> bool) {
+        self.again += usize::from(known::round() > 0);
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
             Ok(true) => self.called += 1,
             Ok(false) => self.skipped += 1,
@@ -446,8 +637,8 @@ pub fn every_not_called_line(
 
 /// The line of what the implementation received during the call of `place`: each line it logged, numbered
 /// (`numbered`), the same line asked again in a row (a list's length, then the list) once.
-pub fn received_line(place: &str, met: &mut Vec<(String, u64)>, logged: &[String]) -> String {
-    let mut received: Vec<String> = logged.iter().map(|line| numbered(met, line)).collect();
+pub fn received_line(place: &str, met: &mut Met, logged: &[String]) -> String {
+    let mut received = numbered(met, logged);
     received.dedup();
     format!("{place}{RECEIVED}{received:?}")
 }
@@ -483,8 +674,8 @@ pub fn one_number(line: &str) -> Option<u64> {
 }
 
 /// Of the lines `answers_of` notes, how many answers are one number (`one_number`), and each such answer that is not
-/// the method's first known value, 1: a method draws its answer from a new source of its own (recorder.rs
-/// `KnownValues`), apart from the salts of the caller's bytes it writes.
+/// the method's first known value: a method draws its answer from a new source of its own (known.rs), apart from the one it
+/// draws the caller's bytes it writes from.
 pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
     let mut numbers = 0;
     let mut other = Vec::new();
@@ -493,17 +684,12 @@ pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
             continue;
         };
         numbers += 1;
-        if usize::try_from(number).ok() != Some(FIRST_KNOWN_VALUE) {
+        if usize::try_from(number).ok() != Some(known::FIRST_NUMBER) {
             other.push(line.clone());
         }
     }
     (numbers, other)
 }
-
-/// The first value a new source of known values draws (recorder.rs `KnownValues`).
-///
-/// It is a method's first known answer, and the salt of its first caller's bytes, drawn from a source of their own.
-const FIRST_KNOWN_VALUE: usize = 1;
 
 /// How many values a known byte of the recorder's is one of, from 1 (recorder.rs `known_byte`).
 const RECORDER_BYTE_SPAN: usize = 126;
@@ -518,19 +704,23 @@ pub fn known_byte(salt: usize, at: usize) -> usize {
 }
 
 /// Of the lines `answers_of` notes, how many hold the caller's bytes a method wrote (`{place} wrote [..]`), and each whose
-/// bytes are not the recorder's known bytes of salt `FIRST_KNOWN_VALUE`: only a call's first caller's bytes are noted,
-/// and their salt is the first value of the method's source of salts (recorder.rs `known_fill`).
+/// bytes are not the recorder's known bytes (recorder.rs `known_fill`).
+///
+/// A method that writes several of the caller's bytes draws a number for each, from the first number on.
 pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
     let mut written = 0;
     let mut other = Vec::new();
+    let mut before = 0;
     for line in lines {
         let Some((_, bytes)) = line.split_once(" wrote ") else {
+            before = 0;
             continue;
         };
         written += 1;
         let known: Vec<usize> = (0..bytes.split(',').count())
-            .map(|at| known_byte(FIRST_KNOWN_VALUE, at))
+            .map(|at| known_byte(known::FIRST_NUMBER + before, at))
             .collect();
+        before += 1;
         if bytes != format!("{known:?}") {
             other.push(line.clone());
         }
@@ -634,22 +824,26 @@ pub enum Change {
     LineAdded,
 }
 
-/// Returns where the last digit of `line`'s arguments is that is no object's identity (`#Kind@identity`), and the digit.
+/// Returns where the last digit of `line`'s arguments is that names no object (`#Kind@identity`), and the digit.
 ///
-/// The arguments follow the place's opening bracket. The drive numbers identities by the order it meets them, so a changed
-/// identity would read the same.
+/// The arguments follow the place's opening bracket. The drive numbers identities by the order the objects were made in, so a
+/// changed one may read the same.
 pub fn last_value_digit(line: &str) -> Option<(usize, char)> {
     let mut found = None;
-    let mut in_identity = false;
-    let arguments = line.find('(')?;
-    for (at, character) in line[arguments..].char_indices() {
-        if !character.is_ascii_digit() {
-            in_identity = character == '@';
-        } else if !in_identity {
-            found = Some((arguments + at, character));
-        }
+    let mut rest = &line[line.find('(')?..];
+    loop {
+        let (before, after) =
+            first_object(rest).map_or((rest, None), |(before, .., after)| (before, Some(after)));
+        let at = line.len() - rest.len();
+        found = before
+            .char_indices()
+            .filter(|(_, character)| character.is_ascii_digit())
+            .last()
+            .map(|(digit, character)| (at + digit, character))
+            .or(found);
+        let Some(after) = after else { return found };
+        rest = after;
     }
-    found
 }
 
 /// Returns `lines` changed as `change` says.
@@ -686,6 +880,22 @@ pub fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
         }
     }
     lines
+}
+
+/// Returns `lines` of a drive with what the implementation received in each changed as `change` says (`changed`): what a glue that
+/// passed an argument otherwise would have had it note.
+pub fn received_changed(change: Change, lines: &[String]) -> Vec<String> {
+    let of = |line: &String| {
+        let Some((label, received)) = line.split_once(RECEIVED) else {
+            return line.clone();
+        };
+        let logged = logged_lines(received)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        format!("{label}{RECEIVED}{}", shown_lines(&changed(change, logged)))
+    };
+    lines.iter().map(of).collect()
 }
 
 /// `past` with the answer line of each call of `limits` that has a refused answer changed (`NO_PLACE` added to it): what a

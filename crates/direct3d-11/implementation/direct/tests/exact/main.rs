@@ -267,8 +267,8 @@ const STAGING: u32 = 3;
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
 /// d3d11.h's D3D11_SDK_VERSION.
 const SDK_VERSION: u32 = 7;
-/// The HDC the recorder answers GetDC with: the first value of its source of known values (recorder.rs `KnownValues`).
-const RECORDER_DC: usize = 1;
+/// The HDC the recorder answers GetDC with: the first number of its source of known values (component-object-model's known.rs).
+const RECORDER_DC: usize = 2;
 /// D3D11_VIDEO_DECODER_BUFFER_TYPE's D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, a type other than the default.
 const BITSTREAM: i32 = 6;
 

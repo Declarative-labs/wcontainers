@@ -105,7 +105,7 @@ pub fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
         for part in lists_of_objects(ANSWER, ty) {
             let (none, given) = (shown.short.iter().filter(|(of, what)| *of == part && *what == NONE).count(), shown.given.iter().filter(|of| **of == part).count());
             // (A list of one is that none alone.)
-            let asked = shown.lists.iter().find(|(of, _)| [of, ELEMENTS_OF].concat() == part).map(|(_, count)| *count);
+            let asked = shown.lists.iter().find(|list| [&list.part, ELEMENTS_OF].concat() == part).map(|list| list.count);
             if none != 1 || asked != Some(none + given) {
                 found.say(place, &part, NOT_ENDED);
             }
