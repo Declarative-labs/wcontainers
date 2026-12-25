@@ -108,10 +108,13 @@ impl<'bytes> ExclusiveSlice<'bytes> {
     }
 
     /// Makes the volatile bytes of a slice that the caller has with exclusive access while they live, in a new address space the memory writer is all of.
-    #[allow(unused_variables, reason = "only proof code uses the memory writer, and the plain build has none")]
-    pub fn new(bytes: &'bytes mut [u8], memory_writer: &mut MemoryWriter) -> (slice: ExclusiveSlice<
-        'bytes,
-    >)
+    #[allow(unused_variables, reason = "only proof code uses the access turn and the memory writer, and the plain build has none")]
+    #[allow(reviewable::proof_only_argument, reason = "an access turn exists only in proofs")]
+    pub fn new(
+        bytes: &'bytes mut [u8],
+        access_turn: Ghost<AccessTurnLoc>,
+        memory_writer: &mut MemoryWriter,
+    ) -> (slice: ExclusiveSlice<'bytes>)
         ensures
             slice.spec_view_target().start == 0,
             slice.spec_view_target().length == old(bytes)@.len(),
@@ -119,15 +122,15 @@ impl<'bytes> ExclusiveSlice<'bytes> {
             forall|position: nat|
                 position < old(bytes)@.len()
                     ==> #[trigger] slice.spec_view_target().attachment.ownership.allocation.policy_starting_values.index(
-                    position,
-                ) == ISet::<u8>::empty().insert(old(bytes)@[position as int]),
+                position) == ISet::<u8>::empty().insert(old(bytes)@[position as int]),
             has_exclusive_access(
                 final(memory_writer).writer_state(),
                 slice.spec_view_target().attachment,
             ),
             forall|write: ByteValue| #[trigger]
                 (slice.spec_view_target().attachment.ownership.allocation.policy.allows)(write),
-            slice.spec_view_target().attachment.ownership.allocation.policy.access_ordering is Parallel,
+            slice.spec_view_target().attachment.ownership.allocation.policy.access_turn
+                == access_turn@,
             ({
                 let address_space = slice.spec_view_target().attachment.identifier.address_space;
                 &&& !old(memory_writer).writer_state().belongs_to(address_space)
@@ -146,11 +149,12 @@ impl<'bytes> ExclusiveSlice<'bytes> {
         proof {
             vstd::slice::axiom_spec_len(&*bytes);
             assert(usize::MAX <= u64::MAX);
-            let tracked (token, membership) = MemoryWriter::new_address_space();
+            let tracked (mut token, membership) = MemoryWriter::new_address_space();
             let address_space = token.identity();
             let unjoined = memory_writer.writer_state();
             memory_writer.lemma_membership_fraction_is_bounded(&membership);
             memory_writer.combine_membership(address_space, membership);
+            memory_writer.add_relevant_turn(&mut token, access_turn@);
             let identifier = MemoryAllocationIdentifier {
                 location: arbitrary(),
                 machine: arbitrary(),
@@ -159,7 +163,7 @@ impl<'bytes> ExclusiveSlice<'bytes> {
             };
             let policy = WriterPolicy {
                 allows: |write: ByteValue| true,
-                access_ordering: AccessOrdering::Parallel,
+                access_turn: access_turn@,
             };
             let tracked (ownership, mut logs) = MemoryWriter::new_allocation(identifier, policy);
             let before = logs.logs();
@@ -202,9 +206,10 @@ impl<'bytes> ExclusiveSlice<'bytes> {
             assert(keeps_contents(logs.logs(), history, contents, key.attachment));
             let tracked held = HeldLogs { logs, history };
             assert(has_exclusive_access(attached, attachment.attachment()));
-            assert forall|position: nat| position < contents.len() implies #[trigger] attachment.attachment().ownership.allocation.policy_starting_values.index(
-                position,
-            ) == ISet::<u8>::empty().insert(contents[position as int]) by {
+            assert forall|position: nat|
+                position
+                    < contents.len() implies #[trigger] attachment.attachment().ownership.allocation.policy_starting_values.index(
+            position) == ISet::<u8>::empty().insert(contents[position as int]) by {
                 assert(identifier.initial_values().index(position) == ISet::<u8>::empty().insert(
                     contents[position as int],
                 ));
@@ -250,7 +255,9 @@ proof fn record_reads(
         final(memory_writer).writer_state() == (MemoryWriterState {
             memberships: old(memory_writer).writer_state().memberships.insert(
                 attachment.attachment().identifier.address_space,
-                final(memory_writer).writer_state().membership(attachment.attachment().identifier.address_space),
+                final(memory_writer).writer_state().membership(
+                    attachment.attachment().identifier.address_space,
+                ),
             ),
             ..old(memory_writer).writer_state()
         }),
@@ -260,7 +267,9 @@ proof fn record_reads(
     if values.len() == 0 {
         assert(old(memory_writer).writer_state().memberships.insert(
             attachment.attachment().identifier.address_space,
-            old(memory_writer).writer_state().membership(attachment.attachment().identifier.address_space),
+            old(memory_writer).writer_state().membership(
+                attachment.attachment().identifier.address_space,
+            ),
         ) =~= old(memory_writer).writer_state().memberships);
     }
     if values.len() > 0 {
@@ -347,10 +356,9 @@ proof fn record_reads(
         }
         assert(is_after_checkpoint(checkpointed, middle, target.attachment));
         let space = attachment.attachment().identifier.address_space;
-        assert(memory_writer.writer_state().memberships =~= old(memory_writer).writer_state().memberships.insert(
-            space,
-            memory_writer.writer_state().membership(space),
-        ));
+        assert(memory_writer.writer_state().memberships =~= old(
+            memory_writer,
+        ).writer_state().memberships.insert(space, memory_writer.writer_state().membership(space)));
     }
 }
 

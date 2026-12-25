@@ -1,9 +1,9 @@
 //! The tests every implementation of wcontainers-byte-sink runs, written against its traits alone.
 
-
+use vstd::prelude::Ghost;
 use wcontainers_byte_sink::ByteSink;
-use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_volatile_bytes::VolatileBytes;
 use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 /// The bytes written, as many as the size of a `u16`: fewer than each tested sink has room for.
@@ -31,7 +31,7 @@ pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
     let mut bytes = BYTES;
     let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.write_volatile(
-        &ExclusiveSlice::new(&mut bytes[..], &mut memory_writer),
+        &ExclusiveSlice::new(&mut bytes[..], Ghost::assume_new(), &mut memory_writer),
         &mut memory_writer,
     ) {
         assert!(
@@ -45,7 +45,7 @@ pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
 pub fn writes_nothing_from_no_volatile_bytes<T: ByteSink>(mut subject: T) {
     let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.write_volatile(
-        &ExclusiveSlice::new(&mut [][..], &mut memory_writer),
+        &ExclusiveSlice::new(&mut [][..], Ghost::assume_new(), &mut memory_writer),
         &mut memory_writer,
     ) {
         assert_eq!(count, usize::MIN);

@@ -20,6 +20,8 @@ name = "slice"
 path = "../foreign_implementation/slice/conformance_run.rs"
 
 [dependencies]
+# The proof-only wrapper that an access turn is handed over in.
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 wcontainers-byte-source = { path = ".." }
 wcontainers-memory-write-logs = { path = "../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../../volatile-bytes" }

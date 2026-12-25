@@ -107,11 +107,11 @@ pub(crate) fn index_of_turn(
 /// What the line knows of one access turn that the scheduler made.
 #[derive(Clone, Copy)]
 pub(crate) struct MadeTurn {
-    /// Whether the mode of the turn is `Serial`.
+    /// Whether the access ordering of the turn is `Serial`.
     pub(crate) is_exclusive: bool,
     /// Whether a given task has all of the turn's ownership.
     pub(crate) is_given_whole: bool,
-    /// Whether the turn is exclusive while given tasks still have parts of its ownership from before.
+    /// Whether the turn is serial while given tasks still have parts of its ownership from before.
     pub(crate) awaits_parts: bool,
 }
 
@@ -130,7 +130,7 @@ impl MadeTurn {
         self.is_given_whole || self.awaits_parts
     }
 
-    /// Whether this is what the line knows of the access turn, by which turns are exclusive and what the line keeps of each.
+    /// Whether this is what the line knows of the access turn, by which turns are serial and what the line keeps of each.
     pub(crate) open spec fn is_known_of(
         self,
         turn: AccessTurnLoc,
@@ -144,7 +144,7 @@ impl MadeTurn {
     }
 }
 
-/// Says of each exclusive access turn with one of the indices that a given task has all of its ownership.
+/// Says of each serial access turn with one of the indices that a given task has all of its ownership.
 pub(crate) fn give_serial_turns(turns: &mut Vec<MadeTurn>, indices: &TurnIndices)
     requires
         old(turns)@.len() <= usize::MAX,
@@ -625,6 +625,26 @@ impl RelevantTurns {
         self.lists.len() > OWN
     }
 
+    /// Whether the line has yet to be given the indices.
+    pub(crate) closed spec fn is_to_be_given(self) -> bool {
+        self.is_changed
+    }
+
+    /// Checks whether the line has yet to be given the indices, and else the line knows which access turns the task needs.
+    pub(crate) fn check_to_be_given(&self) -> (to_be_given: bool)
+        ensures
+            to_be_given == self.is_to_be_given(),
+            forall|made_turns: Loc, relevant_in_line: Set<AccessTurnLoc>, capacity_in_line: nat|
+                !to_be_given && #[trigger] self.is_of_cell(
+                    made_turns,
+                    relevant_in_line,
+                    capacity_in_line,
+                ) ==> self.turns() == relevant_in_line,
+        no_unwind
+    {
+        self.is_changed
+    }
+
     /// Makes both lists long enough for so many indices, or changes nothing when no memory is left.
     fn ensure_capacity(&mut self, count: usize) -> (made: Result<(), SetRelevantTurnsError>)
         ensures
@@ -810,35 +830,27 @@ impl RelevantTurns {
         Ok(())
     }
 
-    /// Gives the line's list of the task's cell the indices when they were changed, and returns whether they were.
+    /// Gives the line's list of the task's cell the indices, which were changed since the line had them.
     #[allow(reviewable::proof_only_argument, reason = "what a scheduler made is known only to proofs")]
     pub(crate) fn give_to_line(
         &mut self,
         list: &mut TurnIndices,
         Tracked(made_turns): Tracked<&GhostMapAuth<nat, AccessTurnLoc>>,
         relevant_in_line: Ghost<Set<AccessTurnLoc>>,
-    ) -> (given: bool)
+    )
         requires
+            old(self).is_to_be_given(),
             old(list).is_well_formed(),
             old(self).is_of_cell(made_turns.id(), relevant_in_line@, old(list).capacity()),
         ensures
             final(list).is_well_formed(),
             final(self).turns() == old(self).turns(),
             final(self).is_of_cell(made_turns.id(), old(self).turns(), final(list).capacity()),
-            if given {
-                are_indices_of(final(list)@, made_turns@, old(self).turns())
-            } else {
-                *final(list) == *old(list) && old(self).turns() == relevant_in_line@
-            },
+            are_indices_of(final(list)@, made_turns@, old(self).turns()),
         no_unwind
     {
         proof {
             use_type_invariant(&*self);
-        }
-        if !self.is_changed {
-            return false;
-        }
-        proof {
             self.known.borrow().agree(made_turns);
         }
         if self.lists.len() > FOR_LINE {
@@ -848,7 +860,6 @@ impl RelevantTurns {
         }
         list.copy_from(&self.lists[OWN]);
         self.is_changed = false;
-        true
     }
 }
 

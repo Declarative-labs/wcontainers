@@ -4,6 +4,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use vstd::prelude::*;
+use wcontainers_core_preempter::CorePreempter as _;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
@@ -32,6 +33,10 @@ pub trait Processor<
             cores matches Ok(cores) ==> forall|position: int|
                 0 <= position < cores@.len() ==> (#[trigger] cores@[position]).machine()
                     == self.machine(),
+            cores matches Ok(cores) ==> forall|position: int|
+                0 <= position < cores@.len() ==> (
+                #[trigger] cores@[position]).preempter().bound_core_index()
+                    == cores@[position].index(),
         no_unwind
     ;
 }

@@ -243,7 +243,7 @@ impl<
         }
     }
 
-    /// Shows that a given task has a positive fraction of each access turn that it needs, all of each exclusive one of its dequeue, and none of any other.
+    /// Shows that a given task has a positive fraction of each access turn that it needs, all of each serial one of its dequeue, and none of any other.
     proof fn lemma_fraction_in_entry(self, entry: int, turn: AccessTurnLoc)
         requires
             self.is_consistent(),
@@ -318,7 +318,7 @@ impl<
         }
     }
 
-    /// Shows that the line keeps a part of each access turn that a runnable task needs, and all of each exclusive one.
+    /// Shows that the line keeps a part of each access turn that a runnable task needs, and all of each serial one.
     pub(crate) proof fn lemma_line_keeps_relevant_turns(
         self,
         cell: int,
@@ -483,7 +483,7 @@ impl<
                 assert(self.relevant_in_entry(other).contains(turn));
                 assert(kept_turns.contains_key(turn));
                 if needed.contains(turn) && exclusive.contains(turn) {
-                    // A task that needs an exclusive access turn is not dequeued while another has a fraction of it.
+                    // A task that needs a serial access turn is not dequeued while another has a fraction of it.
                     assert(self.is_given_in_entry(other));
                     assert(may_be_given_together(
                         self.cells[cell]->0.scheduling_parameters.state().relevant_turns,

@@ -1624,11 +1624,9 @@ pub(crate) proof fn attach_view(
         old(copy).attachment.attachment().owns_its_allocation(),
         old(proof).attachment.attachment().owns_its_allocation(),
         0real < ownership_fraction < old(copy).attachment.attachment().ownership.ownership_fraction,
-        old(
-            proof,
-        ).attachment.attachment().ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
-            turn,
-        } ==> address_space.relevant_turns().contains(turn),
+        address_space.relevant_turns().contains(
+            old(proof).attachment.attachment().ownership.allocation.policy.access_turn,
+        ),
         old(logs).allocation_location() == old(
             proof,
         ).attachment.attachment().ownership.allocation.identifier.location,
@@ -1750,10 +1748,9 @@ pub(crate) proof fn replace_view_policy(
         proof.attachment.attachment().attachment_fraction == 1real,
         proof.attachment.attachment().owns_its_allocation(),
         may_replace_policy(memory_writer.writer_state(), proof.attachment.attachment()),
-        policy.access_ordering matches AccessOrdering::Serial { turn }
-            ==> memory_writer.writer_state().membership(
+        memory_writer.writer_state().membership(
             proof.attachment.attachment().identifier.address_space,
-        ).relevant_turns.contains(turn),
+        ).relevant_turns.contains(policy.access_turn),
         old(logs).allocation_location()
             == proof.attachment.attachment().ownership.allocation.identifier.location,
     ensures

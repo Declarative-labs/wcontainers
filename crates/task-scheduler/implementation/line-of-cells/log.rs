@@ -86,7 +86,7 @@ pub(crate) proof fn lemma_push_keeps_turns<Task>(
     }
 }
 
-/// Shows that an added event does not change whether an access turn is exclusive at a position up to the log's end.
+/// Shows that an added event does not change whether an access turn is serial at a position up to the log's end.
 pub(crate) proof fn lemma_push_keeps_mode<Task>(
     log: Seq<SchedulerEvent<Task>>,
     event: SchedulerEvent<Task>,
@@ -142,7 +142,7 @@ pub(crate) proof fn lemma_push_keeps_mode<Task>(
     }
 }
 
-/// Shows that one more event changes which access turns are exclusive only as that event says.
+/// Shows that one more event changes which access turns are serial only as that event says.
 pub(crate) proof fn lemma_mode_after_event<Task>(
     log: Seq<SchedulerEvent<Task>>,
     event: SchedulerEvent<Task>,
@@ -240,7 +240,7 @@ pub(crate) proof fn lemma_push_keeps_runnable<Task, Parameters: SchedulingParame
     }
 }
 
-/// Shows that an added event does not change which access turns of a task are exclusive at a position up to the log's end.
+/// Shows that an added event does not change which access turns of a task are serial at a position up to the log's end.
 proof fn lemma_push_keeps_serial_turns<Task>(
     log: Seq<SchedulerEvent<Task>>,
     event: SchedulerEvent<Task>,

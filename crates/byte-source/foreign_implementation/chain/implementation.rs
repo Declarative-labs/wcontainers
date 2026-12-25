@@ -1,8 +1,8 @@
 use vstd::prelude::*;
 use wcontainers_chain::Chain;
+use wcontainers_memory_write_logs::MemoryViewTarget;
 use wcontainers_memory_write_logs::memory_allocation::WriterEvent;
 use wcontainers_memory_write_logs::memory_writer::{MemoryWriter, MemoryWriterState};
-use wcontainers_memory_write_logs::MemoryViewTarget;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use crate::{BoundedSourceError, ByteSource};
@@ -450,7 +450,10 @@ proof fn lemma_two_runs_of_writes(
     if second.len() == 0 {
         assert(all =~= first);
     } else {
-        let (earlier, checkpointed) = choose|earlier: MemoryWriterState, checkpointed: MemoryWriterState|
+        let (earlier, checkpointed) = choose|
+            earlier: MemoryWriterState,
+            checkpointed: MemoryWriterState,
+        |
             #![trigger is_after_checkpoint(checkpointed, earlier, target.attachment)]
             writes_are_logged(earlier, middle, target, from, second.drop_last())
                 && is_after_checkpoint(checkpointed, earlier, target.attachment) && after
@@ -590,7 +593,7 @@ impl ByteSource for FailsFirst {
 
 } // verus!
     /// One way to read a source once into a buffer of `room` bytes, returning what the read returned and the bytes it wrote.
-#[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug)]
     enum ReadForm {
         Plain,
         Volatile { offset: u64 },
@@ -622,15 +625,21 @@ impl ByteSource for FailsFirst {
                 let mut buffer = Vec::from_iter(core::iter::repeat_n(UNWRITTEN, start + room));
                 let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
                 let count = source.read_volatile(
-                    &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                    &mut ExclusiveSlice::new(
+                        &mut buffer[..],
+                        Ghost::assume_new(),
+                        &mut memory_writer,
+                    ),
                     &mut memory_writer,
                     offset,
                 )? as usize;
                 assert!(count <= room);
                 assert!(buffer[..start].iter().all(|&byte| byte == UNWRITTEN));
-                assert!(buffer[start + count..]
-                    .iter()
-                    .all(|&byte| byte == UNWRITTEN));
+                assert!(
+                    buffer[start + count..]
+                        .iter()
+                        .all(|&byte| byte == UNWRITTEN)
+                );
                 Ok(buffer[start..start + count].to_vec())
             }
         }
