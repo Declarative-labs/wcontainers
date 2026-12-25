@@ -14,8 +14,9 @@ use wcontainers_gpu::{
     error::DeviceStatus, format::FORMAT_FACTS, format::Format, format::FormatKind,
     resource::BindingEntry, resource::BindingResource, resource::BufferDesc, resource::BufferUsage,
     resource::CopyBufferTexture, resource::Extent, resource::MapIntent, resource::Origin,
-    resource::ReadSource, resource::TextureRegion, resource::TextureUsage, resource::WriteMode,
-    shader::StageSet, slow::SlowPath, state::Topology,
+    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, shader::StageSet,
+    slow::SlowPath, state::Topology,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -1214,6 +1215,50 @@ fn depth24_never_drawn_into_reads_back_without_a_comparison_pass() {
     )
     .unwrap();
     assert_eq!(read(&mut b, &t, 4), vec![0; (W * H * 4) as usize]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A level of one texel of 24-bit depth reads back as the word written into it.
+#[test]
+fn a_level_of_one_texel_reads_its_24_bit_depth() {
+    let mut b = device();
+    for format in [Format::Depth24Plus, Format::Depth24PlusStencil8] {
+        let texture = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format,
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap();
+        for word in [0u32, 1, 0x12_3456, 0xff_fffe, 0xff_ffff] {
+            let level = || TextureRegion {
+                mip: 1,
+                ..region(&texture, 0, 0)
+            };
+            b.write_texture(
+                &level(),
+                extent(1, 1),
+                &word.to_le_bytes(),
+                4,
+                1,
+                WriteMode::Ordered,
+            );
+            let mut got = [0; 4];
+            let source = ReadSource::Texture {
+                region: level(),
+                extent: extent(1, 1),
+            };
+            b.read_back_now(&source, &mut got).unwrap();
+            assert_eq!(u32::from_le_bytes(got), word, "{format:?} {word:#x}");
+        }
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

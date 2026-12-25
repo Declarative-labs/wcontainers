@@ -2059,6 +2059,12 @@ fn the_occlusion_counter_counts_with_each_draws_own_arguments() {
             ],
             600 * 4 * 4,
         ),
+        // Its halves are counted without alpha to coverage too.
+        (
+            4,
+            vec![(&transparent, false, vertices(0, 3000))],
+            3000 * 4 * 4,
+        ),
     ];
     for (n, (samples, draws, want)) in cases.into_iter().enumerate() {
         let color = k.target_of(2, 2, Format::Rgba8Unorm, samples);
@@ -2113,17 +2119,12 @@ fn the_occlusion_counter_counts_with_each_draws_own_arguments() {
     k.healthy();
 }
 
-/// A pixel's count is read whole from a target of 32-bit floats: 65,793 fragments, whose float has no
-/// byte of zeros.
+/// A pixel's count is read whole from a target of 32-bit floats: 66,051 fragments, whose float has four
+/// different bytes, none of them zero.
 #[test]
 fn the_occlusion_counter_reads_every_byte_of_a_pixels_count() {
-    const FRAGMENTS: u32 = 0x10101;
-    assert!(
-        (FRAGMENTS as f32)
-            .to_le_bytes()
-            .iter()
-            .all(|byte| *byte != 0)
-    );
+    const FRAGMENTS: u32 = 0x10203;
+    assert_eq!((FRAGMENTS as f32).to_le_bytes(), [0x80, 0x01, 0x81, 0x47]);
     let mut k = Kit::new();
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
