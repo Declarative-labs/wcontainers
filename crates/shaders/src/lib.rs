@@ -87,12 +87,14 @@ pub use build::ARGUMENTS_OFFSET;
 pub use container::token;
 
 /// What goes into every content key besides the source and the variant: this crate's version and the
-/// BLAKE3 hash of everything that makes the module (the converters' C++ as built, this crate's Rust
-/// and the carried naga).
+/// BLAKE3 hashes of everything that makes the module (the converters' C++ as built, this crate's Rust
+/// and the carried naga) and of the reflection's types.
 pub const CONVERTER_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     "+",
-    env!("WCS_CONVERTER_SOURCES")
+    env!("WCS_CONVERTER_SOURCES"),
+    "+",
+    env!("WCS_REFLECTION_SOURCES")
 );
 
 /// `VariantFlags::GEOMETRY_REPLAY` asked of a shader that is not a geometry shader.
@@ -527,6 +529,31 @@ fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A content key changes with the source of any type a reflection is made of: the version ends in the hash of each
+    /// such file's name, length and bytes, and the reflection's file takes types from no other file.
+    #[test]
+    fn the_version_holds_the_reflections_types() {
+        extern crate std;
+        let gpu = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../gpu");
+        let mut hasher = blake3::Hasher::new();
+        for name in ["format", "reflect", "state"] {
+            let text = std::fs::read_to_string(gpu.join(name).with_extension("rs")).expect(name);
+            let text = text.replace('\r', "");
+            hasher.update(alloc::format!("../gpu/{name}.rs").as_bytes());
+            hasher.update(&(text.len() as u64).to_le_bytes());
+            hasher.update(text.as_bytes());
+            if name == "reflect" {
+                let taken: Vec<&str> = text
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("use crate::"))
+                    .collect();
+                assert_eq!(taken, ["format::Format;", "state::VertexFormat;"]);
+            }
+        }
+        let hash = hasher.finalize().to_hex();
+        assert_eq!(CONVERTER_VERSION.rsplit('+').next(), Some(hash.as_str()));
+    }
 
     /// A program writes storage through a writable storage buffer, a writable storage texture, or an
     /// array of writable storage textures; read-only ones and other bindings write none.

@@ -1,7 +1,7 @@
 //! Writes the C++ converters' enums that the lowering reads as Rust constants (`ir_codes.rs`), from the headers of the
 //! linked implementation of wcontainers-shader-converters, which builds the converters. Names the whole converter's
 //! sources (the C++, as that build script hashes it, this crate's Rust and the carried naga) in
-//! `WCS_CONVERTER_SOURCES` for the content key.
+//! `WCS_CONVERTER_SOURCES`, and the sources of a reflection's types in `WCS_REFLECTION_SOURCES`, for the content key.
 
 use std::path::{Path, PathBuf};
 
@@ -57,7 +57,7 @@ const CARRIAGE_RETURN: u8 = b'\r';
 /// sources; whichever is set is the converters' hash.
 const CONVERTER_SOURCES: [&str; 2] = ["DEP_WCS_LINKED_SOURCES", "DEP_WCS_CONTAINED_SOURCES"];
 
-/// The sources of the types a reflection is made of.
+/// The sources of the types a reflection is made of, which a cached shader's record holds beside its modules.
 const REFLECTION: [&str; 3] = ["../gpu/reflect.rs", "../gpu/format.rs", "../gpu/state.rs"];
 
 fn main() {
@@ -89,15 +89,17 @@ fn main() {
             (PathBuf::from("src"), true),
             (PathBuf::from("build.rs"), false),
             (naga.into(), true),
-            // What a cached shader's record holds beside its modules.
-            (REFLECTION[0].into(), false),
-            (REFLECTION[1].into(), false),
-            (REFLECTION[2].into(), false),
         ],
     );
     println!(
         "cargo:rustc-env=WCS_CONVERTER_SOURCES={}",
         converter.finalize().to_hex()
+    );
+    let mut reflection = blake3::Hasher::new();
+    hash_files(&mut reflection, &REFLECTION.map(|f| (f.into(), false)));
+    println!(
+        "cargo:rustc-env=WCS_REFLECTION_SOURCES={}",
+        reflection.finalize().to_hex()
     );
     for watched in [CONVERTERS, "src"].iter().chain(&REFLECTION) {
         println!("cargo:rerun-if-changed={watched}");
