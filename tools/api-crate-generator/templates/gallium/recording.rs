@@ -2,19 +2,20 @@
 //! received them into the shared `Log`, and every object asked for is a plain `Object` with a number of its own.
 //! For the serving glue's tests, which read the log to see what reached the implementation.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_gallium::*;
 
 /// The bytes of every mapping the recording implementation lends.
-const MAPPED_BYTES: usize = 64;
+const MAPPED_BYTES: u8 = 64;
 
 /// What the implementation received, in order, and the numbers of the objects it made.
 #[derive(Debug, Default)]
 pub struct Log {
     calls: Mutex<Vec<String>>,
     made: AtomicUsize,
+    numbers: AtomicU32,
 }
 
 impl Log {
@@ -26,6 +27,16 @@ impl Log {
     /// Every call recorded so far.
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Returns the next number of an answer, unlike every one before it and never zero.
+    pub fn number(&self) -> u32 {
+        self.numbers.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Returns the bytes of a mapping, each unlike the others and none zero.
+    pub fn bytes(&self) -> Vec<u8> {
+        (1..=MAPPED_BYTES).collect()
     }
 
     /// A new object of a kind.

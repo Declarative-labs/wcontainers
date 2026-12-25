@@ -24,24 +24,24 @@ const RECORDING_MANIFEST: &str = include_str!("../templates/gallium/recording.to
 const SCREEN_IMPLEMENTATION_START: &str = "impl Gallium for Recording {\n    type Compiler = wcontainers_mesa_compiler_direct::Bridge;\n    type Context = RecordingContext;\n";
 /// The end of the screen's implementation and the start of the context's, before its methods.
 const CONTEXT_IMPLEMENTATION_START: &str = "}\n\nimpl GalliumContext for RecordingContext {\n    type Screen = Recording;\n\n";
-/// The end of the context's implementation.
-const IMPLEMENTATION_END: &str = "}\n";
+/// The end of the context's implementation, and the tests of the answers' values after it.
+const IMPLEMENTATION_END: &str = concat!("}\n\n", include_str!("../templates/gallium/recording_tests.rs"));
 /// The recording implementation's folder.
 const RECORDING_FOLDER: &str = "recording";
 /// The mark between a parameter's name and its type.
 const PARAM_TYPE_SEPARATOR: &str = ": ";
 /// The return type of a yes or no answer, and the recording's answer.
 const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
-/// The return type of bytes, and the recording's bytes.
-const BYTES_RETURN: (&str, &str) = (crate::rust_types::OWNED_BYTES, "b\"recording\".to_vec()");
+/// The text before and after the method's name in the recording's bytes, which are each method's own.
+const TEXT_RETURN: (&str, &str) = ("b\"recording ", "\".to_vec()");
 /// The return type of a count, and the recording's count.
-const COUNT_RETURN: (&str, &str) = (rust_types::U64, "0");
+const COUNT_RETURN: (&str, &str) = (rust_types::U64, "u64::from(self.log.number())");
 /// The screen's return of a new context, and the recording's context; only the screen's trait has `Self::Context`.
 const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingContext { log: Arc::clone(&self.log) })");
-/// The start of a plain data module's type, and the end of the recording's value of it: its zero.
-const VALUES_RETURN: (&str, &str) = ("values::", "(0)");
+/// The start of a plain data module's type, and the end of the recording's value of it: the next number.
+const VALUES_RETURN: (&str, &str) = ("values::", "(self.log.number())");
 /// The start of a mapping's return type, and the recording's mapping.
-const MAPPED_RETURN: (&str, &str) = (MAPPED_START, "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })");
+const MAPPED_RETURN: (&str, &str) = (MAPPED_START, "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: self.log.bytes(), stride: self.log.number(), layer_stride: u64::from(self.log.number()) })");
 /// The text before and after the kind in the recording's new object.
 const MADE_RETURN: (&str, &str) = ("Some(self.log.made(\"", "\"))");
 /// The text before and after the parameter a turn hands on.
@@ -55,10 +55,12 @@ fn split_params(params: &[String]) -> Vec<(String, String)> {
     split.filter_map(|param| param.split_once(PARAM_TYPE_SEPARATOR).map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
 }
 
-/// Returns the value a recording method returns for a return type, or none where no rule makes one.
-fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
+/// Returns the value the recording method `name` returns for a return type, or none where no rule makes one.
+///
+/// No two answers of one type are alike, so that a glue answering one for another is seen.
+fn returned(name: &str, ret: &str, params: &[(String, String)]) -> Option<String> {
     let last = |text: &str| text.trim_end_matches(rust_types::GENERIC_CLOSE).rsplit(PATH_SEPARATOR).next().unwrap_or_default().to_string();
-    let fixed = [YES_RETURN, BYTES_RETURN, COUNT_RETURN, CONTEXT_RETURN];
+    let fixed = [YES_RETURN, COUNT_RETURN, CONTEXT_RETURN];
     if ret.is_empty() {
         return Some(String::new());
     }
@@ -66,6 +68,7 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
         return Some((*value).to_string());
     }
     Some(match ret {
+        rust_types::OWNED_BYTES => format!("{}{name}{}", TEXT_RETURN.0, TEXT_RETURN.1),
         values if values.starts_with(VALUES_RETURN.0) => format!("{values}{}", VALUES_RETURN.1),
         mapped if mapped.starts_with(MAPPED_RETURN.0) => MAPPED_RETURN.1.to_string(),
         made if made.starts_with(rust_types::OPTION_START) => format!("{}{}{}", MADE_RETURN.0, last(made), MADE_RETURN.1),
@@ -80,7 +83,7 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
 
 fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
     let split = split_params(params);
-    let value = returned(ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
+    let value = returned(name, ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
     let shown: Vec<String> = split.iter().map(|(param, ty)| if ty.contains(PROGRAM_TYPE) { format!("{param} <program>") } else { format!("{param} {{{param}:?}}") }).collect();
     let mut body = String::new();
     for (param, ty) in &split {
@@ -139,16 +142,17 @@ mod tests {
     #[test]
     fn each_return_has_its_value() {
         let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", crate::rust_types::U32), (crate::cheader::TAKEN, "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
-        let value = |ret: &str| returned(ret, &params);
+        let value = |ret: &str| returned("ask", ret, &params);
         assert_eq!(value(""), Some(String::new()));
         assert_eq!(value(crate::rust_types::BOOL), Some("true".to_string()));
-        assert_eq!(value(crate::rust_types::U64), Some("0".to_string()));
+        assert_eq!(value(crate::rust_types::U64), Some("u64::from(self.log.number())".to_string()));
+        assert_eq!(value("Vec<u8>"), Some("b\"recording ask\".to_vec()".to_string()));
         assert_eq!(value("Option<Self::Context>"), Some("Some(RecordingContext { log: Arc::clone(&self.log) })".to_string()));
-        assert_eq!(value("values::PipeFormat"), Some("values::PipeFormat(0)".to_string()));
-        assert_eq!(value("Option<Mapped<<Self::Screen as Gallium>::Mapping>>"), Some("Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })".to_string()));
+        assert_eq!(value("values::PipeFormat"), Some("values::PipeFormat(self.log.number())".to_string()));
+        assert_eq!(value("Option<Mapped<<Self::Screen as Gallium>::Mapping>>"), Some("Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: self.log.bytes(), stride: self.log.number(), layer_stride: u64::from(self.log.number()) })".to_string()));
         assert_eq!(value("Option<<Self::Screen as Gallium>::Fence>"), Some("Some(self.log.made(\"Fence\"))".to_string()));
         assert_eq!(value("Result<<S as G>::ActiveQuery, <S as G>::Query>"), Some("Ok(taken)".to_string()));
-        assert_eq!(returned("Result<A, B>", &params[..3]), None);
+        assert_eq!(returned("ask", "Result<A, B>", &params[..3]), None);
         assert_eq!(value("[f32; 2]"), None);
         assert_eq!(value(crate::c_types::CHAR), None);
         // A fixed value is for its type exactly, not for a longer type that starts with it.

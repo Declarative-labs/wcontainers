@@ -1077,7 +1077,8 @@ mod written_crate {
         assert_eq!(kinds, 21, "each of the twenty kinds but the screen, and Mesa's compiler");
         assert_eq!(methods, 97);
         assert!(interface.contains("    type Context: GalliumContext<Screen = Self>;\n"), "only the context is bound");
-        assert_eq!(files["implementation/recording/implementation.rs"].lines().filter(|line| line.starts_with("    fn ")).count(), methods);
+        let (recording, _) = files["implementation/recording/implementation.rs"].split_once("\n#[cfg(test)]\n").expect("its tests stand last");
+        assert_eq!(recording.lines().filter(|line| line.starts_with("    fn ")).count(), methods);
     }
 
     /// Checks the table's entries in Rust and in C, each with the same parameters in the same order, and who fills them.
