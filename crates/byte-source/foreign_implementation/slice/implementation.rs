@@ -122,7 +122,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),
@@ -140,7 +140,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),
@@ -158,7 +158,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),

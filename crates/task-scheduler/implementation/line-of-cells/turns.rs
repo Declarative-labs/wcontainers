@@ -38,7 +38,7 @@ pub(crate) open spec fn are_under_their_turns(tokens: TurnTokens) -> bool {
             < tokens.index(turn).frac()
 }
 
-/// What a dequeue gives the task of the access turn: all that the line keeps of an exclusive one, or half of another one.
+/// What a dequeue gives the task of the access turn: all that the line keeps of a serial one, or half of another one.
 pub(crate) open spec fn dequeued_fraction(
     kept_turns: Map<AccessTurnLoc, real>,
     turn: AccessTurnLoc,

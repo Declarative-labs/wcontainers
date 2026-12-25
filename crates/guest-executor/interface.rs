@@ -1,7 +1,8 @@
 #![no_std]
 
 use vstd::prelude::*;
-use wcontainers_interrupter::InterruptFlag;
+use wcontainers_core_preempter::CorePreempter;
+use wcontainers_interrupter::{InterruptFlag, Interrupter};
 use wcontainers_logical_core::TranslationLookasideBuffer;
 use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
@@ -74,8 +75,17 @@ pub trait Execution<
         processor_state: &mut Architecture::ProcessorState,
     ) -> (stopped: Stop<Flag::InterruptReceipt>) where
         Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+        <Core::Preempter as CorePreempter>::Interrupter: Interrupter<InterruptFlag = Flag>,
 
         requires
+            exists|
+                before: Core::Preempter,
+                interrupter: <Core::Preempter as CorePreempter>::Interrupter,
+                quantum: <Core::Preempter as CorePreempter>::Quantum,
+            |
+                old(core).preempter() == #[trigger] before.after_arm(interrupter, quantum)
+                    && interrupter.is_paired_with(self.interrupt_flag()),
+            old(core).preempter().bound_core_index() == old(core).index(),
             old(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::has_joined_every_address_space(
                 old(core).translation_lookaside_buffer(),
@@ -93,6 +103,7 @@ pub trait Execution<
             final(core).index() == old(core).index(),
             final(core).machine() == old(core).machine(),
             final(core).allocation_log_sequence() == old(core).allocation_log_sequence(),
+            final(core).preempter() == old(core).preempter(),
             final(core).memory_capabilities() == *memory_capabilities,
             wcontainers_logical_core::copies_only_through(
                 old(core).translation_lookaside_buffer(),

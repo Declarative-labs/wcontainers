@@ -13,17 +13,17 @@ use wcontainers_address_space::{
 };
 use wcontainers_capability_table::{CapabilityTable, CreateError};
 use wcontainers_core_account::{AddressSpaceAccount, CoreAccount};
+use wcontainers_core_preempter::CorePreempter;
 use wcontainers_guest_executor::{Execution, Stop};
 use wcontainers_infallible_waker::InfallibleWaker;
+use wcontainers_interrupter::Interrupter;
 use wcontainers_kernel_core::{KernelCore, MakeTaskRunnersError, Task, TaskRunner};
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_machine_owned::{CoreIndex, MachineIdentifier, MachineOwned as _};
 use wcontainers_memory::allocation_log::MemoryAllocationChange;
 use wcontainers_memory::{Memory, MemoryWriterOf, UnattachedAllocation};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-use wcontainers_memory_write_logs::memory_allocation::{
-    AccessOrdering, MemoryAllocationIdentifier,
-};
+use wcontainers_memory_write_logs::memory_allocation::{AccessTurnLoc, MemoryAllocationIdentifier};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor;
 use wcontainers_standard_library_assumptions::{
@@ -208,12 +208,16 @@ impl<
         &mut self,
         task: &mut Task<Tables, Architecture::ProcessorState, MemoryWriterOf<Memory>>,
         execution: Run,
+        interrupter: <Core::Preempter as CorePreempter>::Interrupter,
+        quantum: <Core::Preempter as CorePreempter>::Quantum,
         precise_instruction_set: &PreciseSet,
     ) -> (ran: Stop<Flag::InterruptReceipt>) where
         Architecture::PreciseInstruction: wcontainers_processor_architecture::InstructionBehavior<
             Architecture,
         >,
+        <Core::Preempter as CorePreempter>::Interrupter: Interrupter<InterruptFlag = Flag>,
      {
+        self.core.borrow_preempter_mut().arm(interrupter, quantum);
         let ran = match &mut task.saved_processor_state {
             Some(processor_state) => execution.run(
                 &mut self.core,
@@ -274,7 +278,7 @@ impl<
         address_space: &mut Tables::AddressSpace,
         address: u64,
         length: u64,
-        access_ordering: Ghost<AccessOrdering>,
+        access_turn: Ghost<AccessTurnLoc>,
         permissions: wcontainers_memory_shard::MemoryPermissions,
     ) -> (placed: Result<(), MemoryError>) {
         let ghost log_before = self.core.allocation_log_sequence();
@@ -288,7 +292,7 @@ impl<
         }
         let ghost core_before = self.core;
         let ghost writer_before = *memory_writer;
-        let unattached = match self.core.allocate(length, access_ordering) {
+        let unattached = match self.core.allocate(length, access_turn) {
             Ok(unattached) => unattached,
             Err(_error) => {
                 proof {
@@ -296,7 +300,7 @@ impl<
                         core_before,
                         self.core,
                         length,
-                        access_ordering,
+                        access_turn,
                         Err(_error),
                     ));
                 }
@@ -313,7 +317,7 @@ impl<
                 core_before,
                 core_allocated,
                 length,
-                access_ordering,
+                access_turn,
                 Ok(allocated),
             ));
             assert(wcontainers_kernel_core::attaches::<Memory, Tables>(
@@ -500,6 +504,10 @@ impl<
                     0 <= position < runners@.len() ==> (#[trigger] runners@[position]).core
                         == handed[handed.len() - 1 - position],
                 memory.allocation_accounting() == accounting,
+                forall|position: int|
+                    0 <= position < handed.len() ==> (
+                    #[trigger] handed[position]).preempter().bound_core_index()
+                        == handed[position].index(),
                 forall|core: CoreIndex| #[trigger]
                     memory.cores_with_accounts().contains(core) ==> exists|position: int|
                         0 <= position < runners@.len() && (

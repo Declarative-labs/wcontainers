@@ -8,7 +8,9 @@ use vstd::prelude::*;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability as _, AddressSpaceSource};
 use wcontainers_capability_table::CapabilityTable as _;
 use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount as _};
+use wcontainers_core_preempter::CorePreempter;
 use wcontainers_infallible_waker::InfallibleWaker;
+use wcontainers_interrupter::Interrupter;
 use wcontainers_logical_core::LogicalCore as _;
 use wcontainers_machine_owned::MachineOwned as _;
 use wcontainers_memory::{Memory as _, MemoryWriterOf, UnattachedAllocation as _};
@@ -54,6 +56,8 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                         &&& (#[trigger] runners@[position]).logical_core().machine()
                             == machine.machine()
                         &&& runners@[position].logical_core().allocation_log_sequence().len() == 0
+                        &&& runners@[position].logical_core().preempter().bound_core_index()
+                            == runners@[position].logical_core().index()
                         &&& runners@[position].address_space_source().machine() == machine.machine()
                         &&& wcontainers_core_account::is_new_core_account(
                             runners@[position].address_space_source().core_account(),
@@ -147,13 +151,21 @@ pub trait TaskRunner<
         &mut self,
         task: &mut Task<MemoryCapabilities, Architecture::ProcessorState, MemoryWriterOf<Memory>>,
         execution: Run,
+        interrupter: <Core::Preempter as CorePreempter>::Interrupter,
+        quantum: <Core::Preempter as CorePreempter>::Quantum,
         precise_instruction_set: &PreciseSet,
     ) -> (ran: wcontainers_guest_executor::Stop<Flag::InterruptReceipt>) where
         Architecture::PreciseInstruction: wcontainers_processor_architecture::InstructionBehavior<
             Architecture,
         >,
+        <Core::Preempter as CorePreempter>::Interrupter: Interrupter<InterruptFlag = Flag>,
 
         requires
+            interrupter.is_paired_with(execution.interrupt_flag()),
+            interrupter.may_request_interrupt(),
+            old(self).logical_core().preempter().bound_core_index() == old(
+                self,
+            ).logical_core().index(),
             old(self).address_space_source().core_account().core_index() == old(
                 self,
             ).logical_core().index(),
@@ -183,6 +195,9 @@ pub trait TaskRunner<
             final(self).logical_core().allocation_log_sequence() == old(
                 self,
             ).logical_core().allocation_log_sequence(),
+            final(self).logical_core().preempter() == old(
+                self,
+            ).logical_core().preempter().after_arm(interrupter, quantum),
             final(self).logical_core().memory_capabilities() == old(task).memory_capabilities,
             wcontainers_logical_core::copies_only_through(
                 old(self).logical_core().translation_lookaside_buffer(),
@@ -332,7 +347,7 @@ pub trait TaskRunner<
     ;
 
     /// Allocates `length` bytes on the runner's logical core and places all of them in the address space at the address, or places nothing when it fails.
-    #[allow(reviewable::proof_only_argument, reason = "an access ordering exists only in proofs")]
+    #[allow(reviewable::proof_only_argument, reason = "an access turn exists only in proofs")]
     fn allocate_and_place(
         &mut self,
         memory_writer: &mut MemoryWriterOf<Memory>,

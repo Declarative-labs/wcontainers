@@ -8,6 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-interrupter = { path = "../interrupter" }
+wcontainers-machine-owned = { path = "../machine-owned" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]

@@ -3354,6 +3354,7 @@ dependencies = [
 name = "wcontainers-byte-sink-conformance"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-byte-sink",
  "wcontainers-memory-write-logs",
  "wcontainers-slice",
@@ -3377,6 +3378,7 @@ dependencies = [
 name = "wcontainers-byte-source-conformance"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-byte-source",
  "wcontainers-chain",
  "wcontainers-memory-write-logs",
@@ -3473,6 +3475,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-interrupter",
+ "wcontainers-machine-owned",
 ]
 
 [[package]]
@@ -3771,6 +3774,7 @@ name = "wcontainers-guest-executor"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-core-preempter",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
  "wcontainers-memory",
@@ -3944,6 +3948,7 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-core-account",
+ "wcontainers-core-preempter",
  "wcontainers-guest-executor",
  "wcontainers-infallible-waker",
  "wcontainers-interrupter",
@@ -3968,6 +3973,7 @@ dependencies = [
  "wcontainers-address-space",
  "wcontainers-capability-table",
  "wcontainers-core-account",
+ "wcontainers-core-preempter",
  "wcontainers-guest-executor",
  "wcontainers-infallible-waker",
  "wcontainers-interrupter",
@@ -3994,6 +4000,7 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-core-preempter",
  "wcontainers-infallible-closure",
  "wcontainers-infallible-waker",
  "wcontainers-machine-owned",
@@ -4152,6 +4159,7 @@ name = "wcontainers-processor"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-core-preempter",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
  "wcontainers-memory",
@@ -4277,6 +4285,7 @@ dependencies = [
  "wcontainers-memory-capability-table",
  "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
+ "wcontainers-processor",
  "wcontainers-processor-architecture",
 ]
 

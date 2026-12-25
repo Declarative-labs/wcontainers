@@ -56,11 +56,7 @@ impl ByteSource for VecDeque<u8> {
         } else {
             room as usize
         };
-        into.write_at(
-            memory_writer,
-            into_offset + from_front as u64,
-            &back[..from_back],
-        );
+        into.write_at(memory_writer, into_offset + from_front as u64, &back[..from_back]);
         let count = from_front + from_back;
         self.drain(..count);
         Ok(count as u64)
@@ -85,7 +81,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),
@@ -108,7 +104,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),
@@ -125,7 +121,7 @@ mod tests {
         let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),
@@ -134,7 +130,7 @@ mod tests {
         queue.push_back(u8::MAX);
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut ExclusiveSlice::new(&mut buffer[..], Ghost::assume_new(), &mut memory_writer),
                 &mut memory_writer,
                 u64::MIN,
             ),

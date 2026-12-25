@@ -75,7 +75,7 @@ pub(crate) ghost struct GivenTask {
     pub(crate) serial_turns: Set<AccessTurnLoc>,
 }
 
-/// Whether a waiting task that needs these access turns, of which these are exclusive now, may have them at the same time as the given task.
+/// Whether a waiting task that needs these access turns, of which these are serial now, may have them at the same time as the given task.
 pub(crate) open spec fn may_be_given_together(
     relevant_turns: Set<AccessTurnLoc>,
     serial_turns: Set<AccessTurnLoc>,
@@ -98,7 +98,7 @@ pub(crate) open spec fn given_task_of<KernelTask, Preempter>(
     }
 }
 
-/// The access turns that are exclusive after the event.
+/// The access turns that are serial after the event.
 pub(crate) open spec fn serial_turns_after<Task>(
     serial_turns: Set<AccessTurnLoc>,
     event: SchedulerEvent<Task>,
@@ -283,7 +283,7 @@ pub(crate) ghost struct LineModel<
     pub(crate) credits: Map<nat, CellTurns>,
     /// The access turns that the scheduler made.
     pub(crate) made_turns: Set<AccessTurnLoc>,
-    /// The access turns whose mode is `Serial`.
+    /// The access turns whose access ordering is `Serial`.
     pub(crate) serial_turns: Set<AccessTurnLoc>,
     pub(crate) credits_identifier: Loc,
     pub(crate) constant: LineConstant,
@@ -411,7 +411,7 @@ impl<
     }
 }
 
-/// Whether the fractions are those of a given task: of each turn that the task needs, and all of each exclusive one.
+/// Whether the fractions are those of a given task: of each turn that the task needs, and all of each serial one.
 pub(crate) open spec fn are_given_fractions<
     Memory: wcontainers_memory::Memory,
     Tables: MemoryCapabilityTable<Memory>,
@@ -530,7 +530,7 @@ impl<
             )
     }
 
-    /// Whether the exclusive access turns are those that the log says are, each of which the scheduler made.
+    /// Whether the serial access turns are those that the log says are, each of which the scheduler made.
     pub(crate) open spec fn has_consistent_modes(self) -> bool {
         &&& self.serial_turns.subset_of(self.made_turns)
         &&& forall|turn: AccessTurnLoc|
@@ -1782,7 +1782,7 @@ impl<
         assert(pushed[self.log.len() as int] == event);
     }
 
-    /// Shows that the log allows that a caller sets the mode of an access turn which the scheduler made.
+    /// Shows that the log allows that a caller sets the access ordering of an access turn which the scheduler made.
     pub(crate) proof fn lemma_mode_set_is_possible(self, turn: AccessTurnLoc, mode: AccessOrdering)
         requires
             self.is_consistent(),

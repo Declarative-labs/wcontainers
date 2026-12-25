@@ -23,6 +23,7 @@ wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
+wcontainers-processor = { path = "../processor" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }

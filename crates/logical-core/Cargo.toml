@@ -9,6 +9,7 @@ path = "interface.rs"
 [dependencies]
 wcontainers-address-space = { path = "../address-space" }
 wcontainers-capability-table = { path = "../capability-table" }
+wcontainers-core-preempter = { path = "../core-preempter" }
 wcontainers-infallible-closure = { path = "../infallible-closure" }
 wcontainers-infallible-waker = { path = "../infallible-waker" }
 wcontainers-machine-owned = { path = "../machine-owned" }

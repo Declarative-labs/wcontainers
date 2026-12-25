@@ -362,6 +362,7 @@ impl CellLists {
 
     /// Shows that the lists are linked once a cell left one of them.
     #[verifier::spinoff_prover]
+    #[verifier::rlimit(30)]
     proof fn lemma_links_after_remove(self, before: Self, changed: Option<int>, index: int)
         requires
             before.is_well_formed(),

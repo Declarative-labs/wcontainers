@@ -13,9 +13,9 @@ memory alive, map it, or free it: the caller does.
 1. implementation.rs:66, `unsafe fn PointerAndLength::new`: the promise. Rests on its caller: while the value and every
    view made from it live, the bytes are valid for reads and writes from any thread, never trap, have no reference or
    slice over them and are ordinary cached memory; they hold the given contents when `PointerBytes::new` makes them an
-   allocation; every party that reaches them is a memory writer of it, as its writer policy allows; and no other
-   allocation covers them.
-2. implementation.rs:379, in `copy`, the one call to `memmove`, through a pointer read by a volatile load so the
+   allocation; every party that reaches them is a memory writer of it, with a fraction of the ownership of its access
+   turn and as its writer policy allows; and no other allocation covers them.
+2. implementation.rs:389, in `copy`, the one call to `memmove`, through a pointer read by a volatile load so the
    compiler cannot swap in its own copy. Rests on: the requirements put each end inside a buffer of this program or
    inside a view; the two may overlap.
 
