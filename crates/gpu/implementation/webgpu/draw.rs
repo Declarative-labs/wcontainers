@@ -1801,7 +1801,7 @@ fn draw_in(
         rp.set_stencil_reference(u32::from(call.stencil_reference[0]));
         last.stencil_reference = Some(call.stencil_reference[0]);
     }
-    if let Some(given) = immediates(&layout, call.immediates) {
+    if let Some(given) = immediates(layout, call.immediates) {
         rp.set_immediates(0, &given);
     }
     if let Some((p, base)) = piece {

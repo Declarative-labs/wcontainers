@@ -479,7 +479,7 @@ fn a_target_is_its_own_level_and_layer() {
         );
         Target {
             view: view.expect("a view"),
-            texture: texture,
+            texture,
             format: Format::Rgba8Unorm,
             mip,
             layer,
