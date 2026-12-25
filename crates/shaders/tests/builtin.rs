@@ -286,7 +286,13 @@ fn a_pixel_program_is_made_for_a_variant_alone() {
         slow_paths: Vec::new(),
     };
     assert_eq!(plain.reflection, nothing);
-    assert_ne!(plain.modules[0].key, made.modules[0].key);
+    // Its key is the hash of its text, the converters' version and the variant.
+    for (made, variant) in [(&plain, &VariantKey::default()), (&made, &key)] {
+        let mut whole = b"@fragment fn main() {}\n".to_vec();
+        whole.extend_from_slice(wcontainers_shaders::CONVERTER_VERSION.as_bytes());
+        whole.extend(postcard::to_allocvec(variant).unwrap());
+        assert_eq!(made.modules[0].key, *blake3::hash(&whole).as_bytes());
+    }
     // What is not built for any program is refused here too.
     let provoking = VariantKey {
         flags: VariantFlags::PROVOKING_LAST,

@@ -445,3 +445,69 @@ fn the_same_bytes_of_three_kinds_have_three_keys() {
     .collect();
     assert_eq!(keys.len(), 3);
 }
+
+/// The BLAKE3 hash of `parts`, one after another.
+fn hash(parts: &[&[u8]]) -> [u8; 32] {
+    *blake3::hash(&parts.concat()).as_bytes()
+}
+
+/// `bytes` after how many they are, seven bits a byte from the lowest, as postcard writes a slice.
+fn counted(bytes: &[u8]) -> Vec<u8> {
+    let (mut length, mut out) = (bytes.len(), Vec::new());
+    while length > 0x7f {
+        out.push(length as u8 | 0x80);
+        length >>= 7;
+    }
+    out.push(length as u8);
+    out.extend_from_slice(bytes);
+    out
+}
+
+/// Each content key is the hash of all that decides the entry: the kind of the source, its bytes, the converters' version
+/// and the variant; of a module after the first, the conversion's key and the module's number; of the views a container
+/// declares, its bytes and the version; of a combination, its record. So a file another version wrote gives none of its
+/// entries.
+#[test]
+fn each_content_key_is_the_hash_of_all_that_decides_its_entry() {
+    let bytes = own("gs_adjacent.dxbc");
+    let version = counted(wcontainers_shaders::CONVERTER_VERSION.as_bytes());
+    let variants = [
+        VariantKey::default(),
+        VariantKey {
+            flags: wcontainers_gpu::reflect::VariantFlags::CLIP_DISTANCE,
+            ..VariantKey::default()
+        },
+    ];
+    let words = [0x0723_0203u32, 1, 2, 3];
+    let word_bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    for variant in &variants {
+        let changed = postcard::to_allocvec(variant).unwrap();
+        let held = |tag: u8, b: &[u8]| hash(&[&[tag], &counted(b), &version, &changed]);
+        let keys = [
+            (Source::Dxbc(&bytes), held(0, &bytes)),
+            (Source::Dxil(&bytes), held(1, &bytes)),
+            (Source::SpirV(&words), held(2, &word_bytes)),
+        ];
+        for (source, want) in keys {
+            assert_eq!(cache::shader_key(source, variant), want, "{variant:?}");
+        }
+        assert_eq!(cache::rewritten_key(&[7; 32], variant), held(3, &[7; 32]));
+    }
+    assert_eq!(
+        cache::views_key(&bytes),
+        hash(&[&counted(&bytes), &version])
+    );
+
+    let source = Source::Dxbc(&bytes);
+    let made = wcontainers_shaders::convert(source, &variants[0], None).unwrap();
+    let own = cache::shader_key(source, &variants[0]);
+    let keys: Vec<_> = made.modules.iter().map(|m| m.key).collect();
+    assert_eq!(keys, [own, hash(&[&own, &1u32.to_le_bytes()])]);
+
+    let mut c = Cache::default();
+    let combination = (7u32, "a combination");
+    cache::record_combination(&mut c, &combination);
+    let record = postcard::to_allocvec(&combination).unwrap();
+    let key = hash(&[&record]);
+    assert_eq!(c.get(Kind::Combination, &key), Some(&record[..]));
+}

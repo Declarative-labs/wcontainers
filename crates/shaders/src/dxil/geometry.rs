@@ -370,9 +370,9 @@ mod tests {
     /// A geometry shader's streams are those its outputs are declared on and those it emits into,
     /// either alone enough: dxc's build of `gs_rows_streams` declares outputs on streams 0, 1 and 2
     /// and emits into each, and its stream mask is streams 0 to 2 as it is, with every emitted
-    /// stream's constant made 0, and with every output's stream decoration made 0. One empty function
-    /// stands in for each of the three streams' emits (`gs_emit`, `gs_emit1`, `gs_emit2`) and none
-    /// for a stream past them.
+    /// stream's constant made 0, and with every output's stream decoration made 0; and in either of
+    /// these with stream 2 before stream 1. One empty function stands in for each of the three
+    /// streams' emits (`gs_emit`, `gs_emit1`, `gs_emit2`) and none for a stream past them.
     #[test]
     fn declared_and_emitted_streams_each_count() {
         let dxil = include_bytes!(concat!(
@@ -387,18 +387,35 @@ mod tests {
             .filter_map(|i| staged::id(i, STREAM_OPERAND))
             .collect();
         let stream = |i: &Instruction| staged::decorates(i, Decoration::Stream);
-        let mut emits = spirv.clone();
-        for i in &mut emits.types_global_values {
-            if i.class.opcode == Op::Constant && i.result_id.is_some_and(|r| emitted.contains(&r)) {
-                i.operands[0] = Operand::LiteralBit32(0);
+        type Change = fn(&mut Operand);
+        let changed = |emit: Change, declare: Change| {
+            let mut module = spirv.clone();
+            for i in &mut module.types_global_values {
+                let emits = i.result_id.is_some_and(|r| emitted.contains(&r));
+                if i.class.opcode == Op::Constant && emits {
+                    emit(&mut i.operands[0]);
+                }
             }
-        }
-        let mut declares = spirv.clone();
-        for i in declares.annotations.iter_mut().filter(|i| stream(i)) {
-            i.operands[staged::DECORATION_LITERAL] = Operand::LiteralBit32(0);
-        }
+            for i in module.annotations.iter_mut().filter(|i| stream(i)) {
+                declare(&mut i.operands[staged::DECORATION_LITERAL]);
+            }
+            module
+        };
+        let same: Change = |_| {};
+        let none: Change = |o| *o = Operand::LiteralBit32(0);
+        let turned: Change = |o| {
+            let stream = o.unwrap_literal_bit32();
+            *o = Operand::LiteralBit32([0, 2, 1][stream as usize]);
+        };
         let candidates: Vec<String> = (0..2 * u64::BITS as usize).map(emit_name).collect();
-        for (what, mut module) in [("both", spirv), ("declared", emits), ("emitted", declares)] {
+        for (what, emit, declare) in [
+            ("both", same, same),
+            ("declared", none, same),
+            ("emitted", same, none),
+            ("declared, 2 before 1", none, turned),
+            ("emitted, 2 before 1", turned, none),
+        ] {
+            let mut module = changed(emit, declare);
             let streams = match prepare(&mut module, dxil) {
                 Ok(Some(d)) => d.streams,
                 Ok(None) => panic!("{what}: no geometry shader"),

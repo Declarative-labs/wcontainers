@@ -1565,6 +1565,25 @@ mod tests {
         }
     }
 
+    /// A sampler picked at run time for a texture that a function was given is refused by name: the helper made for the pick can
+    /// name no texture but the module's own.
+    #[test]
+    fn a_sampler_picked_for_a_texture_passed_in_is_refused() {
+        let mut m = naga::front::wgsl::parse_str(
+            "enable wgpu_binding_array;
+             @group(0) @binding(0) var t: texture_2d<f32>;
+             @group(0) @binding(1) var s: binding_array<sampler, 4>;
+             fn seen(given: texture_2d<f32>, uv: vec2<f32>, i: u32) -> vec4<f32> {
+                 return textureSampleLevel(given, s[i], uv, 0.0);
+             }
+             @fragment fn main(@location(0) uv: vec2<f32>, @location(1) @interpolate(flat) i: u32)
+                 -> @location(0) vec4<f32> { return seen(t, uv, i); }",
+        )
+        .expect("parses");
+        let split = split_with(&mut m, elements_from_ten, |_, f| Ok(f.clone()));
+        assert_eq!(split, Err(refused()));
+    }
+
     /// An array of textures is read at a signed index as at an unsigned one: element k at k, the last past the
     /// end, by a switch whose cases are of the index's own kind, as naga's validator asks.
     #[test]

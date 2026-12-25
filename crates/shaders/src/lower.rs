@@ -4753,18 +4753,14 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             if matches!(k, kind::IMAGE_1D | kind::IMAGE_1D_ARRAY) {
                 comps.push(self.lit(b, zero(s)));
             }
-            let off = if comps.len() == 1 {
-                comps[0]
-            } else {
-                let ty = self.l.vec_ty(comps.len() as u8, s)?;
-                self.add(
-                    b,
-                    Expression::Compose {
-                        ty,
-                        components: comps,
-                    },
-                )
-            };
+            let ty = self.l.vec_ty(comps.len() as u8, s)?;
+            let off = self.add(
+                b,
+                Expression::Compose {
+                    ty,
+                    components: comps,
+                },
+            );
             coordinate = self.bin(b, BinaryOperator::Add, coordinate, off);
         }
         let (sample, level) = if res.storage {
@@ -4858,20 +4854,19 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
 
     /// Whether instruction `id` loads a hull program's tessellation factor output.
     fn loads_tessellation_factor(&self, id: u32) -> bool {
-        let Ok(op) = self.l.ir.op(id) else {
-            return false;
-        };
-        op.code == code::OUTPUT_LOAD
-            && op
-                .refs
-                .first()
-                .and_then(|dcl| self.l.io_index.get(dcl))
-                .is_some_and(|&i| {
-                    matches!(
-                        self.l.io[i].1.builtin,
-                        Some(builtin::TESS_FACTOR_INNER | builtin::TESS_FACTOR_OUTER)
-                    )
-                })
+        self.l.ir.op(id).is_ok_and(|op| {
+            op.code == code::OUTPUT_LOAD
+                && op
+                    .refs
+                    .first()
+                    .and_then(|dcl| self.l.io_index.get(dcl))
+                    .is_some_and(|&i| {
+                        matches!(
+                            self.l.io[i].1.builtin,
+                            Some(builtin::TESS_FACTOR_INNER | builtin::TESS_FACTOR_OUTER)
+                        )
+                    })
+        })
     }
 
     fn arithmetic(&mut self, b: &mut Block, op: &Op) -> Result<Handle<Expression>> {

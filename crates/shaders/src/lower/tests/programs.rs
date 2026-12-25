@@ -2097,6 +2097,75 @@ fn loads_and_sizes_take_the_level_named() {
     }
 }
 
+/// A size is one value of two parts, so it may be the one of two that the branch taken made: each branch asks the size of a
+/// level of its own.
+#[test]
+fn a_size_comes_from_the_branch_taken() {
+    let sized = Ty {
+        dims: Vec::new(),
+        members: [2, 1].map(|size| Basic { scalar: U32, size }).to_vec(),
+    };
+    let size = |name, mip| {
+        op(
+            name,
+            code::IMAGE_QUERY_SIZE,
+            sized.clone(),
+            &["t", mip],
+            &[],
+        )
+    };
+    for (compare, want) in [(code::I_EQ, [8, 4]), (code::I_NE, [4, 2])] {
+        let p = compute(
+            &[
+                sampled(kind::IMAGE_2D)[0].clone(),
+                lds("which", ty(U32, 1)),
+                lds("o", ty(U32, 2)),
+                lds("n", ty(U32, 1)),
+            ],
+            &[
+                selection("start", "join"),
+                descriptor("t", "texture"),
+                load("k", ty(U32, 1), "which", ""),
+                op("c", compare, ty(BOOL, 1), &["k", "0"], &[]),
+                either("c", "first", "second"),
+                label("first"),
+                size("x", "0"),
+                branch("join"),
+                label("second"),
+                size("y", "1"),
+                branch("join"),
+                label("join"),
+                op(
+                    "z",
+                    code::PHI,
+                    sized.clone(),
+                    &["first", "x", "second", "y"],
+                    &[],
+                ),
+                op("wh", code::COMPOSITE_EXTRACT, ty(U32, 2), &["z", "0"], &[]),
+                op(
+                    "layers",
+                    code::COMPOSITE_EXTRACT,
+                    ty(U32, 1),
+                    &["z", "1"],
+                    &[],
+                ),
+                store("o", "", "wh"),
+                store("n", "", "layers"),
+                returns(),
+            ],
+        );
+        let (m, _) = p.lowered(&VariantKey::default());
+        let mut machine = Machine::new(&m).textured(|asked| match asked {
+            Texture::Size { level, .. } if *level == Some(u(1)) => parts(u, &[4, 2]),
+            _ => parts(u, &[8, 4]),
+        });
+        machine.enter(Vec::new());
+        assert_eq!(machine.global(&p.variable("o")), &parts(u, &want));
+        assert_eq!(machine.global(&p.variable("n")), &u(1));
+    }
+}
+
 /// A texture's level count read only to ask whether it has a first level is not asked of the device
 /// (GLSL ES has no such query), and the answer is yes; one read otherwise is.
 #[test]
