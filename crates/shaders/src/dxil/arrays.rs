@@ -1108,7 +1108,7 @@ mod tests {
 
     /// In the copy a function is typed in, each texel pointer (an access into an image, into an
     /// element of an array of images picked by a constant, or into one picked at run time) stands for
-    /// its image; the picks themselves and an access into an array of words, however deep, stay.
+    /// its image; the picks themselves, an access into an array of words, however deep, and one into a vector stay.
     #[test]
     fn texel_pointers_stand_for_their_image_when_typed() {
         let m = naga::front::wgsl::parse_str(
@@ -1162,6 +1162,14 @@ mod tests {
             base: within,
             index: one,
         });
+        let vector = e(Expression::Splat {
+            size: naga::VectorSize::Quad,
+            value: one,
+        });
+        let component = e(Expression::Access {
+            base: vector,
+            index: one,
+        });
         let typed = typing_copy(&m, &f, &|_: &Module, f: &Function| Ok(f.clone())).expect("typed");
         let want = [
             (texel, Expression::GlobalVariable(g_image)),
@@ -1204,6 +1212,13 @@ mod tests {
                 deepest,
                 Expression::Access {
                     base: within,
+                    index: one,
+                },
+            ),
+            (
+                component,
+                Expression::Access {
+                    base: vector,
                     index: one,
                 },
             ),
