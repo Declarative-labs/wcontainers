@@ -26,7 +26,7 @@ use wcontainers_gpu::{
 use crate::framebuffer::{Attached, Framebuffer};
 use crate::guest::refused;
 use crate::pipe::*;
-use crate::resources::Resource;
+use crate::resources::{Resource, copy_bits};
 use crate::states::{Retired, retire};
 use crate::views::{self, SamplerView, corner};
 
@@ -489,8 +489,11 @@ fn one<B: Gpu>(
     with.tracker
         .close(backend)
         .map_err(|e| format!("closing a pass: {e:?}"))?;
-    let plain = asked.mask == COLOUR && asked.scissor.is_none() && asked.swizzle.is_none();
-    if plain && (whole_resolve(backend, source, target) || bit_copy(backend, source, target)) {
+    let plain = asked.mask == COLOUR
+        && asked.scissor.is_none()
+        && asked.swizzle.is_none()
+        && !asked.first_sample;
+    if plain && (whole_resolve(backend, source, target) || bit_copy(backend, source, target)?) {
         return Ok(());
     }
     let sources = [
@@ -552,15 +555,18 @@ fn whole_resolve<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_
 /// for both sides, whose texels are as large as each texture's, unscaled and single-sampled, and
 /// either integer or seen in another format than a texture's own and not sRGB (st/mesa's image
 /// copies between formats of one size, seen as one canonical format, which a blit carries bit for
-/// bit); false for any other. The host copies between formats of one texel size, which no view of
-/// a texture in another format is needed for.
-fn bit_copy<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>) -> bool {
+/// bit); false for any other. No view of a texture in another format is needed for it.
+fn bit_copy<B: Gpu>(
+    backend: &mut B,
+    source: &Side<'_, B>,
+    target: &Side<'_, B>,
+) -> Result<bool, String> {
     let (Some((from, from_desc)), Some((to, to_desc)), Some(format)) = (
         source.resource.texture(),
         target.resource.texture(),
         crate::format::format(source.format),
     ) else {
-        return false;
+        return Ok(false);
     };
     let facts = &FORMAT_FACTS[format as usize];
     let one_texel = |f: Format| {
@@ -582,7 +588,7 @@ fn bit_copy<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>)
         && a.depth > 0
         && (a.width, a.height, a.depth) == (b.width, b.height, b.depth);
     if !plain {
-        return false;
+        return Ok(false);
     }
     let at = |texture, desc: &TextureDesc, level, area: &PipeBox| {
         let three_d = desc.dimension == TextureDimension::D3;
@@ -596,16 +602,17 @@ fn bit_copy<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>)
             ..first
         }
     };
-    backend.copy_texture(
-        &at(from, from_desc, source.level, a),
-        &at(to, to_desc, target.level, b),
+    let copied = copy_bits(
+        backend,
+        (&at(from, from_desc, source.level, a), from_desc.format),
+        (&at(to, to_desc, target.level, b), to_desc.format),
         Extent {
             width: a.width.unsigned_abs(),
             height: a.height.unsigned_abs(),
             depth_or_layers: u32::from(a.depth.unsigned_abs()),
         },
     );
-    true
+    copied.map(|()| true)
 }
 
 /// How one axis of a blit goes: the pixels it covers, and where the source is read at pixel

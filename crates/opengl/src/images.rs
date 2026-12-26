@@ -5,11 +5,11 @@
 use std::sync::Arc;
 
 use wcontainers_gpu::{
-    Gpu, Object, STORAGE_WORD, format::FORMAT_FACTS, format::Format, resource::BufferDesc,
-    resource::BufferUsage, resource::CUBE_FACES, resource::CopyBufferTexture, resource::Extent,
-    resource::MapIntent, resource::Origin, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
-    resource::ViewDimension, resource::WriteMode, slow::SlowPath,
+    Gpu, Object, STORAGE_WORD, format::FORMAT_FACTS, format::Format, format::FormatKind,
+    resource::BufferDesc, resource::BufferUsage, resource::CUBE_FACES, resource::CopyBufferTexture,
+    resource::Extent, resource::MapIntent, resource::Origin, resource::TextureDesc,
+    resource::TextureDimension, resource::TextureRegion, resource::TextureUsage,
+    resource::TextureViewDesc, resource::ViewDimension, resource::WriteMode, slow::SlowPath,
 };
 
 use crate::bound::Image;
@@ -247,6 +247,11 @@ impl<B: Gpu> Images<B> {
             return refused(format_args!(
                 "a fetched target viewed in another format than its texture's (not built)"
             ));
+        }
+        let kind = FORMAT_FACTS[format as usize].kind;
+        if matches!(kind, FormatKind::Uint | FormatKind::Sint) {
+            // The compiler reads every fetched target as floats (`wc_nir_fetch_from_texture`).
+            return refused(format_args!("a fetched target of integers (not built)"));
         }
         let side = |n: u32| (n >> surface.level).max(1);
         let extent = Extent {

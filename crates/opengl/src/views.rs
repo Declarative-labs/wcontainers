@@ -55,6 +55,7 @@ pub struct SamplerView<B: Gpu> {
 /// own format or its sRGB twin unless the back end reinterprets.
 struct ViewTwin<B: Gpu> {
     texture: B::Texture,
+    format: Format,
     first_level: u32,
     first_layer: u32,
     levels: u32,
@@ -163,15 +164,22 @@ impl<B: Gpu> SamplerView<B> {
                 } else {
                     twin.layers
                 };
-                backend.copy_texture(
-                    &corner::<B>(source, twin.three_d, mip, twin.first_layer),
-                    &corner::<B>(&twin.texture, twin.three_d, level, 0),
+                crate::resources::copy_bits(
+                    backend,
+                    (
+                        &corner::<B>(source, twin.three_d, mip, twin.first_layer),
+                        desc.format,
+                    ),
+                    (
+                        &corner::<B>(&twin.texture, twin.three_d, level, 0),
+                        twin.format,
+                    ),
                     Extent {
                         width: side(desc.width),
                         height: side(desc.height),
                         depth_or_layers,
                     },
-                );
+                )?;
             }
             return Ok(());
         }
@@ -355,6 +363,7 @@ fn view_twin<B: Gpu>(
         .map_err(|_| "a view's twin the device does not make")?;
     Ok(Some(ViewTwin {
         texture,
+        format: seen.format,
         first_level: seen.first_level,
         first_layer: seen.first_layer,
         levels: seen.levels,

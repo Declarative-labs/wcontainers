@@ -662,6 +662,42 @@ pub fn subdata<B: Gpu>(
     );
 }
 
+/// Copies `extent` texels from one region into another whose texels are as large, their bits unchanged: by one copy where
+/// their formats are one but for sRGB, or either is of depth or of blocks (which `Gpu::copy_texture` copies to and from
+/// theirs), else through a buffer, as the interface copies between no others.
+pub fn copy_bits<B: Gpu>(
+    backend: &mut B,
+    (from, from_format): (&TextureRegion<'_, B>, Format),
+    (to, to_format): (&TextureRegion<'_, B>, Format),
+    extent: Extent,
+) -> Result<(), String> {
+    let facts = [from_format, to_format].map(|f| &FORMAT_FACTS[f as usize]);
+    let own = facts.iter().any(|f| f.depth_stencil || f.block.0 > 1);
+    if own || facts[0].linear == facts[1].linear {
+        backend.copy_texture(from, to, extent);
+        return Ok(());
+    }
+    let row_pitch = extent.width * facts[0].block.2;
+    let rows = extent.height * extent.depth_or_layers;
+    let buffer = backend
+        .create_buffer(&BufferDesc {
+            size: (u64::from(row_pitch) * u64::from(rows)).next_multiple_of(STORAGE_WORD),
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .map_err(|e| format!("a buffer between two formats: {e:?}"))?;
+    let held = CopyBufferTexture {
+        buffer: &buffer,
+        offset: 0,
+        row_pitch,
+        rows_per_layer: extent.height,
+    };
+    backend.copy_texture_to_buffer(from, &held, extent);
+    backend.copy_buffer_to_texture(&held, to, extent);
+    backend.destroy(Object::Buffer(buffer));
+    Ok(())
+}
+
 /// `pipe_context::resource_copy_region`: the box `area` of level `src_level` of `src` copied to level
 /// `dst_level` of `dst` at `at` (x, y, z), bytes unchanged; between buffers `area`'s x and width and `at`'s
 /// x are bytes. A texture held a layer a resource is copied a layer at a time, each between the layers'
@@ -726,15 +762,22 @@ pub fn copy_region<B: Gpu>(
                     stencil: false,
                 }
             };
-            backend.copy_texture(
-                &corner(from, from_desc, src_level, [x, y, z]),
-                &corner(to, to_desc, dst_level, at),
+            let copied = copy_bits(
+                backend,
+                (
+                    &corner(from, from_desc, src_level, [x, y, z]),
+                    from_desc.format,
+                ),
+                (&corner(to, to_desc, dst_level, at), to_desc.format),
                 Extent {
                     width: unsigned(area.width),
                     height: unsigned(area.height),
                     depth_or_layers: depth,
                 },
             );
+            if let Err(why) = copied {
+                refuse(format_args!("{why}"));
+            }
         }
         _ => refuse(format_args!("a copy between a buffer and a texture")),
     }
