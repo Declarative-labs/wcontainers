@@ -15,6 +15,7 @@ use wcontainers_capability_table::{CapabilityTable, CreateError};
 use wcontainers_core_account::{AddressSpaceAccount, CoreAccount};
 use wcontainers_core_preempter::CorePreempter;
 use wcontainers_guest_executor::{Execution, Stop};
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_interrupter::Interrupter;
 use wcontainers_kernel_core::{KernelCore, MakeTaskRunnersError, Task, TaskRunner};
@@ -26,9 +27,7 @@ use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_write_logs::memory_allocation::{AccessTurnLoc, MemoryAllocationIdentifier};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor;
-use wcontainers_standard_library_assumptions::{
-    new_vector, pop_vector, try_push_vector, try_reserve_vector,
-};
+use wcontainers_standard_library_assumptions::{new_vector, try_push_vector};
 use wcontainers_volatile_bytes::VolatileBytes as _;
 
 verus! {
@@ -477,6 +476,8 @@ impl<
 
     type TaskRunner = RunnerOf<Machine, Tables, Source>;
 
+    type TaskRunners = Vec<RunnerOf<Machine, Tables, Source>>;
+
     fn make_task_runners(machine: Machine) -> (made: Result<
         Vec<RunnerOf<Machine, Tables, Source>>,
         MakeTaskRunnersError<
@@ -491,24 +492,19 @@ impl<
             Ok(cores) => cores,
             Err(error) => return Err(MakeTaskRunnersError::IntoCores(error)),
         };
-        let ghost handed = cores@;
+        let ghost handed = cores.remaining();
         proof {
             handed.to_set_ensures();
             handed.map_values(|core: CoreOf<Machine, Tables>| core.index()).to_set_ensures();
         }
         let mut runners: Vec<RunnerOf<Machine, Tables, Source>> = new_vector();
-        if try_reserve_vector(&mut runners, cores.len()).is_err() {
-            return Err(MakeTaskRunnersError::OutOfMemory);
-        }
-        while !cores.is_empty()
+        while let Some(core) = cores.next()
             invariant
-                runners@.len() + cores@.len() == handed.len(),
-                forall|position: int|
-                    0 <= position < cores@.len() ==> #[trigger] cores@[position]
-                        == handed[position],
+                runners@.len() <= handed.len(),
+                cores.remaining() == handed.skip(runners@.len() as int),
                 forall|position: int|
                     0 <= position < runners@.len() ==> (#[trigger] runners@[position]).core
-                        == handed[handed.len() - 1 - position],
+                        == handed[position],
                 memory.allocation_accounting() == accounting,
                 forall|position: int|
                     0 <= position < handed.len() ==> (
@@ -531,53 +527,56 @@ impl<
                             runners@[position].core.index(),
                         )
                     },
-            decreases cores@.len(),
+            ensures
+                runners@.len() == handed.len(),
+            decreases cores.maximum_remaining_count(),
         {
-            let ghost remaining = cores@;
-            if let Some(core) = pop_vector(&mut cores) {
-                let ghost runners_before = runners@;
-                proof {
-                    assert(core == remaining[remaining.len() - 1]);
-                    assert(core == handed[remaining.len() - 1]);
-                    assert forall|position: int| 0 <= position < runners@.len() implies (
-                    #[trigger] runners@[position]).core.machine() == core.machine() by {
-                        assert(runners@[position].core == handed[handed.len() - 1 - position]);
-                    }
-                    lemma_index_is_of_no_runner::<Machine::Memory, Tables, _, _>(
-                        &core,
-                        vstd::std_specs::vec::tracked_borrow_mut_slice(&mut runners),
-                        runners_before.len(),
-                    );
+            let ghost runners_before = runners@;
+            proof {
+                assert(core == handed[runners@.len() as int]);
+                assert forall|position: int| 0 <= position < runners@.len() implies (
+                #[trigger] runners@[position]).core.machine() == core.machine() by {
+                    assert(runners@[position].core == handed[position]);
                 }
-                let source = match Source::new(&mut memory, core.core_index()) {
-                    Ok(source) => source,
-                    Err(_) => return Err(MakeTaskRunnersError::OutOfMemory),
-                };
-                if try_push_vector(
-                    &mut runners,
-                    LogicalCoreRunner { core, source, past_uses: Ghost(0) },
-                ).is_err() {
-                    return Err(MakeTaskRunnersError::OutOfMemory);
-                }
-                proof {
-                    let last = runners_before.len() as int;
-                    assert(runners@[last].core == core);
-                    assert forall|other: CoreIndex| #[trigger]
-                        memory.cores_with_accounts().contains(other) implies exists|position: int|
-                        0 <= position < runners@.len() && (
-                        #[trigger] runners@[position]).core.index() == other by {
-                        if other != core.index() {
-                            let position = choose|position: int|
-                                0 <= position < runners_before.len() && (
-                                #[trigger] runners_before[position]).core.index() == other;
-                            assert(runners@[position] == runners_before[position]);
-                        }
+                lemma_index_is_of_no_runner::<Machine::Memory, Tables, _, _>(
+                    &core,
+                    vstd::std_specs::vec::tracked_borrow_mut_slice(&mut runners),
+                    runners_before.len(),
+                );
+            }
+            let source = match Source::new(&mut memory, core.core_index()) {
+                Ok(source) => source,
+                Err(_) => return Err(MakeTaskRunnersError::OutOfMemory),
+            };
+            if try_push_vector(
+                &mut runners,
+                LogicalCoreRunner { core, source, past_uses: Ghost(0) },
+            ).is_err() {
+                return Err(MakeTaskRunnersError::OutOfMemory);
+            }
+            proof {
+                let last = runners_before.len() as int;
+                assert(runners@[last].core == core);
+                assert forall|other: CoreIndex| #[trigger]
+                    memory.cores_with_accounts().contains(other) implies exists|position: int|
+                    0 <= position < runners@.len() && (#[trigger] runners@[position]).core.index()
+                        == other by {
+                    if other != core.index() {
+                        let position = choose|position: int|
+                            0 <= position < runners_before.len() && (
+                            #[trigger] runners_before[position]).core.index() == other;
+                        assert(runners@[position] == runners_before[position]);
                     }
                 }
             }
         }
         proof {
-            let by_runner = runners@.map_values(
+            let remaining = runners.remaining();
+            assert forall|position: int| 0 <= position < remaining.len() implies (
+            #[trigger] remaining[position]).core == handed[handed.len() - 1 - position] by {
+                assert(remaining[position] == runners@[handed.len() - 1 - position]);
+            }
+            let by_runner = remaining.map_values(
                 |runner: RunnerOf<Machine, Tables, Source>| runner.core.index(),
             );
             let by_core = handed.map_values(|core: CoreOf<Machine, Tables>| core.index());
@@ -595,7 +594,7 @@ impl<
                 }
             }
             assert(by_runner.to_set() =~= indices);
-            assert(runners@.map_values(
+            assert(remaining.map_values(
                 |runner: <Self as KernelCore<Machine>>::TaskRunner|
                     <RunnerOf<Machine, Tables, Source> as TaskRunner<
                         Machine::Memory,
@@ -603,10 +602,20 @@ impl<
                         CoreOf<Machine, Tables>,
                     >>::logical_core(&runner).index(),
             ) =~= by_runner);
-            assert forall|position: int| 0 <= position < runners@.len() implies (
-            #[trigger] runners@[position]).core.allocation_log_sequence().len() == 0
-                && runners@[position].core.machine() == machine_identifier by {
-                assert(runners@[position].core == handed[handed.len() - 1 - position]);
+            assert forall|position: int| 0 <= position < remaining.len() implies {
+                let runner = #[trigger] remaining[position];
+
+                &&& runner.core.allocation_log_sequence().len() == 0
+                &&& runner.core.machine() == machine_identifier
+                &&& runner.core.preempter().bound_core_index() == runner.core.index()
+                &&& runner.source.machine() == machine_identifier
+                &&& wcontainers_core_account::is_new_core_account(
+                    runner.source.core_account(),
+                    accounting,
+                    runner.core.index(),
+                )
+            } by {
+                assert(remaining[position] == runners@[handed.len() - 1 - position]);
             }
         }
         Ok(runners)

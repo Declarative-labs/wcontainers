@@ -2,6 +2,7 @@
 
 use vstd::prelude::*;
 use wcontainers_core_preempter::CorePreempter;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_interrupter::{InterruptFlag, Interrupter};
 use wcontainers_logical_core::TranslationLookasideBuffer;
 use wcontainers_memory::MemoryWriterOf;
@@ -27,12 +28,16 @@ pub trait GuestExecutor<
         Interrupter: 'execution,
     ;
 
+    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    type SupportedInstructions<'executor>: InfallibleIterator<
+        Item = Architecture::PreciseInstruction,
+    > where Self: 'executor;
+
     spec fn supported_instructions(&self) -> Seq<Architecture::PreciseInstruction>;
 
-    // VERUS: stepping a standard iterator cannot say `no_unwind`, so the supported instructions are a slice and not an iterator.
-    fn list_supported_instructions(&self) -> (supported: &[Architecture::PreciseInstruction])
+    fn list_supported_instructions(&self) -> (supported: Self::SupportedInstructions<'_>)
         ensures
-            supported@ == self.supported_instructions(),
+            supported.remaining() == self.supported_instructions(),
         no_unwind
     ;
 

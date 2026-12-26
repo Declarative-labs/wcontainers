@@ -8,6 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-core-preempter = { path = "../core-preempter" }
+wcontainers-infallible-iterator = { path = "../infallible-iterator" }
 wcontainers-interrupter = { path = "../interrupter" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }

@@ -11,6 +11,7 @@ path = "suite.rs"
 rustix = { version = "1.1.6", default-features = false, features = ["time"] }
 wcontainers-infallible-clone = { path = "../../infallible-clone" }
 wcontainers-infallible-closure = { path = "../../infallible-closure" }
+wcontainers-infallible-iterator = { path = "../../infallible-iterator" }
 wcontainers-memory = { path = "../../memory" }
 wcontainers-memory-capability-table = { path = "../../memory-capability-table" }
 wcontainers-processor = { path = ".." }

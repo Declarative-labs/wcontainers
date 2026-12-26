@@ -8,6 +8,7 @@ publish = false
 path = "suite.rs"
 
 [dependencies]
+wcontainers-infallible-iterator = { path = "../../infallible-iterator" }
 wcontainers-instruction-input-domain = { path = ".." }
 wcontainers-processor-architecture = { path = "../../processor-architecture" }
 

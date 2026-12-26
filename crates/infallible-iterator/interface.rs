@@ -1,5 +1,14 @@
 #![no_std]
 
+extern crate alloc;
+
+mod foreign_implementation {
+    #[path = "option/implementation.rs"]
+    mod option;
+    #[path = "vector/implementation.rs"]
+    mod vector;
+}
+
 use vstd::prelude::*;
 
 verus! {
