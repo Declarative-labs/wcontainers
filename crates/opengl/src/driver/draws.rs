@@ -57,6 +57,7 @@ on_each_device! {
 
 mod blits;
 mod primitives;
+mod routes;
 mod seen;
 mod settings;
 mod stages;
