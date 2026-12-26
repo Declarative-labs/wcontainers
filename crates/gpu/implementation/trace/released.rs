@@ -6,11 +6,11 @@ use wcontainers_gpu::draw::{DrawCall, DrawRange, Viewport};
 use wcontainers_gpu::error::{DeviceStatus, GpuError};
 use wcontainers_gpu::format::Format;
 use wcontainers_gpu::helpers::Helpers;
-use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter};
+use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter, PooledTexture};
 use wcontainers_gpu::passes::{ColorTarget, PassTargets, PassTracker, Target};
 use wcontainers_gpu::resource::{
-    CompareFn, Extent, Origin, QueryKind, ReadSource, TextureDesc, TextureDimension, TextureRegion,
-    TextureUsage, TextureViewDesc, ViewDimension,
+    BufferDesc, BufferUsage, CompareFn, Extent, MapIntent, Origin, QueryKind, ReadSource,
+    TextureDesc, TextureDimension, TextureRegion, TextureUsage, TextureViewDesc, ViewDimension,
 };
 use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage};
 use wcontainers_gpu::state::{
@@ -700,5 +700,52 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
     // Those used last: the size of 91 was used again since those of 92 and 93 were.
     let singles = [91, 94, 95, 96, 97, 98, 99].map(|width| (width, 1));
     assert_eq!(kept, [&singles[..], &[(99, 4)]].concat());
+    healthy(b);
+}
+
+/// A counter released gives back every object it holds, each of its kinds and each of several, and starts as new.
+#[test]
+fn a_released_counter_gives_back_every_object() {
+    let mut b = device(|_| {});
+    let made = [pipeline(&mut b), pipeline(&mut b)];
+    let mut counter = OcclusionCounter::default();
+    let mut pooled = |width| {
+        let t = target(&mut b, (width, 2), Format::R16Float, 1);
+        PooledTexture {
+            key: (width, 2, t.format, 1),
+            texture: t.texture,
+            view: t.view,
+        }
+    };
+    counter.targets = vec![pooled(3), pooled(4)];
+    (counter.depth_copy, counter.saved) = (Some(pooled(5)), Some(pooled(6)));
+    for (n, made) in made.into_iter().enumerate() {
+        counter.blends[n] = Some(made.blend);
+        counter.summing[n] = Some(made.program);
+    }
+    let sum = b.create_buffer(&BufferDesc {
+        size: 8,
+        usage: BufferUsage::COPY_DST,
+        intent: MapIntent::Rarely,
+    });
+    counter.sum_buffer = Some(sum.expect("a buffer"));
+    (counter.running, counter.sum, counter.on_gpu) = (true, 7, true);
+    let before = b.held();
+    counter.release(&mut b);
+    // Four textures and their views, two blends, two programs and a buffer.
+    assert_eq!(before - b.held(), 13);
+    // The next count is one of its own.
+    let held = b.held();
+    let mut passes = PassTracker::default();
+    let color = target(&mut b, (4, 4), Format::Rgba8Unorm, 1);
+    passes
+        .set_targets(&mut b, targets(&[&color], None))
+        .expect("the targets");
+    counter.begin(&mut b, &mut passes).expect("a count");
+    assert_eq!(counter.end(&mut b, &mut passes), Ok(0));
+    counter.release(&mut b);
+    passes.release(&mut b).expect("no pass");
+    released(&mut b, color);
+    assert_eq!(b.held(), held);
     healthy(b);
 }

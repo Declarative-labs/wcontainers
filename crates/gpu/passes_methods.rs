@@ -158,11 +158,17 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Sets the targets later draws go into (an implicit front's target change), closing the open pass.
     pub fn set_targets(&mut self, b: &mut B, targets: PassTargets<B>) -> Result<(), GpuError> {
-        self.close(b)?;
-        self.targets = Some(targets);
+        self.put_back(b, Some(targets))
+    }
+
+    /// Sets what [`PassTracker::targets`] gave before a front's own passes into others: none where none
+    /// were set. The others are the front's again, whether or not the open pass could be closed.
+    pub fn put_back(&mut self, b: &mut B, targets: Option<PassTargets<B>>) -> Result<(), GpuError> {
+        let closed = self.close(b);
+        self.targets = targets;
         self.ops = PassOps::LOAD_STORE;
         self.generation += 1;
-        Ok(())
+        closed
     }
 
     /// Clears colour target `index`: the next pass loads it with `Clear`. A pass with draws in it

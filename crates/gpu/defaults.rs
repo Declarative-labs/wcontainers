@@ -271,7 +271,7 @@ impl Format {
 
 impl Viewport {
     /// A viewport over `width` by `height` pixels at depth zero to one.
-    pub(crate) fn full(width: u32, height: u32) -> Viewport {
+    pub fn full(width: u32, height: u32) -> Viewport {
         Viewport {
             x: 0,
             y: 0,

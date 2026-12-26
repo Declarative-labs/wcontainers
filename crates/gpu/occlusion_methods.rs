@@ -351,6 +351,21 @@ impl<B: Gpu> OcclusionCounter<B> {
     }
 
     /// What the running query summed on the GPU, read back now; zero where it summed nothing there.
+    /// Gives everything it made back, at the end of a front's context: the counter is as new after it.
+    pub fn release(&mut self, b: &mut B) {
+        let old = core::mem::take(self);
+        let pooled = old.targets.into_iter();
+        for texture in pooled.chain(old.depth_copy).chain(old.saved) {
+            Self::give_back(b, texture);
+        }
+        let blends = old.blends.into_iter().flatten().map(Object::Blend);
+        let programs = old.summing.into_iter().flatten().map(Object::Program);
+        let sums = old.sum_buffer.into_iter().map(Object::Buffer);
+        for object in blends.chain(programs).chain(sums) {
+            b.destroy(object);
+        }
+    }
+
     fn read_sum_buffer(&mut self, b: &mut B) -> Result<u64, GpuError> {
         let Some(sum) = self.sum_buffer.as_ref().filter(|_| self.on_gpu) else {
             return Ok(0);
@@ -870,7 +885,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         Ok(PooledTexture { key, texture, view })
     }
 
-    fn release(b: &mut B, old: PooledTexture<B>) {
+    fn give_back(b: &mut B, old: PooledTexture<B>) {
         b.destroy(Object::TextureView(old.view));
         b.destroy(Object::Texture(old.texture));
     }
@@ -886,7 +901,7 @@ impl<B: Gpu> OcclusionCounter<B> {
             return Ok(());
         }
         if let Some(old) = slot.replace(Self::pooled(b, key, usage)?) {
-            Self::release(b, old);
+            Self::give_back(b, old);
         }
         Ok(())
     }
@@ -905,7 +920,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         }
         let made = Self::pooled(b, key, usage)?;
         if self.targets.len() == Self::MOST_TARGETS {
-            Self::release(b, self.targets.remove(0));
+            Self::give_back(b, self.targets.remove(0));
         }
         self.targets.push(made);
         Ok(())

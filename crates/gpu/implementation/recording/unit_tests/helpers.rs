@@ -3726,6 +3726,34 @@ fn a_full_pool_gives_up_one_temporary_for_each_new_one() {
     k.healthy();
 }
 
+/// Targets put back after a front's own passes are drawn into again, the open pass closed first; and where none were set, a
+/// draw is refused as before them.
+#[test]
+fn targets_put_back_are_the_next_passes() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let none = GpuError::Invalid("a draw with no targets set");
+    let [own, other] = [(); 2].map(|()| k.target(4, 4, Format::Rgba8Unorm));
+    for kept in [None, Some(colors(own.clone()))] {
+        let had = kept.is_some();
+        passes.put_back(&mut k.r, kept.clone()).unwrap();
+        passes.set_targets(&mut k.r, colors(other.clone())).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        let before = passes.generation();
+        passes.put_back(&mut k.r, kept).unwrap();
+        assert!(!passes.is_open() && passes.generation() > before);
+        let begun = k.calls("begin_pass");
+        let drawn = passes.before_draw(&mut k.r, &[]);
+        assert_eq!(drawn.map(|_| ()), if had { Ok(()) } else { Err(none) });
+        assert_eq!(k.calls("begin_pass"), begun + usize::from(had));
+        let targets = passes.targets().and_then(|t| t.colors[0].as_ref());
+        let texture = targets.map(|t| t.target.texture);
+        assert_eq!(texture, had.then_some(own.texture));
+    }
+    passes.close(&mut k.r).unwrap();
+    k.healthy();
+}
+
 /// A tracker released gives back every temporary its passes took, with what they drew copied out of them, and starts afresh; the
 /// targets themselves are the front's.
 #[test]
