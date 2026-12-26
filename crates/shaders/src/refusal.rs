@@ -143,7 +143,6 @@ pub const TEXELS_THROUGH_BUFFER_USE: &str = "TexelsThroughBufferUse";
 pub const TEXEL_POINTER_USE: &str = "TexelPointerUse";
 pub const TEXTURE_1D_ATOMIC: &str = "Texture1DAtomic";
 pub const TEXTURE_ARGUMENT: &str = "TextureArgument";
-pub const TEXTURE_INFO_OF_STORAGE: &str = "TextureInfoOfStorage";
 pub const TYPED_BUFFER: &str = "TypedBuffer";
 pub const TYPED_BUFFER_ATOMIC_FORMAT: &str = "TypedBufferAtomicFormat";
 pub const TYPED_BUFFER_FORMAT: &str = "TypedBufferFormat";

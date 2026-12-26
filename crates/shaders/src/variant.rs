@@ -2809,13 +2809,9 @@ fn texture_info(
                 .ok_or(ConvertError::Unsupported(crate::refusal::TEXTURE_ARGUMENT))?;
             let r = match (slot_of(module, reflection, g, SlotKind::Texture), info) {
                 (Some(r), _) => r,
-                // A storage texture's size is its own; it has no level count in the helpers.
-                (None, TextureInfo::Size(_)) => continue,
-                (None, _) => {
-                    return Err(ConvertError::Unsupported(
-                        crate::refusal::TEXTURE_INFO_OF_STORAGE,
-                    ));
-                }
+                // A storage texture's size is its own; a program asks for no count of its levels or
+                // samples (naga's validator).
+                (None, _) => continue,
             };
             sites.push((owner, h, image, g, r, info));
         }

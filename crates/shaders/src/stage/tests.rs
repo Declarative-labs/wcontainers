@@ -84,3 +84,50 @@ fn of_strip(n: u32, vertices: u32) -> Vec<u32> {
         _ => (n..n + vertices).collect(),
     }
 }
+
+/// A vertex program a geometry stage reads the records of is refused by the name of what it takes or gives that no record
+/// holds: an input the numbers of a draw do not make, an output of no number, of another meaning or without a place.
+#[test]
+fn a_vertex_program_no_record_holds_is_refused_by_name() {
+    use super::*;
+    let refused = |wgsl: &str| {
+        let module = naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("{e:?}"));
+        match vertex_as_compute(&module, &[0], None) {
+            Ok(_) => None,
+            Err(ConvertError::Unsupported(name)) => Some(name),
+            Err(other) => panic!("{other:?}"),
+        }
+    };
+    let gives = |members: &str| {
+        alloc::format!(
+            "struct Out {{ {members} }}
+             @vertex fn main(@builtin(vertex_index) v: u32) -> Out {{ return Out(); }}"
+        )
+    };
+    let place = "@builtin(position) p: vec4<f32>";
+    for (wgsl, name) in [
+        (gives(&alloc::format!("{place}, @location(0) a: f32")), None),
+        (
+            alloc::string::String::from(
+                "struct In { @builtin(vertex_index) v: u32 }
+                 @vertex fn main(i: In) -> @builtin(position) vec4<f32> { return vec4<f32>(); }",
+            ),
+            Some(VERTEX_INPUT_FOR_GEOMETRY),
+        ),
+        (
+            gives(&alloc::format!("{place}, @location(0) a: array<f32, 2>")),
+            Some(VERTEX_OUTPUT_SHAPE),
+        ),
+        (
+            gives(&alloc::format!("{place}, @location(0) a: mat2x2<f32>")),
+            Some(VERTEX_OUTPUT_SHAPE),
+        ),
+        (
+            gives(&alloc::format!("{place}, @builtin(frag_depth) d: f32")),
+            Some(VERTEX_OUTPUT_FOR_GEOMETRY),
+        ),
+        (gives("@location(0) a: f32"), Some(VERTEX_WITHOUT_POSITION)),
+    ] {
+        assert_eq!(refused(&wgsl), name, "{wgsl}");
+    }
+}
