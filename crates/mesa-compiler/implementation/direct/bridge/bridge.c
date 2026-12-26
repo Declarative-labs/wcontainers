@@ -2734,11 +2734,14 @@ wc_nir_stream_outputs(const nir_shader *nir, struct wc_stream_output *outputs, u
    for (unsigned i = 0; i < xfb->output_count && i < capacity; i++) {
       const nir_xfb_output_info *o = &xfb->outputs[i];
       uint32_t location;
-      (void)wc_builtin_at(nir, true, o->location, &location);
+      const enum wc_builtin builtin = wc_builtin_at(nir, true, o->location, &location);
+      if (builtin != WC_BUILTIN_NONE && builtin != WC_BUILTIN_POSITION)
+         return UINT32_MAX;
       outputs[i] = (struct wc_stream_output){
          .buffer = o->buffer,
          .offset = o->offset,
          .location = location,
+         .position = builtin == WC_BUILTIN_POSITION,
          .first_component = o->component_offset,
          .components = util_bitcount(o->component_mask),
       };
@@ -2833,7 +2836,9 @@ wc_received_prepare(struct wc_received *taken, struct wc_prepared_form *out)
             ralloc_free(nir);
             return;
          }
-         out->streamed_count = wc_nir_stream_outputs(nir, out->streamed, count, out->strides, WC_STREAM_BUFFERS);
+         const uint32_t written = wc_nir_stream_outputs(nir, out->streamed, count, out->strides, WC_STREAM_BUFFERS);
+         out->streams_elsewhere = written == UINT32_MAX;
+         out->streamed_count = out->streams_elsewhere ? 0 : written;
       }
    }
    out->reads_sample_positions = wc_nir_reads_sample_positions(nir);

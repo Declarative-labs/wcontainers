@@ -316,8 +316,8 @@ void main() {
 /// refused; dual-source blending has MAX_DUAL_SOURCE_DRAW_BUFFERS (1) draw buffer: a second source of draw buffer 0
 /// reaches the flat form as blend source 1, one of draw buffer 1 is refused. And what the preparation reads of a
 /// streaming program (bridge.h's `struct wc_stream_output`): each output streamed, its buffer, byte offset, generic
-/// location (Mesa's GLSL front takes no xfb_offset of gl_PerVertex's members, so it streams no built-in), first
-/// component and components; each buffer's bytes a vertex.
+/// location, first component and components, none of them the position (Mesa's GLSL front takes no xfb_offset of
+/// gl_PerVertex's members); each buffer's bytes a vertex.
 pub fn stream_and_blend_limits_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
     let program = compiled(compiler, [Some(STREAMING_VERTEX_SOURCE), None, None, None, None, None]);
@@ -325,6 +325,7 @@ pub fn stream_and_blend_limits_right<M: MesaCompiler>(compiler: M) {
     let mut streamed: Vec<(u32, u32, u32, u8, u8)> = form.streamed.iter().map(|output| (output.buffer, output.offset, output.location, output.first_component, output.components)).collect();
     streamed.sort_unstable();
     assert_eq!(streamed, [(0, 4, 2, 1, 1), (0, 16, 4, 0, 4), (1, 8, 3, 0, 2)], "the outputs streamed (buffer, offset, location, first component, components)");
+    assert!(!form.streams_elsewhere && form.streamed.iter().all(|output| !output.position), "each is streamed at its location");
     assert_eq!(form.strides, [32, 16, 0, 0], "each buffer's bytes a vertex");
     let refused = |sources: [Option<&str>; crate::STAGES]| {
         let owned: Vec<Option<std::ffi::CString>> = sources.iter().map(|source| source.map(|text| std::ffi::CString::new(text).expect("no zero byte"))).collect();

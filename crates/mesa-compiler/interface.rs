@@ -80,7 +80,7 @@ pub struct FlatVar {
     pub blend_source: u32,
     /// One value for the patch: a control program's patch output, an evaluation program's patch input.
     pub patch: u32,
-    /// An output the program declares invariant (GLSL's `invariant`, SPIR-V's Invariant decoration): its value is to be computed alike by every program computing it alike.
+    /// An output whose value is to be computed alike by every program computing it alike: one the program declares invariant (GLSL's `invariant`, SPIR-V's Invariant decoration); of a program whose outputs' own variables are gone, as st/mesa hands every program over, one a value of which is made exactly, which GLSL's linker marks what an `invariant` or `precise` output is made from.
     pub invariant: u32,
 }
 
@@ -266,7 +266,7 @@ pub struct GlslProgram<ReceivedVertex, ReceivedFragment, ReceivedCompute, Receiv
     pub log: Option<Vec<u8>>,
 }
 
-/// One output a vertex program streams: the buffer, its byte offset in each vertex there, its generic location (Mesa's GLSL front streams no built-in), and its components.
+/// One output a vertex program streams: the buffer, its byte offset in each vertex there, where the route places the output (a generic location, or the position), and its components.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StreamOutput {
     /// The bridge's `buffer`.
@@ -275,6 +275,8 @@ pub struct StreamOutput {
     pub offset: u32,
     /// The bridge's `location`.
     pub location: u32,
+    /// The bridge's `position`.
+    pub position: bool,
     /// The bridge's `first_component`.
     pub first_component: u8,
     /// The bridge's `components`.
@@ -288,10 +290,12 @@ pub struct PreparedForm<Prepared, Made> {
     pub shader: Option<Prepared>,
     /// The cache's key: NIR's serialised form (a prepared stage's after every step, state.rs:1178 to 1180; a variant's as the settings say, draw.rs:807 to 815).
     pub key: Vec<u8>,
-    /// The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162).
+    /// The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured variables may name (gl_Layer, a clip distance).
     pub streamed: Vec<StreamOutput>,
     /// The bridge's `strides`.
     pub strides: [u32; 4],
+    /// The bridge's `streams_elsewhere`.
+    pub streams_elsewhere: bool,
     /// state.rs:1164 to 1169.
     pub reads_sample_positions: bool,
     /// The bridge's `writes_sample_mask`.

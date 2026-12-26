@@ -2464,6 +2464,7 @@ mod walks_tests {
                 key: Vec::new(),
                 streamed: Vec::new(),
                 strides: [0; 4],
+                streams_elsewhere: false,
                 reads_sample_positions: false,
                 writes_sample_mask: false,
                 fetches_target: false,

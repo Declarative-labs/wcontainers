@@ -8,6 +8,7 @@
 #include "compiler/glsl_types.h"
 #include "nir.h"
 #include "nir_builder.h"
+#include "nir_xfb_info.h"
 #include "util/format/u_formats.h"
 #include "util/ralloc.h"
 #include "spirv-tools/libspirv.h"
@@ -643,6 +644,157 @@ declaration_facts(struct facts *facts)
    wc_flat_free(&flat);
 }
 
+/* ----- Programs as st/mesa hands them to the driver (st_glsl_to_nir.cpp's st_link_glsl_to_nir): their IO lowered and
+ * the stage values' own variables removed, which no front end of the trait does. ----- */
+
+static nir_builder
+handed_over(void)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, wc_compiler_options(), "handed over");
+   b.shader->info.io_lowered = true;
+   return b;
+}
+
+/* The vertex attribute `at`, a vec4. */
+static nir_def *
+attribute(nir_builder *b, unsigned at)
+{
+   return nir_load_input(b, 4, 32, nir_imm_int(b, 0), .base = at, .dest_type = nir_type_float32,
+                         .io_semantics = {.location = VERT_ATTRIB_GENERIC0 + at, .num_slots = 1});
+}
+
+/* `value` written to the components of `slot` from `first` on. */
+static void
+written(nir_builder *b, nir_def *value, gl_varying_slot slot, unsigned first)
+{
+   nir_store_output(b, value, nir_imm_int(b, 0), .component = first, .write_mask = BITFIELD_MASK(value->num_components),
+                    .src_type = nir_type_float32, .io_semantics = {.location = slot, .num_slots = 1});
+}
+
+/* A sum of two attributes marked exact, as GLSL's linker marks what an invariant output is made from. */
+static nir_def *
+exact_sum(nir_builder *b)
+{
+   b->fp_math_ctrl = nir_fp_exact;
+   nir_def *sum = nir_fadd(b, attribute(b, 0), attribute(b, 1));
+   b->fp_math_ctrl = nir_fp_fast_math;
+   return sum;
+}
+
+/* Arithmetic the compiler may reorder. */
+static nir_def *
+plain_product(nir_builder *b)
+{
+   return nir_fmul(b, attribute(b, 0), attribute(b, 1));
+}
+
+/* Whether each generic output from location 0 to `outputs` is invariant in the flat form of the program. */
+static void
+invariant_facts(struct facts *facts, nir_builder *b, uint32_t outputs)
+{
+   struct wc_flat flat;
+   const bool made = flattened(b->shader, &flat);
+   for (uint32_t location = 0; location < outputs; location++) {
+      uint32_t invariant = WC_NOT_FLATTENED;
+      for (uint32_t v = 0; made && v < flat.var_count; v++) {
+         const struct wc_flat_var *var = &flat.vars[v];
+         if (var->mode == WC_VAR_OUTPUT && var->builtin == WC_BUILTIN_NONE && var->location == location)
+            invariant = var->invariant;
+      }
+      fact(facts, invariant);
+   }
+   wc_flat_free(&flat);
+}
+
+/* The outputs of a program handed over: an exact sum; arithmetic not exact; a vector of one exact component; a choice
+ * of an exact value, by a condition and by a branch; two values a loop exchanges, neither exact; one of two stores
+ * exact, the first and the second; an attribute as it is. Then those of a program whose outputs still have their
+ * variables: an exact sum not declared invariant, and arithmetic not exact declared so. */
+static void
+invariance_facts(struct facts *facts)
+{
+   nir_builder b = handed_over();
+   nir_def *exact = exact_sum(&b);
+   nir_def *plain = plain_product(&b);
+   nir_def *chosen = nir_flt(&b, nir_channel(&b, attribute(&b, 2), 0), nir_imm_float(&b, 0.5));
+   written(&b, exact, VARYING_SLOT_VAR0, 0);
+   written(&b, plain, VARYING_SLOT_VAR1, 0);
+   written(&b, nir_vec4(&b, nir_channel(&b, plain, 0), nir_channel(&b, plain, 1), nir_channel(&b, exact, 2), nir_channel(&b, plain, 3)), VARYING_SLOT_VAR2, 0);
+   written(&b, nir_bcsel(&b, chosen, plain, exact), VARYING_SLOT_VAR3, 0);
+   nir_if *branch = nir_push_if(&b, chosen);
+   nir_def *of_then = exact_sum(&b);
+   nir_push_else(&b, branch);
+   nir_def *of_else = plain_product(&b);
+   nir_pop_if(&b, branch);
+   written(&b, nir_if_phi(&b, of_then, of_else), VARYING_SLOT_VAR4, 0);
+   nir_variable *one = nir_local_variable_create(b.impl, glsl_vec4_type(), "one");
+   nir_variable *other = nir_local_variable_create(b.impl, glsl_vec4_type(), "other");
+   nir_store_var(&b, one, attribute(&b, 0), 0xf);
+   nir_store_var(&b, other, attribute(&b, 1), 0xf);
+   nir_loop *loop = nir_push_loop(&b);
+   nir_def *held = nir_load_var(&b, one);
+   nir_store_var(&b, one, nir_load_var(&b, other), 0xf);
+   nir_store_var(&b, other, held, 0xf);
+   nir_break_if(&b, nir_flt(&b, nir_channel(&b, held, 0), nir_imm_float(&b, 0.5)));
+   nir_pop_loop(&b, loop);
+   written(&b, nir_load_var(&b, one), VARYING_SLOT_VAR5, 0);
+   written(&b, nir_channel(&b, exact, 0), VARYING_SLOT_VAR6, 0);
+   written(&b, nir_channel(&b, plain, 1), VARYING_SLOT_VAR6, 1);
+   written(&b, nir_channel(&b, plain, 0), VARYING_SLOT_VAR7, 0);
+   written(&b, nir_channel(&b, exact, 1), VARYING_SLOT_VAR7, 1);
+   written(&b, attribute(&b, 0), VARYING_SLOT_VAR8, 0);
+   invariant_facts(facts, &b, 9);
+   b = handed_over();
+   nir_variable *undeclared = nir_variable_create(b.shader, nir_var_shader_out, glsl_vec4_type(), "undeclared");
+   undeclared->data.location = VARYING_SLOT_VAR0;
+   nir_variable *declared = nir_variable_create(b.shader, nir_var_shader_out, glsl_vec4_type(), "declared");
+   declared->data.location = VARYING_SLOT_VAR1;
+   declared->data.invariant = true;
+   written(&b, exact_sum(&b), VARYING_SLOT_VAR0, 0);
+   written(&b, plain_product(&b), VARYING_SLOT_VAR1, 0);
+   invariant_facts(facts, &b, 2);
+}
+
+/* What the second stream of `wc_streaming` captures: the position; the layer, which the route places neither at a
+ * location nor as the position; the point size, with generic locations left and with none. */
+enum { WC_STREAMS_POSITION, WC_STREAMS_LAYER, WC_STREAMS_POINT_SIZE, WC_STREAMS_POINT_SIZE_NO_LOCATION_LEFT };
+
+/* A vertex program handed over for a driver to own, NULL when memory ran out: its position an exact sum, and what
+ * OpenGL's captured variables (OpenGL 4.6 11.1.2.1) stream: the second and third components of the generic output 1
+ * to buffer 1 at byte 8 of 16, then `what`, whole, to buffer 0 at byte 4 of 20. */
+struct nir_shader *
+wc_streaming(uint32_t what)
+{
+   nir_builder b = handed_over();
+   nir_def *size = nir_channel(&b, attribute(&b, 2), 0);
+   written(&b, exact_sum(&b), VARYING_SLOT_POS, 0);
+   written(&b, size, VARYING_SLOT_PSIZ, 0);
+   nir_store_output(&b, nir_f2u32(&b, size), nir_imm_int(&b, 0), .write_mask = 1, .src_type = nir_type_uint32,
+                    .io_semantics = {.location = VARYING_SLOT_LAYER, .num_slots = 1});
+   const unsigned generics = what == WC_STREAMS_POINT_SIZE_NO_LOCATION_LEFT ? WC_GENERIC_SLOTS : 2;
+   for (unsigned at = 0; at < generics; at++)
+      written(&b, plain_product(&b), VARYING_SLOT_VAR0 + at, 0);
+   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
+   nir_recompute_io_bases(b.shader, nir_var_shader_in | nir_var_shader_out);
+   const gl_varying_slot slot = what == WC_STREAMS_POSITION ? VARYING_SLOT_POS
+                                : what == WC_STREAMS_LAYER  ? VARYING_SLOT_LAYER
+                                                            : VARYING_SLOT_PSIZ;
+   nir_xfb_info *xfb = rzalloc_size(b.shader, nir_xfb_info_size(2));
+   if (!xfb) {
+      ralloc_free(b.shader);
+      return NULL;
+   }
+   xfb->output_count = 2;
+   xfb->outputs[0] = (nir_xfb_output_info){.buffer = 1, .offset = 8, .location = VARYING_SLOT_VAR1, .component_mask = 0x6, .component_offset = 1};
+   xfb->outputs[1] = (nir_xfb_output_info){.buffer = 0, .offset = 4, .location = slot, .component_mask = what == WC_STREAMS_POSITION ? 0xf : 0x1};
+   xfb->buffers_written = 0x3;
+   xfb->streams_written = 0x1;
+   b.shader->xfb_info = xfb;
+   b.shader->info.xfb_stride[0] = 5;
+   b.shader->info.xfb_stride[1] = 4;
+   return b.shader;
+}
+
 /* Writes to `out` (room for `room` numbers) each fact above in its order, then the GLSL front's stream limits; returns
  * how many there are (each past `room` not written). */
 uint32_t
@@ -657,6 +809,7 @@ wc_flat_facts(uint32_t *out, uint32_t room)
    deref_facts(&facts);
    stage_facts(&facts);
    declaration_facts(&facts);
+   invariance_facts(&facts);
    uint32_t limits[WC_GLSL_STREAM_LIMITS];
    const bool read = wc_glsl_stream_limits(limits, WC_GLSL_STREAM_LIMITS) == WC_GLSL_STREAM_LIMITS;
    for (unsigned k = 0; k < WC_GLSL_STREAM_LIMITS; k++)

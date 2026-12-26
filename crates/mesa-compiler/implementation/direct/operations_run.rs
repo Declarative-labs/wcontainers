@@ -6,16 +6,17 @@
 
 use std::ffi::{CStr, CString};
 
-use wcontainers_mesa_compiler::{Flat, MesaCompiler, PositionTransform, SlotRange, VariantSettings, constants};
+use wcontainers_mesa_compiler::{Flat, MesaCompiler, PositionTransform, SlotRange, StreamOutput, VariantSettings, constants};
 use wcontainers_mesa_compiler_conformance::in_own_process;
 // (The bridge, with operations.c, is linked through the direct crate.)
-use wcontainers_mesa_compiler_direct::Bridge;
+use wcontainers_mesa_compiler_direct::{Bridge, ReceivedVertex};
 
-#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts, wc_refusal_facts, wc_leaks_now and wc_spirv_assembled, bridge/bridge.c wc_refuse_allocation, as declared here")]
+#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts, wc_refusal_facts, wc_streaming, wc_leaks_now and wc_spirv_assembled, bridge/bridge.c wc_refuse_allocation, as declared here")]
 unsafe extern "C" {
     fn wc_operations_flattened(out: *mut u32, room: u32) -> u32;
     fn wc_flat_facts(out: *mut u32, room: u32) -> u32;
     fn wc_refusal_facts(out: *mut u32, room: u32) -> u32;
+    safe fn wc_streaming(what: u32) -> *mut core::ffi::c_void;
     fn wc_refuse_allocation(count: i64) -> bool;
     fn wc_leaks_now() -> u32;
     fn wc_spirv_assembled(text: *const core::ffi::c_char, out: *mut u32, room: u32) -> u32;
@@ -160,7 +161,9 @@ const NONE: u32 = u32::MAX;
 /// deref's field, a cast's mode, a pointer as an array not taken; an output's interpolation by its kind (perspective
 /// for float, flat otherwise), a store and a load of a stage value numbered so, a store not per vertex, an output
 /// indexed at run time not taken; an emit's stream; a geometry program's and an evaluation program's declarations the
-/// flat form has no value for; and the GLSL front's stream limits, OpenGL 4.6's minimums (table 23.71:
+/// flat form has no value for; which outputs of a program st/mesa hands over are invariant (flat.h's `invariant`: a value
+/// of theirs is made exactly, whichever component, choice, branch or store it is), and of a program whose outputs keep
+/// their variables (those declared so, however they are made); and the GLSL front's stream limits, OpenGL 4.6's minimums (table 23.71:
 /// MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS 64, MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS 4,
 /// MAX_DUAL_SOURCE_DRAW_BUFFERS 1).
 #[test]
@@ -238,6 +241,17 @@ fn each_flat_field_is_right_here() {
         ("a geometry program of lines' output", constants::GEOMETRY_OUT_OTHER),
         ("an evaluation program of no domain's domain", constants::TESS_DOMAIN_OTHER),
         ("an evaluation program of no spacing's spacing", constants::TESS_SPACING_OTHER),
+        ("an output made exactly: invariant", 1),
+        ("an output not made exactly: invariant", 0),
+        ("an output of one component made exactly: invariant", 1),
+        ("an output chosen by a condition from a value made exactly: invariant", 1),
+        ("an output chosen by a branch from a value made exactly: invariant", 1),
+        ("an output of values a loop exchanges, none made exactly: invariant", 0),
+        ("an output of two stores, the first made exactly: invariant", 1),
+        ("an output of two stores, the second made exactly: invariant", 1),
+        ("an output of an attribute as it is: invariant", 0),
+        ("an output made exactly whose variable is not declared so: invariant", 0),
+        ("an output not made exactly whose variable is declared so: invariant", 1),
         ("MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS", 64),
         ("MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS", 4),
         ("MAX_DUAL_SOURCE_DRAW_BUFFERS", 1),
@@ -932,6 +946,48 @@ fn invariance_covers_its_own_slots_here() {
     let mut expected = vec![(constants::VAR_INPUT, 0, 0), (constants::VAR_OUTPUT, 0, 1), (constants::VAR_OUTPUT, 1, 0)];
     expected.sort_unstable();
     assert_eq!(generic(&flat), expected, "the geometry program's (mode, location, invariant)");
+}
+
+/// What a vertex program st/mesa hands over streams (operations.c's wc_streaming), by what it captures beside a generic
+/// output: the position is streamed as the position; the point size at the first location no output takes, where the
+/// program then writes it; the layer, and the point size where every location is taken, are streamed elsewhere, and no
+/// output is listed. Whatever it streams, the position, made exactly, is invariant and no generic output is.
+#[test]
+fn what_a_program_handed_over_streams() {
+    in_own_process("what_a_program_handed_over_streams", what_a_program_handed_over_streams_here);
+}
+
+/// The body of `what_a_program_handed_over_streams`, in its own process.
+fn what_a_program_handed_over_streams_here() {
+    let _alone = alone();
+    let bridge = Bridge::new();
+    let generic = StreamOutput { buffer: 1, offset: 8, location: 1, position: false, first_component: 1, components: 2 };
+    let position = StreamOutput { buffer: 0, offset: 4, location: 0, position: true, first_component: 0, components: 4 };
+    let point_size = StreamOutput { buffer: 0, offset: 4, location: 2, position: false, first_component: 0, components: 1 };
+    let written = |generics: u32| (0..generics).map(|location| (constants::BUILTIN_NONE, location, 0)).collect::<Vec<_>>();
+    let stated: [(u32, &str, Option<Vec<StreamOutput>>, Vec<(u32, u32, u32)>); 4] = [
+        (0, "the position", Some(vec![generic.clone(), position]), written(2)),
+        (1, "the layer", None, written(2)),
+        (2, "the point size", Some(vec![generic, point_size]), written(3)),
+        (3, "the point size with no location left", None, written(32)),
+    ];
+    for (what, name, streamed, generics) in stated {
+        #[expect(unsafe_code, reason = "operations.c: wc_streaming gives a vertex nir_shader of its own making up to its caller, or null")]
+        // SAFETY: the program is a vertex one, made for this call and owned by nothing else.
+        let received = unsafe { ReceivedVertex::taking(wc_streaming(what)) };
+        let form = bridge.received_vertex_prepare(received.expect("a program"));
+        assert_eq!((form.streams_elsewhere, form.streamed), (streamed.is_none(), streamed.unwrap_or_default()), "{name}: whether it is streamed elsewhere, and the outputs streamed");
+        assert_eq!(form.strides, [20, 16, 0, 0], "{name}: each buffer's bytes a vertex");
+        let variant = bridge.prepared_vertex_variant(&form.shader.expect("the program prepared"), settings(), &[], &[]);
+        let flat = bridge.variant_flatten(variant.shader.expect("its variant"), 0).expect("its flat form");
+        let mut outputs: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT).map(|var| (var.builtin, var.location, var.invariant)).collect();
+        outputs.sort_unstable();
+        let mut expected = generics;
+        expected.extend([(constants::BUILTIN_POSITION, 0, 1), (constants::BUILTIN_POINT_SIZE, 0, 0), (constants::BUILTIN_LAYER, 0, 0)]);
+        expected.sort_unstable();
+        assert_eq!(outputs, expected, "{name}: the outputs' (built-in, location, invariant)");
+    }
+    assert!(!leaks(), "memory left by the programs handed over");
 }
 
 /// The refusal of allocations a test asks for (bridge.c's wc_refuse_allocation): a count k refuses the k-th allocation
