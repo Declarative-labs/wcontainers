@@ -23,6 +23,8 @@ mod kept;
 mod outcomes;
 mod platform;
 mod restart;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod several;
 mod shader;
 mod state;
 
@@ -58,6 +60,9 @@ const MIXED_CHANNELS: &str = "a pass drawing into formats lacking different chan
 /// What a program with an output for only some of a pass's colour targets needs.
 const UNWRITTEN_TARGET: &str =
     "a program without an output for each colour target without OES_draw_buffers_indexed";
+
+/// The attributes programs of the back end have: WebGL 2 gives at least so many (`MAX_VERTEX_ATTRIBS`).
+const MOST_LOCATIONS: u32 = 16;
 
 /// The instance divisor of a stream that reads one element for every vertex and instance.
 const NEVER_ADVANCES: u32 = 1 << 31;
@@ -3571,7 +3576,7 @@ fn apply_vertices<O: OpenGlEs>(
         gl.vertex_attrib_divisor(a.location, a.divisor);
     }
     let flip = enabled ^ gpu.applied.enabled;
-    for location in (0..32).filter(|l| flip & (1 << l) != 0) {
+    for location in (0..MOST_LOCATIONS).filter(|l| flip & (1 << l) != 0) {
         if enabled & (1 << location) != 0 {
             gl.enable_vertex_attrib_array(location);
         } else {
@@ -3709,13 +3714,21 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
             return;
         }
     };
-    if call.viewports.len() != 1 {
+    let [vp] = call.viewports else {
         invalid(
             gpu,
             format!("{} viewports in one draw", call.viewports.len()),
         );
         return;
-    }
+    };
+    let scissor = match call.scissors {
+        [] => None,
+        [one] => Some(one),
+        several => {
+            invalid(gpu, format!("{} scissors in one draw", several.len()));
+            return;
+        }
+    };
     if call.stencil_reference[0] != call.stencil_reference[1] {
         // STENCIL_PER_FACE is absent: the front draws each face apart.
         invalid(gpu, "front and back stencil references differ".into());
@@ -3811,47 +3824,43 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         state::raster(gl, v, &drawn.raster.0.1);
         gpu.applied.raster = drawn.raster.0.0;
     }
-    if let Some(vp) = call.viewports.first() {
-        let floats = [f(vp.x), f(vp.y), f(vp.width), f(vp.height)];
-        let range = [f(vp.min_depth), f(vp.max_depth)];
-        // The interface's bounds (WebGPU's); a front draws a larger viewport in the program.
-        let most = gpu.caps.limits.max_texture_2d as f32;
-        let edge = |at: f32, size: f32| {
-            (0.0..=most).contains(&size) && at >= -2.0 * most && at + size <= 2.0 * most - 1.0
-        };
-        if !edge(floats[0], floats[2])
-            || !edge(floats[1], floats[3])
-            || !range.iter().all(|d| (0.0..=1.0).contains(d))
-            || range[0] > range[1]
-        {
-            invalid(
-                gpu,
-                format!(
-                    "the viewport {floats:?} with depths {range:?} past the interface's bounds"
-                ),
-            );
-            return;
-        }
-        let rect = floats.map(|v| v as i32);
-        // FRACTIONAL_VIEWPORT is absent: the front draws such a viewport in the program.
-        if floats.iter().zip(&rect).any(|(v, r)| *v != *r as f32) {
-            invalid(
-                gpu,
-                format!("the fractional viewport {floats:?} without FRACTIONAL_VIEWPORT"),
-            );
-            return;
-        }
-        if v.viewport != rect {
-            gl.viewport(rect[0], rect[1], rect[2], rect[3]);
-            v.viewport = rect;
-        }
-        if v.depth_range != range {
-            gl.depth_rangef(range[0], range[1]);
-            v.depth_range = range;
-        }
+    let floats = [f(vp.x), f(vp.y), f(vp.width), f(vp.height)];
+    let range = [f(vp.min_depth), f(vp.max_depth)];
+    // The interface's bounds (WebGPU's); a front draws a larger viewport in the program.
+    let most = gpu.caps.limits.max_texture_2d as f32;
+    let edge = |at: f32, size: f32| {
+        (0.0..=most).contains(&size) && at >= -2.0 * most && at + size <= 2.0 * most - 1.0
+    };
+    if !edge(floats[0], floats[2])
+        || !edge(floats[1], floats[3])
+        || !range.iter().all(|d| (0.0..=1.0).contains(d))
+        || range[0] > range[1]
+    {
+        invalid(
+            gpu,
+            format!("the viewport {floats:?} with depths {range:?} past the interface's bounds"),
+        );
+        return;
+    }
+    let rect = floats.map(|v| v as i32);
+    // FRACTIONAL_VIEWPORT is absent: the front draws such a viewport in the program.
+    if floats.iter().zip(&rect).any(|(v, r)| *v != *r as f32) {
+        invalid(
+            gpu,
+            format!("the fractional viewport {floats:?} without FRACTIONAL_VIEWPORT"),
+        );
+        return;
+    }
+    if v.viewport != rect {
+        gl.viewport(rect[0], rect[1], rect[2], rect[3]);
+        v.viewport = rect;
+    }
+    if v.depth_range != range {
+        gl.depth_rangef(range[0], range[1]);
+        v.depth_range = range;
     }
     if v.scissor_test
-        && let Some(s) = call.scissors.first()
+        && let Some(s) = scissor
     {
         let rect = gl_rect(s, gpu.pass.as_ref().map_or(NO_PASS, |p| p.size));
         if v.scissor != rect {
@@ -4297,8 +4306,12 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 Features::CLIP_DEPTH_ZERO_ONE,
             ),
         ];
-        if let Some((_, feature)) = absent.into_iter().find(|(missing, _)| *missing) {
-            return Err(GpuError::Absent(feature));
+        let absent = absent
+            .into_iter()
+            .filter(|(missing, _)| *missing)
+            .fold(Features::empty(), |all, (_, feature)| all | feature);
+        if !absent.is_empty() {
+            return Err(GpuError::Absent(absent));
         }
         let number = id(self);
         let made = Handle(Rc::new((
@@ -4318,39 +4331,23 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         {
             return Err(GpuError::Invalid("webgl: vertex stride above 255"));
         }
-        if desc.attributes.iter().flatten().any(|a| {
-            desc.streams
-                .get(usize::from(a.stream))
-                .copied()
-                .flatten()
-                .is_none()
-        }) {
-            return Err(GpuError::Invalid(
-                "an attribute names a stream the layout lacks",
-            ));
-        }
+        desc.check()?;
         if desc
             .attributes
             .iter()
             .flatten()
-            .any(|a| a.location >= self.caps.limits.vertex_attributes.min(16))
+            .any(|a| a.location >= self.caps.limits.vertex_attributes.min(MOST_LOCATIONS))
         {
             return Err(GpuError::Invalid(
                 "an attribute at a location past the limit",
             ));
         }
-        match state::GlLayout::new(desc) {
-            Some(layout) => {
-                let number = id(self);
-                self.objects
-                    .layouts
-                    .insert(number, Handle(Rc::new((number, layout))));
-                Ok(VertexLayout(number))
-            }
-            None => Err(GpuError::Invalid(
-                "an attribute names a stream the layout lacks",
-            )),
-        }
+        let number = id(self);
+        self.objects.layouts.insert(
+            number,
+            Handle(Rc::new((number, state::GlLayout::new(desc)))),
+        );
+        Ok(VertexLayout(number))
     }
 
     fn create_binding_set(
@@ -4399,6 +4396,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                     return Err(GpuError::Absent(Features::RESOURCE_TABLES));
                 }
             };
+            if bound.iter().any(|(b, _)| *b == e.binding) {
+                return Err(GpuError::Invalid("two entries at one binding"));
+            }
             bound.push((e.binding, r));
         }
         let number = id(self);
@@ -4527,13 +4527,21 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             key[MAX_COLOR_TARGETS] = Some(attachment(&d.view, 0));
             views[MAX_COLOR_TARGETS] = Some(&d.view);
         }
-        let size = views
+        let resolved = pass
+            .colors
             .iter()
             .flatten()
-            .fold((u32::MAX, u32::MAX), |(w, h), v| {
-                let level = v.texture.desc.level(v.desc.base_mip);
-                (w.min(level.width), h.min(level.height))
-            });
+            .filter_map(|c| c.resolve.as_ref());
+        let mut sizes = views.iter().flatten().copied().chain(resolved).map(|v| {
+            let level = v.texture.desc.level(v.desc.base_mip);
+            (level.width, level.height)
+        });
+        let Some(size) = sizes.next() else {
+            return invalid(self, "a pass with no attachment and no `empty`".into());
+        };
+        if sizes.any(|other| other != size) {
+            return invalid(self, "a pass whose attachments differ in size".into());
+        }
         for v in views.iter().flatten() {
             fresh(self, &v.texture);
             written(&v.texture);
@@ -4684,12 +4692,12 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     }
 
     fn end_pass(&mut self) {
-        if self.pass.as_ref().is_some_and(|p| p.counting) {
+        let Some(pass) = self.pass.take() else {
+            return invalid(self, "end_pass without a pass".into());
+        };
+        if pass.counting {
             invalid(self, "a pass ended with its occlusion query running".into());
         }
-        let Some(pass) = self.pass.take() else {
-            return;
-        };
         let mut resolved = false;
         for (ms, view) in pass.resolves.iter().flatten() {
             let t = view.texture.clone();

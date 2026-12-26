@@ -49,6 +49,10 @@ pub(crate) struct Recorded<O> {
     pub(crate) failing_links: core::cell::Cell<bool>,
     /// How many times more GL answers that a query's result is not available yet.
     pub(crate) late_results: core::cell::Cell<u32>,
+    /// The query whose result GL never has.
+    pub(crate) unanswered: core::cell::Cell<Option<u32>>,
+    /// The internal format GL has no storage of several samples for.
+    pub(crate) one_sample: core::cell::Cell<Option<u32>>,
     /// While set, GL has no timer queries.
     pub(crate) no_timers: core::cell::Cell<bool>,
     /// Texts replaced in every shader source GL is given, for a device whose draws write something else.
@@ -97,6 +101,8 @@ impl<O> Recorded<O> {
             sources_left: core::cell::Cell::new(None),
             failing_links: core::cell::Cell::new(false),
             late_results: core::cell::Cell::new(0),
+            unanswered: core::cell::Cell::new(None),
+            one_sample: core::cell::Cell::new(None),
             no_timers: core::cell::Cell::new(false),
             sources: RefCell::new(Vec::new()),
             depth24: core::cell::Cell::new(None),
@@ -1089,7 +1095,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             ],
         );
         self.inner
-            .get_internalformativ(target, internalformat, pname, params)
+            .get_internalformativ(target, internalformat, pname, params);
+        if self.one_sample.get() == Some(internalformat) {
+            params.fill(0);
+        }
     }
 
     fn get_program_info_log(&self, program: u32, info_log: &mut [u8]) -> i32 {
@@ -1130,6 +1139,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
         let late = self.late_results.get();
         if pname == gles::QUERY_RESULT_AVAILABLE && late > 0 {
             self.late_results.set(late - 1);
+            params[0] = 0;
+        }
+        if pname == gles::QUERY_RESULT_AVAILABLE && self.unanswered.get() == Some(id) {
             params[0] = 0;
         }
         let answers = self.answers.borrow();

@@ -166,10 +166,8 @@ impl GlBlend {
         GlBlend {
             targets,
             alpha_to_coverage: d.alpha_to_coverage,
-            second_source: d
-                .targets
-                .iter()
-                .filter_map(|t| t.blend)
+            second_source: (0..MAX_COLOR_TARGETS)
+                .filter_map(|i| d.target(i).blend)
                 .any(|(c, a)| [c.src, c.dst, a.src, a.dst].into_iter().any(second_source)),
         }
     }
@@ -530,13 +528,15 @@ pub struct GlAttribute {
 }
 
 impl GlLayout {
-    /// None when an attribute names a missing stream.
-    pub fn new(d: &VertexLayoutDesc) -> Option<GlLayout> {
+    /// Of a layout whose attributes each name a stream it has ([`VertexLayoutDesc::check`]).
+    pub fn new(d: &VertexLayoutDesc) -> GlLayout {
         let mut attributes = Vec::new();
         let mut converted = 0;
         for a in d.attributes.iter().flatten() {
+            let Some(stream) = d.streams[usize::from(a.stream)] else {
+                continue;
+            };
             converted |= conversion(a.format) << (2 * a.location);
-            let stream = d.streams.get(usize::from(a.stream)).copied().flatten()?;
             let (components, ty, normalized, integer) = attribute(a.format);
             // Stride 0 (one element for every vertex and instance) and step rate 0 never advance:
             // GL's stride 0 means tightly packed and its divisor 0 per vertex, so both take a divisor
@@ -560,10 +560,10 @@ impl GlLayout {
                 divisor,
             });
         }
-        Some(GlLayout {
+        GlLayout {
             attributes,
             converted,
-        })
+        }
     }
 }
 

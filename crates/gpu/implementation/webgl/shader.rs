@@ -469,11 +469,7 @@ fn qualifiers_removed(module: &ShaderModule) -> Result<ShaderModule, String> {
         }
     };
     let mut out = module.module.clone();
-    let Some(entry) = out
-        .entry_points
-        .iter_mut()
-        .find(|e| e.name == module.entry_point)
-    else {
+    let Some(entry) = module.entry().map(|i| &mut out.entry_points[i]) else {
         return Err(NO_ENTRY_POINT.into());
     };
     let mut structs = Vec::new();
@@ -541,12 +537,9 @@ fn qualifiers_written(source: String, qualified: &[Qualified], noperspective: bo
                         words.extend(q.auxiliary());
                         words[at..].rotate_right(1);
                     }
-                    if q.linear && noperspective {
-                        for w in &mut words[..at] {
-                            if *w == SMOOTH {
-                                *w = NOPERSPECTIVE;
-                            }
-                        }
+                    // How it is interpolated is its declaration's first word.
+                    if q.linear && noperspective && words[0] == SMOOTH {
+                        words[0] = NOPERSPECTIVE;
                     }
                 }
                 out.push_str(&words.join(WORD_GAP));
@@ -1567,10 +1560,10 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
 /// The entry point's input bindings.
 fn arguments(module: &ShaderModule) -> impl Iterator<Item = naga::Binding> + '_ {
     let m = &module.module;
-    m.entry_points
-        .iter()
-        .filter(|e| e.name == module.entry_point)
-        .flat_map(|e| &e.function.arguments)
+    module
+        .entry()
+        .into_iter()
+        .flat_map(|i| &m.entry_points[i].function.arguments)
         .flat_map(move |a| {
             let fields = match &m.types[a.ty].inner {
                 naga::TypeInner::Struct { members, .. } => &members[..],
@@ -1587,11 +1580,7 @@ fn arguments(module: &ShaderModule) -> impl Iterator<Item = naga::Binding> + '_ 
 /// reads.
 pub(crate) fn uniform_blocks(module: &ShaderModule) -> u32 {
     let m = &module.module;
-    let Some(i) = m
-        .entry_points
-        .iter()
-        .position(|e| e.name == module.entry_point)
-    else {
+    let Some(i) = module.entry() else {
         return 0;
     };
     let used = module.info.get_entry_point(i);
@@ -1643,11 +1632,7 @@ pub fn needs(module: &ShaderModule) -> Features {
             _ => Features::empty(),
         };
     }
-    let entry = m
-        .entry_points
-        .iter()
-        .position(|e| e.name == module.entry_point);
-    if let Some(i) = entry {
+    if let Some(i) = module.entry() {
         let used = module.info.get_entry_point(i);
         for (h, var) in m.global_variables.iter() {
             if used[h].is_empty() {
@@ -1687,7 +1672,9 @@ pub fn needs(module: &ShaderModule) -> Features {
         f |= width(&t.inner);
     }
     let functions = m.functions.iter().map(|(h, func)| (func, &module.info[h]));
-    let entry = entry.map(|i| (&m.entry_points[i].function, module.info.get_entry_point(i)));
+    let entry = module
+        .entry()
+        .map(|i| (&m.entry_points[i].function, module.info.get_entry_point(i)));
     for (func, info) in functions.chain(entry) {
         for (h, e) in func.expressions.iter() {
             f |= width(info[h].ty.inner_with(&m.types));
@@ -1710,6 +1697,11 @@ pub fn needs(module: &ShaderModule) -> Features {
     f
 }
 
+/// Whether `line` declares the uniform `name`.
+fn declares(line: &str, name: &str) -> bool {
+    line.starts_with("uniform ") && line.ends_with(&format!(" {name};"))
+}
+
 /// Turns each `textureSize(t, l)` into a shift of the hidden uniform `t_size`, the size of the bound
 /// view's first level, which the back end sets with the view. ANGLE on Direct3D 11 answers
 /// `textureSize` for the wrong level once a texture's base level has changed.
@@ -1726,12 +1718,7 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
         out.push_str(line);
         out.push('\n');
         // `names` are the program's samplers, each declared once as a uniform.
-        let declared = names.iter().find(|n| {
-            line.starts_with("uniform ")
-                && line
-                    .strip_suffix(';')
-                    .is_some_and(|l| l.ends_with(&format!(" {n}")))
-        });
+        let declared = names.iter().find(|n| declares(line, n));
         if let Some(name) = declared {
             out.push_str(&format!("uniform highp ivec3 {name}_size;\n"));
             if !helpers {
@@ -1741,11 +1728,7 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
         }
     }
     for name in names {
-        let helper = match source.lines().find(|l| {
-            l.starts_with("uniform ")
-                && l.strip_suffix(';')
-                    .is_some_and(|l| l.ends_with(&format!(" {name}")))
-        }) {
+        let helper = match source.lines().find(|l| declares(l, name)) {
             Some(l) if l.contains("sampler3D") => "_wc_size_3d",
             Some(l) if l.contains("Array") => "_wc_size_array",
             _ => "_wc_size_2d",
@@ -1799,12 +1782,7 @@ fn loads_through_twins(source: String, names: &[&str]) -> (String, LoadTwins) {
     for line in source.lines() {
         out.push_str(line);
         out.push('\n');
-        let name = loaded.iter().find(|n| {
-            line.starts_with("uniform ")
-                && line
-                    .strip_suffix(';')
-                    .is_some_and(|l| l.ends_with(&format!(" {n}")))
-        });
+        let name = loaded.iter().find(|n| declares(line, n));
         if let Some(name) = name {
             let declared_as = line.strip_suffix(&format!(" {name};")).unwrap_or(line);
             out.push_str(&format!("{declared_as} {name}_load;\n"));
@@ -1849,7 +1827,7 @@ pub(crate) fn start_compile(
 /// outputs, with their size in bytes (0 for types transform feedback cannot write).
 fn outputs(module: &ShaderModule) -> Vec<(String, u32)> {
     let m = &module.module;
-    let Some(entry) = m.entry_points.iter().find(|e| e.name == module.entry_point) else {
+    let Some(entry) = module.entry().map(|i| &m.entry_points[i]) else {
         return Vec::new();
     };
     let Some(result) = &entry.function.result else {
@@ -2180,7 +2158,7 @@ pub(crate) fn convert_inputs(source: &str, convert: u32) -> Option<String> {
     let mut out = String::with_capacity(source.len() + 1024);
     let mut starts = String::new();
     for line in source.lines() {
-        let declared = (0..16u32).find(|l| {
+        let declared = (0..crate::MOST_LOCATIONS).find(|l| {
             convert >> (2 * l) & 3 != 0 && line.starts_with(&format!("layout(location = {l}) in "))
         });
         let Some(l) = declared else {
@@ -3558,5 +3536,445 @@ mod tests {
             ))
         );
         assert_eq!(b.gl.log.borrow_mut().take(), Some(Vec::new()));
+    }
+
+    /// Each texture gathered from has a sampler of level zero beside its own, whichever of the two gathers reads it, and in
+    /// whichever order: `a` by both, `b` by the one without an offset, `c` by the other.
+    #[test]
+    fn each_texture_gathered_from_has_a_sampler_of_level_zero() {
+        let source = "uniform highp sampler2D c;
+uniform highp sampler2D a;
+uniform highp sampler2D b;
+void main() {
+    x = _wc_gather(b, textureSize(b, 0), p, 0) + _wc_gather(a, textureSize(a, 0), p, 1);
+    y = _wc_gather_offset(a, textureSize(a, 0), p, o, 0) + _wc_gather_offset(c, textureSize(c, 0), p, o, 1);
+    z = texture(a, p);
+}
+";
+        let (out, level_zero) = gathers_at_level_zero(source.into());
+        let want = "uniform highp sampler2D c;
+uniform highp sampler2D c_wc_gathered;
+uniform highp sampler2D a;
+uniform highp sampler2D a_wc_gathered;
+uniform highp sampler2D b;
+uniform highp sampler2D b_wc_gathered;
+void main() {
+    x = _wc_gather(b_wc_gathered, textureSize(b_wc_gathered, 0), p, 0) + _wc_gather(a_wc_gathered, textureSize(a_wc_gathered, 0), p, 1);
+    y = _wc_gather_offset(a_wc_gathered, textureSize(a_wc_gathered, 0), p, o, 0) + _wc_gather_offset(c_wc_gathered, textureSize(c_wc_gathered, 0), p, o, 1);
+    z = texture(a, p);
+}
+";
+        assert_eq!(out, want);
+        let named = ["b", "a", "c"].map(|n| (format!("{n}_wc_gathered"), n.to_string()));
+        assert_eq!(level_zero, named);
+    }
+
+    /// Each texture's size comes from a uniform of its own by the rule of its dimension, and each one loaded from has a twin
+    /// of its own; one only sampled has none.
+    #[test]
+    fn each_texture_has_its_own_size_and_twin() {
+        let source = "uniform highp sampler2D a;
+uniform highp isampler2DArray b;
+uniform highp sampler3D c;
+uniform highp usampler2D d;
+void main() {
+    s = textureSize(a, 0); t = textureSize(b, 1); u = textureSize(c, 2);
+    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r);
+}
+";
+        let names = ["a", "b", "c", "d"];
+        let sized = sizes_from_uniforms(source.into(), &names);
+        let declared = |line: &str| line.starts_with("uniform ") || line.starts_with("    ");
+        let kept = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter(|l| declared(l))
+                .map(String::from)
+                .collect()
+        };
+        assert_eq!(
+            kept(&sized),
+            [
+                "uniform highp sampler2D a;",
+                "uniform highp ivec3 a_size;",
+                "uniform highp isampler2DArray b;",
+                "uniform highp ivec3 b_size;",
+                "uniform highp sampler3D c;",
+                "uniform highp ivec3 c_size;",
+                "uniform highp usampler2D d;",
+                "uniform highp ivec3 d_size;",
+                "    s = _wc_size_2d(a_size, 0); t = _wc_size_array(b_size, 1); u = _wc_size_3d(c_size, 2);",
+                "    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r);",
+            ]
+        );
+        let (out, twins) = loads_through_twins(source.into(), &names);
+        assert_eq!(
+            kept(&out),
+            [
+                "uniform highp sampler2D a;",
+                "uniform highp isampler2DArray b;",
+                "uniform highp isampler2DArray b_load;",
+                "uniform highp sampler3D c;",
+                "uniform highp usampler2D d;",
+                "uniform highp usampler2D d_load;",
+                "    s = textureSize(a, 0); t = textureSize(b, 1); u = textureSize(c, 2);",
+                "    v = _wc_load(b_load, p, 0); w = _wc_load(d_load, q, 1); x = texture(a, r);",
+            ]
+        );
+        assert_eq!(
+            twins,
+            ["b", "d"].map(|n| (format!("{n}_load"), n.to_string()))
+        );
+    }
+
+    /// Of three values each is declared by its own qualifiers, whichever is linear and whichever is taken at each sample.
+    #[test]
+    fn each_value_is_declared_by_its_own_qualifiers() {
+        let line = |location, how: &str| format!("{how} vec4 {VARYING}{location};\n");
+        for linear in 0..4 {
+            for sampled in 0..4 {
+                let qualified = [0, 1, 2].map(|n| Qualified {
+                    location: n,
+                    linear: n == linear,
+                    sampling: (n == sampled).then_some(naga::Sampling::Sample),
+                });
+                let plain: String = (0..3).map(|n| line(n, "smooth in")).collect();
+                let source = format!("#version 300 es\n{plain}{MAIN}\n}}\n");
+                let mut want = "#version 300 es\n".to_string();
+                if sampled < 3 {
+                    want += &format!("#extension {SAMPLE_QUALIFIER_EXTENSION} : require\n");
+                }
+                if linear < 3 {
+                    want += &format!("#extension {NOPERSPECTIVE_EXTENSION} : require\n");
+                }
+                for n in 0..3 {
+                    let how = match (n == linear, n == sampled) {
+                        (false, false) => "smooth in",
+                        (true, false) => "noperspective in",
+                        (false, true) => "smooth sample in",
+                        (true, true) => "noperspective sample in",
+                    };
+                    want += &line(n, how);
+                }
+                want += &format!("{MAIN}\n}}\n");
+                assert_eq!(qualifiers_written(source, &qualified, true), want);
+            }
+        }
+    }
+
+    /// A vertex program carries the w of each place its linear values are taken at, at each of its ends.
+    #[test]
+    fn a_vertex_program_carries_the_w_of_each_place() {
+        let of = |location, sampling| Qualified {
+            location,
+            linear: true,
+            sampling: Some(sampling),
+        };
+        let linear = [
+            of(1, naga::Sampling::Sample),
+            of(2, naga::Sampling::Centroid),
+        ];
+        let source = format!(
+            "smooth out float {VARYING}1;\nsmooth out float {VARYING}2;\n{MAIN}\n    {RETURN}\n}}\n"
+        );
+        let out = linear_by_w(source, naga::ShaderStage::Vertex, &linear);
+        let want = format!(
+            "smooth out float {VARYING}1;
+smooth out float {CARRIED}1;
+centroid out float {CARRIED_W}centroid;
+sample out float {CARRIED_W}sample;
+smooth out float {VARYING}2;
+smooth out float {CARRIED}2;
+{MAIN}
+    {CARRIED}1 = {VARYING}1 * gl_Position.w;
+    {CARRIED}2 = {VARYING}2 * gl_Position.w;
+    {CARRIED_W}centroid = gl_Position.w;
+    {CARRIED_W}sample = gl_Position.w;
+    {RETURN}
+}}
+"
+        );
+        assert_eq!(out, want);
+    }
+
+    /// Linear values are found in each argument of a fragment program, one of their own or a structure of several.
+    #[test]
+    fn linear_values_are_found_in_each_argument() {
+        for at in 0..3 {
+            let how = |n| if n == at { " @interpolate(linear)" } else { "" };
+            let alone = format!(
+                "@fragment fn fs(@location(0){} a: f32, @location(1){} b: f32, @location(2){} c: f32)
+                    -> @location(0) vec4<f32> {{ return vec4<f32>(a, b, c, 1.0); }}",
+                how(0),
+                how(1),
+                how(2)
+            );
+            let structs = format!(
+                "struct A {{ @location(0){} v: f32 }}
+                struct B {{ @location(1){} v: f32 }}
+                struct C {{ @location(2){} v: f32 }}
+                @fragment fn fs(a: A, b: B, c: C) -> @location(0) vec4<f32> {{ return vec4<f32>(a.v, b.v, c.v, 1.0); }}",
+                how(0),
+                how(1),
+                how(2)
+            );
+            for wgsl in [alone, structs] {
+                let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
+                let settings = GlslSettings {
+                    flip_y: false,
+                    noperspective: true,
+                };
+                let (glsl, _, _) = write_glsl(&module, settings).expect("writes");
+                for n in 0..3 {
+                    let how = if n == at { "noperspective" } else { "smooth" };
+                    let line = format!("{how} in float {VARYING}{n};");
+                    assert!(glsl.lines().any(|l| l == line), "{line} in\n{glsl}");
+                }
+            }
+        }
+        // Two structures of linear values, and one plain between them.
+        let wgsl = "
+            struct A { @location(0) @interpolate(linear) v: f32 }
+            struct B { @location(1) v: f32 }
+            struct C { @location(2) @interpolate(linear) v: f32 }
+            @fragment fn fs(a: A, b: B, c: C) -> @location(0) vec4<f32> { return vec4<f32>(a.v, b.v, c.v, 1.0); }";
+        let module = module_of(wgsl, "fs", ShaderStage::Fragment);
+        let (glsl, _, _) = write_glsl(&module, GlslSettings::default()).expect("writes");
+        for text in [
+            "(_wc_linear0 * gl_FragCoord.w)",
+            "(_wc_linear2 * gl_FragCoord.w)",
+        ] {
+            assert!(glsl.contains(text), "{text} in\n{glsl}");
+        }
+        assert!(!glsl.contains("_wc_linear1"), "{glsl}");
+    }
+
+    /// A program needs what any of its variables, its types and its functions needs, wherever among them it is.
+    #[test]
+    fn needs_are_those_of_each_variable_type_and_function() {
+        for at in 0..4 {
+            let texture = |n| match n == at {
+                true => "texture_multisampled_2d<f32>",
+                false => "texture_2d<f32>",
+            };
+            let variables = format!(
+                "@group(0) @binding(0) var a: {};
+                @group(0) @binding(1) var b: {};
+                @group(0) @binding(2) var c: {};
+                @fragment fn fs() -> @location(0) vec4<f32> {{
+                    let p = vec2<i32>(0);
+                    return textureLoad(a, p, 0) + textureLoad(b, p, 0) + textureLoad(c, p, 0);
+                }}",
+                texture(0),
+                texture(1),
+                texture(2)
+            );
+            let of = |n| {
+                if n == at {
+                    "mat2x2<f16>"
+                } else {
+                    ["f32", "vec2<u32>", "vec3<i32>"][n]
+                }
+            };
+            let types = format!(
+                "enable f16;
+                var<private> a: {};
+                var<private> b: {};
+                var<private> c: {};
+                @fragment fn fs() -> @location(0) vec4<f32> {{ return vec4<f32>(0.0); }}",
+                of(0),
+                of(1),
+                of(2)
+            );
+            let slope = |n| if n == at { "dpdxFine" } else { "dpdx" };
+            let functions = format!(
+                "fn a(v: f32) -> f32 {{ return {}(v); }}
+                fn b(v: f32) -> f32 {{ return {}(v); }}
+                @fragment fn fs(@location(0) v: f32) -> @location(0) vec4<f32> {{
+                    return vec4<f32>(a(v), b(v), {}(v), 1.0);
+                }}",
+                slope(0),
+                slope(1),
+                slope(2)
+            );
+            for (wgsl, feature) in [
+                (variables, Features::MULTISAMPLE_READ),
+                (types, Features::SHADER_F16),
+                (functions, Features::FINE_DERIVATIVES),
+            ] {
+                let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
+                let want = if at < 3 { feature } else { Features::empty() };
+                assert_eq!(needs(&module), want, "{wgsl}");
+            }
+        }
+    }
+
+    /// A plain depth read in any case of a switch is called in that case.
+    #[test]
+    fn a_plain_depth_read_in_any_case_is_called_in_it() {
+        for at in 0..3 {
+            let body = |n| match n == at {
+                true => "sum += textureLoad(t, vec2<i32>(p.xy), 0);",
+                false => "sum -= 1.0;",
+            };
+            let wgsl = format!(
+                "@group(0) @binding(1) var t: texture_depth_2d;
+                @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    var sum = 0.0;
+                    if (p.x > 1.0) {{
+                        switch (i32(p.y)) {{
+                            case 0: {{ {} }}
+                            case 1: {{ {} }}
+                            default: {{ {} }}
+                        }}
+                    }}
+                    return vec4<f32>(sum);
+                }}",
+                body(0),
+                body(1),
+                body(2)
+            );
+            let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
+            let (plain, _) = plain_depth_reads(&module)
+                .expect("rewrites into a module that validates")
+                .expect("reads plainly");
+            let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
+            let main = &glsl[glsl.find(MAIN).expect("a main")..];
+            let call = main.find("_wc_plain_depth_0_(").expect("a call");
+            // The two other cases take 1.0 away, before the call or after it.
+            let before = main[..call].matches("- 1.0").count();
+            assert_eq!(main.matches("- 1.0").count(), 2, "{glsl}");
+            assert_eq!(before, at, "{glsl}");
+        }
+    }
+
+    /// Every function of a program calls the ones it called once a helper is put before them.
+    #[test]
+    fn each_function_calls_its_own_after_a_helper_is_added() {
+        let wgsl = "
+            @group(0) @binding(1) var t: texture_depth_2d;
+            fn one() -> f32 { return 1.5; }
+            fn two() -> f32 { return one() * 2.5; }
+            fn three() -> f32 { return two() * 3.5; }
+            fn four() -> f32 { return 4.5; }
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                return vec4<f32>(textureLoad(t, vec2<i32>(p.xy), 0), three(), four(), one());
+            }";
+        let module = module_of(wgsl, "fs", ShaderStage::Fragment);
+        let (plain, _) = plain_depth_reads(&module)
+            .expect("rewrites into a module that validates")
+            .expect("reads plainly");
+        let functions = &plain.module.functions;
+        let calls: Vec<(&str, Vec<&str>)> = functions
+            .iter()
+            .map(|(_, f)| {
+                let called = f.body.iter().filter_map(|s| match s {
+                    naga::Statement::Call { function, .. } => functions[*function].name.as_deref(),
+                    _ => None,
+                });
+                (f.name.as_deref().unwrap_or_default(), called.collect())
+            })
+            .collect();
+        let want: [(&str, &[&str]); 5] = [
+            ("_wc_plain_depth_0", &[]),
+            ("one", &[]),
+            ("two", &["one"]),
+            ("three", &["two"]),
+            ("four", &[]),
+        ];
+        assert_eq!(calls, want.map(|(f, called)| (f, called.to_vec())));
+    }
+
+    /// Two depth textures, each compared and each read plainly through two samplers and gathered from: every unit of the
+    /// program names the slots of its own texture and sampler, those of level zero and those only loaded from too, and the
+    /// size of each comes from its uniform.
+    #[test]
+    fn each_unit_names_its_own_texture_and_sampler() {
+        let wgsl = "
+            @group(0) @binding(16) var s: sampler;
+            @group(0) @binding(17) var r: sampler;
+            @group(0) @binding(18) var c: sampler_comparison;
+            @group(0) @binding(32) var a: texture_depth_2d;
+            @group(0) @binding(33) var b: texture_depth_2d;
+            @group(0) @binding(34) var g: texture_2d<f32>;
+            @group(0) @binding(35) var h: texture_2d<f32>;
+            @group(0) @binding(36) var i: texture_2d<f32>;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                let compared = textureSampleCompare(a, c, p.xy, 0.5) + textureSampleCompare(b, c, p.xy, 0.5);
+                let plain = textureSampleLevel(a, s, p.xy, 0) + textureSampleLevel(a, r, p.xy, 0)
+                    + textureSampleLevel(b, s, p.xy, 0) + textureSampleLevel(b, r, p.xy, 0);
+                let gathered = textureGather(0, g, s, p.xy) + textureGather(1, h, r, p.xy, vec2<i32>(1, 0))
+                    + textureGather(2, i, s, p.xy);
+                let loaded = textureLoad(g, vec2<i32>(p.xy), 0) + textureLoad(h, vec2<i32>(p.xy), 0);
+                return gathered + loaded + vec4<f32>(compared, plain, f32(textureDimensions(i).x), 1.0);
+            }";
+        let module = module_of(wgsl, "fs", ShaderStage::Fragment);
+        let text = write(&module, GlslSettings::default()).expect("writes");
+        let mut units: Vec<(u32, Option<u32>, bool)> = text
+            .textures
+            .iter()
+            .map(|t| (t.texture.1, t.sampler.map(|s| s.1), t.level_zero))
+            .collect();
+        units.sort();
+        units.dedup();
+        let sampled = |texture, sampler| (texture, Some(sampler), false);
+        let zero = |texture, sampler| (texture, Some(sampler), true);
+        let loaded = |texture| (texture, None, false);
+        for unit in [
+            sampled(32, 16),
+            sampled(32, 17),
+            sampled(32, 18),
+            sampled(33, 16),
+            sampled(33, 17),
+            sampled(33, 18),
+            zero(34, 16),
+            zero(35, 17),
+            zero(36, 16),
+            loaded(34),
+            loaded(35),
+        ] {
+            assert!(
+                units.contains(&unit),
+                "{unit:?} in {units:?}\n{}",
+                text.source
+            );
+        }
+        for t in &text.textures {
+            let asked = format!("textureSize({}, ", t.name);
+            assert!(!text.source.contains(&asked), "{asked} in\n{}", text.source);
+        }
+    }
+
+    /// A program whose module has a vertex and a fragment stage of one name (as GLSL's `main`) is that of the stage asked.
+    #[test]
+    fn an_entry_point_is_found_by_its_stage_among_two_of_one_name() {
+        let vertex = "struct Out { @builtin(position) p: vec4<f32>, @location(0) v: vec2<f32> }
+            @group(0) @binding(0) var<uniform> a: vec4<f32>;
+            @group(0) @binding(1) var<uniform> b: vec4<f32>;
+            @vertex fn vs(@location(3) q: vec4<f32>) -> Out { return Out(q + a + b, q.xy); }";
+        let fragment = "@group(0) @binding(2) var t: texture_multisampled_2d<f32>;
+            @fragment fn fs(@location(0) v: vec2<f32>) -> @location(1) vec4<f32> {
+                return textureLoad(t, vec2<i32>(v), 0) + a;
+            }";
+        for wgsl in [format!("{vertex}{fragment}"), format!("{fragment}{vertex}")] {
+            let of = |stage| {
+                let mut module = module_of(&wgsl, "main", stage);
+                for e in &mut module.module.entry_points {
+                    e.name = "main".into();
+                }
+                module
+            };
+            let (vs, fs) = (of(ShaderStage::Vertex), of(ShaderStage::Fragment));
+            assert_eq!((uniform_blocks(&vs), uniform_blocks(&fs)), (2, 1));
+            assert_eq!(needs(&vs), Features::empty());
+            assert_eq!(needs(&fs), Features::MULTISAMPLE_READ);
+            assert_eq!(outputs(&vs), [(format!("{VARYING}0"), 8)]);
+            assert_eq!((vs.color_targets(), fs.color_targets()), (0, 0b10));
+            let text = write(&vs, GlslSettings::default()).expect("writes");
+            assert!(
+                text.source.contains("layout(location = 3) in vec4"),
+                "{}",
+                text.source
+            );
+        }
     }
 }

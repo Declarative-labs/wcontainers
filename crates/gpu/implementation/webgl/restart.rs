@@ -74,11 +74,9 @@ impl Maxima {
         !range.is_empty() && self.0[slot(format)].overlaps(&range)
     }
 
-    /// Whether bytes `range` may hold the largest index value of any width.
+    /// Whether bytes `range` may hold a part of the largest index value of any width: every byte of it is 0xff.
     pub(crate) fn any(&self, range: Range<u64>) -> bool {
-        [IndexFormat::U8, IndexFormat::U16, IndexFormat::U32]
-            .into_iter()
-            .any(|f| self.may_hold(f, range.clone()))
+        self.may_hold(IndexFormat::U8, range)
     }
 }
 

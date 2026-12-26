@@ -15,7 +15,7 @@ use wcontainers_opengl_es::constants as gles;
 
 /// The format at index `i` of [`FormatCaps`] (its number, which serde's derive reads as the variant's
 /// position).
-fn format_at(i: usize) -> Format {
+pub(crate) fn format_at(i: usize) -> Format {
     use serde::Deserialize;
     use serde::de::value::{Error, U32Deserializer};
     Format::deserialize(U32Deserializer::<Error>::new(i as u32))
