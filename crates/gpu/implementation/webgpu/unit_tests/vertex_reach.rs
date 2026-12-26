@@ -188,4 +188,9 @@ fn a_converted_stream_is_built_where_it_fits_one_binding() {
     let mut b = make();
     assert_eq!(last_two(&mut b, fits + 4, offset), None, "4 bytes more");
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    assert_eq!(
+        b.counters().conversion_dispatches,
+        0,
+        "refused before it is converted"
+    );
 }

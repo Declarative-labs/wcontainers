@@ -1157,11 +1157,17 @@ fn buffer_copies_take_each_layer_from_its_rows() {
 }
 
 /// A surface handle the back end never made is refused by each call naming it, with the reason every
-/// such handle is refused for (`GpuError::GONE`).
+/// such handle is refused for (`GpuError::GONE`). A format no window shows is refused before the window is looked for.
 #[test]
 fn a_surface_never_made_is_refused_by_configure_and_present() {
     let mut b = device();
     let never = crate::Surface(u64::MAX);
+    assert_eq!(
+        b.configure_surface(&never, Format::Depth32Float, 4, 4, false),
+        Err(wcontainers_gpu::error::GpuError::Invalid(
+            "surface format without PRESENT"
+        ))
+    );
     assert_eq!(
         b.configure_surface(&never, Format::Rgba8Unorm, 4, 4, false),
         Err(wcontainers_gpu::error::GpuError::Invalid(

@@ -12,12 +12,12 @@
 //! the GPU, by a draw.
 
 use crate::fill::convert_by_draw;
-use crate::memory::{WriteSource, copy_rows, copy_texture_impl, write_texels};
+use crate::memory::{WriteSource, copy_rows, copy_texture_impl, own_texture, write_texels};
 use crate::{forget_texture, texture_of};
 use wcontainers_gpu::{
     Gpu, format::FORMAT_FACTS, format::Format, resource::CopyBufferTexture, resource::Extent,
-    resource::Origin, resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::WriteMode, slow::SlowPath,
+    resource::Origin, resource::TextureDimension, resource::TextureRegion, resource::TextureUsage,
+    resource::WriteMode, slow::SlowPath,
 };
 
 use crate::memory::DX12_PLACEMENT_ALIGNMENT;
@@ -505,15 +505,15 @@ fn first_slice(
         gpu.fail("a region of a two-pixel format starting inside a pair");
         return None;
     }
-    let size = |n: u32| (n >> region.mip).max(1);
-    let (first, slices) = if t.desc.dimension == TextureDimension::D3 {
-        (region.origin.z, size(t.desc.depth_or_layers))
+    let level = t.desc.level(region.mip);
+    let first = if t.desc.dimension == TextureDimension::D3 {
+        region.origin.z
     } else {
-        (region.layer, t.desc.depth_or_layers)
+        region.layer
     };
-    if region.origin.x + extent.width > size(t.desc.width)
-        || region.origin.y + extent.height > size(t.desc.height)
-        || first + extent.depth_or_layers > slices
+    if region.origin.x + extent.width > level.width
+        || region.origin.y + extent.height > level.height
+        || first + extent.depth_or_layers > level.depth_or_layers
     {
         gpu.fail("a copy reaching past a converted texture's level");
         return None;
@@ -525,21 +525,12 @@ fn first_slice(
 /// draw widening them and drawn into by one packing them. It is copied to and from as well,
 /// which every texture of an integer format allows (`create_texture` adds both copies).
 fn raw_blocks(gpu: &mut WebGpu, format: Format, extent: Extent) -> Option<Texture> {
-    let Ok(staged) = gpu.create_texture(&TextureDesc {
-        dimension: TextureDimension::D2,
-        format: raw(format),
+    let blocks = Extent {
         width: raw_width(format, extent.width),
-        height: extent.height,
-        depth_or_layers: extent.depth_or_layers,
-        mip_levels: 1,
-        samples: 1,
-        usage: TextureUsage::SAMPLE.union(TextureUsage::RENDER),
-        cube: false,
-        reinterpret: false,
-    }) else {
-        gpu.fail("the texture a converted copy goes through could not be made");
-        return None;
+        ..extent
     };
+    let usage = TextureUsage::SAMPLE.union(TextureUsage::RENDER);
+    let staged = own_texture(gpu, raw(format), blocks, usage)?;
     gpu.record_slow_path(SlowPath::FormatConverted);
     Some(staged)
 }
@@ -687,18 +678,10 @@ fn copy_packed_run(
     };
     let (sf, df) = (s.desc.format, d.desc.format);
     let (from, to) = (held(sf).is_some(), held(df).is_some());
-    let Some(src_first) = (if from {
-        first_slice(gpu, src, extent)
-    } else {
-        Some(0)
-    }) else {
+    let Some(src_first) = first_slice(gpu, src, extent) else {
         return;
     };
-    let Some(dst_first) = (if to {
-        first_slice(gpu, dst, extent)
-    } else {
-        Some(0)
-    }) else {
+    let Some(dst_first) = first_slice(gpu, dst, extent) else {
         return;
     };
     let Some(staged) = raw_blocks(gpu, sf, extent) else {
@@ -754,6 +737,20 @@ fn vertices_per_primitive(topology: wgpu::PrimitiveTopology) -> u32 {
         T::LineList | T::LineStrip => 2,
         T::TriangleList | T::TriangleStrip => CORNERS,
     }
+}
+
+/// The most primitives of one draw that are each drawn alone. A draw of more is drawn whole, and rounded once it is done: a
+/// pass for each of as many as a guest may ask for would hold the host up, and the list of them could pass its memory.
+pub(crate) const MOST_ALONE: u64 = 1 << 12;
+
+/// Whether each primitive of `instances` instances of `count` vertices or indices is drawn alone ([`MOST_ALONE`]).
+pub(crate) fn alone(topology: wgpu::PrimitiveTopology, count: u32, instances: u32) -> bool {
+    let n = vertices_per_primitive(topology);
+    let primitives = match topology.is_strip() {
+        true => count.saturating_sub(n - 1),
+        false => count / n,
+    };
+    u64::from(primitives) * u64::from(instances) <= MOST_ALONE
 }
 
 /// The primitives of `count` vertices or indices from `first`, instance by instance, in the order
@@ -847,6 +844,28 @@ mod tests {
             [(0, 2, 0, false), (1, 3, 0, false)]
         );
         assert_eq!(ranges(pieces(T::PointList, 4, 2, 0..1, &[])).len(), 2);
+    }
+
+    /// A draw's primitives are drawn alone up to 4096 of them over all its instances, whatever number a guest asks for.
+    #[test]
+    fn a_draw_of_too_many_primitives_is_drawn_whole() {
+        use wgpu::PrimitiveTopology as T;
+        // The vertices of 4096 primitives, the last of a list's without its last vertex.
+        for (topology, most) in [
+            (T::PointList, 4096),
+            (T::LineList, 2 * 4096 + 1),
+            (T::TriangleList, 3 * 4096 + 2),
+            (T::LineStrip, 4096 + 1),
+            (T::TriangleStrip, 4096 + 2),
+        ] {
+            assert!(alone(topology, most, 1), "{topology:?}");
+            assert!(!alone(topology, most + 1, 1), "{topology:?}");
+            assert!(!alone(topology, most, 2), "{topology:?}");
+            assert!(!alone(topology, u32::MAX, u32::MAX), "{topology:?}");
+            assert!(alone(topology, 0, u32::MAX), "{topology:?}");
+            assert!(alone(topology, u32::MAX, 0), "{topology:?}");
+        }
+        assert!(alone(T::TriangleList, 3, 4096) && !alone(T::TriangleList, 3, 4097));
     }
 
     /// Every value of every converted format comes back from its widened form exactly.

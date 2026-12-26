@@ -318,7 +318,7 @@ fn refused(b: &mut WebGpu, what: &str, copy: impl FnOnce(&mut WebGpu)) {
 /// Copies the interface does not name are refused.
 ///
 /// These are a combined depth-stencil format and a depth format either way (24-bit and, where the
-/// device has it, 32-bit float), and depth from a format outside its typeless group.
+/// device has it, 32-bit float), depth from a format outside its typeless group, and colour formats of texels of other sizes.
 #[test]
 fn copies_between_other_groups_are_refused() {
     let mut b = device();
@@ -327,6 +327,8 @@ fn copies_between_other_groups_are_refused() {
         (Format::Depth24Plus, Format::Depth24PlusStencil8),
         (Format::R16Float, Format::Depth32Float),
         (Format::R32Float, Format::Depth16Unorm),
+        (Format::R8Unorm, Format::Rgba8Unorm),
+        (Format::B5g6r5Unorm, Format::Rgba8Unorm),
     ];
     if b.caps().formats.uses[Format::Depth32FloatStencil8 as usize]
         .contains(FormatUse::DEPTH_STENCIL)

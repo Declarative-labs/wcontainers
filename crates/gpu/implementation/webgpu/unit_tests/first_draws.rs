@@ -55,3 +55,93 @@ fn prepared_strips_build_nothing_at_their_indexed_draws() {
     let line = prepare::prepared_strips(&mut b).unwrap();
     eprintln!("{line}");
 }
+
+/// A combination that draws depth alone, or no target at all, is prepared as any other: its first draw builds nothing.
+#[test]
+fn prepared_combinations_without_colours_build_nothing() {
+    use wcontainers_gpu::{
+        Gpu, MAX_COLOR_TARGETS, PrepareDesc,
+        draw::{
+            AspectOps, DepthAttachment, DrawCall, DrawRange, EmptyPass, LoadOp, PassDesc, StoreOp,
+        },
+        error::DeviceStatus,
+        format::Format,
+        resource::TextureUsage,
+        state::{TargetLayout, Topology},
+    };
+    const PLACED: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(i % 2) * 4.0 - 1.0, f32(i / 2) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn ps() {}";
+    let mut b = device();
+    let blend = b.create_blend(&draw::opaque()).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let vertex_layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let format = Format::Depth32Float;
+    let (_target, view) = draw::texture_2d(&mut b, format, 4, 4, TextureUsage::RENDER).unwrap();
+    for depth in [Some(format), None] {
+        let program = draw::program(&mut b, PLACED).unwrap();
+        b.prepare(&PrepareDesc {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &vertex_layout,
+            targets: TargetLayout {
+                colors: [None; MAX_COLOR_TARGETS],
+                depth_stencil: depth,
+                samples: 1,
+            },
+            topology: Topology::TriangleList,
+            layouts: Default::default(),
+        });
+        let before = b.counters().pipelines;
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: depth.map(|_| DepthAttachment {
+                view: &view,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(0),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: depth.is_none().then_some(EmptyPass {
+                width: 4,
+                height: 4,
+                samples: 1,
+            }),
+            occlusion: None,
+        });
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &vertex_layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        b.submit();
+        assert_eq!(b.counters().pipelines, before, "{depth:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{depth:?}");
+    }
+}

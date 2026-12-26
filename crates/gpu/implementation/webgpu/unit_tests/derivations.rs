@@ -87,7 +87,7 @@ fn only_the_three_canvas_formats_are_presented() {
     let flags = F::all();
     let canvas = [Format::Bgra8Unorm, Format::Rgba8Unorm, Format::Rgba16Float];
     for format in (0..wcontainers_gpu::format::FORMAT_COUNT).map(crate::format_at) {
-        let raw = crate::convert::texture_format(format).unwrap_or(T::Rgba8Unorm);
+        let raw = crate::convert::texture_format(format);
         for usages in [all_usages(), U::empty()] {
             let (uses, _) = format_uses(format, raw, usages, flags);
             assert_eq!(
@@ -127,7 +127,7 @@ fn depth_formats_take_depth_uses_only() {
         if !wcontainers_gpu::format::FORMAT_FACTS[i].depth_stencil {
             continue;
         }
-        let raw = crate::convert::texture_format(format).expect("a depth format is held");
+        let raw = crate::convert::texture_format(format);
         depth_formats += 1;
         assert!(
             !format_uses(format, raw, all_usages(), F::MULTISAMPLE_X4).1,
@@ -212,4 +212,57 @@ fn timestamps_are_declared_only_in_nanoseconds() {
             "{features:?} {period}"
         );
     }
+}
+
+/// A sampler's levels of detail run from 0 to WebGPU's largest: a bound below 0, or none, is 0, and one past the largest is it.
+#[test]
+fn levels_of_detail_are_kept_to_those_webgpu_takes() {
+    let clamps = |range: [f32; 2]| crate::lod_clamps(range.map(f32::to_bits));
+    assert_eq!(clamps([-3.5, 7.25]), [0.0, 7.25]);
+    assert_eq!(clamps([1.5, f32::INFINITY]), [1.5, 32.0]);
+    assert_eq!(clamps([-1000.0, 1000.0]), [0.0, 32.0]);
+    assert_eq!(clamps([40.0, 50.0]), [32.0, 32.0]);
+    assert_eq!(clamps([f32::NAN, 2.0]), [0.0, 2.0]);
+}
+
+/// A sampler filtering linearly throughout takes the samples asked for, from 1 to 16; any other takes 1.
+#[test]
+fn only_a_wholly_linear_sampler_is_anisotropic() {
+    use wcontainers_gpu::resource::{AddressMode, BorderColor, Filter, SamplerDesc};
+    let of = |filters: [Filter; 3], asked| {
+        let [min, mag, mip] = filters;
+        crate::anisotropy(&SamplerDesc {
+            min,
+            mag,
+            mip,
+            address: [AddressMode::Repeat; 3],
+            lod_range: [0; 2],
+            anisotropy: asked,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+    };
+    let linear = [Filter::Linear; 3];
+    for (asked, taken) in [(0, 1), (1, 1), (5, 5), (16, 16), (17, 16)] {
+        assert_eq!(of(linear, asked), taken, "{asked} asked");
+    }
+    for nearest in 0..3 {
+        let mut filters = linear;
+        filters[nearest] = Filter::Nearest;
+        assert_eq!(of(filters, 8), 1, "{filters:?}");
+    }
+}
+
+/// An arena is twice the one that filled up, or a mebibyte at first, but holds four slices of the size asked; it is never
+/// larger than a buffer may be, nor smaller than the slice.
+#[test]
+fn an_arena_grows_by_two_within_the_largest_buffer() {
+    use crate::memory::arena_size;
+    let most = 256 << 20;
+    assert_eq!(arena_size(None, 256, most), 1 << 20);
+    assert_eq!(arena_size(None, 1 << 19, most), 2 << 20);
+    assert_eq!(arena_size(Some(1 << 20), 256, most), 2 << 20);
+    assert_eq!(arena_size(Some(4 << 20), 3 << 20, most), 12 << 20);
+    assert_eq!(arena_size(Some(most), 256, most), most);
+    assert_eq!(arena_size(None, 2560, 2304), 2560);
 }

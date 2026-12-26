@@ -43,7 +43,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -66,11 +66,6 @@ use draw::Counters;
 use probe::Depth24;
 #[cfg(target_arch = "wasm32")]
 pub use wait::block_on;
-
-/// Readback states, set by the map callback.
-const MAP_PENDING: u8 = 0;
-const MAP_READY: u8 = 1;
-const MAP_FAILED: u8 = 2;
 
 /// The WebGPU back end. One thread owns it.
 pub struct WebGpu {
@@ -581,7 +576,8 @@ struct ReadbackObj {
     /// The mapped buffer the answer arrives in; none when the host holds it.
     buffer: Option<wgpu::Buffer>,
     host: Vec<u8>,
-    state: Arc<AtomicU8>,
+    /// Whether the answer has come: mapped in `buffer`, or failed to be.
+    answered: Arc<AtomicBool>,
     /// The serial of the encoder holding its copy.
     serial: u64,
     /// The converted format the copied `rgba8unorm` rows are packed into when finished.
@@ -598,20 +594,25 @@ struct SurfaceObj {
     raw: wgpu::Surface<'static>,
     /// The frame handed out by `current_texture`, shown by `present`.
     current: RefCell<Option<Frame>>,
-    format: Cell<Format>,
-    config: RefCell<Option<wgpu::SurfaceConfiguration>>,
-    /// Drawn into while the window shows nothing (occluded, or no texture in time); kept at the
-    /// configured size.
-    unshown: RefCell<Option<wgpu::Texture>>,
-    /// Where frames are drawn when the window lacks the configured format (`PresentConverted`).
-    stand_in: RefCell<Option<wgpu::Texture>>,
+    configured: RefCell<Option<Configured>>,
 }
 
-/// This frame's texture: the window's, or the unshown one when the window has none to give.
+/// How a window is configured, and the texture made for it that frames are drawn into where they are not drawn into the
+/// window's own.
 #[derive(Debug)]
-enum Frame {
-    Shown(wgpu::SurfaceTexture),
-    Unshown,
+struct Configured {
+    /// The format frames are drawn in, which the window lacks where it is configured in another (`PresentConverted`).
+    format: Format,
+    window: wgpu::SurfaceConfiguration,
+    own: Option<wgpu::Texture>,
+}
+
+/// A frame: the window's texture, none where the window shows nothing now, and the back end's own the frame is drawn into
+/// then and where the window lacks its format.
+#[derive(Debug)]
+struct Frame {
+    window: Option<wgpu::SurfaceTexture>,
+    own: Option<wgpu::Texture>,
 }
 
 /// The encoder a command is recorded in.
@@ -981,6 +982,12 @@ impl WebGpu {
         self.lost.lock().unwrap().get_or_insert(LossReason::Error);
     }
 
+    /// As [`WebGpu::fail`], and the error of a call that gives one.
+    fn lost_by(&self, why: &str) -> GpuError {
+        self.fail(why);
+        GpuError::DeviceLost
+    }
+
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         self.stream(Stream::Main)
     }
@@ -1021,7 +1028,7 @@ fn raw_views(
         Some(_) => blocks::decoded(desc.format)?,
         None => desc.format,
     };
-    let format = convert::texture_format(seen)?;
+    let format = convert::texture_format(seen);
     let aspect = convert::aspect(desc.stencil, desc.format);
     let raw = texture.raw.borrow().clone();
     let usage = convert::view_usage(&raw, format, format_usages);
@@ -1112,8 +1119,8 @@ fn format_uses(
         )
         && flags
             .supported_sample_counts()
-            .iter()
-            .any(|&count| count > 1);
+            .into_iter()
+            .any(TextureDesc::multisampled);
     let pairs = [
         (
             u.contains(wgpu::TextureUsages::TEXTURE_BINDING),
@@ -1246,9 +1253,7 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         let decoded =
             blocks::decoded(format).filter(|_| !f.contains(wgpu::Features::TEXTURE_COMPRESSION_BC));
         let converted = packed::held(format);
-        let Some(raw) = convert::texture_format(decoded.unwrap_or(format)) else {
-            continue;
-        };
+        let raw = convert::texture_format(decoded.unwrap_or(format));
         if !f.contains(raw.required_features()) {
             continue;
         }
@@ -1286,9 +1291,7 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         {
             u -= wgpu::TextureUsages::STORAGE_BINDING;
             flags -= wgpu::TextureFormatFeatureFlags::STORAGE_READ_ONLY
-                .union(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
-                .union(wgpu::TextureFormatFeatureFlags::STORAGE_READ_WRITE)
-                .union(wgpu::TextureFormatFeatureFlags::STORAGE_ATOMIC);
+                .union(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY);
         }
         *allowed = u;
         let (mut uses, drawn_resolve) = format_uses(format, raw, u, flags);
@@ -1664,7 +1667,7 @@ impl Gpu for WebGpu {
             "view format or aspect this back end does not hold",
         ))?;
         let t = texture.0.desc;
-        let size = |n: u32| (n >> desc.base_mip).max(1);
+        let level = t.level(desc.base_mip);
         let number = self.id();
         let made = HeldView(Rc::new(ViewObj {
             id: number,
@@ -1674,8 +1677,8 @@ impl Gpu for WebGpu {
             views: RefCell::new(views),
             desc: Some(*desc),
             format_usages,
-            width: size(t.width),
-            height: size(t.height),
+            width: level.width,
+            height: level.height,
             samples: t.samples,
             three_d: t.dimension == TextureDimension::D3,
         }));
@@ -1691,7 +1694,7 @@ impl Gpu for WebGpu {
             }))
         };
         let [u, v, w] = desc.address;
-        let default_sampler = wgpu::SamplerDescriptor::default();
+        let [lod_min_clamp, lod_max_clamp] = lod_clamps(desc.lod_range);
         let raw = self.device.create_sampler(&wgpu::SamplerDescriptor {
             label: None,
             address_mode_u: address(u)?,
@@ -1700,15 +1703,10 @@ impl Gpu for WebGpu {
             mag_filter: convert::filter(desc.mag),
             min_filter: convert::filter(desc.min),
             mipmap_filter: convert::mip_filter(desc.mip),
-            lod_min_clamp: f32::from_bits(desc.lod_range[0]).max(0.0),
-            lod_max_clamp: f32::from_bits(desc.lod_range[1]).min(default_sampler.lod_max_clamp),
+            lod_min_clamp,
+            lod_max_clamp,
             compare: desc.compare.map(convert::compare),
-            // Anisotropy applies only to fully linear filtering, in WebGPU as in Direct3D.
-            anisotropy_clamp: if [desc.min, desc.mag, desc.mip].contains(&Filter::Nearest) {
-                1
-            } else {
-                desc.anisotropy.clamp(1, MAX_ANISOTROPY)
-            },
+            anisotropy_clamp: anisotropy(desc),
             border_color: None,
         });
         let number = self.id();
@@ -1941,9 +1939,11 @@ impl Gpu for WebGpu {
         let own_pages = count.div_ceil(max).max(1);
         let last = count - (own_pages - 1) * max;
         let last_total = match kind {
-            QueryKind::OcclusionAny => last.saturating_mul(2).min(max).max(last),
+            QueryKind::OcclusionAny => (2 * last).min(max),
             _ => last,
-        };
+        }
+        // A set of no queries too is one WebGPU makes.
+        .max(1);
         let (mut pages, mut free) = (Vec::new(), Vec::new());
         for p in 0..own_pages {
             let total = if p + 1 == own_pages { last_total } else { max };
@@ -2241,17 +2241,12 @@ impl Gpu for WebGpu {
         self.caches.prune();
         reclaim_spares(self);
         for rb in self.to_map.drain(..) {
-            let state = rb.0.state.clone();
+            let answered = rb.0.answered.clone();
             let Some(buffer) = &rb.0.buffer else {
                 continue;
             };
-            buffer.map_async(wgpu::MapMode::Read, .., move |result| {
-                let s = if result.is_ok() {
-                    MAP_READY
-                } else {
-                    MAP_FAILED
-                };
-                state.store(s, Ordering::Release);
+            buffer.map_async(wgpu::MapMode::Read, .., move |_| {
+                answered.store(true, Ordering::Release);
                 wait::wake();
             });
         }
@@ -2305,12 +2300,12 @@ impl Gpu for WebGpu {
             self.fail(GpuError::GONE);
             return ReadState::Ready;
         };
-        if readback.state.load(Ordering::Acquire) == MAP_PENDING {
+        if !readback.answered.load(Ordering::Acquire) {
             let _ = self.device.poll(wgpu::PollType::Poll);
         }
-        match readback.state.load(Ordering::Acquire) {
-            MAP_PENDING => ReadState::Pending,
-            _ => ReadState::Ready,
+        match readback.answered.load(Ordering::Acquire) {
+            true => ReadState::Ready,
+            false => ReadState::Pending,
         }
     }
 
@@ -2318,16 +2313,11 @@ impl Gpu for WebGpu {
         let Some(readback) = readback_of(self, readback) else {
             return self.fail(GpuError::GONE);
         };
-        let pending = readback.state.load(Ordering::Acquire) == MAP_PENDING;
-        if pending && readback.serial == self.serial {
+        let answered = readback.answered.clone();
+        if !answered.load(Ordering::Acquire) && readback.serial == self.serial {
             self.submit();
         }
-        let state = readback.state.clone();
-        block_until(
-            self,
-            move || state.load(Ordering::Acquire) != MAP_PENDING,
-            None,
-        );
+        block_until(self, move || answered.load(Ordering::Acquire), None);
     }
 
     fn finish_read(&mut self, readback: Readback, dst: &mut [u8]) {
@@ -2351,10 +2341,7 @@ impl Gpu for WebGpu {
         let made = HeldSurface(Rc::new(SurfaceObj {
             raw,
             current: RefCell::new(None),
-            format: Cell::new(Format::Rgba8Unorm),
-            config: RefCell::new(None),
-            unshown: RefCell::new(None),
-            stand_in: RefCell::new(None),
+            configured: RefCell::new(None),
         }));
         self.objects.surfaces.insert(number, made);
         Ok(Surface(number))
@@ -2368,119 +2355,67 @@ impl Gpu for WebGpu {
         height: u32,
         vsync: bool,
     ) -> Result<(), GpuError> {
-        let surface = surface_of(self, surface).ok_or(GpuError::Invalid(GpuError::GONE))?;
         if !self.caps.formats.uses[format as usize].contains(FormatUse::PRESENT) {
             return Err(GpuError::Invalid("surface format without PRESENT"));
         }
-        let raw = convert::texture_format(format).ok_or(GpuError::Invalid("surface format"))?;
+        let surface = surface_of(self, surface).ok_or(GpuError::Invalid(GpuError::GONE))?;
+        let raw = convert::texture_format(format);
         let window = surface.raw.get_capabilities(&self.adapter);
         let takes = |f: &wgpu::TextureFormat| {
             window
                 .color_spaces(*f)
                 .contains(wgpu::SurfaceColorSpaces::SRGB)
         };
-        let Some(shown) = shown_as(raw, takes) else {
-            self.fail("the window takes no 8-bit unorm format to present in");
-            return Err(GpuError::DeviceLost);
-        };
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_DST);
-        let stand_in = stand_in_of(raw, shown, (width, height), usage);
-        *surface.stand_in.borrow_mut() = stand_in.map(|desc| self.device.create_texture(&desc));
-        let config = wgpu::SurfaceConfiguration {
-            usage,
-            format: shown,
-            width,
-            height,
-            present_mode: if vsync {
-                wgpu::PresentMode::AutoVsync
-            } else {
-                wgpu::PresentMode::AutoNoVsync
-            },
-            desired_maximum_frame_latency: 2,
-            alpha_mode: wgpu::CompositeAlphaMode::Auto,
-            view_formats: vec![],
-            color_space: wgpu::SurfaceColorSpace::Srgb,
-        };
-        surface.raw.configure(&self.device, &config);
-        surface.format.set(format);
-        *surface.config.borrow_mut() = Some(config);
-        *surface.unshown.borrow_mut() = None;
+        let shown = shown_as(raw, takes)
+            .ok_or_else(|| self.lost_by("the window takes no 8-bit unorm format to present in"))?;
+        let window = window_of(shown, (width, height), vsync);
+        surface.raw.configure(&self.device, &window);
+        *surface.configured.borrow_mut() = Some(Configured {
+            format,
+            window,
+            own: None,
+        });
         Ok(())
     }
 
     fn current_texture(&mut self, surface: &Surface) -> Result<TextureView, GpuError> {
         let surface = surface_of(self, surface).ok_or(GpuError::Invalid(GpuError::GONE))?;
-        let config = surface.config.borrow().clone().ok_or(GpuError::Invalid(
+        let mut configured = surface.configured.borrow_mut();
+        let Configured {
+            format,
+            window: config,
+            own,
+        } = configured.as_mut().ok_or(GpuError::Invalid(
             "current_texture before configure_surface",
         ))?;
-        use wgpu::CurrentSurfaceTexture as C;
-        let mut got = surface.raw.get_current_texture();
-        if matches!(got, C::Outdated) {
-            // The window changed under the configuration: configure it again as it was.
-            surface.raw.configure(&self.device, &config);
-            got = surface.raw.get_current_texture();
-        }
-        let (texture, width, height) = match got {
-            C::Success(t) | C::Suboptimal(t) => {
-                let view = match &*surface.stand_in.borrow() {
-                    Some(s) => s.create_view(&Default::default()),
-                    None => t.texture.create_view(&Default::default()),
-                };
-                let size = (t.texture.width(), t.texture.height());
-                *surface.current.borrow_mut() = Some(Frame::Shown(t));
-                (view, size.0, size.1)
-            }
-            // The window shows nothing now, as a real swap chain's occluded window: the frame is
-            // drawn into a texture of the same size and not shown.
-            C::Timeout | C::Occluded | C::Outdated => {
-                let device = &self.device;
-                let view = surface
-                    .unshown
-                    .borrow_mut()
-                    .get_or_insert_with(|| {
-                        device.create_texture(&wgpu::TextureDescriptor {
-                            label: None,
-                            size: wgpu::Extent3d {
-                                width: config.width,
-                                height: config.height,
-                                depth_or_array_layers: 1,
-                            },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: convert::texture_format(surface.format.get())
-                                .expect("configured"),
-                            usage: config.usage,
-                            view_formats: &[],
-                        })
-                    })
-                    .create_view(&Default::default());
-                *surface.current.borrow_mut() = Some(Frame::Unshown);
-                (view, config.width, config.height)
-            }
-            C::Lost => {
-                // The platform lost the window's swap chain (Vulkan's surface lost, a failed wait
-                // on Direct3D 12's frame latency object); only the host's hook holds the window to
-                // make a surface from again.
-                self.fail(
-                    "the window's surface was lost; the back end holds no window to make it from",
-                );
-                return Err(GpuError::DeviceLost);
-            }
-            C::Validation => {
-                self.fail("getting the window's texture failed validation");
-                return Err(GpuError::DeviceLost);
-            }
+        let window = frame_of(
+            || surface.raw.get_current_texture(),
+            || surface.raw.configure(&self.device, config),
+        )
+        .map_err(|why| self.lost_by(why))?;
+        let made = frame_texture(convert::texture_format(*format), config, window.is_some());
+        let frame = Frame {
+            own: made.map(|desc| {
+                own.get_or_insert_with(|| self.device.create_texture(&desc))
+                    .clone()
+            }),
+            window,
         };
+        let shown = frame.window.as_ref().map(|window| &window.texture);
+        let drawn = frame.own.as_ref().or(shown).expect("one of the two");
+        let (width, height) = (drawn.width(), drawn.height());
+        let texture = drawn.create_view(&Default::default());
+        let format = *format;
+        *surface.current.borrow_mut() = Some(frame);
         let number = self.id();
         let made = HeldView(Rc::new(ViewObj {
             id: number,
-            format: surface.format.get(),
+            format,
             texture: None,
             views: RefCell::new((texture.clone(), texture)),
             desc: None,
             made_for: Cell::new(0),
-            format_usages: self.usages[surface.format.get() as usize],
+            format_usages: self.usages[format as usize],
             width,
             height,
             samples: 1,
@@ -2497,12 +2432,12 @@ impl Gpu for WebGpu {
             .borrow_mut()
             .take()
             .ok_or(GpuError::Invalid("present without current_texture"))?;
-        if let (Frame::Shown(t), Some(s)) = (&frame, &*surface.stand_in.borrow()) {
-            present_by_draw(self, s, &t.texture);
+        if let (Some(own), Some(window)) = (&frame.own, &frame.window) {
+            present_by_draw(self, own, &window.texture);
         }
         self.submit();
-        if let Frame::Shown(texture) = frame {
-            self.queue.present(texture);
+        if let Some(window) = frame.window {
+            self.queue.present(window);
         }
         if let Some(line) = self.count_frame() {
             eprintln!("{line}");
@@ -2611,28 +2546,92 @@ fn shown_as(
         .find(takes)
 }
 
-/// The texture frames of `format` are drawn into where their window is configured in another, `shown`: of the window's size
-/// and `usage`, and read by the draw into the window ([`present_by_draw`]).
-fn stand_in_of(
-    format: wgpu::TextureFormat,
+/// How a window is configured to show frames of `size` in its format `shown`, as sRGB values.
+fn window_of(
     shown: wgpu::TextureFormat,
     (width, height): (u32, u32),
-    usage: wgpu::TextureUsages,
+    vsync: bool,
+) -> wgpu::SurfaceConfiguration {
+    wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_DST),
+        format: shown,
+        width,
+        height,
+        present_mode: if vsync {
+            wgpu::PresentMode::AutoVsync
+        } else {
+            wgpu::PresentMode::AutoNoVsync
+        },
+        desired_maximum_frame_latency: 2,
+        alpha_mode: wgpu::CompositeAlphaMode::Auto,
+        view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Srgb,
+    }
+}
+
+/// The back end's own texture a frame of `format` is drawn into, of the size and uses `window` is configured with and read by the
+/// draw into the window ([`present_by_draw`]): none where the window `shows` the frame now and holds `format` itself.
+fn frame_texture(
+    format: wgpu::TextureFormat,
+    window: &wgpu::SurfaceConfiguration,
+    shows: bool,
 ) -> Option<wgpu::TextureDescriptor<'static>> {
-    (shown != format).then_some(wgpu::TextureDescriptor {
+    if shows && format == window.format {
+        return None;
+    }
+    Some(wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
-            width,
-            height,
+            width: window.width,
+            height: window.height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: usage.union(wgpu::TextureUsages::TEXTURE_BINDING),
+        usage: window.usage.union(wgpu::TextureUsages::TEXTURE_BINDING),
         view_formats: &[],
     })
+}
+
+/// The texture a window gives for the next frame, asked by `next`: none where it shows nothing now, as the occluded window
+/// of a real swap chain. A window that changed under its configuration is given it again, by `configure`, and asked once
+/// more. Err where the platform lost the window's swap chain (Vulkan's surface lost, a failed wait on Direct3D 12's frame
+/// latency object), as only the host's hook holds the window to make a surface from again, or refused the call.
+fn frame_of(
+    next: impl Fn() -> wgpu::CurrentSurfaceTexture,
+    configure: impl FnOnce(),
+) -> Result<Option<wgpu::SurfaceTexture>, &'static str> {
+    use wgpu::CurrentSurfaceTexture as C;
+    let mut got = next();
+    if matches!(got, C::Outdated) {
+        configure();
+        got = next();
+    }
+    match got {
+        C::Success(window) | C::Suboptimal(window) => Ok(Some(window)),
+        C::Timeout | C::Occluded | C::Outdated => Ok(None),
+        C::Lost => {
+            Err("the window's surface was lost; the back end holds no window to make it from")
+        }
+        C::Validation => Err("getting the window's texture failed validation"),
+    }
+}
+
+/// The levels of detail a sampler of this range takes: WebGPU's are from 0 to its default's largest.
+fn lod_clamps(range: [u32; 2]) -> [f32; 2] {
+    let most = wgpu::SamplerDescriptor::default().lod_max_clamp;
+    range.map(|level| f32::from_bits(level).max(0.0).min(most))
+}
+
+/// The samples an anisotropic sampler takes: it applies to fully linear filtering alone, in WebGPU as in Direct3D.
+fn anisotropy(desc: &SamplerDesc) -> u16 {
+    if [desc.min, desc.mag, desc.mip].contains(&Filter::Nearest) {
+        1
+    } else {
+        desc.anisotropy.clamp(1, MAX_ANISOTROPY)
+    }
 }
 
 /// Whether a multisampled texture's resolve is drawn from its samples, so they are bound: in the
@@ -2658,11 +2657,12 @@ fn made_as(
         .filter(|_| decode)
         .or(packed::held(desc.format))
         .unwrap_or(desc.format);
-    let format = convert::texture_format(held)
-        .filter(|_| !formats.uses[desc.format as usize].is_empty())
-        .ok_or(GpuError::Invalid(
+    if formats.uses[desc.format as usize].is_empty() {
+        return Err(GpuError::Invalid(
             "texture format this back end does not hold",
-        ))?;
+        ));
+    }
+    let format = convert::texture_format(held);
     // Both copies are added to every texture below, and every format with a use allows them, so
     // the asked copies change nothing and are not mapped.
     let mut usage = wgpu::TextureUsages::empty();
@@ -2708,7 +2708,7 @@ fn made_as(
     {
         usage.insert(allowed & wgpu::TextureUsages::RENDER_ATTACHMENT);
     }
-    if desc.samples > 1
+    if TextureDesc::multisampled(desc.samples)
         && resolve_draws_from_samples(
             cfg!(target_arch = "wasm32"),
             convert::srgb_twin(format).is_some(),

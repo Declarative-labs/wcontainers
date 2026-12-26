@@ -29,10 +29,10 @@ pub(crate) fn view_usage(
 }
 
 /// The wgpu format a texture of `format` is made in (converted formats in their wider one,
-/// packed.rs); None for formats WebGPU does not hold, which the back end declares without bits.
-pub(crate) fn texture_format(format: Format) -> Option<T> {
+/// packed.rs); one of a feature the device lacks is declared without uses.
+pub(crate) fn texture_format(format: Format) -> T {
     use Format::*;
-    Some(match format {
+    match format {
         R8Unorm => T::R8Unorm,
         R8Snorm => T::R8Snorm,
         R8Uint => T::R8Uint,
@@ -110,7 +110,7 @@ pub(crate) fn texture_format(format: Format) -> Option<T> {
             block: wgpu::AstcBlock::B4x4,
             channel: wgpu::AstcChannel::UnormSrgb,
         },
-    })
+    }
 }
 
 /// The aspect a view reads: the stencil, the depth of a format with both, or all of it.

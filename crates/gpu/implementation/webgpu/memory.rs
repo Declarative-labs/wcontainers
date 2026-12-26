@@ -11,7 +11,7 @@ use std::num::NonZeroU64;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -24,8 +24,8 @@ use wcontainers_gpu::{
 
 use crate::fill::{AspectRead, DepthSource};
 use crate::{
-    Buffer, BufferObj, MAP_PENDING, MAP_READY, QuerySet, Readback, ReadbackObj, Stream, Texture,
-    TextureObj, WebGpu, convert, packed, row_bytes,
+    Buffer, BufferObj, QuerySet, Readback, ReadbackObj, Stream, Texture, TextureObj, WebGpu,
+    convert, packed, row_bytes,
 };
 
 /// Where and how much buffer copies, queue writes and clears may move.
@@ -449,7 +449,7 @@ fn staging_at(gpu: &mut WebGpu, at: u64, data: &[u8]) -> (wgpu::Buffer, u64) {
 /// As [`staging_at`], the bytes of `src`.
 fn staging_from(gpu: &mut WebGpu, at: u64, src: &mut WriteSource<'_>) -> (wgpu::Buffer, u64) {
     let len = src.len();
-    let size = (at + len).next_multiple_of(ALIGN).max(ALIGN);
+    let size = (at + len).next_multiple_of(ALIGN);
     let (buffer, base) = staging_region(gpu, size);
     let mut padded = vec![0; size as usize];
     src.copy_into(&mut padded[at as usize..(at + len) as usize]);
@@ -595,6 +595,16 @@ fn moved(gpu: &mut WebGpu, b: &BufferObj, storage: Option<u64>, base: u64) {
     }
 }
 
+/// How large an arena is made for a slice of `slice` bytes after one of `filled` bytes filled up, on a device whose buffers hold
+/// at most `most`.
+pub(crate) fn arena_size(filled: Option<u64>, slice: u64, most: u64) -> u64 {
+    filled
+        .map_or(FIRST_ARENA, |size| size * 2)
+        .max(slice * ARENA_SLICES_AT_LEAST)
+        .min(most)
+        .max(slice)
+}
+
 /// A free slice of the uniform arena for a buffer of `size` bytes: the arena's buffer, the
 /// slice's offset and the arena's storage number. A full arena is replaced by a larger one;
 /// buffers still in the old one keep it alive until they move.
@@ -605,13 +615,8 @@ pub(crate) fn arena_slice(gpu: &mut WebGpu, size: u64) -> (wgpu::Buffer, u64, u6
     {
         return (a.raw.clone(), at, a.id);
     }
-    let grown = gpu
-        .arena
-        .as_ref()
-        .map_or(FIRST_ARENA, |a| a.raw.size() * 2)
-        .max(slice * ARENA_SLICES_AT_LEAST)
-        .min(gpu.caps.limits.max_buffer_size)
-        .max(slice);
+    let filled = gpu.arena.as_ref().map(|a| a.raw.size());
+    let grown = arena_size(filled, slice, gpu.caps.limits.max_buffer_size);
     let id = gpu.id();
     let mut a = Arena::new(&gpu.device, id, grown);
     let at = a
@@ -642,9 +647,7 @@ fn move_in_arena(gpu: &mut WebGpu, b: &BufferObj) {
     release_slice(gpu, b);
     let (raw, base, storage) = arena_slice(gpu, b.desc.size);
     let new_storage = (storage != b.storage.get()).then_some(storage);
-    if new_storage.is_some() {
-        b.raw.replace(raw);
-    }
+    b.raw.replace(raw);
     moved(gpu, b, new_storage, base);
     gpu.counters.slices += 1;
 }
@@ -883,7 +886,6 @@ pub(crate) fn write_texels(
     };
     if !region.stencil && filled_by_draw(t.desc.format) {
         let Some((staged, sf, how)) = depth_staging(gpu, t.desc.format, extent) else {
-            gpu.fail("the texture a depth write is drawn from could not be made");
             return;
         };
         let at = TextureRegion {
@@ -1043,14 +1045,12 @@ fn staging_rows(
     let layers = u64::from(layers);
     let size = pitch * rows * layers;
     let (staging, base) = staging_region(gpu, size);
-    let Some(mut staged) =
-        NonZeroU64::new(size).and_then(|size| gpu.queue.write_buffer_with(&staging, base, size))
-    else {
-        return (staging, base);
-    };
     let mut part = [0u8; STAGED_PART];
-    for l in 0..layers {
-        for r in 0..rows {
+    // Refused where the device is lost alone.
+    if let Some(mut staged) =
+        NonZeroU64::new(size).and_then(|size| gpu.queue.write_buffer_with(&staging, base, size))
+    {
+        for (l, r) in (0..layers).flat_map(|l| (0..rows).map(move |r| (l, r))) {
             let from = (l * u64::from(rows_per_layer) + r) * u64::from(row_pitch);
             let to = ((l * rows + r) * pitch) as usize;
             match src {
@@ -1148,15 +1148,8 @@ pub(crate) fn copy_texture_impl(
     s.used_in.set(gpu.serial);
     d.used_in.set(gpu.serial);
     let (sf, df) = (s.held, d.held);
-    let covers = |t: &crate::TextureObj, r: &TextureRegion<'_, WebGpu>| {
-        let (w, h) = (
-            (t.desc.width >> r.mip).max(1),
-            (t.desc.height >> r.mip).max(1),
-        );
-        // A region within the texture that is as wide and high as its level starts at 0.
-        extent.width == w && extent.height == h
-    };
-    let whole = covers(d, dst) && covers(s, src);
+    let whole =
+        as_wide_and_high(&d.desc, dst.mip, extent) && as_wide_and_high(&s.desc, src.mip, extent);
     // WebGPU refuses one subresource as both source and destination.
     let within = src.texture.0 == dst.texture.0
         && src.mip == dst.mip
@@ -1167,19 +1160,8 @@ pub(crate) fn copy_texture_impl(
     // draws below.
     if within && FORMAT_FACTS[df as usize].depth_stencil {
         gpu.record_slow_path(SlowPath::CopyWithinTexture);
-        let Ok(temp) = gpu.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format: d.desc.format,
-            width: extent.width,
-            height: extent.height,
-            depth_or_layers: extent.depth_or_layers,
-            mip_levels: 1,
-            samples: 1,
-            usage: TextureUsage::COPY_SRC.union(TextureUsage::COPY_DST),
-            cube: false,
-            reinterpret: false,
-        }) else {
-            gpu.fail("the texture a depth or stencil copy within one subresource goes through could not be made");
+        let both = TextureUsage::COPY_SRC.union(TextureUsage::COPY_DST);
+        let Some(temp) = own_texture(gpu, d.desc.format, extent, both) else {
             return;
         };
         let staged = |stencil| TextureRegion {
@@ -1209,19 +1191,7 @@ pub(crate) fn copy_texture_impl(
             {
                 // The rest of the 16-bit group is drawn from its bits, copied first into
                 // `r16uint` through a buffer.
-                let Ok(bits) = gpu.create_texture(&TextureDesc {
-                    dimension: TextureDimension::D2,
-                    format: Format::R16Uint,
-                    width: extent.width,
-                    height: extent.height,
-                    depth_or_layers: extent.depth_or_layers,
-                    mip_levels: 1,
-                    samples: 1,
-                    usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
-                    cube: false,
-                    reinterpret: false,
-                }) else {
-                    gpu.fail("the texture a depth copy is drawn from could not be made");
+                let Some(bits) = own_texture(gpu, Format::R16Uint, extent, FILLED) else {
                     return;
                 };
                 let staged = TextureRegion {
@@ -1352,7 +1322,8 @@ fn depth_copy(
     let Some(d) = texture_of(gpu, dst.texture) else {
         return gpu.fail(GpuError::GONE);
     };
-    if src.0.sample_count() > 1 || d.desc.samples > 1 {
+    if TextureDesc::multisampled(src.0.sample_count()) || TextureDesc::multisampled(d.desc.samples)
+    {
         gpu.fail("multisampled depth copies by a draw are not built yet");
         return;
     }
@@ -1389,7 +1360,8 @@ fn stencil_copy(
     let Some(d) = texture_of(gpu, dst.texture) else {
         return gpu.fail(GpuError::GONE);
     };
-    if src.0.sample_count() > 1 || d.desc.samples > 1 {
+    if TextureDesc::multisampled(src.0.sample_count()) || TextureDesc::multisampled(d.desc.samples)
+    {
         gpu.fail("multisampled stencil copies by a draw are not built yet");
         return;
     }
@@ -1431,13 +1403,11 @@ fn aspect_as_colour(
     let Some((read, colour)) = AspectRead::of(format, stencil) else {
         return Ok(None);
     };
-    // A region within the texture that is as wide and high as its level starts at 0.
-    let whole = extent.width == (t.desc.width >> region.mip).max(1)
-        && extent.height == (t.desc.height >> region.mip).max(1);
+    let whole = as_wide_and_high(&t.desc, region.mip, extent);
     if whole && read != AspectRead::Unorm24 {
         return Ok(None);
     }
-    if t.desc.samples > 1
+    if TextureDesc::multisampled(t.desc.samples)
         || !t
             .raw()
             .usage()
@@ -1446,22 +1416,8 @@ fn aspect_as_colour(
         gpu.fail("a depth or stencil read by a draw needs a single-sampled bound source");
         return Err(());
     }
-    let Ok(drawn) = gpu.create_texture(&TextureDesc {
-        dimension: TextureDimension::D2,
-        format: colour,
-        width: extent.width,
-        height: extent.height,
-        depth_or_layers: extent.depth_or_layers,
-        mip_levels: 1,
-        samples: 1,
-        // Copied out of as every texture whose format allows it is (`create_texture`).
-        usage: TextureUsage::RENDER,
-        cube: false,
-        reinterpret: false,
-    }) else {
-        gpu.fail("the texture a depth or stencil read is drawn into could not be made");
-        return Err(());
-    };
+    // Copied out of as every texture whose format allows it is (`create_texture`).
+    let drawn = own_texture(gpu, colour, extent, TextureUsage::RENDER).ok_or(())?;
     t.used_in.set(gpu.serial);
     let raw = t.raw();
     aspect_by_draw(
@@ -1473,6 +1429,41 @@ fn aspect_as_colour(
         extent.depth_or_layers,
     );
     Ok(Some(drawn))
+}
+
+/// Whether `extent` is as wide and high as level `mip`: a region of it within the texture is the whole level.
+fn as_wide_and_high(desc: &TextureDesc, mip: u32, extent: Extent) -> bool {
+    let level = desc.level(mip);
+    (extent.width, extent.height) == (level.width, level.height)
+}
+
+/// What a texture of the back end's own is made for that a buffer or a copy fills and a draw reads.
+const FILLED: TextureUsage = TextureUsage::COPY_DST.union(TextureUsage::SAMPLE);
+
+/// A 2D texture of the back end's own that a copy goes through, of one level and one sample, `extent` its size and layers.
+/// None, the device lost, where this back end holds no such texture for `usage`.
+pub(crate) fn own_texture(
+    gpu: &mut WebGpu,
+    format: Format,
+    extent: Extent,
+    usage: TextureUsage,
+) -> Option<Texture> {
+    let made = gpu.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: extent.width,
+        height: extent.height,
+        depth_or_layers: extent.depth_or_layers,
+        mip_levels: 1,
+        samples: 1,
+        usage,
+        cube: false,
+        reinterpret: false,
+    });
+    if made.is_err() {
+        gpu.fail("a texture a copy goes through could not be made");
+    }
+    made.ok()
 }
 
 /// A single-sampled texture holding a buffer's texels for a depth draw into `format`, which
@@ -1488,21 +1479,7 @@ fn depth_staging(
         }
         _ => (Format::R32Float, DepthSource::Float),
     };
-    let t = gpu
-        .create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format: staged,
-            width: extent.width,
-            height: extent.height,
-            depth_or_layers: extent.depth_or_layers,
-            mip_levels: 1,
-            samples: 1,
-            usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
-            cube: false,
-            reinterpret: false,
-        })
-        .ok()?;
-    Some((t, staged, how))
+    Some((own_texture(gpu, staged, extent, FILLED)?, staged, how))
 }
 
 /// A copy between a buffer and a texture region, either way, refused past the buffer's end.
@@ -1572,9 +1549,7 @@ pub(crate) fn copy_rows(
     };
     let stencil =
         region.stencil || FORMAT_FACTS[t.desc.format as usize].kind == FormatKind::Stencil;
-    // A region within the texture that is as wide and high as its level starts at 0.
-    let whole = extent.width == (t.desc.width >> region.mip).max(1)
-        && extent.height == (t.desc.height >> region.mip).max(1);
+    let whole = as_wide_and_high(&t.desc, region.mip, extent);
     if !to_texture {
         match aspect_as_colour(gpu, region, extent) {
             Err(()) => return,
@@ -1586,19 +1561,7 @@ pub(crate) fn copy_rows(
             Ok(None) => {}
         }
     } else if stencil && !whole {
-        let Ok(staged) = gpu.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format: Format::R8Uint,
-            width: extent.width,
-            height: extent.height,
-            depth_or_layers: extent.depth_or_layers,
-            mip_levels: 1,
-            samples: 1,
-            usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
-            cube: false,
-            reinterpret: false,
-        }) else {
-            gpu.fail("the texture a stencil copy is drawn from could not be made");
+        let Some(staged) = own_texture(gpu, Format::R8Uint, extent, FILLED) else {
             return;
         };
         copy_rows(gpu, buffer, &at_origin(&staged), extent, true);
@@ -1621,7 +1584,6 @@ pub(crate) fn copy_rows(
     }
     if to_texture && !region.stencil && filled_by_draw(t.desc.format) {
         let Some((staged, sf, how)) = depth_staging(gpu, t.desc.format, extent) else {
-            gpu.fail("the texture a depth copy is drawn from could not be made");
             return;
         };
         copy_rows(gpu, buffer, &at_origin(&staged), extent, true);
@@ -1771,6 +1733,9 @@ pub(crate) fn clear_buffer_impl(
         gpu.fail("clear_buffer past the buffer's end");
         return;
     }
+    if size == 0 {
+        return;
+    }
     b.used_in.set(gpu.serial);
     let raw = b.raw.borrow().clone();
     let offset = b.base.get() + offset;
@@ -1836,7 +1801,7 @@ fn readback(
         buffer: Some(buffer),
         host: Vec::new(),
         packed,
-        state: Arc::new(AtomicU8::new(MAP_PENDING)),
+        answered: Arc::new(AtomicBool::new(false)),
         serial: gpu.serial,
         skip,
         row,
@@ -1856,7 +1821,7 @@ pub(crate) fn host_readback(gpu: &mut WebGpu, bytes: Vec<u8>) -> Readback {
         buffer: None,
         host: bytes,
         packed: None,
-        state: Arc::new(AtomicU8::new(MAP_READY)),
+        answered: Arc::new(AtomicBool::new(true)),
         serial: gpu.serial,
         skip: 0,
         row: len,
@@ -2309,10 +2274,6 @@ fn finish_read_by(gpu: &mut WebGpu, readback: Readback, write: &mut dyn FnMut(u6
         return gpu.fail(GpuError::GONE);
     };
     let o = &*held.0;
-    if o.state.load(Ordering::Acquire) != MAP_READY {
-        gpu.fail("finish_read of a read back that is not ready or failed");
-        return;
-    }
     // A converted texture's rows arrive in its held format and are packed into its blocks.
     let out_row = o.packed.map_or(o.row, |f| {
         packed::packed_bytes(f, o.row / u64::from(packed::held_bytes(f)))
@@ -2322,8 +2283,9 @@ fn finish_read_by(gpu: &mut WebGpu, readback: Readback, write: &mut dyn FnMut(u6
         return;
     };
     {
+        // Mapped by the callback that makes the read back ready.
         let Ok(data) = buffer.slice(..).get_mapped_range() else {
-            gpu.fail("a ready read back could not be mapped");
+            gpu.fail("finish_read of a read back that is not ready or failed");
             return;
         };
         let mut texels = Vec::new();

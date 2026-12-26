@@ -1384,9 +1384,12 @@ fn an_equal_block_lives_until_every_creation_is_destroyed() {
     let made = [7, 8, 9].map(|id| table.get(&desc, id));
     assert_eq!(made.each_ref().map(|(b, _)| b.id), [7; 3]);
     assert_eq!(made.each_ref().map(|(_, new)| *new), [true, false, false]);
-    let released = made.each_ref().map(|(b, _)| table.release(b));
+    assert_eq!(table.release(&made[0].0), None);
+    let (again, new) = table.get(&desc, 10);
+    assert_eq!((again.id, new), (7, false));
+    let released = [&made[1].0, &made[2].0, &again].map(|b| table.release(b));
     assert_eq!(released, [None, None, Some(7)]);
-    assert!(table.get(&desc, 10).1);
+    assert!(table.get(&desc, 11).1);
 }
 
 /// A set destroyed after its last creation and made again while a recorded draw still holds it is given out again, and draws.

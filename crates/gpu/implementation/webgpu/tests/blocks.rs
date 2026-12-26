@@ -1148,7 +1148,8 @@ fn decoded_3d_blocks_are_kept_slice_by_slice() {
 ///
 /// On a decoded 2D texture of 8 by 8 texels, 2 layers and 2 levels, and a 3D one of 8 by 8 by 2:
 /// an origin 2 texels off a block edge across or down; a region one block past the level across or
-/// down, a layer or slice past the last, a level past the last. A region inside is taken.
+/// down, a layer or slice past the last, a level past the last. A region inside is taken. So it is with a read back of each,
+/// which is refused too.
 #[test]
 fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
     use wcontainers_gpu::error::LossReason;
@@ -1190,6 +1191,12 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
             refused
         };
         assert_eq!(b.status(), want, "{what}");
+        let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let texture = &bc1_texture(&mut b, (8, 8, 2, 2), three_d);
+        let region = TextureRegion { texture, ..region };
+        let read = b.read_back(&ReadSource::Texture { region, extent });
+        assert_eq!(read.is_ok(), what.starts_with("inside"), "read {what}");
+        assert_eq!(b.status(), want, "read {what}");
     }
 }
 

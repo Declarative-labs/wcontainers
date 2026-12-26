@@ -8,7 +8,8 @@ use std::{collections::HashMap, ops::Range, sync::OnceLock};
 
 use wcontainers_gpu::Gpu;
 use wcontainers_gpu::{
-    format::FORMAT_FACTS, format::Format, format::FormatKind, slow::SlowPath, state::TargetLayout,
+    format::FORMAT_FACTS, format::Format, format::FormatKind, resource::TextureDesc,
+    slow::SlowPath, state::TargetLayout,
 };
 
 use crate::{Stream, WebGpu, convert};
@@ -496,11 +497,12 @@ pub(crate) fn quantise(gpu: &mut WebGpu, target: &PackedTarget) {
         .clone();
     let key = (target.format, samples);
     if !gpu.fills.quantises.contains_key(&key) {
-        let source = crate::packed::quantise_program(target.format, samples > 1);
+        let source =
+            crate::packed::quantise_program(target.format, TextureDesc::multisampled(samples));
         let program = texel_program(
             gpu,
             &source,
-            samples > 1,
+            TextureDesc::multisampled(samples),
             wgpu::TextureFormat::Rgba8Unorm,
             samples,
         );
@@ -854,7 +856,7 @@ fn clear_pipeline(gpu: &mut WebGpu, targets: &TargetLayout, index: usize) -> wgp
         .enumerate()
         .map(|(i, f)| {
             f.map(|f| wgpu::ColorTargetState {
-                format: convert::texture_format(f).unwrap_or(wgpu::TextureFormat::R8Unorm),
+                format: convert::texture_format(f),
                 blend: None,
                 write_mask: if i == index {
                     wgpu::ColorWrites::ALL
@@ -865,7 +867,7 @@ fn clear_pipeline(gpu: &mut WebGpu, targets: &TargetLayout, index: usize) -> wgp
         })
         .collect();
     let depth_stencil = targets.depth_stencil.map(|f| wgpu::DepthStencilState {
-        format: convert::texture_format(f).unwrap_or(wgpu::TextureFormat::Depth32Float),
+        format: convert::texture_format(f),
         depth_write_enabled: Some(false),
         depth_compare: Some(wgpu::CompareFunction::Always),
         stencil: wgpu::StencilState::default(),
@@ -916,14 +918,7 @@ pub(crate) fn depth_by_draw(
     gpu.record_slow_path(SlowPath::DepthWrittenByDraw);
     let (src_tex, src_format, how) = src;
     let (dst_tex, dst_format) = dst;
-    let Some(raw_dst) = convert::texture_format(dst_format) else {
-        gpu.fail("a depth draw into a format this back end does not hold");
-        return;
-    };
-    let Some(raw_src) = convert::texture_format(src_format) else {
-        gpu.fail("a depth draw from a format this back end does not hold");
-        return;
-    };
+    let (raw_src, raw_dst) = (src_tex.format(), dst_tex.format());
     if !gpu.fills.depths.contains_key(&(raw_dst, how)) {
         let program = depth_program(gpu, raw_dst, how);
         gpu.fills.depths.insert((raw_dst, how), program);
@@ -1373,13 +1368,9 @@ pub(crate) fn colliding(by_product: bool) -> Vec<u32> {
         .clone()
 }
 
-/// The float nearest `word` / (2^24 - 1), which the device stores as `word` ([`SAMPLED_NEAREST`]).
+/// The float nearest `word` / (2^24 - 1), which the device stores as `word` ([`SAMPLED_NEAREST`]), for a word past zero.
 fn nearest(word: u32) -> f32 {
-    if word == 0 {
-        0.0
-    } else {
-        f32::from_bits((word as f32 * 2f32.powi(-(Format::UNORM24_BITS as i32))).to_bits() + 1)
-    }
+    f32::from_bits((word as f32 * 2f32.powi(-(Format::UNORM24_BITS as i32))).to_bits() + 1)
 }
 
 /// The comparison pass: at the depth stored as the uniform's word (its second word that depth's bits),
@@ -1468,16 +1459,15 @@ fn decide_colliding(
     size: [u32; 2],
 ) {
     let (src_tex, mip, layer, at) = src;
-    let level = [
-        (src_tex.width() >> mip).max(1),
-        (src_tex.height() >> mip).max(1),
-    ];
+    let level = src_tex
+        .size()
+        .mip_level_size(mip, wgpu::TextureDimension::D2);
     let target = dst.0.format();
     let placed = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
-            width: level[0],
-            height: level[1],
+            width: level.width,
+            height: level.height,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,

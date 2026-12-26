@@ -17,7 +17,7 @@ use super::writes::device;
 
 use wcontainers_gpu::{
     Gpu,
-    draw::{ColorAttachment, LoadOp, PassDesc, StoreOp},
+    draw::{AspectOps, ColorAttachment, DepthAttachment, LoadOp, PassDesc, StoreOp},
     error::DeviceStatus,
     format::Format,
     resource::{Extent, Origin, ReadSource, TextureRegion, TextureUsage},
@@ -155,7 +155,7 @@ fn clears_keep_their_bits_and_are_drawn_only_where_needed() {
 /// writes no other: target 0 (`rgba32float`) cleared to (0.5, 0.25, 2, 1) by the API, target 1
 /// (`rgba32uint`) to a value past 2^24 by a draw (through floats), target 2 (`rgba32float`)
 /// cleared to a NaN by a draw. Each reads back its own clear, with one integer and one float clear
-/// drawn.
+/// drawn, and the depth beside them its own.
 #[test]
 fn each_target_is_cleared_by_its_own_format_and_value() {
     let mut b = device();
@@ -197,27 +197,41 @@ fn each_target_is_cleared_by_its_own_format_and_value() {
             store: StoreOp::Store,
         });
     }
+    let depth = Format::Depth32Float;
+    let (kept, view) = draw::texture_2d(&mut b, depth, 2, 2, usage).unwrap();
+    pass.depth = Some(DepthAttachment {
+        view: &view,
+        depth: Some(AspectOps {
+            load: LoadOp::Clear(0.5f32.to_bits()),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+        stencil: None,
+    });
     b.begin_pass(&pass);
     b.end_pass();
     let after = count(&mut b);
     assert_eq!((after.0 - before.0, after.1 - before.1), (1, 1), "drawn");
+    let whole = |texture| ReadSource::Texture {
+        region: TextureRegion {
+            texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        extent: Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        },
+    };
+    let mut depths = vec![0; 16];
+    b.read_back_now(&whole(&kept), &mut depths).unwrap();
+    assert_eq!(depths, 0.5f32.to_le_bytes().repeat(4), "depth");
     for ((t, _), (format, bits)) in made.iter().zip(&cases) {
-        let source = ReadSource::Texture {
-            region: TextureRegion {
-                texture: t,
-                mip: 0,
-                layer: 0,
-                origin: Origin::default(),
-                stencil: false,
-            },
-            extent: Extent {
-                width: 2,
-                height: 2,
-                depth_or_layers: 1,
-            },
-        };
         let mut bytes = vec![0; 64];
-        b.read_back_now(&source, &mut bytes).unwrap();
+        b.read_back_now(&whole(t), &mut bytes).unwrap();
         let words: Vec<u32> = bytes
             .as_chunks::<4>()
             .0

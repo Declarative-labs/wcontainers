@@ -618,6 +618,34 @@ fn whole_words_clear_to_the_patterns_own_bytes() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Only a clear to something counts as a pattern copied: one to zero does not, though a range not in whole words is copied
+/// for it too, nor does one of no bytes.
+#[test]
+fn a_clear_to_zero_is_no_pattern_copied() {
+    let mut b = device();
+    let copied = |b: &mut WebGpu| b.slow_paths().counts[SlowPath::PatternClearCopied as usize];
+    for (offset, size, pattern, counts) in [
+        (0, 8, 0, 0),
+        (1, 6, 0, 0),
+        (0, 8, 1, 1),
+        (1, 6, 1, 1),
+        (3, 1, 1, 1),
+        (4, 0, 1, 0),
+    ] {
+        let buf = buffer(&mut b, 8, BufferUsage::empty(), MapIntent::Rarely);
+        b.write_buffer(&buf, 0, &[0xee; 8], WriteMode::Ordered);
+        let before = copied(&mut b);
+        b.clear_buffer(&buf, offset, size, &[pattern]);
+        assert_eq!(copied(&mut b) - before, counts, "{pattern} from {offset}");
+        let rb = read_buffer_back(&mut b, &buf, 8);
+        b.submit();
+        let mut want = [0xee; 8];
+        want[offset as usize..(offset + size) as usize].fill(pattern);
+        assert_eq!(finish(&mut b, rb, 8), want, "{pattern} from {offset}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Clears to every pattern length the interface names, over a range longer than the pattern block
 /// at an offset not in whole words, fill exactly.
 #[test]

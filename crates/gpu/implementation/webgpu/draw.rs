@@ -409,9 +409,6 @@ impl Caches {
 /// Entries a table may hold before it is first pruned.
 const PRUNE_LEAST: usize = 64;
 
-/// Why a resolve by a draw fails: its multisampled source was not made to be sampled.
-const RESOLVE_UNSAMPLED: &str = "a resolve by a draw of a texture that cannot be sampled";
-
 /// The immediates to set of those `given`: as many as the program of `layout` declares, padded to whole words, as WebGPU
 /// sets them; none where that is no byte, as wgpu's browser back end has no such call and ends the program at one.
 fn immediates(layout: &ProgramLayout, given: &[u8]) -> Option<Vec<u8>> {
@@ -933,7 +930,7 @@ fn render_pipeline(
                 targets.push(None);
                 continue;
             };
-            let t = blend.targets[if blend.same_for_all { 0 } else { i }];
+            let t = blend.target(i);
             // A target the program has no output for keeps what it holds, as in every API. Integer
             // targets ignore blending, as there too; any other format this device cannot blend is
             // the front's to blend in the program (BlendInShader).
@@ -966,7 +963,7 @@ fn render_pipeline(
                 write_mask &= kept;
             }
             targets.push(Some(wgpu::ColorTargetState {
-                format: convert::texture_format(f).unwrap_or(wgpu::TextureFormat::R8Unorm),
+                format: convert::texture_format(f),
                 blend,
                 write_mask,
             }));
@@ -991,7 +988,7 @@ fn render_pipeline(
         );
         let stencil = ds.stencil.filter(|_| crate::has_stencil(f));
         wgpu::DepthStencilState {
-            format: convert::texture_format(f).unwrap_or(wgpu::TextureFormat::Depth32Float),
+            format: convert::texture_format(f),
             depth_write_enabled: Some(has_depth && ds.depth_compare.is_some() && ds.depth_write),
             depth_compare: ds
                 .depth_compare
@@ -1008,7 +1005,7 @@ fn render_pipeline(
                 },
                 None => wgpu::StencilState::default(),
             },
-            bias: if triangles && has_depth {
+            bias: if triangles {
                 wgpu::DepthBiasState {
                     constant: f32::from_bits(raster.depth_bias) as i32,
                     slope_scale: f32::from_bits(raster.depth_bias_slope),
@@ -1402,17 +1399,14 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         .pass
         .as_ref()
         .is_some_and(|p| reads_target(&blend.0.desc, p.packed_slots));
-    let pieces = match reads {
-        true => match primitives(gpu, call) {
-            Some(p) => Some(p),
-            None => return,
-        },
-        false => None,
+    let split = match reads {
+        true => primitives(gpu, call),
+        false => Some(Split::Whole),
     };
-    let whole = [None];
-    let parts: Vec<_> = match &pieces {
-        Some((p, base)) => p.iter().map(|p| Some((p, *base))).collect(),
-        None => whole.to_vec(),
+    let parts: Vec<_> = match &split {
+        None => return,
+        Some(Split::Whole) => vec![None],
+        Some(Split::Each(pieces, base)) => pieces.iter().map(|p| Some((p, *base))).collect(),
     };
     for piece in parts {
         if reads && gpu.pass.as_ref().is_some_and(|p| p.packed_unrounded) {
@@ -1438,6 +1432,9 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
 fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'static str> {
     let layout = held(&gpu.objects.vertex_layouts, call.vertex_layout.0).ok_or(GpuError::GONE)?;
     let empty = call.range.is_empty();
+    if call.range.overflows() {
+        return Err(GpuError::RANGE_OVERFLOWS);
+    }
     for (slot, vb) in call.vertex_buffers.iter().enumerate() {
         let Some(vb) = vb else { continue };
         let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
@@ -1450,7 +1447,7 @@ fn draws_anything(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<bool, &'s
             return Err(NO_ELEMENT);
         }
     }
-    if let Some(i) = &call.index {
+    if let Some(i) = call.indices() {
         let b = buffer_of(gpu, i.buffer).ok_or(GpuError::GONE)?;
         if !inside(i.offset, 0, b.desc.size) {
             return Err("an index buffer bound past its end");
@@ -1488,13 +1485,51 @@ pub(crate) fn reads_elements(range: &DrawRange<'_, WebGpu>, step: StepMode) -> b
     )
 }
 
-/// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.
-/// Indirect arguments, and a strip's indices where it restarts, are read back first, which ends
-/// the pass part and waits. None when the read failed.
-fn primitives(
-    gpu: &mut WebGpu,
+/// How a draw is drawn whose blend reads a target of a packed format.
+enum Split {
+    /// As it is.
+    Whole,
+    /// Each primitive alone, with the base vertex of an indexed draw.
+    Each(Vec<crate::packed::Piece>, Option<i32>),
+}
+
+/// Whether a draw of `count` vertices or indices from `first` and `instances` instances from `first_instance` reads its
+/// indices, its instances and, without indices, its vertices where its buffers hold them.
+fn within_its_buffers(
+    gpu: &WebGpu,
+    layout: &VertexLayoutDesc,
     call: &DrawCall<'_, WebGpu>,
-) -> Option<(Vec<crate::packed::Piece>, Option<i32>)> {
+    (first, count): (u32, u32),
+    (first_instance, instances): (u32, u32),
+) -> bool {
+    let end = u64::from(first) + u64::from(count);
+    let last = u64::from(first_instance) + u64::from(instances);
+    // Vertices, indices and instances are numbered in 32 bits.
+    let numbered = [end, last].iter().all(|end| *end <= u64::from(u32::MAX));
+    // A binding lies inside its buffer (`draws_anything`).
+    let left = |buffer, offset| buffer_of(gpu, buffer).map_or(0, |b| b.desc.size - offset);
+    let indices = call.indices().map(|i| {
+        let size = INDEX_FORMATS[i.format as usize].size as u64;
+        left(i.buffer, i.offset) / size
+    });
+    let bound = call.vertex_buffers.iter().zip(&layout.streams).enumerate();
+    let mut streams =
+        bound.filter_map(|(slot, (vb, stream))| Some((slot, vb.as_ref()?, stream.as_ref()?)));
+    numbered
+        && indices.is_none_or(|held| end <= held)
+        && streams.all(|(slot, vb, stream)| {
+            let held = crate::vertex::elements(layout, slot, left(vb.buffer, vb.offset));
+            match stream.step {
+                StepMode::Vertex => indices.is_some() || end <= held,
+                StepMode::Instance(_) => last <= held,
+            }
+        })
+}
+
+/// The primitives of a draw where each is drawn alone. Indirect arguments, and a strip's indices where it restarts, are read
+/// back first, which ends the pass part and waits. None where nothing is drawn: the arguments reach past the draw's buffers,
+/// or, the device lost, the read failed.
+fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Split> {
     let topology = convert::topology(call.topology)?;
     let read = |w: &mut WebGpu, buffer: &crate::Buffer, offset: u64, size: u64| {
         let mut bytes = vec![0; size as usize];
@@ -1520,18 +1555,13 @@ fn primitives(
             .map(|c| u32::from_le_bytes(*c))
             .collect()
     };
-    let (first, count, base, instances) = match &call.range {
+    let (vertices, base, (first_instance, instances)) = match &call.range {
         DrawRange::Vertices {
             first,
             count,
             first_instance,
             instances,
-        } => (
-            *first,
-            *count,
-            None,
-            *first_instance..first_instance + instances,
-        ),
+        } => ((*first, *count), None, (*first_instance, *instances)),
         DrawRange::Indexed {
             first,
             count,
@@ -1539,10 +1569,9 @@ fn primitives(
             first_instance,
             instances,
         } => (
-            *first,
-            *count,
+            (*first, *count),
             Some(*base_vertex),
-            *first_instance..first_instance + instances,
+            (*first_instance, *instances),
         ),
         // Arguments in WebGPU's order.
         DrawRange::Indirect { args, offset } => {
@@ -1551,8 +1580,7 @@ fn primitives(
             else {
                 return None;
             };
-            let instances = first_instance..first_instance.saturating_add(instances);
-            (first, count, None, instances)
+            ((first, count), None, (first_instance, instances))
         }
         DrawRange::IndexedIndirect { args, offset } => {
             let &[count, instances, first, base_vertex, first_instance] =
@@ -1560,28 +1588,36 @@ fn primitives(
             else {
                 return None;
             };
-            let instances = first_instance..first_instance.saturating_add(instances);
-            (first, count, Some(base_vertex as i32), instances)
+            let base = Some(base_vertex as i32);
+            ((first, count), base, (first_instance, instances))
         }
     };
+    let (first, count) = vertices;
+    if !crate::packed::alone(topology, count, instances) {
+        return Some(Split::Whole);
+    }
+    let indirect = matches!(
+        call.range,
+        DrawRange::Indirect { .. } | DrawRange::IndexedIndirect { .. }
+    );
+    let layout = held(&gpu.objects.vertex_layouts, call.vertex_layout.0)?;
+    let layout = &layout.0.desc;
+    if !within_its_buffers(gpu, layout, call, vertices, (first_instance, instances)) {
+        // WebGPU drops an indirect draw there and refuses a direct one.
+        if !indirect {
+            gpu.fail("a draw past the end of its buffers");
+        }
+        return None;
+    }
     let strip = matches!(
         topology,
         wgpu::PrimitiveTopology::LineStrip | wgpu::PrimitiveTopology::TriangleStrip
     );
     let mut cuts = Vec::new();
-    if let (true, true, Some(index)) = (strip, call.restart, &call.index) {
+    if let (true, true, Some(index)) = (strip, call.restart, call.indices()) {
         let size = INDEX_FORMATS[index.format as usize].size as u64;
         let start = index.offset + u64::from(first) * size;
-        let Some(index_buffer) = buffer_of(gpu, index.buffer) else {
-            gpu.fail(GpuError::GONE);
-            return None;
-        };
-        let end = (start + u64::from(count) * size).min(index_buffer.desc.size);
-        // Indices past the buffer's end draw nothing; none, nothing to read.
-        let bytes = match (start..end).is_empty() {
-            true => Vec::new(),
-            false => read(gpu, index.buffer, start, end - start)?,
-        };
+        let bytes = read(gpu, index.buffer, start, u64::from(count) * size)?;
         cuts = match index.format {
             wcontainers_gpu::state::IndexFormat::U16 => bytes
                 .as_chunks::<2>()
@@ -1592,8 +1628,9 @@ fn primitives(
             _ => words(bytes).into_iter().map(|i| i == u32::MAX).collect(),
         };
     }
+    let instances = first_instance..first_instance + instances;
     let pieces = crate::packed::pieces(topology, first, count, instances, &cuts);
-    Some((pieces, base))
+    Some(Split::Each(pieces, base))
 }
 
 fn draw_in(
@@ -1620,7 +1657,7 @@ fn draw_in(
         topology,
         wgpu::PrimitiveTopology::LineStrip | wgpu::PrimitiveTopology::TriangleStrip
     );
-    let index_format = match &call.index {
+    let index_format = match call.indices() {
         Some(i) => {
             Some(convert::index_format(i.format).ok_or("8-bit indices are widened by the front")?)
         }
@@ -1738,7 +1775,7 @@ fn draw_in(
             last.vertex[slot] = now;
         }
     }
-    if let (Some(i), Some(format)) = (&call.index, index_format) {
+    if let (Some(i), Some(format)) = (call.indices(), index_format) {
         let b = buffer_of(gpu, i.buffer).ok_or(GpuError::GONE)?;
         let now = Some((b.id, b.generation.get(), i.offset, format));
         if last.index != now {
@@ -1951,12 +1988,12 @@ pub(crate) fn resolve_impl(
     };
     let stored = src_texture.held;
     let format = crate::packed::held(format).unwrap_or(format);
-    let by_draw =
-        cfg!(target_arch = "wasm32") && format != stored || gpu.resolved_by_draw[format as usize];
-    let Some(format) = convert::texture_format(format) else {
-        gpu.fail("resolve in a format this back end does not hold");
-        return;
-    };
+    let by_draw = crate::resolve_draws_from_samples(
+        cfg!(target_arch = "wasm32"),
+        format != stored,
+        gpu.resolved_by_draw[format as usize],
+    );
+    let format = convert::texture_format(format);
     let view = |t: &crate::TextureObj, r: &wcontainers_gpu::resource::TextureRegion<'_, WebGpu>| {
         t.used_in.set(gpu.serial);
         t.raw().create_view(&wgpu::TextureViewDescriptor {
@@ -1971,14 +2008,6 @@ pub(crate) fn resolve_impl(
         })
     };
     if by_draw {
-        if !src_texture
-            .raw()
-            .usage()
-            .contains(wgpu::TextureUsages::TEXTURE_BINDING)
-        {
-            gpu.fail(RESOLVE_UNSAMPLED);
-            return;
-        }
         let (s, d) = (view(&src_texture, src), view(&dst_texture, dst));
         return resolve_by_draw(gpu, &s, &d, format);
     }
@@ -2019,7 +2048,7 @@ fn reads_target(blend: &wcontainers_gpu::state::BlendDesc, slots: u32) -> bool {
     };
     (0..blend.targets.len())
         .filter(|i| slots & 1 << i != 0)
-        .map(|i| blend.targets[if blend.same_for_all { 0 } else { i }])
+        .map(|i| blend.target(i))
         .any(|t| t.blend.is_some_and(|(c, a)| reads(c) || reads(a)))
 }
 

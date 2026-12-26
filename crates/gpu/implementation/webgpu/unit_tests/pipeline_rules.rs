@@ -11,7 +11,7 @@ use super::draw;
 use super::writes::{device, finish, read_buffer_back};
 
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS,
+    Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, PrepareDesc,
     draw::{
         ColorAttachment, DepthAttachment, DispatchCall, DispatchGroups, DrawCall, DrawRange,
         LoadOp, PassDesc, StoreOp,
@@ -25,7 +25,7 @@ use wcontainers_gpu::{
     },
     shader::{Program, ShaderStage, StageSet},
     slow::SlowPath,
-    state::{BlendComponent, BlendFactor, BlendOp, Topology},
+    state::{BlendComponent, BlendFactor, BlendOp, TargetLayout, Topology},
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -184,26 +184,49 @@ fn integer_targets_ignore_blending() {
 
 /// Blending into a format the device cannot blend fails the device before a pipeline is made.
 ///
-/// `r32float` on a device without float32-blendable.
+/// `r32float` on a device without float32-blendable, drawn into or prepared for.
 #[test]
 fn blending_an_unblendable_format_is_refused_before_a_pipeline() {
-    let mut b = pollster::block_on(draw::device_without(
-        &draw::instance(wgpu::Backends::all()),
-        wgpu::Features::FLOAT32_BLENDABLE,
-    ))
-    .unwrap()
-    .0;
-    let program = draw::program(&mut b, &covering("vec4f(1.0)", "vec4f")).unwrap();
-    let k = blocks(&mut b, &adding());
-    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let (_, view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
-    let made = b.counters().pipelines;
-    b.begin_pass(&colour_pass(&view));
-    b.draw(&call(&program, &k, Topology::TriangleList));
-    b.end_pass();
-    b.submit();
-    assert_eq!(b.counters().pipelines, made, "pipelines made");
-    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    for prepared in [false, true] {
+        let mut b = pollster::block_on(draw::device_without(
+            &draw::instance(wgpu::Backends::all()),
+            wgpu::Features::FLOAT32_BLENDABLE,
+        ))
+        .unwrap()
+        .0;
+        let program = draw::program(&mut b, &covering("vec4f(1.0)", "vec4f")).unwrap();
+        let k = blocks(&mut b, &adding());
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let (_, view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+        let made = b.counters().pipelines;
+        if prepared {
+            let drawn = call(&program, &k, Topology::TriangleList);
+            let mut targets = TargetLayout {
+                colors: [None; MAX_COLOR_TARGETS],
+                depth_stencil: None,
+                samples: 1,
+            };
+            targets.colors[0] = Some(Format::R32Float);
+            b.prepare(&PrepareDesc {
+                program: drawn.program,
+                blend: drawn.blend,
+                depth_stencil: drawn.depth_stencil,
+                raster: drawn.raster,
+                vertex_layout: drawn.vertex_layout,
+                targets,
+                topology: drawn.topology,
+                layouts: Default::default(),
+            });
+        } else {
+            b.begin_pass(&colour_pass(&view));
+            b.draw(&call(&program, &k, Topology::TriangleList));
+            b.end_pass();
+            b.submit();
+        }
+        assert_eq!(b.counters().pipelines, made, "pipelines made");
+        let lost = DeviceStatus::Lost(LossReason::Error);
+        assert_eq!(b.status(), lost, "prepared {prepared}");
+    }
 }
 
 /// A draw with no colour target has no fragment stage.

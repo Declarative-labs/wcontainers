@@ -17,7 +17,7 @@ use super::{TARGET_SIDE, draw};
 use wcontainers_gpu::{
     Gpu,
     draw::{ColorAttachment, DrawCall, DrawRange, IndexBinding, LoadOp, PassDesc, StoreOp},
-    error::DeviceStatus,
+    error::{DeviceStatus, LossReason},
     format::Format,
     resource::{BufferUsage, Extent, Origin, ReadSource, TextureRegion, TextureUsage},
     slow::SlowPath,
@@ -209,6 +209,29 @@ fn cases() -> Vec<Case> {
             range: vertices(1, 5, 0, 1),
             primitives: 3,
         },
+        // Each beside indices that would restart the strip were they its own.
+        Case {
+            name: "a strip of 5 vertices beside indices",
+            topology: Topology::TriangleStrip,
+            indices: Some(Indices {
+                format: IndexFormat::U16,
+                offset: 0,
+                values: vec![0, 1, 2, x16, 3, 4, 5],
+            }),
+            range: vertices(1, 5, 0, 1),
+            primitives: 3,
+        },
+        Case {
+            name: "indirect: a strip of 5 vertices beside indices",
+            topology: Topology::TriangleStrip,
+            indices: Some(Indices {
+                format: IndexFormat::U32,
+                offset: 0,
+                values: vec![0, 1, 2, x32, 3, 4],
+            }),
+            range: Range::Indirect([5, 1, 0, 0]),
+            primitives: 3,
+        },
         Case {
             name: "indirect: 6 vertices from 0, 2 instances from 1",
             topology: Topology::TriangleList,
@@ -316,12 +339,14 @@ fn steps_are_primitives(cases: Vec<Case>, outside: u32) {
         let usage = BufferUsage::INDIRECT | BufferUsage::COPY_SRC;
         let args = draw::buffer(&mut b, &args_bytes, usage).unwrap();
         // Each primitive after the first is drawn after the pass part before it ends; a read of
-        // indirect arguments or restarting indices ends one more first.
-        let reads = u64::from(
-            matches!(case.range, Range::Indirect(_) | Range::IndexedIndirect(_))
-                || (case.topology == Topology::TriangleStrip && case.indices.is_some()),
-        );
+        // indirect arguments, and one of the indices a strip may restart at, ends one more first.
         let strip = case.topology == Topology::TriangleStrip;
+        let arguments = matches!(case.range, Range::Indirect(_) | Range::IndexedIndirect(_));
+        let indexed = matches!(
+            case.range,
+            Range::IndexedIndirect(_) | Range::Direct(DrawRange::Indexed { .. })
+        );
+        let reads = u64::from(arguments) + u64::from(strip && indexed);
         let range = match case.range {
             Range::Direct(r) => r,
             Range::Indirect(_) => DrawRange::Indirect {
@@ -710,4 +735,352 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec2
         split, 1,
         "the second instance's triangle is drawn after a split"
     );
+}
+
+/// A draw blending into a packed target that ends where its buffers do draws its triangles. Past them an indirect draw, whose
+/// arguments a guest writes, draws nothing and keeps the device: one whose indices or instances reach past them, or whose
+/// vertices do without indices, however many they are. A direct draw there is refused, as every draw past its buffers is.
+#[test]
+fn a_draw_past_its_buffers_draws_nothing_or_is_refused() {
+    use wcontainers_gpu::MAX_VERTEX_STREAMS;
+    use wcontainers_gpu::draw::VertexBinding;
+    use wcontainers_gpu::state::{
+        StepMode, VertexAttribute, VertexFormat, VertexLayoutDesc, VertexStream,
+    };
+    const PLACED: &str = "
+@vertex fn vs(@location(0) p: vec2f, @location(1) by: vec2f) -> @builtin(position) vec4f {
+    return vec4f(p + by, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f {
+    return vec4f(1.0 / 31.0, 1.0 / 63.0, 1.0 / 31.0, 1.0);
+}";
+    let mut b = device();
+    let program = draw::program(&mut b, PLACED).unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let mut layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    for (slot, stride, step) in [(0, 12, StepMode::Vertex), (1, 16, StepMode::Instance(1))] {
+        layout.streams[slot] = Some(VertexStream { stride, step });
+        layout.attributes[slot] = Some(VertexAttribute {
+            location: slot as u32,
+            stream: slot as u8,
+            offset: 4,
+            format: VertexFormat::Float32x2,
+        });
+    }
+    let layout = b.create_vertex_layout(&layout).unwrap();
+    // A corner is eight bytes, four into its element of twelve: the last element ends with its corner.
+    let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+    let element = |[x, y]: [f32; 2]| [0.0, x, y].map(f32::to_le_bytes).concat();
+    // Each stream is bound past an element that is none of it.
+    let vertices = [element([9.0; 2]), corners.map(element).concat()].concat();
+    let place = [element([0.0; 2]), vec![0; 4]].concat();
+    let places = [place.clone(), place, element([0.0; 2])].concat();
+    let indices = [9u16, 0, 1, 2].map(u16::to_le_bytes).concat();
+    let usage = BufferUsage::VERTEX | BufferUsage::COPY_SRC;
+    let vertices = draw::buffer(&mut b, &vertices, usage).unwrap();
+    let places = draw::buffer(&mut b, &places, usage).unwrap();
+    let usage = BufferUsage::INDEX | BufferUsage::COPY_SRC;
+    let index = draw::buffer(&mut b, &indices, usage).unwrap();
+    let from = |buffer, offset| Some(VertexBinding { buffer, offset });
+    // The last buffer is of no stream, so it ends no draw.
+    let streams = [
+        from(&vertices, 12),
+        from(&places, 16),
+        None,
+        from(&places, 40),
+    ];
+    let far = u32::MAX;
+    // (count, instances, first, base vertex of an indexed draw, first instance), and the triangles drawn.
+    let cases: [([u32; 5], bool, u32); 19] = [
+        ([0, 1, 0, 0, 0], false, 0),
+        ([0, 1, 1, 0, 0], true, 0),
+        ([3, 1, 0, 0, 0], false, 1),
+        ([3, 2, 0, 0, 0], false, 2),
+        ([4, 1, 0, 0, 0], false, 0),
+        ([3, 1, 1, 0, 0], false, 0),
+        ([3, 3, 0, 0, 0], false, 0),
+        ([3, 1, 0, 0, 1], false, 1),
+        ([3, 2, 0, 0, 1], false, 0),
+        ([3, 1, far - 1, 0, 0], false, 0),
+        ([3, 2, 0, 0, far], false, 0),
+        ([far, far, 0, 0, 0], false, 0),
+        ([3, 1, 1, 0, 0], true, 1),
+        ([3, 2, 1, 0, 0], true, 2),
+        ([4, 1, 1, 0, 0], true, 0),
+        ([3, 1, 2, 0, 0], true, 0),
+        ([3, 1, 1, 0, 2], true, 0),
+        ([3, 1, far, 0, 0], true, 0),
+        ([far, far, 1, 0, 0], true, 0),
+    ];
+    for (words, indexed, drawn) in cases {
+        let words = match indexed {
+            true => words.to_vec(),
+            false => vec![words[0], words[1], words[2], words[4]],
+        };
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let usage = BufferUsage::INDIRECT | BufferUsage::COPY_SRC;
+        let args = draw::buffer(&mut b, &bytes, usage).unwrap();
+        for (refuses, topology) in [
+            (false, Topology::TriangleList),
+            (false, Topology::TriangleStrip),
+            (true, Topology::TriangleList),
+            (true, Topology::TriangleStrip),
+        ] {
+            let range = match (refuses, indexed) {
+                (false, true) => DrawRange::IndexedIndirect {
+                    args: &args,
+                    offset: 0,
+                },
+                (false, false) => DrawRange::Indirect {
+                    args: &args,
+                    offset: 0,
+                },
+                (true, true) => DrawRange::Indexed {
+                    first: words[2],
+                    count: words[0],
+                    base_vertex: 0,
+                    first_instance: words[4],
+                    instances: words[1],
+                },
+                (true, false) => DrawRange::Vertices {
+                    first: words[2],
+                    count: words[0],
+                    first_instance: words[3],
+                    instances: words[1],
+                },
+            };
+            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+            let format = Format::B5g6r5Unorm;
+            let (target, view) = draw::texture_2d(&mut b, format, 2, 2, usage).unwrap();
+            let mut pass = PassDesc {
+                colors: Default::default(),
+                depth: None,
+                empty: None,
+                occlusion: None,
+            };
+            pass.colors[0] = Some(ColorAttachment {
+                view: &view,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+            });
+            b.begin_pass(&pass);
+            b.draw(&DrawCall {
+                program: &program,
+                blend: &blend,
+                depth_stencil: &depth_stencil,
+                raster: &raster,
+                vertex_layout: &layout,
+                bindings: [None; 4],
+                vertex_buffers: &streams,
+                index: Some(IndexBinding {
+                    buffer: &index,
+                    offset: 0,
+                    format: IndexFormat::U16,
+                }),
+                topology,
+                restart: topology == Topology::TriangleStrip,
+                viewports: &[],
+                scissors: &[],
+                blend_constant: [0; 4],
+                stencil_reference: [0; 2],
+                immediates: &[],
+                range,
+            });
+            b.end_pass();
+            let what = format!("{words:?}, indexed {indexed}, {topology:?}, direct {refuses}");
+            // A draw of nothing is refused nowhere.
+            if refuses && drawn == 0 && words[0] != 0 {
+                b.submit();
+                let lost = DeviceStatus::Lost(LossReason::Error);
+                assert_eq!(b.status(), lost, "{what}");
+                *b.lost.lock().unwrap() = None;
+                continue;
+            }
+            let source = ReadSource::Texture {
+                region: TextureRegion {
+                    texture: &target,
+                    mip: 0,
+                    layer: 0,
+                    origin: Origin::default(),
+                    stencil: false,
+                },
+                extent: Extent {
+                    width: 2,
+                    height: 2,
+                    depth_or_layers: 1,
+                },
+            };
+            let mut got = [0; 8];
+            b.read_back_now(&source, &mut got).unwrap();
+            assert_eq!(got[..], texel(drawn).to_le_bytes().repeat(4), "{what}");
+            assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+        }
+    }
+}
+
+/// Indirect arguments that number a vertex or an instance past 32 bits draw nothing, though no stream or index ends the draw.
+#[test]
+fn indirect_arguments_past_every_number_draw_nothing() {
+    let mut b = device();
+    let program = draw::program(&mut b, &program_text(0)).unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let far = u32::MAX;
+    for (words, drawn) in [
+        ([3, 1, far - 3, 0], true),
+        ([3, 1, far - 1, 0], false),
+        ([3, 1, 0, far - 1], true),
+        ([3, 2, 0, far - 1], false),
+    ] {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let usage = BufferUsage::INDIRECT | BufferUsage::COPY_SRC;
+        let args = draw::buffer(&mut b, &bytes, usage).unwrap();
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let format = Format::B5g6r5Unorm;
+        let (target, view) = draw::texture_2d(&mut b, format, 2, 2, usage).unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Indirect {
+                args: &args,
+                offset: 0,
+            },
+        });
+        b.end_pass();
+        let source = ReadSource::Texture {
+            region: TextureRegion {
+                texture: &target,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        };
+        let mut got = [0; 8];
+        b.read_back_now(&source, &mut got).unwrap();
+        assert_eq!(
+            got,
+            *texel(drawn.into()).to_le_bytes().repeat(4),
+            "{words:?}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok, "{words:?}");
+    }
+}
+
+/// More triangles than are drawn alone are drawn together: the pass is not split, and the device goes on.
+#[test]
+fn a_draw_of_many_primitives_splits_no_pass() {
+    let most = crate::packed::MOST_ALONE as u32;
+    let mut b = device();
+    let program = draw::program(&mut b, &program_text(0)).unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (_target, view) = draw::texture_2d(&mut b, Format::B5g6r5Unorm, 1, 1, usage).unwrap();
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    let before = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+    b.begin_pass(&pass);
+    b.draw(&DrawCall {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings: [None; 4],
+        vertex_buffers: &[],
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &[],
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 3 * (most + 1),
+            first_instance: 0,
+            instances: 1,
+        },
+    });
+    b.end_pass();
+    b.submit();
+    let after = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+    assert_eq!((after - before, b.status()), (0, DeviceStatus::Ok));
 }

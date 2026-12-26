@@ -243,11 +243,13 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
         crate::wait::wake();
     });
     crate::wait::until(device, Some(index), || mapped.load(Ordering::Acquire));
-    let value = match read.slice(..).get_mapped_range() {
-        Ok(bytes) => f32::from_le_bytes(*bytes.first_chunk().expect("one depth value")),
-        Err(_) => f32::NAN,
-    };
-    Depth24::of(value)
+    // Nothing was read where the device is lost.
+    let value = read.slice(..).get_mapped_range().ok();
+    value.map_or(Depth24::Other(0.0), |bytes| {
+        Depth24::of(f32::from_le_bytes(
+            *bytes.first_chunk().expect("one depth value"),
+        ))
+    })
 }
 
 #[cfg(test)]
