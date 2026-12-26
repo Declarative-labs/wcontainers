@@ -900,6 +900,7 @@ fn galliums_report_counts_what_is_written() {
     let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("gallium").arg(in_scope).args(GALLIUM_HEADERS.map(|header| Path::new(&mesa).join(header))).arg(&out).output().expect("the generator runs");
     let read = |file: &str| std::fs::read_to_string(out.join("crates").join("gallium").join(file)).unwrap_or_default();
     let (interface, values) = (read("interface.rs"), read("values.rs"));
+    let (flat, flat_header) = (read("implementation/direct/flat.rs"), read("implementation/direct/flat.h"));
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     let (many, few) = of_many_arguments("gallium", &interface);
@@ -915,7 +916,10 @@ fn galliums_report_counts_what_is_written() {
         lines(&values, "pub struct "),
         lines(&values, "    pub const ") + lines(&values, "pub const "),
     );
-    assert_eq!(String::from_utf8(run.stdout).expect("text").lines().next(), Some(expected.as_str()));
+    let report = String::from_utf8(run.stdout).expect("text");
+    assert_eq!(report.lines().next(), Some(expected.as_str()));
+    let glue = format!("GALLIUM GLUE: {} flat structures ({} with a function copying them from Mesa's), {} fields; ", lines(&flat, "pub struct Flat"), flat_header.lines().filter(|line| line.starts_with("void wc_flat_") && line.contains("_from(")).count(), lines(&flat, "    FieldLayout { "));
+    assert!(report.lines().any(|line| line.starts_with(&glue)), "{glue}");
 }
 
 /// A method a text declares or writes: its name, its parameters by name and type, and its body.
@@ -974,6 +978,10 @@ fn galliums_recording_logs_every_argument() {
         let line = if parameters.is_empty() { format!("self.log.record(\"{name}\".to_string());") } else { format!("self.log.record(format!(\"{name}{shown}\"));") };
         assert!(logged.iter().any(|of| of.name == name && of.body.contains(&line)), "{name} does not log {line}");
     }
+    // Each method that answers a flag or a number is listed as one, by which it answers apart, and no other.
+    let listed = |list: &str| recording.split(&format!("pub const {list}: &[&str] = &[")).nth(1).and_then(|rest| rest.split(']').next()).map(|names| names.split('"').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+    let answering = |types: &[&str]| interface.lines().filter(|line| types.iter().any(|ty| line.ends_with(&format!(") -> {ty};")))).filter_map(|line| line.strip_prefix("    fn ")?.split('(').next()).map(str::to_string).collect::<Vec<_>>();
+    assert_eq!((listed("FLAG_METHODS"), listed("NUMBER_METHODS")), (answering(&["bool"]), answering(&["u64", "values::ResetStatus"])));
 }
 
 /// Checks a few lines of Gallium's plan, each stated from Mesa's own headers (p_state.h, p_defines.h).

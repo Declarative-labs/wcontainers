@@ -502,7 +502,7 @@ impl Structures<'_> {
             let nested = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")).map(str::to_string);
             // A width may be a define's name (`clip_plane_enable:PIPE_MAX_CLIP_PLANES`).
             let width: Option<u32> = match &field.bits {
-                Some(bits) => Some(crate::gallium_glue::array_length(self.header, bits.trim()).and_then(|width| u32::try_from(width).ok()).ok_or_else(|| format!("{name}.{}: width {bits}", field.name))?),
+                Some(bits) => Some(crate::gallium_glue::array_length(self.header, bits).and_then(|width| u32::try_from(width).ok()).ok_or_else(|| format!("{name}.{}: width {bits}", field.name))?),
                 None => None,
             };
             let (debug, rust) = self.filled_value(name, &field.name, &format!("{path}{}", field.name), &lengths, &element, nested.as_deref(), width, counter, assignments)?;
@@ -1187,6 +1187,10 @@ mod written_crate {
             block(direct(crate::gallium_glue::FLAT_C_FILE), copier, "}"),
             format!("{copier}\n{{\n    memset(out, 0, sizeof *out);\n    out->buffer = wc_key_of_resource(in->buffer);\n    out->buffer_offset = in->buffer_offset;\n    out->buffer_size = in->buffer_size;\n    out->user_buffer = (uintptr_t)in->user_buffer;\n}}")
         );
+        // Each function of serve.c that gives an object's key is declared where the copies call it, and no other is.
+        let declared: std::collections::BTreeSet<&str> = direct(crate::gallium_glue::FLAT_H_FILE).lines().filter_map(|line| line.strip_prefix("uintptr_t wc_key_of_")?.split('(').next()).collect();
+        let called: std::collections::BTreeSet<&str> = direct(crate::gallium_glue::FLAT_C_FILE).split("wc_key_of_").skip(1).filter_map(|call| call.split('(').next()).collect();
+        assert!(called.contains("resource") && called == declared, "{called:?} called, {declared:?} declared");
         let range = "0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX)";
         let flat = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatConstantBuffer {", "}");
         let code: Vec<&str> = flat.lines().map(str::trim).filter(|line| !line.starts_with("///")).collect();
@@ -1702,7 +1706,7 @@ mod made_up_structures {
 mod filled_structures {
     use std::collections::BTreeSet;
 
-    use super::{Filling, Structures, filled, filled_seeded, number, signature, zero_of};
+    use super::{Filling, Structures, filled, filled_seeded, fuzz_filled, number, signature, zero_of};
     use crate::cheader::{Header, read};
     use crate::gallium::{Entry, Role};
 
@@ -1829,6 +1833,16 @@ mod filled_structures {
         assert_eq!(assignments, "    x->f = 2147549185u;\n    x->g = -65538;\n    x->h = 4;\n");
         assert_eq!(debug, "D { f: Format(2147549185), g: MesaShaderStage(-65538), h: Format(4) }");
         assert_eq!(rust, "D { f: values::Format(2147549185), g: values::MesaShaderStage(-65538), h: values::Format(4) }");
+    }
+
+    /// The fuzzer draws each field within its own bits, a count from none to one past its list, and a union of colors by its words; a
+    /// structure held by value by its own fields.
+    #[test]
+    fn a_fuzzed_structure_draws_each_field() {
+        let header = read(&["#define PIPE_MOST 8\nunion pipe_color_union { float f[4]; };\nstruct pipe_inner { uint16_t h; };\nstruct s { unsigned a:3; bool b; float c; uint64_t d; struct pipe_inner inner; union pipe_color_union color; unsigned e:PIPE_MOST; };".to_string()]);
+        let drawn = fuzz_filled(&header, "s", "x->").expect("filled");
+        let expected = ["    x->a = wc_fuzz_bits(f, 3);", "    x->b = wc_fuzz_bits(f, 1);", "    x->c = wc_fuzz_float(f);", "    x->d = wc_fuzz_bits(f, 64);", "    x->inner.h = wc_fuzz_bits(f, 16);", "    x->color.ui[0] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[1] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[2] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[3] = (uint32_t)wc_fuzz_next(f);", "    x->e = wc_fuzz_bits(f, 8);"];
+        assert_eq!(drawn.lines().collect::<Vec<_>>(), expected);
     }
 
     /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one

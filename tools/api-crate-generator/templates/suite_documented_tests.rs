@@ -16,14 +16,16 @@ pub struct Format(pub i32);";
 /// Returns the lines of a call of `PLACE` with the `arguments`, which answers `answer` and of which C notes `notes`.
 fn lines(arguments: &str, answer: &str, notes: &[&str]) -> Vec<String> {
     let own = format!("{PLACE}({arguments}) on #direct3d_12::Device@0");
-    let noted = notes.iter().map(|note| format!("C {PLACE} {note}"));
-    let received: Vec<String> = [own].into_iter().chain(["in This=@d0"].map(|note| format!("C {PLACE} {note}"))).chain(noted).collect();
+    // (What the implementation wrote down stands between what C read on the way in and on the way out.)
+    let (before, after) = notes.split_at(notes.iter().take_while(|note| note.starts_with("in ")).count());
+    let noted = |notes: &[&str]| notes.iter().map(|note| format!("C {PLACE} {note}")).collect::<Vec<_>>();
+    let received = [noted(&["in This=@d0"]), noted(before), vec![own], noted(after)].concat();
     vec![format!("{PLACE} -> {answer}"), format!("{PLACE} on direct3d_12::Device: the implementation received {received:?}")]
 }
 
 /// Returns what is told of the call `lines` make of a method declared as `declared`.
 fn misread_of(declared: &str, lines: &[String]) -> Vec<(String, Said)> {
-    let interfaces = Interfaces::read([("direct3d_12", format!("{STRUCTURES}\npub trait Device {{ fn draw(&self, {declared}; }}").as_str())]);
+    let interfaces = Interfaces::read([("component_object_model", "pub struct Guid { pub data1: u32, pub data2: u16, pub data3: u16, pub data4: [u8; 8] }"), ("direct3d_12", format!("{STRUCTURES}\npub trait Device {{ fn draw(&self, {declared}; }}").as_str())]);
     let mut found = Found::default();
     let mut named = Named::default();
     for call in calls(lines) {
@@ -144,6 +146,25 @@ fn what_is_none_is_a_pointer_to_nothing() {
     assert_eq!(of("None", &["in pValue=null", "in Count=0"]), []);
     assert_eq!(of("None", &["in pValue=null", "in Count=1"]), read_alone(&["count=1"]));
     assert_eq!(of("None", &["in pValue=list 1", "in pValue[0]=4"]), both(&["value"], &["value=list 1", "value[0]=4"]));
+}
+
+/// An id is one value, whose list of bytes C is asked for no more.
+#[test]
+fn an_id_is_read_whole() {
+    let of = |notes: &[&str]| misread_of("riid: component_object_model::Guid)", &lines("riid=Guid { data1: 2, data2: 3, data3: 4, data4: [5, 6, 7, 8, 9, 10, 11, 12] }", "nothing", notes));
+    assert_eq!(of(&["in riid=id 2 3 4 5 6 7 8 9 10 11 12"]), []);
+    assert_eq!(of(&["in riid=id 2 3 4 5 6 7 8 9 10 11 13"]), both(&["riid"], &["riid=id 2 3 4 5 6 7 8 9 10 11 13"]));
+}
+
+/// The last object of a method's call is the one it is called on, and of an export's its last argument.
+#[test]
+fn an_export_is_called_on_nothing_c_reads() {
+    let of = |notes: [&str; 1]| {
+        let received = [format!("{PLACE}(value=\"#direct3d_12::Buffer@0\")"), format!("C {PLACE} {}", notes[0])];
+        misread_of("value: &<Self::Api as Direct3D12>::Buffer)", &[format!("{PLACE} -> nothing"), format!("{PLACE}: the implementation received {received:?}")])
+    };
+    assert_eq!(of(["in pValue=@a0"]), []);
+    assert_eq!(of(["in This=@a0"]), both(&["value"], &["this=@a0"]));
 }
 
 /// Bytes the caller lends are told by how many there are, whether C reads them before the call or finds room for them.

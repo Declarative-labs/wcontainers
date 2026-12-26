@@ -99,5 +99,8 @@ fn each_kind_the_suite_makes_has_the_rows() {
     assert_eq!(said("direct3d_11", data, &[("count DataSize", Some("Err(HResult(-2147024809))"), false)]), Vec::<String>::new());
     let child = said("direct3d_11", "ID3D11DeviceChild::SetPrivateData", &[]);
     assert!(child.len() == 1 && child[0].starts_with("0, of 1 on each of ") && !child[0].contains(" of 1 kinds,"), "{child:?}");
+    // A kind the suite says is never made (DXGI's own `Buffer`) has none.
+    let object = said("directx_graphics_infrastructure", "IDXGIObject::SetPrivateData", &[]);
+    assert_eq!(object, ["0, of 1 on each of 9 kinds, are the counts at a limit, and not as many as its lists have on each kind"]);
     assert!(differences("direct3d_12", &rows_of("I::M", &[("count C", None, false)])).contains(&"i::m is at a limit, and is no method a call reaches".to_string()));
 }

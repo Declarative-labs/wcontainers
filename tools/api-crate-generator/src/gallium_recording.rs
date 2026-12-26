@@ -208,6 +208,13 @@ mod tests {
         assert_eq!(given, "    fn m(&self, boxes: Option<&[PipeBox]>) {\n        self.log.during();\n        self.log.record(format!(\"m boxes {boxes:?}\"));\n    }\n\n");
     }
 
+    /// A context given is shown by its number, and bytes to write are the log's for the method, from the first.
+    #[test]
+    fn a_context_is_shown_by_its_number_and_bytes_are_written() {
+        let written = method("m", &["ctx: Option<&Self::Context>".to_string(), "into: &mut [u8]".to_string()], "", false).expect("written");
+        assert_eq!(written, "    fn m(&self, ctx: Option<&Self::Context>, into: &mut [u8]) {\n        let ctx_shown = ctx.map(|context| context.number);\n        self.log.record(format!(\"m ctx {ctx_shown:?} into {into:?}\"));\n        for (to, from) in into.iter_mut().zip(self.log.bytes(\"m\")) {\n            *to = from;\n        }\n    }\n\n");
+    }
+
     /// A parameter text is split only at its own top-level commas.
     #[test]
     fn parameters_split_at_top_level_commas() {
@@ -235,6 +242,7 @@ mod tests {
         let params = [("n", "u32"), ("a", "&<Self::Screen as Gallium>::Query"), ("o", "Option<&<Self::Screen as Gallium>::Query>"), ("q", "<Self::Screen as Gallium>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
         assert_eq!(returned("m", "Result<<Self::Screen as Gallium>::ActiveQuery, <Self::Screen as Gallium>::Query>", &params), Some("if self.log.refuses(\"m\") { Err(q) } else { Ok(q) }".to_string()));
         assert_eq!(returned("m", "f32", &params), None);
+        assert_eq!(returned("context_create", "Option<Self::Context>", &params), Some("(!self.refuses_contexts).then(|| RecordingContext::new(&self.log))".to_string()));
         assert_eq!(returned("get_name", "Vec<u8>", &params), Some("self.log.bytes(\"get_name\")".to_string()));
         assert_eq!(returned("m", "u64", &params), Some("self.log.number(\"m\")".to_string()));
         assert_eq!(returned("m", "values::ResetStatus", &params), Some("values::ResetStatus(self.log.number(\"m\"))".to_string()));

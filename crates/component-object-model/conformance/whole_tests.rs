@@ -119,6 +119,63 @@ fn each_form_of_value_is_read_by_its_type() {
     }
 }
 
+/// A GPU's address and a descriptor are each named as their object with the place in it.
+#[test]
+fn an_address_is_named_with_the_place_in_its_object() {
+    let interfaces = Interfaces::of_every_api();
+    for (ty, text) in [
+        (
+            "GpuAddress<'_, Self::Api>",
+            "#direct3d_12::Resource@2 at byte 16",
+        ),
+        (
+            "Descriptor<'_, Self::Api>",
+            "#direct3d_12::DescriptorHeap@2 at 1",
+        ),
+    ] {
+        let mut shown = Shown::new(&interfaces, text);
+        assert!(shown.read("a", &typed(ty), None).is_some());
+        assert_eq!(shown.named_at, [("a".to_string(), text.to_string())]);
+    }
+}
+
+/// A part holds each value, each none, each object and each list shown within it and no other's, and is empty where nothing is.
+#[test]
+fn a_part_is_what_is_shown_within_it() {
+    let interfaces = Interfaces::of_every_api();
+    let mut shown = Shown::new(&interfaces, "(7, None, an object, [], 9)");
+    assert!(
+        shown
+            .read(
+                "a",
+                &typed("(u32, Option<u32>, &<Self::Api as Direct3D12>::Resource, &[u32], u32)"),
+                None
+            )
+            .is_some()
+    );
+    let of = |root: &str| {
+        let part = shown.within(root);
+        [
+            part.leaves.len(),
+            part.nones.len(),
+            part.named_at.len(),
+            part.lists.len(),
+            usize::from(part.is_empty()),
+        ]
+    };
+    assert_eq!(
+        ["a.0", "a.1", "a.2", "a.3", "a.5", "a"].map(of),
+        [
+            [1, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0],
+            [0, 0, 1, 0, 0],
+            [0, 0, 0, 1, 0],
+            [0, 0, 0, 0, 1],
+            [2, 1, 1, 1, 0]
+        ]
+    );
+}
+
 #[test]
 fn a_structure_says_each_field_it_does_not_show() {
     let barrier = "structures::ResourceBarrier<'_, Self::Api>";
@@ -272,6 +329,17 @@ fn a_call_says_what_it_leaves_out() {
             )
         ),
         [(String::new(), Said::NotLogged)]
+    );
+    assert_eq!(
+        held(
+            SIGNAL,
+            &lines(
+                &[SIGNALED],
+                SIGNAL_ON,
+                &received("fence=\"#direct3d_12::Resource@0\", value=2")
+            )
+        ),
+        [("fence".to_string(), Said::IsOfAnotherKind)]
     );
     // Before the method's own line stand the calls the glue makes of its own.
     let among = format!("[\"Other::Call(a=1)\", {}", &whole[1..]);

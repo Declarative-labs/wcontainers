@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
-use super::interfaces::{BOOL, FOREIGN, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters};
+use super::interfaces::{BOOL, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters};
 use super::said::{Finding, Said, told};
 
 /// The logs an implementation writes to, each by the function that writes it.
@@ -122,7 +122,7 @@ pub(crate) fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
         Type::Tuple(parts) => parts.iter().any(holds),
         Type::Named(name, given) => {
             given.iter().any(holds)
-                || match interfaces.shapes.get(name).filter(|_| name != FOREIGN) {
+                || match interfaces.shapes.get(name) {
                     Some(Shape::Fields(parts) | Shape::Members(parts)) => parts.iter().any(|(_, ty)| holds(ty)),
                     _ => false,
                 }

@@ -708,7 +708,8 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(direct.join(TESTS_FOLDER).join("own_process")).map_err(|error| error.to_string())?;
     write(direct.join(TESTS_FOLDER).join("own_process").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/own_process.rs")))?;
     let counted: Vec<&str> = COUNTED.to_vec();
-    Ok(flat_report + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
+    let from_mesa = functions.matches("_from(const struct ").count();
+    Ok(flat_report + &format!("GALLIUM GLUE: {} flat structures ({from_mesa} with a function copying them from Mesa's), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), counted.join(" ")))
 }
 
 /// Whether flat.c copies a structure's flat form back into Mesa's (`_to`): one the driver fills (Mesa reads it from the
