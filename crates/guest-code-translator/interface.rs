@@ -5,6 +5,7 @@ use core::ops::Range;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_array_ref::ByteArrayRef;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
@@ -23,20 +24,22 @@ pub trait GuestCodeTranslator<
     GuestArchitecture: ProcessorArchitecture,
     HostArchitecture: ProcessorArchitecture,
 > {
+    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    type SupportedGuestInstructions<'translator>: InfallibleIterator<
+        Item = GuestArchitecture::PreciseInstruction,
+    > where Self: 'translator;
+
     spec fn supported_guest_instructions(&self) -> Seq<GuestArchitecture::PreciseInstruction>;
 
     /// The minimum set of precise instructions that a host must support for this translator to emulate every supported guest instruction.
     spec fn required_host_instructions(&self) -> Seq<HostArchitecture::PreciseInstruction>;
 
-    // VERUS: stepping a standard iterator cannot say `no_unwind`, so the supported instructions are a slice and not an iterator.
-    fn list_supported_guest_instructions(&self) -> (supported:
-        &[GuestArchitecture::PreciseInstruction])
+    fn list_supported_guest_instructions(&self) -> (supported: Self::SupportedGuestInstructions<'_>)
         ensures
-            supported@ == self.supported_guest_instructions(),
+            supported.remaining() == self.supported_guest_instructions(),
         no_unwind
     ;
 
-    // VERUS: stepping a standard iterator cannot say `no_unwind`, so the required instructions are a slice and not an iterator.
     fn list_required_host_instructions(&self) -> (required: DistinctPreciseInstructions<
         '_,
         HostArchitecture,

@@ -1,6 +1,7 @@
 //! The tests every implementation of wcontainers-processor runs, written against its traits alone.
 
 use std::hint;
+use std::iter;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, mpsc};
 use std::thread;
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use rustix::time::{ClockId, clock_gettime};
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_infallible_closure::InfallibleClosure;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_processor::Processor;
@@ -72,6 +74,20 @@ impl<Arguments, Output, Closure: FnOnce(Arguments) -> Output> InfallibleClosure<
     }
 }
 
+/// Takes every core that the processor hands out.
+fn collect_cores<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    Cores: Processor<Memory, MemoryCapabilities>,
+>(
+    cores: Cores,
+) -> Vec<Cores::Core> {
+    let Ok(mut cores) = cores.into_cores() else {
+        panic!("the cores could not be handed out");
+    };
+    iter::from_fn(|| cores.next()).collect()
+}
+
 /// Checks that the machine hands out at least one core and that no two cores have the same number.
 pub fn hands_out_each_core_with_its_own_number<
     Memory: wcontainers_memory::Memory,
@@ -81,9 +97,7 @@ pub fn hands_out_each_core_with_its_own_number<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     assert!(!cores.is_empty());
     for (position, core) in cores.iter().enumerate() {
         assert!(
@@ -103,9 +117,7 @@ pub fn runs_the_work_on_the_calling_thread<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     for mut core in cores {
         let caller = thread::current().id();
         let Ok(worker) = core.run(
@@ -127,9 +139,7 @@ pub fn runs_the_work_once_for_each_core<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     let count = cores.len();
     let started = Mutex::new(Vec::new());
     let returned: Vec<_> = thread::scope(|scope| {
@@ -205,9 +215,7 @@ pub fn keeps_a_wake_before_the_park<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     for core in cores {
         run_on_core(core, |core| {
             let waker = core.waker().clone();
@@ -226,9 +234,7 @@ pub fn keeps_each_wake_while_it_falls_asleep<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     for core in cores {
         let waker = core.waker().clone();
         let sent = Arc::new(AtomicU32::new(u32::MIN));
@@ -281,9 +287,7 @@ fn measure_pauses<
 >(
     cores: impl Processor<Memory, MemoryCapabilities, Core: 'static>,
 ) -> impl Iterator<Item = Pause> {
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     cores.into_iter().map(|core| {
         let waker = core.waker().clone();
         let is_woken = Arc::new(AtomicBool::new(false));
@@ -386,9 +390,7 @@ pub fn wakes_up_at_once<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     for core in cores {
         let late = run_on_core(core, |core| {
             (0..TIMED_SLEEPS)
@@ -416,9 +418,7 @@ pub fn wakes_its_own_core<
     cores: Cores,
 ) {
     let _others = use_processor_time();
-    let Ok(cores) = cores.into_cores() else {
-        panic!("the cores could not be handed out");
-    };
+    let cores = collect_cores(cores);
     let (sender, receiver) = mpsc::channel();
     let sleeping: Vec<_> = cores
         .into_iter()

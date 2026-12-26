@@ -2,6 +2,7 @@
 
 use vstd::prelude::*;
 use wcontainers_byte_source::ByteSource;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_message::Message;
 
 verus! {
@@ -10,7 +11,8 @@ verus! {
 pub trait Indexer<M: Message> {
     type Tag;
 
-    type Tags: Tags<Self::Tag>;
+    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    type Tags: InfallibleIterator<Item = Self::Tag>;
 
     type Config;
 
@@ -40,11 +42,11 @@ pub trait Indexer<M: Message> {
         ensures
             exists|bytes: Seq<u8>|
                 wcontainers_byte_source::are_expected(source.will_produce(), bytes)
-                    && computed.order().to_set() == Self::tags(
+                    && computed.remaining().to_set() == Self::tags(
                     self.config(),
                     #[trigger] M::deserialize(bytes)->0[0],
                 ),
-            computed.order().no_duplicates(),
+            computed.remaining().no_duplicates(),
         no_unwind
     ;
 
@@ -113,16 +115,6 @@ pub trait Indexer<M: Message> {
                 },
             final(self).received_without_view() == old(self).received_without_view(),
             final(self).config() == old(self).config(),
-        no_unwind
-    ;
-}
-
-pub trait Tags<Tag> {
-    spec fn order(&self) -> Seq<Tag>;
-
-    fn as_slice(&self) -> (slice: &[Tag])
-        ensures
-            slice@ == self.order(),
         no_unwind
     ;
 }

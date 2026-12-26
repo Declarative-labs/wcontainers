@@ -3752,6 +3752,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-byte-array-ref",
+ "wcontainers-infallible-iterator",
  "wcontainers-memory-shard",
  "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
@@ -3775,6 +3776,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-preempter",
+ "wcontainers-infallible-iterator",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
  "wcontainers-memory",
@@ -3792,6 +3794,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-byte-source",
+ "wcontainers-infallible-iterator",
  "wcontainers-message",
 ]
 
@@ -3824,6 +3827,7 @@ name = "wcontainers-infallible-iterator"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-standard-library-assumptions",
 ]
 
 [[package]]
@@ -3873,6 +3877,7 @@ dependencies = [
 name = "wcontainers-instruction-input-domain-conformance"
 version = "0.1.0"
 dependencies = [
+ "wcontainers-infallible-iterator",
  "wcontainers-instruction-input-domain",
  "wcontainers-processor-architecture",
 ]
@@ -3950,6 +3955,7 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-core-preempter",
  "wcontainers-guest-executor",
+ "wcontainers-infallible-iterator",
  "wcontainers-infallible-waker",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
@@ -3975,6 +3981,7 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-core-preempter",
  "wcontainers-guest-executor",
+ "wcontainers-infallible-iterator",
  "wcontainers-infallible-waker",
  "wcontainers-interrupter",
  "wcontainers-kernel-core",
@@ -4160,6 +4167,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-preempter",
+ "wcontainers-infallible-iterator",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
  "wcontainers-memory",
@@ -4173,6 +4181,7 @@ dependencies = [
  "serde",
  "thiserror",
  "vstd",
+ "wcontainers-infallible-iterator",
  "wcontainers-memory-shard",
  "wcontainers-sink",
 ]
@@ -4193,6 +4202,7 @@ dependencies = [
  "rustix",
  "wcontainers-infallible-clone",
  "wcontainers-infallible-closure",
+ "wcontainers-infallible-iterator",
  "wcontainers-logical-core",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",

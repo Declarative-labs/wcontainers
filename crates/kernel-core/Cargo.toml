@@ -12,6 +12,7 @@ wcontainers-core-account = { path = "../core-account" }
 wcontainers-core-preempter = { path = "../core-preempter" }
 wcontainers-capability-table = { path = "../capability-table" }
 wcontainers-guest-executor = { path = "../guest-executor" }
+wcontainers-infallible-iterator = { path = "../infallible-iterator" }
 wcontainers-infallible-waker = { path = "../infallible-waker" }
 wcontainers-interrupter = { path = "../interrupter" }
 wcontainers-logical-core = { path = "../logical-core" }
