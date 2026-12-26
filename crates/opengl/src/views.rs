@@ -111,7 +111,12 @@ fn swizzle(s: values::Swizzle) -> Swizzle {
 }
 
 /// One level's region of a texture at a box's corner.
-fn corner<B: Gpu>(texture: &B::Texture, three_d: bool, level: u32, z: u32) -> TextureRegion<'_, B> {
+pub fn corner<B: Gpu>(
+    texture: &B::Texture,
+    three_d: bool,
+    level: u32,
+    z: u32,
+) -> TextureRegion<'_, B> {
     TextureRegion {
         texture,
         mip: level,
@@ -124,6 +129,9 @@ fn corner<B: Gpu>(texture: &B::Texture, three_d: bool, level: u32, z: u32) -> Te
         stencil: false,
     }
 }
+
+/// Components read as they are.
+pub const IDENTITY: [Swizzle; VectorSize::MAX] = [Swizzle::X, Swizzle::Y, Swizzle::Z, Swizzle::W];
 
 impl<B: Gpu> SamplerView<B> {
     /// The resource it views.

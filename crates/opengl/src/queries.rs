@@ -1,7 +1,7 @@
 //! Queries on the Gallium trait: whether any sample passed (`OCCLUSION_PREDICATE`), from the pass
 //! tracker's interface queries, one a pass the query ran in; exact counts of the samples that passed
-//! (`OCCLUSION_COUNTER`), from the interface's occlusion counter; times elapsed and timestamps, from
-//! the interface's timestamps. A query the trait hands over begun is an [`ActiveQuery`] holding the
+//! (`OCCLUSION_COUNTER`), from the interface's occlusion counter; primitives made and streamed, from
+//! the stage helper's statistics; times elapsed and timestamps, from the interface's timestamps. A query the trait hands over begun is an [`ActiveQuery`] holding the
 //! same state as the [`Query`] it was; the context keeps the running one for st/mesa's pauses
 //! (`set_active_query_state`) and the one a render condition reads.
 
@@ -10,12 +10,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use wcontainers_gallium::values::QueryType;
 use wcontainers_gpu::{
-    Gpu, Object, occlusion::OcclusionCounter, passes::PassTracker, resource::BufferDesc,
-    resource::BufferUsage, resource::MapIntent, resource::QueryKind, resource::ReadSource,
-    resource::ReadState, slow::SlowPath,
+    Gpu, Object, STORAGE_WORD, occlusion::OcclusionCounter, passes::PassTracker,
+    resource::BufferDesc, resource::BufferUsage, resource::MapIntent, resource::QueryKind,
+    resource::ReadSource, resource::ReadState, slow::SlowPath,
 };
 
+use wcontainers_shaders::stage::STREAM_BUFFERS;
+
 use crate::guest::refused;
+use crate::indices;
+use crate::pipe::mesa_prim;
 use crate::screen::whole;
 use crate::states::{Retired, retire};
 
@@ -42,8 +46,56 @@ enum Kind<B: Gpu> {
         read: Option<B::Readback>,
         known: Option<u64>,
     },
+    /// The primitives streamed, or made, by the draws while it ran.
+    Primitives(Emitted<B>),
     /// The time between its begin and its end, in nanoseconds.
     Elapsed(Timer<B>),
+}
+
+/// Streamed draws whose counts a count keeps on the device before it reads them back and sums
+/// them.
+const EMITTED_SLOTS: u64 = 1024;
+/// The stage helper's statistics words of stream 0's primitives written and made.
+const WRITTEN_WORD: u64 = STREAM_BUFFERS as u64;
+const MADE_WORD: u64 = WRITTEN_WORD + 1;
+
+/// Primitives written to stream output, or made, while the count ran: each streamed draw's,
+/// copied from the stage helper's statistics into a slot, read back and summed when asked for (or
+/// when the slots are full); and for a count of those made, the primitives of each draw the stage
+/// helper did not run, counted on the host.
+struct Emitted<B: Gpu> {
+    slots: B::Buffer,
+    used: u64,
+    sum: u64,
+    /// The statistics word copied: `WRITTEN_WORD` or `MADE_WORD`.
+    word: u64,
+}
+
+impl<B: Gpu> Emitted<B> {
+    /// The slots' counts summed into `sum`, read back now (outside a pass).
+    fn gather(&mut self, backend: &mut B) -> Result<(), String> {
+        if self.used == 0 {
+            return Ok(());
+        }
+        let mut words = vec![0; (self.used * STORAGE_WORD) as usize];
+        backend
+            .read_back_now(
+                &ReadSource::Buffer {
+                    buffer: &self.slots,
+                    offset: 0,
+                    size: self.used * STORAGE_WORD,
+                },
+                &mut words,
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        let (counts, _) = words.as_chunks::<{ size_of::<u32>() }>();
+        self.sum += counts
+            .iter()
+            .map(|&w| u64::from(u32::from_le_bytes(w)))
+            .sum::<u64>();
+        self.used = 0;
+        Ok(())
+    }
 }
 
 /// Where a predicate's answer is.
@@ -93,6 +145,8 @@ pub struct Queries<B: Gpu> {
     used: u32,
     counter: OcclusionCounter<B>,
     running: Option<Arc<Mutex<Held<B>>>>,
+    /// The counts of primitives running, which several may at once.
+    counting: Vec<Arc<Mutex<Held<B>>>>,
     /// The query draws and clears are skipped by while its answer equals the flag.
     condition: Option<(Arc<Mutex<Held<B>>>, bool)>,
 }
@@ -104,6 +158,7 @@ impl<B: Gpu> Default for Queries<B> {
             used: 0,
             counter: OcclusionCounter::default(),
             running: None,
+            counting: Vec::new(),
             condition: None,
         }
     }
@@ -114,7 +169,8 @@ fn held<B: Gpu>(state: &Mutex<Held<B>>) -> MutexGuard<'_, Held<B>> {
 }
 
 /// `pipe_context.create_query`: occlusion predicates (the conservative kind too), exact counts of
-/// samples and times elapsed; None for the rest, which st/mesa reports as out of memory.
+/// samples, counts of primitives made or streamed and times elapsed; None for the rest, which
+/// st/mesa reports as out of memory.
 pub fn create<B: Gpu>(backend: &mut B, kind: QueryType) -> Result<Option<Query<B>>, String> {
     let kind = match kind {
         QueryType::PIPE_QUERY_OCCLUSION_PREDICATE
@@ -130,6 +186,23 @@ pub fn create<B: Gpu>(backend: &mut B, kind: QueryType) -> Result<Option<Query<B
             read: None,
             known: None,
         },
+        QueryType::PIPE_QUERY_PRIMITIVES_EMITTED | QueryType::PIPE_QUERY_PRIMITIVES_GENERATED => {
+            Kind::Primitives(Emitted {
+                slots: backend
+                    .create_buffer(&BufferDesc {
+                        size: EMITTED_SLOTS * STORAGE_WORD,
+                        usage: BufferUsage::COPY_DST.union(BufferUsage::READ_BACK),
+                        intent: MapIntent::Rarely,
+                    })
+                    .map_err(|e| format!("a count of primitives: {e:?}"))?,
+                used: 0,
+                sum: 0,
+                word: match kind {
+                    QueryType::PIPE_QUERY_PRIMITIVES_GENERATED => MADE_WORD,
+                    _ => WRITTEN_WORD,
+                },
+            })
+        }
         QueryType::PIPE_QUERY_TIME_ELAPSED => Kind::Elapsed(timer(backend)?),
         _ => return Ok(None),
     };
@@ -164,6 +237,7 @@ fn timer<B: Gpu>(backend: &mut B) -> Result<Timer<B>, String> {
 fn release<B: Gpu>(retired: &Retired<B>, kind: &Kind<B>) {
     match kind {
         Kind::Counted { slot, .. } => retire(retired, Object::Buffer(slot.clone())),
+        Kind::Primitives(emitted) => retire(retired, Object::Buffer(emitted.slots.clone())),
         Kind::Elapsed(timer) => retire(retired, Object::QuerySet(timer.set.clone())),
         Kind::Predicate(_) => {}
     }
@@ -206,7 +280,7 @@ impl<B: Gpu> ActiveQuery<B> {
         match end(self, queries, tracker, backend) {
             Ok(query) => query.destroy(queries, retired),
             Err((active, _)) => {
-                queries.running = None;
+                queries.stop(&active.0);
                 release(retired, &held(&active.0).kind);
             }
         }
@@ -226,7 +300,9 @@ pub fn begin<B: Gpu>(
     tracker: &mut PassTracker<B>,
     backend: &mut B,
 ) -> Result<ActiveQuery<B>, (Query<B>, String)> {
-    if queries.running.is_some() {
+    // Counts of primitives and timers run beside any other.
+    let alone = !matches!(held(&query.0).kind, Kind::Primitives(_) | Kind::Elapsed(_));
+    if alone && queries.running.is_some() {
         return Err((query, "a query begun while another runs".into()));
     }
     let begun = {
@@ -236,6 +312,11 @@ pub fn begin<B: Gpu>(
             Kind::Elapsed(timer) => {
                 (timer.read, timer.known) = (None, None);
                 stamp(tracker, backend, &timer.set, TIMER_BEGIN)
+            }
+            Kind::Primitives(emitted) => {
+                (emitted.used, emitted.sum) = (0, 0);
+                queries.counting.push(Arc::clone(&query.0));
+                Ok(())
             }
             Kind::Counted { read, known, .. } => {
                 (*read, *known) = (None, None);
@@ -258,7 +339,9 @@ pub fn begin<B: Gpu>(
     };
     match begun {
         Ok(()) => {
-            queries.running = Some(Arc::clone(&query.0));
+            if alone {
+                queries.running = Some(Arc::clone(&query.0));
+            }
             Ok(ActiveQuery(query.0))
         }
         Err(reason) => Err((query, reason)),
@@ -300,6 +383,7 @@ pub fn end<B: Gpu>(
         let paused = state.paused;
         match &mut state.kind {
             Kind::Elapsed(timer) => stamp(tracker, backend, &timer.set, TIMER_END),
+            Kind::Primitives(_) => Ok(()),
             Kind::Counted { slot, .. } => queries
                 .counter
                 .end_into(backend, tracker, slot, 0)
@@ -337,7 +421,7 @@ pub fn end<B: Gpu>(
     match ended {
         Ok(()) => {
             held(&query.0).paused = false;
-            queries.running = None;
+            queries.stop(&query.0);
             Ok(Query(query.0))
         }
         Err(reason) => Err((query, reason)),
@@ -447,6 +531,11 @@ fn value<B: Gpu>(
 ) -> Result<Option<u64>, String> {
     match &mut state.kind {
         Kind::Elapsed(timer) => timer_value(timer, tracker, backend, wait, true),
+        Kind::Primitives(emitted) => {
+            tracker.close(backend).map_err(|e| format!("{e:?}"))?;
+            emitted.gather(backend)?;
+            Ok(Some(emitted.sum))
+        }
         Kind::Counted { slot, read, known } => {
             if let Some(known) = known {
                 return Ok(Some(*known));
@@ -590,7 +679,7 @@ pub fn condition_holds<B: Gpu>(
         return Ok(true);
     };
     let mut state = held(query);
-    if matches!(state.kind, Kind::Elapsed(_)) {
+    if matches!(state.kind, Kind::Elapsed(_) | Kind::Primitives(_)) {
         return refused(format_args!(
             "a render condition on a query other than an occlusion query"
         ));
@@ -633,6 +722,88 @@ pub fn set_active<B: Gpu>(
 }
 
 impl<B: Gpu> Queries<B> {
+    /// `query` runs no more.
+    fn stop(&mut self, query: &Arc<Mutex<Held<B>>>) {
+        self.running = self.running.take().filter(|q| !Arc::ptr_eq(q, query));
+        self.counting.retain(|q| !Arc::ptr_eq(q, query));
+    }
+
+    /// The occlusion counter where a count of samples runs that takes the next draw.
+    pub fn counter(&mut self) -> Option<&mut OcclusionCounter<B>> {
+        let state = held(self.running.as_ref()?);
+        let counts = matches!(state.kind, Kind::Counted { .. }) && !state.paused;
+        drop(state);
+        counts.then_some(&mut self.counter)
+    }
+
+    /// Whether a count of primitives runs.
+    pub fn counts_primitives(&self) -> bool {
+        !self.counting.is_empty()
+    }
+
+    /// Stops counting primitives while a draw's own are not the API's; [`Self::resume`] goes on.
+    pub fn hold(&mut self) -> Counting<B> {
+        Counting(std::mem::take(&mut self.counting))
+    }
+
+    /// The counts [`Self::hold`] stopped go on.
+    pub fn resume(&mut self, held: Counting<B>) {
+        self.counting = held.0;
+    }
+
+    /// After a draw the stage helper ran: each running count takes its primitives from
+    /// `statistics`, the helper's block (outside a pass).
+    pub fn count_emitted(&self, backend: &mut B, statistics: &B::Buffer) -> Result<(), String> {
+        for query in &self.counting {
+            let Kind::Primitives(emitted) = &mut held(query).kind else {
+                continue;
+            };
+            if emitted.used == EMITTED_SLOTS {
+                emitted.gather(backend)?;
+            }
+            backend.copy_buffer(
+                statistics,
+                emitted.word * STORAGE_WORD,
+                &emitted.slots,
+                emitted.used * STORAGE_WORD,
+                STORAGE_WORD,
+            );
+            emitted.used += 1;
+        }
+        Ok(())
+    }
+
+    /// After a draw of `counts` vertices of `mode` a range, `instances` times, which the stage
+    /// helper did not run: each running count of primitives made takes the draw's, counted on
+    /// the host. A draw that `restarts`, whose count needs its indices read, is refused by name.
+    pub fn count_drawn(
+        &self,
+        mode: mesa_prim,
+        counts: impl Iterator<Item = u32> + Clone,
+        instances: u32,
+        restarts: bool,
+    ) -> Result<(), String> {
+        for query in &self.counting {
+            let Kind::Primitives(emitted) = &mut held(query).kind else {
+                continue;
+            };
+            if emitted.word != MADE_WORD {
+                continue;
+            }
+            if restarts {
+                return refused(format_args!(
+                    "a count of primitives made by a draw with primitive restart"
+                ));
+            }
+            let made: u64 = counts
+                .clone()
+                .map(|count| u64::from(indices::primitives(mode, count)))
+                .sum();
+            emitted.sum += made * u64::from(instances);
+        }
+        Ok(())
+    }
+
     /// Gives every set back, with the context.
     pub fn release(&mut self, retired: &Retired<B>) {
         for set in self.sets.drain(..) {
@@ -640,3 +811,6 @@ impl<B: Gpu> Queries<B> {
         }
     }
 }
+
+/// Counts of primitives held while a draw makes primitives that are not the API's.
+pub struct Counting<B: Gpu>(Vec<Arc<Mutex<Held<B>>>>);

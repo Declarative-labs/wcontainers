@@ -12,8 +12,6 @@ mod caps;
 #[cfg(mesa)]
 mod compute;
 #[cfg(mesa)]
-mod context;
-#[cfg(mesa)]
 mod device;
 #[cfg(mesa)]
 mod draw;
@@ -24,9 +22,9 @@ mod format;
 #[cfg(mesa)]
 mod framebuffer;
 #[cfg(mesa)]
-mod gallium;
-#[cfg(mesa)]
 mod guest;
+#[cfg(mesa)]
+mod images;
 #[cfg(mesa)]
 mod indices;
 #[cfg(mesa)]
@@ -38,13 +36,7 @@ mod pipe;
 #[cfg(mesa)]
 mod position;
 #[cfg(mesa)]
-mod present;
-#[cfg(mesa)]
 mod queries;
-#[cfg(mesa)]
-mod query;
-#[cfg(mesa)]
-mod resource;
 #[cfg(mesa)]
 mod resources;
 #[cfg(mesa)]
@@ -52,15 +44,13 @@ mod screen;
 #[cfg(mesa)]
 mod shaders;
 #[cfg(mesa)]
-mod state;
+mod stage;
 #[cfg(mesa)]
 mod states;
 #[cfg(mesa)]
 mod stream;
 #[cfg(mesa)]
 mod streams;
-#[cfg(mesa)]
-mod view;
 #[cfg(mesa)]
 mod views;
 #[cfg(mesa)]

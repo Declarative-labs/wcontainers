@@ -3,7 +3,7 @@
 //! components a program does not write undefined. An output of another kind reaches its target as
 //! its bits, as Gallium's targets take them (st/mesa's clears hand integers through float outputs).
 
-use crate::state::refused;
+use crate::guest::refused;
 
 use naga::{
     Arena, Block, Expression, Handle, Literal, Module, Scalar, ScalarKind, Span, Statement,

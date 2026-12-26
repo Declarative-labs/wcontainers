@@ -199,7 +199,7 @@ fn screen_name() -> std::borrow::Cow<'static, str> {
 
 /// Whether Gallium's map flags `usage` hold `flag` (whose C enum is signed on some hosts).
 fn has(usage: u32, flag: pipe_map_flags) -> bool {
-    usage & flag as u32 != 0
+    usage & flag != 0
 }
 
 /// How a write treats the bytes already there, from Gallium's map flags.

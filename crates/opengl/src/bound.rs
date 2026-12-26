@@ -13,7 +13,7 @@ use wcontainers_gpu::Gpu;
 
 use crate::pipe::*;
 use crate::resources::Resource;
-use crate::state::Stage;
+use crate::stage::Stage;
 
 /// A uniform buffer bound: a range of a buffer resource, or constants st/mesa passed in its own
 /// memory, copied.
@@ -39,7 +39,6 @@ pub struct Range<B: Gpu> {
 pub struct Image<B: Gpu> {
     pub resource: Arc<Resource<B>>,
     pub format: values::Format,
-    pub access: u16,
     pub shader_access: u16,
     pub u: ImageViewU,
 }
@@ -189,7 +188,6 @@ impl<B: Gpu> Bound<B> {
                 Some(Image {
                     resource: Arc::clone(i.resource?),
                     format: i.format,
-                    access: i.access,
                     shader_access: i.shader_access,
                     u: i.u,
                 })

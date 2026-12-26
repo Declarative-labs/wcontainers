@@ -1,10 +1,9 @@
 //! The driver on the Gallium trait (`wcontainers-gallium`): the screen, [`Driver`], and its
-//! contexts, [`DriverContext`], in safe Rust over a `Gpu` back end. The move from the bindings is
-//! made state by state: the kinds and calls not yet moved are [`Unmoved`], a kind no value has, and
-//! a call that would make one is refused by name, as a call the driver does not take.
+//! contexts, [`DriverContext`], in safe Rust over a `Gpu` back end.
 
 use std::cell::RefCell;
 use std::ffi::CString;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -23,34 +22,26 @@ use wcontainers_gpu::{
 use wcontainers_mesa_compiler::MesaCompiler;
 use wcontainers_mesa_compiler_direct::Bridge;
 
+use crate::blit::{Blits, Blitter};
 use crate::bound::Bound;
 use crate::device::HostWindows;
+use crate::draw::{Context, Programs, State};
 use crate::framebuffer::{self, Framebuffer};
 use crate::guest::{self, guest_call, refuse};
 use crate::pipe::*;
 use crate::queries::{self, ActiveQuery, EndOnlyQuery, Queries, Query};
 use crate::resources::{self, Mapping, Resource};
 use crate::screen::{DRIVER_NAME, whole};
-use crate::shaders::{self, Shader};
-use crate::state::Stage;
+use crate::shaders::{self, Live, Shader};
+use crate::stage::{Samplers, Shaders, Stage, Stages, Views};
 use crate::states::{self, Blend, DepthStencil, Elements, Raster, Retired, Sampler, retire};
 use crate::streams::{self, StreamTarget, Streams};
 use crate::views::{self, SamplerView};
 use crate::windows::{self, Windows};
-use wcontainers_nir::mesa::Staged;
+use wcontainers_nir::mesa::{ReceivedShader, Staged};
 
 /// The timeout Gallium gives for a wait without limit (`OS_TIMEOUT_INFINITE`), in nanoseconds.
 const WAIT_WITHOUT_LIMIT: u64 = u64::MAX;
-
-/// A kind of the Gallium trait whose calls are not yet moved onto it: no value of it is ever made,
-/// so every call taking one cannot be made, and every call making one is refused.
-#[derive(Clone, Debug)]
-pub enum Unmoved {}
-
-/// Refuses a call whose part of the driver is not yet on the Gallium trait (GI8 part B), by name.
-fn not_moved(call: &str) -> ! {
-    refuse(format_args!("{call}: not yet moved onto the Gallium trait"))
-}
 
 /// The work a context's flush submitted, as Gallium's fence: done once the back end's fence is.
 pub struct Flushed<B: Gpu> {
@@ -63,6 +54,8 @@ pub struct Shared<B: Gpu> {
     /// Objects whose holders went, given back to the back end when it is next used.
     retired: Retired<B>,
     caps: Caps,
+    /// The live programs of each content, which contexts keep what was made of while any is.
+    live: Mutex<Live>,
     /// The host windows frames were shown in.
     windows: Mutex<Windows<B>>,
     /// The device's name, as OpenGL's renderer string ends.
@@ -102,6 +95,7 @@ impl<B: HostWindows> Driver<B> {
                 backend: Mutex::new(backend),
                 retired: Arc::new(Mutex::new(Vec::new())),
                 caps,
+                live: Mutex::new(Live::default()),
                 windows: Mutex::new(Windows::default()),
                 name,
             }),
@@ -125,12 +119,9 @@ struct Set<B: Gpu> {
     depth_stencil: Option<Arc<DepthStencil<B>>>,
     raster: Option<Arc<Raster<B>>>,
     elements: Option<Arc<Elements<B>>>,
-    /// Each stage's samplers, by slot.
-    samplers: [Vec<Option<Arc<Sampler<B>>>>; Stage::ALL.len()],
-    /// Each stage's sampler views, by slot.
-    views: [Vec<Option<Arc<SamplerView<B>>>>; Stage::ALL.len()],
-    /// Each stage's bound program.
-    shaders: [Option<Arc<Shader>>; Stage::ALL.len()],
+    samplers: Samplers<B>,
+    views: Views<B>,
+    shaders: Shaders,
     blend_color: [u32; states::COLOR_CHANNELS],
     stencil_ref: [u8; 2],
     sample_mask: u32,
@@ -147,8 +138,45 @@ struct Set<B: Gpu> {
     streams: Streams<B>,
     /// Each stage's uniform and storage buffers and images, and the vertex buffers.
     bound: Bound<B>,
+    /// What was made of the programs drawn and dispatched.
+    programs: Programs<B>,
+    /// What blits are drawn with.
+    blits: Blits<B>,
     /// The copy of a frame into a window, made at the context's first frame.
     present: Option<windows::Copy<B>>,
+}
+
+impl<B: Gpu> Set<B> {
+    /// What a draw or dispatch reads of it, and what it changes.
+    fn context(&mut self) -> Context<'_, B> {
+        Context {
+            stages: Stages {
+                bound: &self.bound,
+                samplers: &self.samplers,
+                views: &self.views,
+                shaders: &self.shaders,
+                square: None,
+            },
+            bound: State {
+                blend: self.blend.as_deref(),
+                depth_stencil: self.depth_stencil.as_deref(),
+                raster: self.raster.as_deref(),
+                elements: self.elements.as_deref(),
+                vertex_buffers: &self.bound.vertex,
+                blend_color: self.blend_color,
+                stencil_ref: self.stencil_ref,
+                sample_mask: self.sample_mask,
+                viewport: self.viewport.as_ref(),
+                scissor: self.scissor.as_ref(),
+                patch_vertices: self.patch_vertices,
+            },
+            tracker: &mut self.tracker,
+            framebuffer: &self.framebuffer,
+            programs: &mut self.programs,
+            queries: &mut self.queries,
+            streams: &mut self.streams,
+        }
+    }
 }
 
 impl<B: Gpu> Default for Set<B> {
@@ -172,6 +200,8 @@ impl<B: Gpu> Default for Set<B> {
             queries: Queries::default(),
             streams: Streams::default(),
             bound: Bound::default(),
+            programs: Programs::default(),
+            blits: Blits::default(),
             present: None,
         }
     }
@@ -208,14 +238,34 @@ impl<B: HostWindows> DriverContext<B> {
         area: &PipeBox,
     ) -> Option<Mapped<Mapping<B>>> {
         let mut backend = self.shared.backend();
-        if usage & PIPE_MAP_READ as u32 != 0 {
+        if usage & PIPE_MAP_READ != 0 {
             self.close_pass(&mut backend);
         }
         let mapped = resources::map(&mut *backend, resource, level, usage, area);
         if mapped.is_none() {
-            crate::context::end_if_lost(&mut *backend);
+            guest::end_if_lost(&mut *backend);
         }
         mapped
+    }
+
+    /// The program st/mesa handed over, noted live on the screen.
+    fn program(&self, program: ReceivedShader<Bridge>) -> Rc<Shader> {
+        let shader = shaders::create(program);
+        whole(&self.shared.live).made(&shader);
+        shader
+    }
+
+    /// Notes a program deleted: what was made of it is kept a while for one of equal content.
+    fn delete_program(&self, shader: &Shader) {
+        self.call((), || {
+            let mut live = whole(&self.shared.live);
+            let gone = live.deleted(shader);
+            if !gone.is_empty() {
+                let mut backend = self.shared.backend();
+                let mut set = self.set.borrow_mut();
+                set.programs.deleted(&mut *backend, &live, gone);
+            }
+        });
     }
 
     /// Clears a rectangle of one surface, outside any pass.
@@ -311,12 +361,12 @@ impl<B: HostWindows> Gallium for Driver<B> {
     type Rasterizer = Arc<Raster<B>>;
     type Sampler = Arc<Sampler<B>>;
     type VertexElements = Arc<Elements<B>>;
-    type VertexShader = Arc<Shader>;
-    type FragmentShader = Arc<Shader>;
-    type GeometryShader = Arc<Shader>;
-    type TessControlShader = Arc<Shader>;
-    type TessEvaluationShader = Arc<Shader>;
-    type ComputeShader = Arc<Shader>;
+    type VertexShader = Rc<Shader>;
+    type FragmentShader = Rc<Shader>;
+    type GeometryShader = Rc<Shader>;
+    type TessControlShader = Rc<Shader>;
+    type TessEvaluationShader = Rc<Shader>;
+    type ComputeShader = Rc<Shader>;
     type SamplerView = SamplerView<B>;
     type StreamOutputTarget = StreamTarget<B>;
     type Query = Query<B>;
@@ -450,7 +500,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
         })
     }
 
-    /// The interface's limits over Mesa's defaults ([`crate::caps::fill`]).
+    /// The interface's limits over Mesa's defaults.
     fn caps(&self, caps: &mut GalliumCaps) {
         crate::caps::fill(caps, &self.shared.caps);
     }
@@ -512,7 +562,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.set.borrow_mut().blend = state.cloned();
     }
 
-    fn bind_compute_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_compute_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::Compute as usize] = state.cloned();
     }
 
@@ -520,11 +570,11 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.set.borrow_mut().depth_stencil = state.cloned();
     }
 
-    fn bind_fs_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_fs_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::Fragment as usize] = state.cloned();
     }
 
-    fn bind_gs_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_gs_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::Geometry as usize] = state.cloned();
     }
 
@@ -557,11 +607,11 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         });
     }
 
-    fn bind_tcs_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_tcs_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::TessControl as usize] = state.cloned();
     }
 
-    fn bind_tes_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_tes_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::TessEvaluation as usize] = state.cloned();
     }
 
@@ -569,12 +619,28 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.set.borrow_mut().elements = state.cloned();
     }
 
-    fn bind_vs_state(&self, state: Option<&Arc<Shader>>) {
+    fn bind_vs_state(&self, state: Option<&Rc<Shader>>) {
         self.set.borrow_mut().shaders[Stage::Vertex as usize] = state.cloned();
     }
 
-    fn blit(&self, _: &BlitInfo<'_, Resource<B>>) {
-        self.call((), || not_moved("blit"));
+    /// Skipped while the render condition skips it, where the blit keeps to it.
+    fn blit(&self, info: &BlitInfo<'_, Resource<B>>) {
+        self.call((), || {
+            let mut backend = self.shared.backend();
+            let mut set = self.set.borrow_mut();
+            let set = &mut *set;
+            if info.render_condition_enable && !self.condition_holds(set, &mut backend) {
+                return;
+            }
+            let mut blitter = Blitter {
+                tracker: &mut set.tracker,
+                made: &mut set.blits,
+                retired: &self.shared.retired,
+            };
+            if let Err(reason) = crate::blit::blit(&mut blitter, &mut *backend, info) {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     fn buffer_map(
@@ -759,8 +825,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         &self,
         program: <Compiled as MesaCompiler>::ReceivedCompute,
         _: &ComputeState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || Some(shaders::create(Staged::Compute(program))))
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::Compute(program))))
     }
 
     fn create_depth_stencil_alpha_state(
@@ -781,20 +847,20 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         &self,
         program: <Compiled as MesaCompiler>::ReceivedFragment,
         _: &ShaderState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || Some(shaders::create(Staged::Fragment(program))))
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::Fragment(program))))
     }
 
     fn create_gs_state(
         &self,
         program: <Compiled as MesaCompiler>::ReceivedGeometry,
         _: &ShaderState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || Some(shaders::create(Staged::Geometry(program))))
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::Geometry(program))))
     }
 
-    /// Occlusion predicates, exact counts of samples and times elapsed; None for the rest, which
-    /// st/mesa reports as out of memory.
+    /// Occlusion predicates, exact counts of samples, counts of primitives and times elapsed; None
+    /// for the rest, which st/mesa reports as out of memory.
     fn create_query(&self, kind: values::QueryType, _: u32) -> Option<Query<B>> {
         self.call(None, || {
             queries::create(&mut *self.shared.backend(), kind)
@@ -874,18 +940,16 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         &self,
         program: <Compiled as MesaCompiler>::ReceivedTessControl,
         _: &ShaderState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || Some(shaders::create(Staged::TessControl(program))))
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::TessControl(program))))
     }
 
     fn create_tes_state(
         &self,
         program: <Compiled as MesaCompiler>::ReceivedTessEvaluation,
         _: &ShaderState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || {
-            Some(shaders::create(Staged::TessEvaluation(program)))
-        })
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::TessEvaluation(program))))
     }
 
     fn create_vertex_elements_state(&self, elements: &[VertexElement]) -> Option<Arc<Elements<B>>> {
@@ -903,8 +967,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         &self,
         program: <Compiled as MesaCompiler>::ReceivedVertex,
         _: &ShaderState,
-    ) -> Option<Arc<Shader>> {
-        self.call(None, || Some(shaders::create(Staged::Vertex(program))))
+    ) -> Option<Rc<Shader>> {
+        self.call(None, || Some(self.program(Staged::Vertex(program))))
     }
 
     /// The state goes when its last holder drops it: a bound state stays until unbound.
@@ -913,8 +977,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_compute_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_compute_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     fn delete_depth_stencil_alpha_state(&self, state: Arc<DepthStencil<B>>) {
@@ -922,13 +986,13 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_fs_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_fs_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_gs_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_gs_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     fn delete_rasterizer_state(&self, state: Arc<Raster<B>>) {
@@ -940,13 +1004,13 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_tcs_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_tcs_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_tes_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_tes_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     fn delete_vertex_elements_state(&self, state: Arc<Elements<B>>) {
@@ -954,8 +1018,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     }
 
     /// The program goes when its last holder drops it: a bound program stays until unbound.
-    fn delete_vs_state(&self, state: Arc<Shader>) {
-        drop(state);
+    fn delete_vs_state(&self, state: Rc<Shader>) {
+        self.delete_program(&state);
     }
 
     /// The context's states go with it; a destroyed context's reset is forgotten.
@@ -965,6 +1029,11 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             .release(|object| retire(&self.shared.retired, object));
         old.queries.release(&self.shared.retired);
         old.streams.release(&self.shared.retired);
+        old.blits.release(&self.shared.retired);
+        guest_call(guest::SCREEN, (), || {
+            let mut backend = self.shared.backend();
+            old.programs.release(&mut *backend, &self.shared.retired);
+        });
         if let Some(copy) = old.present {
             copy.release(|object| retire(&self.shared.retired, object));
         }
@@ -994,14 +1063,27 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         });
     }
 
+    /// Skipped while the render condition skips it.
     fn draw_vbo(
         &self,
-        _: &DrawInfo<'_, Resource<B>>,
+        info: &DrawInfo<'_, Resource<B>>,
         _: u32,
-        _: Option<&DrawIndirectInfo<'_, Resource<B>, StreamTarget<B>>>,
-        _: &[DrawStartCountBias],
+        indirect: Option<&DrawIndirectInfo<'_, Resource<B>, StreamTarget<B>>>,
+        draws: &[DrawStartCountBias],
     ) {
-        self.call((), || not_moved("draw_vbo"));
+        self.call((), || {
+            let mut backend = self.shared.backend();
+            let mut set = self.set.borrow_mut();
+            let set = &mut *set;
+            if !self.condition_holds(set, &mut backend) {
+                return;
+            }
+            let mut context = set.context();
+            let drawn = crate::draw::draw_vbo(&mut context, &mut *backend, info, indirect, draws);
+            if let Err(reason) = drawn {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     /// A refused end hands the query back, still running.
@@ -1120,8 +1202,16 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         })
     }
 
-    fn launch_grid(&self, _: &GridInfo<'_, Resource<B>>) {
-        self.call((), || not_moved("launch_grid"));
+    fn launch_grid(&self, info: &GridInfo<'_, Resource<B>>) {
+        self.call((), || {
+            let mut backend = self.shared.backend();
+            let mut set = self.set.borrow_mut();
+            let mut context = set.context();
+            if let Err(reason) = crate::compute::dispatch(&mut context, &mut *backend, info) {
+                refuse(format_args!("{reason}"));
+            }
+            guest::end_if_lost(&mut *backend);
+        });
     }
 
     /// Later work sees what earlier work wrote, to targets or storage: the open pass ends (the host
@@ -1444,6 +1534,9 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
 }
 
 #[cfg(test)]
+mod draws;
+
+#[cfg(test)]
 mod tests {
     use std::ffi::c_void;
 
@@ -1463,7 +1556,7 @@ mod tests {
     }
 
     /// The driver over `device`'s recorder and a context of it.
-    fn context(device: Device) -> (Driver<Recorder>, DriverContext<Recorder>) {
+    pub(super) fn context(device: Device) -> (Driver<Recorder>, DriverContext<Recorder>) {
         let name = CString::new("recorder").expect("a name");
         let driver = Driver::new(device.backend, name);
         let context = driver.context_create(0, 0).expect("a context");

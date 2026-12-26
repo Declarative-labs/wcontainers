@@ -351,9 +351,47 @@ pub fn fill_shader(caps: &mut ShaderCaps, stage: MesaShaderStage, ours: &Caps) {
         .min(PIPE_MAX_SAMPLERS);
     caps.max_texture_samplers = samplers;
     caps.max_sampler_views = samplers;
-    caps.supported_irs = 1 << PIPE_SHADER_IR_NIR as u32;
+    caps.supported_irs = 1 << PIPE_SHADER_IR_NIR;
     caps.integers = true;
     caps.cont_supported = true;
     caps.indirect_temp_addr = true;
     caps.indirect_const_addr = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use wcontainers_gpu::{Gpu, StandaloneGpu};
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    use super::*;
+
+    /// The limits of a device passing `inter_stage_slots` values between stages and taking
+    /// `vertex_attributes` inputs.
+    fn limits(inter_stage_slots: u32, vertex_attributes: u32) -> wcontainers_gpu::caps::Limits {
+        let Ok(recorder) = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None });
+        let mut limits = recorder.caps().limits;
+        limits.inter_stage_slots = inter_stage_slots;
+        limits.vertex_attributes = vertex_attributes;
+        limits
+    }
+
+    /// Direct3D 12 through wgpu passes 31 values beside the position (`D3D12_VS_OUTPUT_REGISTER_COUNT` less one) and takes 30
+    /// inputs (less the vertex and instance numbers), of which the pass-through keeps two: 28 values of four, fewer than the
+    /// 128 numbers OpenGL 3.2 passes. A device passing 32 and taking 34 inputs passes them all.
+    #[test]
+    fn the_core_profile_follows_the_values_that_pass() {
+        let [fewer, enough] = [limits(31, 30), limits(32, 34)];
+        assert_eq!([&fewer, &enough].map(passed_values), [28, 32]);
+        assert_eq!([&fewer, &enough].map(glsl_version), [140, 330]);
+    }
+
+    /// `gl_PointCoord` passes at a location below those both the stages and the pass-through take, and at none past them.
+    #[test]
+    fn the_point_coordinate_passes_where_a_value_does() {
+        let ours = limits(31, 30);
+        assert_eq!(
+            [26, 27, 29].map(|at| point_coordinate_passes(&ours, at)),
+            [true, true, false]
+        );
+    }
 }

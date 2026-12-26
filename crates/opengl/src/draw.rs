@@ -3,7 +3,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
-use std::ffi::c_uint;
+use std::rc::Rc;
 
 use wcontainers_gpu::{
     FanOrLoop, Gpu, IndexSource, MAX_BINDING_SETS, MAX_VERTEX_STREAMS, Object, RingKind,
@@ -24,8 +24,13 @@ use wcontainers_gpu::{
     state::ProvokingVertex, state::RasterDesc, state::StepMode, state::Topology,
     state::VertexFormat, state::VertexLayoutDesc,
 };
+use wcontainers_mesa_compiler::Flat;
+use wcontainers_mesa_compiler_direct::Bridge;
 use wcontainers_nir::direct::Tessellator;
-use wcontainers_nir::mesa::{Assembled, NearestSampler, PositionTransform, TextureSwizzle, Wrap};
+use wcontainers_nir::mesa::{
+    Assembled, DrawSettings, Flattened, NearestSampler, PositionTransform, Squares as MadeSquares,
+    TextureSwizzle, Wrap,
+};
 use wcontainers_shaders::Converted;
 use wcontainers_shaders::front::cut_scissors;
 use wcontainers_shaders::stage::{
@@ -33,14 +38,129 @@ use wcontainers_shaders::stage::{
     STREAM_BUFFERS, StageDraw, StageError, StageIndex, Stages, StreamOutput,
 };
 
-use crate::context::Context;
-use crate::gallium::*;
+use crate::bound::{Image, Range, Vertex};
+use crate::framebuffer::{Attached, Framebuffer};
+use crate::guest::{refuse, refused};
+use crate::images::{FETCHED_UNIT, Images};
 use crate::packed::Packed;
-use crate::resource::Resource;
-use crate::screen::Screen;
-use crate::state::{self, Nir, Shader, Stage, refuse, refused};
-use crate::view::{FETCHED_UNIT, IDENTITY, Images, View};
-use crate::{indices, outputs, query, stream};
+use crate::pipe::*;
+use crate::queries::Queries;
+use crate::resources::Resource;
+use crate::shaders::{Drawn, Live, MadeShader, Shader, ShaderId};
+use crate::stage::{Constant, Stage, StageState, Stages as Bindings};
+use crate::states::{
+    self, Blend, COLOR_CHANNELS, DepthStencil, Elements, Raster, Retired, VERTEX_ALIGNMENT, retire,
+};
+use crate::streams::Streams;
+use crate::views::IDENTITY;
+use crate::{indices, outputs, stream};
+use wcontainers_gallium::{
+    DrawIndirectInfo, DrawInfo, DrawStartCountBias, ScissorState, ViewportState,
+};
+
+/// What a draw or dispatch reads of its context, and what it changes there.
+pub(crate) struct Context<'s, B: Gpu> {
+    pub(crate) stages: Bindings<'s, B>,
+    pub(crate) bound: State<'s, B>,
+    pub(crate) tracker: &'s mut PassTracker<B>,
+    pub(crate) framebuffer: &'s Framebuffer<B>,
+    pub(crate) programs: &'s mut Programs<B>,
+    pub(crate) queries: &'s mut Queries<B>,
+    pub(crate) streams: &'s mut Streams<B>,
+}
+
+/// The states and values st/mesa set between draws.
+pub(crate) struct State<'s, B: Gpu> {
+    pub(crate) blend: Option<&'s Blend>,
+    pub(crate) depth_stencil: Option<&'s DepthStencil<B>>,
+    pub(crate) raster: Option<&'s Raster<B>>,
+    pub(crate) elements: Option<&'s Elements<B>>,
+    pub(crate) vertex_buffers: &'s [Option<Vertex<B>>],
+    pub(crate) blend_color: [u32; COLOR_CHANNELS],
+    pub(crate) stencil_ref: [u8; 2],
+    pub(crate) sample_mask: u32,
+    pub(crate) viewport: Option<&'s ViewportState>,
+    pub(crate) scissor: Option<&'s ScissorState>,
+    pub(crate) patch_vertices: u8,
+}
+
+/// Where a draw's indices are.
+enum Indices<'s, B: Gpu> {
+    /// It has none.
+    None,
+    Buffer(&'s Resource<B>),
+    /// In the program's memory, from index 0.
+    Memory(&'s [u8]),
+}
+
+/// One draw call: its primitive, its indices and its instances.
+struct Call<'s, B: Gpu> {
+    mode: mesa_prim,
+    indices: Indices<'s, B>,
+    format: IndexFormat,
+    /// The index a strip, fan or loop starts again at, where one does.
+    restart: Option<u32>,
+    start_instance: u32,
+    instance_count: u32,
+}
+
+impl<'s, B: Gpu> Call<'s, B> {
+    /// The call `info` makes, refused by name where its indices are missing or of no width.
+    fn of(info: &DrawInfo<'s, Resource<B>>) -> Result<Self, String> {
+        let format = match info.index_size {
+            0 => IndexFormat::U32,
+            size => [IndexFormat::U8, IndexFormat::U16, IndexFormat::U32]
+                .into_iter()
+                .find(|f| INDEX_FORMATS[*f as usize].size == u32::from(size))
+                .ok_or_else(|| format!("indices of {size} bytes"))?,
+        };
+        let indices = match (info.index_size, info.has_user_indices) {
+            (0, _) => Indices::None,
+            (_, true) => Indices::Memory(info.index.user.ok_or("a draw without its indices")?),
+            (_, false) => Indices::Buffer(info.index.resource.ok_or("a draw without its indices")?),
+        };
+        Ok(Call {
+            mode: mesa_prim::try_from(info.mode.0)
+                .map_err(|_| format!("a draw of primitive {}", info.mode.0))?,
+            restart: (info.primitive_restart && info.index_size > 0).then_some(info.restart_index),
+            indices,
+            format,
+            start_instance: info.start_instance,
+            instance_count: info.instance_count,
+        })
+    }
+
+    fn indexed(&self) -> bool {
+        !matches!(self.indices, Indices::None)
+    }
+
+    /// The buffer its indices are in, none for a draw without indices or with them in memory.
+    fn index_buffer(&self) -> Result<Option<(&'s B::Buffer, u64)>, String> {
+        let Indices::Buffer(resource) = self.indices else {
+            return Ok(None);
+        };
+        let buffer = resource.buffer().ok_or("indices in a texture")?;
+        Ok(Some((buffer, u64::from(resource.template.width0))))
+    }
+
+    /// The bytes in memory of the indices of the range `d`.
+    fn memory(&self, d: &DrawStartCountBias) -> Result<Option<&'s [u8]>, String> {
+        let Indices::Memory(bytes) = self.indices else {
+            return Ok(None);
+        };
+        let size = u64::from(INDEX_FORMATS[self.format as usize].size);
+        let (first, length) = (u64::from(d.start) * size, u64::from(d.count) * size);
+        let (first, end) = (first as usize, (first + length) as usize);
+        let range = bytes.get(first..end);
+        Ok(Some(range.ok_or("a draw past the indices it is given")?))
+    }
+
+    /// Whether it starts again at an index other than its format's largest, where the host does.
+    fn restarts_elsewhere(&self) -> bool {
+        self.restart
+            .is_some_and(|at| at != INDEX_FORMATS[self.format as usize].restart_value)
+    }
+}
 
 /// One stage's program converted for one variant, and what it binds.
 pub(crate) struct Built<B: Gpu> {
@@ -76,10 +196,6 @@ pub(crate) struct Built<B: Gpu> {
     /// after it (it writes storage, may discard, or writes depth or the sample mask).
     early_tests: Option<bool>,
 }
-
-/// A shader state as a map key: its content's key (`Nir::key`), so that states of equal content
-/// share what was made of them, also after one is deleted and another made.
-pub(crate) type ShaderId = [u8; wcontainers_shaders::cache::KEY_BYTES];
 
 /// Deleted shader states whose conversions and pipelines a context keeps for one of equal content
 /// made again: a program rebuilt in turn from a few shaders (as KHR's `vertex_ordering` does,
@@ -149,12 +265,9 @@ pub(crate) struct Variant {
     points_in: u32,
     /// The tessellator a control program's evaluation program declares.
     tessellator: Option<Tessellator>,
-    /// The targets' samples, for a fragment program that reads where its samples are or its
-    /// target's texels; zero otherwise.
+    /// The targets' samples, for a fragment program that reads where its samples are, its target's
+    /// texels or writes `gl_SampleMask`, which one sample ignores; zero otherwise.
     samples: u32,
-    /// A fragment program writing `gl_SampleMask` for targets OpenGL counts as single-sampled,
-    /// where it ignores the mask.
-    single_sampled: bool,
     /// The formats of the images bound where the program declares images without a format, by
     /// unit.
     image_formats: Vec<(u32, Format)>,
@@ -176,7 +289,7 @@ pub(crate) struct Variant {
 impl Variant {
     /// The variant of a program that only samples what `bound` binds (a compute program), and
     /// whether it rearranges what it samples.
-    pub(crate) fn sampling<B: Gpu>(bound: &state::StageState<B>) -> (Variant, bool) {
+    pub(crate) fn sampling<B: Gpu>(bound: &StageState<'_, B>) -> (Variant, bool) {
         let variant = Variant {
             swizzles: swizzles(bound),
             nearest: nearest_samplers(bound),
@@ -199,10 +312,10 @@ impl<B: Gpu> Programs<B> {
     pub(crate) fn built_for(
         &mut self,
         backend: &mut B,
-        shader: &Shader,
+        shader: &Drawn,
         variant: &Variant,
     ) -> Result<&Built<B>, String> {
-        let key = (shader.id, variant.clone());
+        let key = (shader.id(), variant.clone());
         let built = match self.built.entry(key) {
             Entry::Occupied(built) => built.into_mut(),
             Entry::Vacant(slot) => slot.insert(convert(backend, shader, variant)?),
@@ -252,10 +365,9 @@ impl Deleted {
 /// program making them, after that program or its copy that also writes its point size at a
 /// location.
 struct Squares {
-    before: Option<Shader>,
-    /// `None` for a geometry program whose rewrite is not built, refused only where its points
-    /// are wide.
-    geometry: Option<Shader>,
+    before: Option<Rc<MadeShader>>,
+    /// `None` for a program whose squares are not built, refused only where its points are wide.
+    geometry: Option<Rc<MadeShader>>,
     /// The points' size is the one the programs write, not the rasterizer's.
     sized: bool,
 }
@@ -322,32 +434,34 @@ impl<B: Gpu> Default for Programs<B> {
 }
 
 impl<B: Gpu> Programs<B> {
-    /// A shader state Mesa deleted, none of equal content left live: what was made of it is kept
+    /// Shader states Mesa deleted, none of equal content left live: what was made of each is kept
     /// for one made again, and what was made of the longest deleted beyond [`KEPT_DELETED`] whose
     /// content no live state has is dropped.
-    pub fn deleted(&mut self, screen: &Screen<B>, id: ShaderId) {
-        for gone in self.deleted.note(id, |d| screen.shader_live(d)) {
-            self.forget(screen, gone);
+    pub fn deleted(&mut self, backend: &mut B, live: &Live, ids: Vec<ShaderId>) {
+        for id in ids {
+            for gone in self.deleted.note(id, |d| live.has(d)) {
+                self.forget(backend, gone);
+            }
         }
     }
 
     /// Drops everything made from shader states of one content.
-    fn forget(&mut self, screen: &Screen<B>, id: ShaderId) {
+    fn forget(&mut self, backend: &mut B, id: ShaderId) {
         let squares: Vec<_> = self.squares.keys().filter(|k| k.0 == id).copied().collect();
         for key in squares {
             if let Some(made) = self.squares.remove(&key).flatten() {
                 if let Some(geometry) = &made.geometry {
-                    self.forget(screen, geometry.id);
+                    self.forget(backend, Drawn::Made(Rc::clone(geometry)).id());
                 }
                 if let Some(before) = &made.before {
-                    self.forget(screen, before.id);
+                    self.forget(backend, Drawn::Made(Rc::clone(before)).id());
                 }
             }
         }
         let built: Vec<_> = self.built.keys().filter(|k| k.0 == id).cloned().collect();
         for key in built {
             if let Some(shader) = self.built.remove(&key).and_then(|b| b.shader) {
-                screen.retire(Object::Shader(shader));
+                backend.destroy(Object::Shader(shader));
             }
         }
         let programs: Vec<_> = self
@@ -358,13 +472,13 @@ impl<B: Gpu> Programs<B> {
             .collect();
         for key in programs {
             if let Some(p) = self.programs.remove(&key) {
-                screen.retire(Object::Program(p));
+                backend.destroy(Object::Program(p));
             }
         }
         let compute: Vec<_> = self.compute.keys().filter(|k| k.0 == id).cloned().collect();
         for key in compute {
             if let Some(p) = self.compute.remove(&key) {
-                screen.retire(Object::Program(p));
+                backend.destroy(Object::Program(p));
             }
         }
         let staged: Vec<_> = self
@@ -375,7 +489,7 @@ impl<B: Gpu> Programs<B> {
             .collect();
         for key in staged {
             if let Some(staged) = self.staged.remove(&key) {
-                staged.destroy(&mut screen.backend());
+                staged.destroy(backend);
             }
         }
         let tessellated: Vec<_> = self
@@ -386,27 +500,27 @@ impl<B: Gpu> Programs<B> {
             .collect();
         for key in tessellated {
             if let Some(staged) = self.tessellated.remove(&key) {
-                staged.destroy(&mut screen.backend());
+                staged.destroy(backend);
             }
         }
     }
 
     /// Gives every object back, with the context.
-    pub fn release(&mut self, screen: &Screen<B>) {
+    pub fn release(&mut self, backend: &mut B, retired: &Retired<B>) {
         for shader in self.built.drain().filter_map(|(_, b)| b.shader) {
-            screen.retire(Object::Shader(shader));
+            retire(retired, Object::Shader(shader));
         }
         for (_, p) in self.programs.drain() {
-            screen.retire(Object::Program(p));
+            retire(retired, Object::Program(p));
         }
         for (_, p) in self.compute.drain() {
-            screen.retire(Object::Program(p));
+            retire(retired, Object::Program(p));
         }
         for (_, b) in self.blends.drain() {
-            screen.retire(Object::Blend(b));
+            retire(retired, Object::Blend(b));
         }
         for (_, r) in self.masked.drain() {
-            screen.retire(Object::Raster(r));
+            retire(retired, Object::Raster(r));
         }
         let tessellated = self.tessellated.drain().map(|(_, staged)| staged);
         for staged in self
@@ -415,7 +529,7 @@ impl<B: Gpu> Programs<B> {
             .map(|(_, staged)| staged)
             .chain(tessellated)
         {
-            staged.destroy(&mut screen.backend());
+            staged.destroy(backend);
         }
     }
 }
@@ -543,9 +657,9 @@ fn vertex_kind(format: VertexFormat) -> naga::ScalarKind {
 fn fit_input_kinds<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
-    shader: &Shader,
+    shader: &Drawn,
     vertex: Variant,
-    elements: &state::Elements<B>,
+    elements: &Elements<B>,
 ) -> Result<Variant, String> {
     let built = programs.built_for(backend, shader, &vertex)?;
     let taken = |location: u32| {
@@ -771,56 +885,35 @@ fn read_named_layer(module: &mut naga::Module, at: Option<u32>) {
 }
 
 /// One stage's program through the NIR route, for `variant`.
-fn convert<B: Gpu>(
-    backend: &mut B,
-    shader: &Shader,
-    variant: &Variant,
-) -> Result<Built<B>, String> {
-    let mut nir = shader.nir.try_clone().ok_or("out of memory")?;
-    // A geometry program writes its records' depth as written; its pass-through transforms it.
-    let transform = match shader.stage {
-        Stage::Geometry => recorded_transform(variant.transform),
-        _ => variant.transform,
+fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result<Built<B>, String> {
+    // A geometry program writes its records' depth as written; its pass-through transforms it. The
+    // key is of what is drawn: the pass-through's transform is the variant's.
+    let settings = DrawSettings {
+        transform: match shader.stage() {
+            Stage::Geometry => recorded_transform(variant.transform),
+            _ => variant.transform,
+        },
+        key_transform: variant.transform,
+        fetch_unit: FETCHED_UNIT,
+        fetch_multisampled: variant.samples > 1,
+        samples: variant.samples.max(1),
     };
-    if transform != PositionTransform::default() {
-        nir.transform_position(transform);
-    }
-    if !variant.nearest.is_empty() && !nir.nearest_integer_textures(&variant.nearest) {
-        return refused(format_args!(
-            "a gather of an integer cube map the program also samples (texels across its faces' \
-             edges not built)"
-        ));
-    }
-    if !variant.swizzles.is_empty() {
-        nir.swizzle_textures(&variant.swizzles);
-    }
-    if shader.fetches_target {
-        nir.fetch_from_texture(FETCHED_UNIT, variant.samples > 1);
-    }
-    nir.fit_sample_masks(variant.single_sampled);
-    if !nir.interpolate_elsewhere(variant.samples) {
-        return refused(format_args!(
-            "where the samples of targets of {} samples are (not known)",
-            variant.samples
-        ));
-    }
-    // The key of what is drawn: the pass-through's transform is the variant's.
-    let key = if transform == variant.transform {
-        nir.key()
-    } else {
-        let mut keyed = nir.try_clone().ok_or("out of memory")?;
-        keyed.transform_position(variant.transform);
-        keyed.key()
-    }
-    .map_err(|e| e.to_string())?;
-    let stage = shader.stage.nir();
+    let flattened = shader
+        .variant(&settings, &variant.swizzles, &variant.nearest)
+        .and_then(|made| made.flatten(variant.points_in))
+        .map_err(|e| e.to_string())?;
+    let stage = shader.stage().nir();
     let set = wcontainers_nir::bind::stage_set(stage.shader_stage());
-    let bindings = nir.to_common_form(stage).map_err(|e| e.to_string())?;
-    match shader.stage {
-        Stage::Geometry => return convert_geometry(backend, &mut nir, bindings, variant, &key),
-        Stage::TessControl => return convert_control(&mut nir, bindings, variant, &key),
+    let Flattened {
+        flat,
+        key,
+        bindings,
+    } = flattened;
+    match shader.stage() {
+        Stage::Geometry => return convert_geometry(backend, flat, bindings, variant, &key),
+        Stage::TessControl => return convert_control(flat, bindings, variant, &key),
         Stage::TessEvaluation => {
-            return convert_evaluation(backend, &mut nir, bindings, variant, &key);
+            return convert_evaluation(backend, flat, bindings, variant, &key);
         }
         Stage::Vertex | Stage::Fragment | Stage::Compute => {}
     }
@@ -837,7 +930,7 @@ fn convert<B: Gpu>(
         texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
         ..VariantKey::default()
     };
-    let mut routed = wcontainers_nir::direct::route(&mut nir).map_err(|e| e.to_string())?;
+    let mut routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     fit_stages(&mut routed.module, variant)?;
     crate::packed::unpack_inputs(&mut routed.module, &variant.packed)?;
     let (module, bindings, helpers, helper_size, slow_paths, early_tests) = if rewrites
@@ -949,7 +1042,7 @@ fn convert<B: Gpu>(
 /// runs, made here. Its outputs are written as the fragment program interpolates them.
 fn convert_geometry<B: Gpu>(
     backend: &mut B,
-    nir: &mut Nir,
+    flat: Flat,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -975,7 +1068,7 @@ fn convert_geometry<B: Gpu>(
         texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
         ..VariantKey::default()
     };
-    let routed = wcontainers_nir::direct::route(nir).map_err(|e| e.to_string())?;
+    let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let mut converted = wcontainers_nir::direct::geometry(routed, bindings, &rewrites, key)
         .map_err(|e| e.to_string())?;
     stream::name_outputs(&mut converted.reflection.outputs);
@@ -1017,7 +1110,7 @@ fn convert_geometry<B: Gpu>(
 /// A tessellation control program through route B in the stage helper's compute form, for input
 /// patches of `variant.points_in` control points and its evaluation program's tessellator.
 fn convert_control<B: Gpu>(
-    nir: &mut Nir,
+    flat: Flat,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -1031,8 +1124,7 @@ fn convert_control<B: Gpu>(
         texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
         ..VariantKey::default()
     };
-    let routed = wcontainers_nir::direct::route_patches(nir, variant.points_in)
-        .map_err(|e| e.to_string())?;
+    let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let mut converted =
         wcontainers_nir::direct::hull(routed, bindings, tessellator, &rewrites, key)
             .map_err(|e| e.to_string())?;
@@ -1066,7 +1158,7 @@ fn convert_control<B: Gpu>(
 /// the fragment program interpolates them; with the tessellator it declares.
 fn convert_evaluation<B: Gpu>(
     backend: &mut B,
-    nir: &mut Nir,
+    flat: Flat,
     bindings: Vec<ReflectedBinding>,
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
@@ -1078,8 +1170,7 @@ fn convert_evaluation<B: Gpu>(
         texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
         ..VariantKey::default()
     };
-    let routed = wcontainers_nir::direct::route_patches(nir, variant.points_in)
-        .map_err(|e| e.to_string())?;
+    let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let tessellator = routed
         .tessellator
         .ok_or("an evaluation program without a tessellator")?;
@@ -1239,20 +1330,12 @@ fn assembled(mode: mesa_prim) -> Option<Assembled> {
     })
 }
 
-fn index_format(size: u16) -> IndexFormat {
-    match u32::from(size) {
-        s if s == INDEX_FORMATS[IndexFormat::U8 as usize].size => IndexFormat::U8,
-        s if s == INDEX_FORMATS[IndexFormat::U16 as usize].size => IndexFormat::U16,
-        _ => IndexFormat::U32,
-    }
-}
-
 /// The interface's viewport of Gallium's, and how the vertex program meets it: the NIR route
 /// takes a program's clip space as Vulkan's, whose viewport maps y downwards in the rows, as a
 /// Gallium viewport with a positive y scale does, so a negative scale negates y in the program
 /// first; depth from OpenGL's -1..1 moves to the host's 0..1 in the program, and a range whose
 /// near value is the larger is drawn reversed.
-fn viewport(v: &pipe_viewport_state, minus_one: bool) -> (Viewport, PositionTransform) {
+fn viewport(v: &ViewportState, minus_one: bool) -> (Viewport, PositionTransform) {
     let [sx, sy, sz] = v.scale;
     let [tx, ty, tz] = v.translate;
     // OpenGL clamps its depth range to the host's; only Mesa's blitter maps -1..1 to itself, for
@@ -1323,8 +1406,8 @@ fn second_source_of_alpha(factor: BlendFactor) -> BlendFactor {
 fn second_source_alpha<B: Gpu>(
     backend: &B,
     desc: &BlendDesc,
-    framebuffer: &pipe_framebuffer_state,
-    constant: [u32; state::COLOR_CHANNELS],
+    framebuffer: &Framebuffer<B>,
+    constant: [u32; COLOR_CHANNELS],
 ) -> Option<u32> {
     let caps = backend.caps();
     let [.., alpha] = constant;
@@ -1341,8 +1424,8 @@ fn second_source_alpha<B: Gpu>(
             BlendFactor::OneMinusConstantAlpha,
         ])
         && reads([BlendFactor::Constant, BlendFactor::OneMinusConstant])
-        && constant != [alpha; state::COLOR_CHANNELS];
-    let one_target = framebuffer.nr_cbufs == 1;
+        && constant != [alpha; COLOR_CHANNELS];
+    let one_target = framebuffer.colors.len() == 1;
     // A block blending with the program's own second source leaves none to give the alpha.
     let own_second = desc
         .targets
@@ -1372,8 +1455,8 @@ fn blend_for<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
     desc: &BlendDesc,
-    framebuffer: &pipe_framebuffer_state,
-    constant: [u32; state::COLOR_CHANNELS],
+    framebuffer: &Framebuffer<B>,
+    constant: [u32; COLOR_CHANNELS],
     second_source: bool,
 ) -> (B::Blend, bool) {
     let mut desc = *desc;
@@ -1396,7 +1479,7 @@ fn blend_for<B: Gpu>(
             }
         } else if reads_alpha {
             let [.., a] = constant;
-            if reads_colour && constant != [a; state::COLOR_CHANNELS] {
+            if reads_colour && constant != [a; COLOR_CHANNELS] {
                 refuse(format_args!(
                     "the blend constant's colour and its alpha as colour factors of one block, for a constant whose colour is not its alpha, where no second source can give the alpha (more than one target, or none on the back end)"
                 ));
@@ -1409,10 +1492,10 @@ fn blend_for<B: Gpu>(
     }
     for (i, target) in desc.targets.iter_mut().enumerate() {
         let format = framebuffer
-            .cbufs
+            .colors
             .get(i)
-            .filter(|_| i < usize::from(framebuffer.nr_cbufs))
-            .and_then(|s| crate::format::format(s.format()));
+            .and_then(Option::as_ref)
+            .and_then(|s| crate::format::format(s.format));
         let blends = format.is_some_and(|f| {
             !matches!(
                 FORMAT_FACTS[f as usize].kind,
@@ -1464,22 +1547,18 @@ pub(crate) struct Pulled<'a, B: Gpu> {
 /// The helper constants of `built` for a draw from `first_instance`, of the stage `bound`.
 fn helper_block<B: Gpu>(
     built: &Built<B>,
-    bound: &state::StageState<B>,
+    bound: &StageState<'_, B>,
     pulled: &[Pulled<'_, B>],
     storage_align: u64,
     first_instance: u32,
 ) -> Result<Vec<u8>, String> {
     let mut block = vec![0; built.helper_size as usize];
-    let sampler = |slot: u32| -> Result<&state::Sampler<B>, String> {
+    let sampler = |slot: u32| -> Result<&states::Sampler<B>, String> {
         let unit =
             unit_of(&built.bindings, SlotKind::Sampler, slot).ok_or("a sampler slot unbound")?;
-        let sampler = bound
-            .samplers
-            .get(unit as usize)
-            .filter(|s| !s.is_null())
-            .ok_or("a border colour without its sampler")?;
-        // SAFETY: a bound sampler lives until Mesa unbinds and deletes it.
-        Ok(unsafe { &**sampler })
+        Ok(bound
+            .sampler(unit)
+            .ok_or("a border colour without its sampler")?)
     };
     for slot in &built.helpers {
         let words: Vec<u32> = match slot.value {
@@ -1510,12 +1589,9 @@ fn helper_block<B: Gpu>(
                 let unit = unit_of(&built.bindings, SlotKind::Texture, slot)
                     .ok_or("a texture slot unbound")?;
                 let view = bound
-                    .views
-                    .get(unit as usize)
-                    .filter(|v| !v.is_null())
+                    .view(unit)
                     .ok_or("a border colour without its texture")?;
-                // SAFETY: the slot holds a reference on a live view of this driver.
-                vec![unsafe { View::<B>::of(*view) }.components]
+                vec![view.components]
             }
             HelperValue::TexelBufferView { set, binding } => {
                 let slot = built
@@ -1526,7 +1602,7 @@ fn helper_block<B: Gpu>(
                 let unit = slot.register;
                 if slot.kind == SlotKind::Storage && read_as_texels(built, slot) {
                     // An image of a texture read as its texels: every texel of the buffer.
-                    let layout = crate::view::texel_layout::<B>(bound_image(bound, unit)?)?;
+                    let layout = crate::images::texel_layout::<B>(bound_image(bound, unit)?)?;
                     vec![0, layout.texels()]
                 } else if slot.kind == SlotKind::Storage {
                     // An image of a buffer: where its view starts in the bound range.
@@ -1535,12 +1611,9 @@ fn helper_block<B: Gpu>(
                         .to_vec()
                 } else {
                     let view = bound
-                        .views
-                        .get(unit as usize)
-                        .filter(|v| !v.is_null())
+                        .view(unit)
                         .ok_or("a texel buffer the program reads is not bound")?;
-                    // SAFETY: the slot holds a reference on a live view of this driver.
-                    let texels = unsafe { View::<B>::of(*view) }
+                    let texels = view
                         .texels
                         .as_ref()
                         .ok_or("a texture bound where the program reads a texel buffer")?;
@@ -1551,7 +1624,7 @@ fn helper_block<B: Gpu>(
             HelperValue::TexelLayout { slot } => {
                 let unit = unit_of(&built.bindings, SlotKind::Storage, slot)
                     .ok_or("an image read as texels unbound")?;
-                crate::view::texel_layout::<B>(bound_image(bound, unit)?)?
+                crate::images::texel_layout::<B>(bound_image(bound, unit)?)?
                     .words()
                     .to_vec()
             }
@@ -1632,7 +1705,7 @@ fn helper_set<B: Gpu>(
 /// [`close_for_copies`]).
 pub(crate) fn binding_sets<B: Gpu>(
     backend: &mut B,
-    stages: &state::Stages<B>,
+    stages: &Bindings<'_, B>,
     built: &[(Stage, &Built<B>)],
     pulled: &[Pulled<'_, B>],
     first_instance: u32,
@@ -1648,12 +1721,12 @@ pub(crate) fn binding_sets<B: Gpu>(
     // Every stage's helper constants, in the one helper set.
     let mut blocks = Vec::new();
     for &(stage, b) in built.iter().filter(|(_, b)| b.helper_size != 0) {
-        let bytes = helper_block(b, stages.get(stage), pulled, storage_align, first_instance)?;
+        let bytes = helper_block(b, &stages.get(stage), pulled, storage_align, first_instance)?;
         blocks.push((stage, bytes));
     }
     sets[HELPER_SET as usize] = helper_set(backend, &blocks, vertex_visible)?;
     for &(stage, built) in built {
-        let bound = stages.get(stage);
+        let bound = &stages.get(stage);
         let visible = visibility(stage);
         let images = image_views(backend, bound, built, made)?;
         // A sampler beside each texel buffer, where Gallium binds none.
@@ -1661,12 +1734,8 @@ pub(crate) fn binding_sets<B: Gpu>(
             .bindings
             .iter()
             .filter(|b| b.added.is_none() && b.kind == SlotKind::Sampler)
-            .filter(|b| bound.samplers[b.register as usize].is_null())
-            .filter(|b| {
-                let view = bound.views[b.register as usize];
-                // SAFETY: the slot holds a reference on a live view of this driver.
-                !view.is_null() && unsafe { View::<B>::of(view) }.texels.is_some()
-            })
+            .filter(|b| bound.sampler(b.register).is_none())
+            .filter(|b| bound.view(b.register).is_some_and(|v| v.texels.is_some()))
             .map(|b| b.binding)
             .collect();
         let stand_ins = stand_ins(backend, bound, built, made)?;
@@ -1686,22 +1755,22 @@ pub(crate) fn binding_sets<B: Gpu>(
             .iter()
             .filter(|b| b.kind == SlotKind::Uniform)
         {
-            let slot = &bound.constants[b.register as usize];
             let declared = built.uniform_sizes.get(&b.binding).copied().unwrap_or(0);
-            if !slot.bytes.is_empty() || slot.resource.is_null() {
-                let mut bytes = slot.bytes.clone();
-                bytes.resize(bytes.len().max(declared as usize), 0);
-                copies.push(bytes);
-                uniforms.push((b.binding, Uniform::Copied));
-                continue;
-            }
-            // SAFETY: the slot holds a reference on a live buffer.
-            let resource = unsafe { Resource::<B>::of(slot.resource) };
+            let (resource, start, bytes) = match bound.constant(b.register) {
+                Constant::Bytes(bytes) => {
+                    let mut bytes = bytes.to_vec();
+                    bytes.resize(bytes.len().max(declared as usize), 0);
+                    copies.push(bytes);
+                    uniforms.push((b.binding, Uniform::Copied));
+                    continue;
+                }
+                Constant::Range(resource, start, bytes) => (resource, start, bytes),
+            };
             let buffer = resource
                 .buffer()
                 .ok_or("a uniform block bound to a texture")?;
-            let size = u64::from(slot.size).max(declared);
-            let (offset, end) = (u64::from(slot.offset), u64::from(resource.base.width0));
+            let size = u64::from(bytes).max(declared);
+            let (offset, end) = (u64::from(start), u64::from(resource.template.width0));
             if offset + size > end {
                 // Read past the buffer's end as zero: the bound bytes moved into a buffer of
                 // the declared size.
@@ -1716,7 +1785,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                     .map_err(|e| format!("a grown uniform block: {e:?}"))?;
                 let zeros = vec![0; size as usize];
                 backend.write_buffer(&grown, 0, &zeros, WriteMode::Ordered);
-                let bound = end.saturating_sub(offset).min(u64::from(slot.size));
+                let bound = end.saturating_sub(offset).min(u64::from(bytes));
                 let whole = bound - bound % STORAGE_WORD;
                 if whole != 0 {
                     backend.copy_buffer(buffer, offset, &grown, 0, whole);
@@ -1725,10 +1794,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                 uniforms.push((b.binding, Uniform::Grown(made.buffers.len() - 1, size)));
                 continue;
             }
-            uniforms.push((
-                b.binding,
-                Uniform::Range(buffer, u64::from(slot.offset), size),
-            ));
+            uniforms.push((b.binding, Uniform::Range(buffer, offset, size)));
         }
         let parts: Vec<&[u8]> = copies.iter().map(Vec::as_slice).collect();
         let mut offsets = vec![0; parts.len()];
@@ -1801,8 +1867,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                 continue;
             };
             let view = unit_of(&built.bindings, SlotKind::Texture, slot)
-                .and_then(|unit| bound.views.get(unit as usize))
-                .filter(|v| !v.is_null())
+                .and_then(|unit| bound.view(unit))
                 .ok_or("a multisampled array the program reads is not bound")?;
             // A view of another kind than the program reads is read through its stand-in, every
             // layer alike.
@@ -1822,8 +1887,7 @@ pub(crate) fn binding_sets<B: Gpu>(
             let stand_in = stand_ins.iter().find(|&&(at, _)| Some(at) == first);
             let view = match stand_in {
                 Some(&(_, index)) => made.stand_in_view(index),
-                // SAFETY: the slot holds a reference on a live view of this driver.
-                None => unsafe { View::<B>::of(*view) }
+                None => view
                     .layer_view(layer)
                     .ok_or("a layer of a multisampled array past its view's")?,
             };
@@ -1851,12 +1915,9 @@ pub(crate) fn binding_sets<B: Gpu>(
                     BindingResource::Texture(made.stand_in_view(index))
                 }
                 SlotKind::Texture => {
-                    let view = bound.views[b.register as usize];
-                    if view.is_null() {
-                        return refused(format_args!("a texture the program reads is not bound"));
-                    }
-                    // SAFETY: the slot holds a reference on a live view of this driver.
-                    let view = unsafe { View::<B>::of(view) };
+                    let view = bound
+                        .view(b.register)
+                        .ok_or("a texture the program reads is not bound")?;
                     view.copy_texels(backend)?;
                     // An integer cube map the program samples is loaded from its faces.
                     match view.faces() {
@@ -1867,14 +1928,13 @@ pub(crate) fn binding_sets<B: Gpu>(
                     }
                 }
                 SlotKind::Sampler => {
-                    let sampler = bound.samplers[b.register as usize];
                     if let Some(i) = beside_texels.iter().position(|&at| at == b.binding) {
                         BindingResource::Sampler(&made.samplers[first_beside + i])
-                    } else if sampler.is_null() {
-                        return refused(format_args!("a sampler the program reads is not bound"));
                     } else {
-                        // SAFETY: a bound sampler lives until Mesa unbinds and deletes it.
-                        BindingResource::Sampler(unsafe { &(*sampler).sampler })
+                        let sampler = bound
+                            .sampler(b.register)
+                            .ok_or("a sampler the program reads is not bound")?;
+                        BindingResource::Sampler(&sampler.sampler)
                     }
                 }
                 SlotKind::Storage if b.register >= PIPE_MAX_SHADER_IMAGES => {
@@ -1933,21 +1993,20 @@ pub(crate) fn binding_sets<B: Gpu>(
 /// The storage buffer bound at `index` of a stage, as the interface binds it: its range rounded
 /// to whole words, within the buffer and the back end's largest binding.
 fn storage_buffer<'a, B: Gpu>(
-    bound: &'a state::StageState<B>,
+    bound: &StageState<'a, B>,
     index: u32,
     largest: u64,
 ) -> Result<BindingResource<'a, B>, String> {
     let slot = bound
         .buffers
         .get(index as usize)
-        .filter(|slot| !slot.resource.is_null())
+        .and_then(Option::as_ref)
         .ok_or("a storage buffer the program reads is not bound")?;
-    // SAFETY: the slot holds a reference on a live resource.
-    let resource = unsafe { Resource::<B>::of(slot.resource) };
+    let resource = &slot.resource;
     let buffer = resource
         .buffer()
         .ok_or("a storage buffer bound to a texture")?;
-    let bytes = u64::from(resource.base.width0).next_multiple_of(STORAGE_WORD);
+    let bytes = u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD);
     let offset = u64::from(slot.offset);
     let size = u64::from(slot.size).next_multiple_of(STORAGE_WORD);
     Ok(BindingResource::StorageBuffer {
@@ -1983,7 +2042,7 @@ fn read_as_texels<B: Gpu>(built: &Built<B>, b: &ReflectedBinding) -> bool {
 /// may write it.
 fn image_views<B: Gpu>(
     backend: &mut B,
-    bound: &state::StageState<B>,
+    bound: &StageState<'_, B>,
     built: &Built<B>,
     made: &mut Images<B>,
 ) -> Result<Vec<(u32, ImageBinding, bool)>, String> {
@@ -1998,10 +2057,10 @@ fn image_views<B: Gpu>(
         }
         let writable = u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0;
         let binding = if read_as_texels(built, b) {
-            let (index, bytes) = crate::view::image_texels(backend, image, made)?;
+            let (index, bytes) = crate::images::image_texels(backend, image, made)?;
             ImageBinding::Texels(index, bytes)
         } else {
-            ImageBinding::View(crate::view::image_view(backend, image, made)?)
+            ImageBinding::View(crate::images::image_view(backend, image, made)?)
         };
         views.push((b.register, binding, writable));
     }
@@ -2009,14 +2068,14 @@ fn image_views<B: Gpu>(
 }
 
 /// The image bound at `unit` of a stage.
-fn bound_image<B: Gpu>(
-    bound: &state::StageState<B>,
+fn bound_image<'s, B: Gpu>(
+    bound: &StageState<'s, B>,
     unit: u32,
-) -> Result<&pipe_image_view, &'static str> {
+) -> Result<&'s Image<B>, &'static str> {
     bound
         .images
         .get(unit as usize)
-        .filter(|image| !image.resource.is_null())
+        .and_then(Option::as_ref)
         .ok_or("an image the program reads is not bound")
 }
 
@@ -2024,7 +2083,7 @@ fn bound_image<B: Gpu>(
 /// than theirs ([`Images::stand_in`]), by binding.
 fn stand_ins<B: Gpu>(
     backend: &mut B,
-    bound: &state::StageState<B>,
+    bound: &StageState<'_, B>,
     built: &Built<B>,
     made: &mut Images<B>,
 ) -> Result<Vec<(u32, usize)>, String> {
@@ -2037,12 +2096,9 @@ fn stand_ins<B: Gpu>(
         let Some(&(_, kind)) = built.sampled_kinds.iter().find(|&&(at, _)| at == b.binding) else {
             continue;
         };
-        let view = bound.views[b.register as usize];
-        if view.is_null() {
+        let Some(view) = bound.view(b.register) else {
             continue;
-        }
-        // SAFETY: the slot holds a reference on a live view of this driver.
-        let view = unsafe { View::<B>::of(view) };
+        };
         if view.sampled != kind {
             let faces = built.layered.contains(&b.binding);
             stand_ins.push((b.binding, made.stand_in(backend, view, kind, faces)?));
@@ -2056,12 +2112,12 @@ fn stand_ins<B: Gpu>(
 fn close_for_copies<B: Gpu>(
     tracker: &mut PassTracker<B>,
     backend: &mut B,
-    stages: &state::Stages<B>,
+    stages: &Bindings<'_, B>,
     built: &[(Stage, &Built<B>)],
 ) -> Result<(), String> {
     if built
         .iter()
-        .any(|&(stage, b)| makes_copies(stages.get(stage), b))
+        .any(|&(stage, b)| makes_copies(&stages.get(stage), b))
     {
         tracker
             .close(backend)
@@ -2072,21 +2128,19 @@ fn close_for_copies<B: Gpu>(
 
 /// Whether binding a stage's resources copies texels, which is done outside a pass: a texture
 /// read from a copy of its texels, an image bound through a twin or a buffer of its texels.
-fn makes_copies<B: Gpu>(bound: &state::StageState<B>, built: &Built<B>) -> bool {
+fn makes_copies<B: Gpu>(bound: &StageState<'_, B>, built: &Built<B>) -> bool {
     built
         .bindings
         .iter()
         .filter(|b| b.added.is_none())
         .any(|b| match b.kind {
             SlotKind::Texture if b.register != FETCHED_UNIT => {
-                let view = bound.views[b.register as usize];
-                // SAFETY: the slot holds a reference on a live view of this driver.
-                !view.is_null() && unsafe { View::<B>::of(view) }.copies()
+                bound.view(b.register).is_some_and(|view| view.copies())
             }
             SlotKind::Storage if b.register < PIPE_MAX_SHADER_IMAGES => {
                 bound_image(bound, b.register).is_ok_and(|image| {
                     !views_buffer::<B>(image)
-                        && (read_as_texels(built, b) || crate::view::image_copied::<B>(image))
+                        && (read_as_texels(built, b) || crate::images::image_copied::<B>(image))
                 })
             }
             _ => false,
@@ -2094,11 +2148,8 @@ fn makes_copies<B: Gpu>(bound: &state::StageState<B>, built: &Built<B>) -> bool 
 }
 
 /// Whether a bound image views a buffer.
-fn views_buffer<B: Gpu>(image: &pipe_image_view) -> bool {
-    // SAFETY: a bound image holds a reference on a live resource.
-    unsafe { Resource::<B>::of(image.resource) }
-        .buffer()
-        .is_some()
+fn views_buffer<B: Gpu>(image: &Image<B>) -> bool {
+    image.resource.buffer().is_some()
 }
 
 /// The range an image of a buffer is bound as, a storage buffer of words
@@ -2106,20 +2157,18 @@ fn views_buffer<B: Gpu>(image: &pipe_image_view) -> bool {
 /// alignment `align` to the view's end rounded up to a word; and its
 /// `HelperValue::TexelBufferView`, the view's first byte in that range and its elements.
 fn image_buffer<'a, B: Gpu + 'a>(
-    image: &'a pipe_image_view,
+    image: &'a Image<B>,
     align: u64,
 ) -> Result<(BufferRange<&'a B::Buffer>, [u32; 2]), String> {
-    // SAFETY: a bound image holds a reference on a live resource.
-    let resource = unsafe { Resource::<B>::of(image.resource) };
+    let resource = &image.resource;
     let buffer = resource.buffer().ok_or("an image of a texture")?;
     let format =
-        crate::format::format(image.format).ok_or("an image of a buffer the device lacks")?;
+        crate::format::format(image.format.0).ok_or("an image of a buffer the device lacks")?;
     let (_, _, element_bytes) = FORMAT_FACTS[format as usize].block;
-    // SAFETY: the image of a buffer holds its buffer range.
-    let range = unsafe { image.u.buf };
+    let range = image.u.buf;
     let first = u64::from(range.offset);
     let start = first - first % align;
-    let bytes = u64::from(resource.base.width0).next_multiple_of(STORAGE_WORD);
+    let bytes = u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD);
     let end = (first + u64::from(range.size)).next_multiple_of(STORAGE_WORD);
     let view = [
         u32::try_from(first - start).map_err(|e| e.to_string())?,
@@ -2135,34 +2184,19 @@ fn image_buffer<'a, B: Gpu + 'a>(
     ))
 }
 
-/// `pipe_context::draw_vbo`.
-pub unsafe extern "C" fn draw_vbo<B: Gpu>(
-    pipe: *mut pipe_context,
-    info: *const pipe_draw_info,
-    _: c_uint,
-    indirect: *const pipe_draw_indirect_info,
-    draws: *const pipe_draw_start_count_bias,
-    count: c_uint,
-) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context and the draw.
-        let (context, info) = unsafe { (Context::<B>::of(pipe), &*info) };
-        if !query::condition_holds(context) {
-            return;
-        }
-        let result = if indirect.is_null() {
-            // SAFETY: a direct draw comes with `count` ranges.
-            draw(context, info, unsafe {
-                std::slice::from_raw_parts(draws, count as usize)
-            })
-        } else {
-            // SAFETY: an indirect draw's arguments.
-            draw_indirect(context, info, unsafe { &*indirect })
-        };
-        if let Err(reason) = result {
-            refuse(&reason);
-        }
-    })
+/// `pipe_context::draw_vbo`, which the render condition let through.
+pub(crate) fn draw_vbo<B: Gpu>(
+    context: &mut Context<'_, B>,
+    backend: &mut B,
+    info: &DrawInfo<'_, Resource<B>>,
+    indirect: Option<&DrawIndirectInfo<'_, Resource<B>, crate::streams::StreamTarget<B>>>,
+    draws: &[DrawStartCountBias],
+) -> Result<(), String> {
+    let call = Call::of(info)?;
+    match indirect {
+        None => draw(context, backend, &call, draws),
+        Some(indirect) => draw_indirect(context, backend, call, indirect),
+    }
 }
 
 /// One indirect draw's arguments as OpenGL lays them out in a buffer (`DrawArraysIndirectCommand`
@@ -2187,16 +2221,17 @@ struct DrawElementsArguments {
 /// An indirect draw, its arguments read back now (`IndirectReadBack`) and drawn as a direct draw,
 /// so that every rewrite a direct draw takes applies to it.
 fn draw_indirect<B: Gpu>(
-    context: &mut Context<B>,
-    info: &pipe_draw_info,
-    indirect: &pipe_draw_indirect_info,
+    context: &mut Context<'_, B>,
+    backend: &mut B,
+    mut call: Call<'_, B>,
+    indirect: &DrawIndirectInfo<'_, Resource<B>, crate::streams::StreamTarget<B>>,
 ) -> Result<(), String> {
-    if !indirect.count_from_stream_output.is_null() || !indirect.indirect_draw_count.is_null() {
+    if indirect.count_from_stream_output.is_some() || indirect.indirect_draw_count.is_some() {
         return refused(format_args!(
             "a draw counted by stream output or by a buffer (the screen reports neither)"
         ));
     }
-    let size = if info.index_size > 0 {
+    let size = if call.indexed() {
         size_of::<DrawElementsArguments>()
     } else {
         size_of::<DrawArraysArguments>()
@@ -2204,30 +2239,27 @@ fn draw_indirect<B: Gpu>(
     let stride = (indirect.stride as usize).max(size);
     let draws = indirect.draw_count as usize;
     let span = (draws.saturating_sub(1) * stride + size) as u64;
-    // SAFETY: an indirect draw names a live buffer of this driver.
-    let resource = unsafe { Resource::<B>::of(indirect.buffer) };
+    let resource = indirect
+        .buffer
+        .ok_or("an indirect draw without its buffer")?;
     let buffer = resource.buffer().ok_or("a draw's arguments in a texture")?;
     let offset = u64::from(indirect.offset);
     let mut bytes = vec![0; span.next_multiple_of(STORAGE_WORD) as usize];
-    let screen = context.screen();
-    {
-        let mut backend = screen.backend();
-        backend.record_slow_path(SlowPath::IndirectReadBack);
-        context
-            .tracker
-            .close(&mut backend)
-            .map_err(|e| format!("{e:?}"))?;
-        backend
-            .read_back_now(
-                &ReadSource::Buffer {
-                    buffer,
-                    offset,
-                    size: bytes.len() as u64,
-                },
-                &mut bytes,
-            )
-            .map_err(|e| format!("a draw's arguments: {e:?}"))?;
-    }
+    backend.record_slow_path(SlowPath::IndirectReadBack);
+    context
+        .tracker
+        .close(backend)
+        .map_err(|e| format!("{e:?}"))?;
+    backend
+        .read_back_now(
+            &ReadSource::Buffer {
+                buffer,
+                offset,
+                size: bytes.len() as u64,
+            },
+            &mut bytes,
+        )
+        .map_err(|e| format!("a draw's arguments: {e:?}"))?;
     for d in 0..draws {
         let words: Vec<u32> = bytes[d * stride..d * stride + size]
             .as_chunks::<{ size_of::<u32>() }>()
@@ -2252,18 +2284,15 @@ fn draw_indirect<B: Gpu>(
             },
             _ => return refused(format_args!("indirect arguments of another size")),
         };
-        let direct = pipe_draw_info {
-            instance_count: arguments.instances,
-            start_instance: arguments.first_instance,
-            ..*info
-        };
-        let range = pipe_draw_start_count_bias {
+        (call.instance_count, call.start_instance) =
+            (arguments.instances, arguments.first_instance);
+        let range = DrawStartCountBias {
             start: arguments.first,
             count: arguments.count,
             index_bias: arguments.base_vertex,
         };
-        if direct.instance_count > 0 {
-            draw(context, &direct, std::slice::from_ref(&range))?;
+        if call.instance_count > 0 {
+            draw(context, backend, &call, std::slice::from_ref(&range))?;
         }
     }
     Ok(())
@@ -2272,32 +2301,32 @@ fn draw_indirect<B: Gpu>(
 /// One draw: the API's vertices drawn by the vertex program, or, behind a geometry program, what
 /// the stage helper made of them drawn by its pass-through program, with the fragment program.
 fn draw<B: Gpu>(
-    context: &mut Context<B>,
-    info: &pipe_draw_info,
-    draws: &[pipe_draw_start_count_bias],
+    context: &mut Context<'_, B>,
+    backend: &mut B,
+    info: &Call<'_, B>,
+    draws: &[DrawStartCountBias],
 ) -> Result<(), String> {
-    let mut gs = context.stages.get(Stage::Geometry).shader;
-    let [vs, tcs, tes] = [Stage::Vertex, Stage::TessControl, Stage::TessEvaluation]
-        .map(|s| context.stages.get(s).shader);
-    let tessellated = !tes.is_null();
-    // SAFETY: a bound shader lives until Mesa unbinds and deletes it.
-    let (vertex_shader, evaluation_shader, mut geometry_shader) =
-        unsafe { (vs.as_ref(), tes.as_ref(), gs.as_ref()) };
+    let mode = info.mode;
+    let [api_vs, tcs, api_tes, api_gs, fs] = [
+        Stage::Vertex,
+        Stage::TessControl,
+        Stage::TessEvaluation,
+        Stage::Geometry,
+        Stage::Fragment,
+    ]
+    .map(|stage| context.stages.shaders[stage as usize].clone());
+    let tessellated = api_tes.is_some();
     // The last program before the geometry stage, which runs before a pass-through geometry
     // program where it uses storage.
-    let last = if tessellated {
-        evaluation_shader
-    } else {
-        vertex_shader
-    };
-    if let Some(made) = last
-        .filter(|_| gs.is_null())
-        .and_then(|s| s.pass_through.as_ref())
+    let last = if tessellated { &api_tes } else { &api_vs };
+    let mut geometry_shader = api_gs.map(Drawn::Given);
+    if geometry_shader.is_none()
+        && let Some(made) = last.as_ref().and_then(|s| s.pass_through.as_ref())
     {
         let pass_through = if tessellated {
             made.iter().flatten().next()
         } else {
-            assembled(mesa_prim::from(info.mode)).and_then(|a| made[a as usize].as_ref())
+            assembled(mode).and_then(|a| made[a as usize].as_ref())
         };
         let Some(pass_through) = pass_through else {
             return refused(format_args!(
@@ -2306,19 +2335,16 @@ fn draw<B: Gpu>(
                  takes"
             ));
         };
-        context
-            .screen()
-            .backend()
-            .record_slow_path(SlowPath::VertexStorageAsCompute);
-        gs = &**pass_through;
-        geometry_shader = Some(&**pass_through);
+        backend.record_slow_path(SlowPath::VertexStorageAsCompute);
+        geometry_shader = Some(Drawn::Made(Rc::clone(pass_through)));
     }
+    let staged_primitives = geometry_shader.is_some();
     if tessellated {
         // OpenGL draws nothing through tessellation but patches (the API refuses others).
-        if mesa_prim::from(info.mode) != MESA_PRIM_PATCHES {
+        if mode != MESA_PRIM_PATCHES {
             return Ok(());
         }
-        if tcs.is_null() {
+        if tcs.is_none() {
             return refused(format_args!(
                 "an evaluation program without a control program (its default levels not built)"
             ));
@@ -2327,144 +2353,122 @@ fn draw<B: Gpu>(
     // Behind a geometry program or tessellation each range runs the stage helper and draws what
     // it made.
     // Points drawn as squares run the stage helper too (`PointsAsQuads`).
-    let one_size = || {
-        mesa_prim::from(info.mode) == MESA_PRIM_POINTS
-            && !context
-                .screen()
-                .backend()
-                .caps()
-                .features
-                .contains(Features::POINT_SIZE)
-    };
-    if (!gs.is_null() || tessellated || one_size()) && draws.len() > 1 {
+    let one_size =
+        mode == MESA_PRIM_POINTS && !backend.caps().features.contains(Features::POINT_SIZE);
+    if (staged_primitives || tessellated || one_size) && draws.len() > 1 {
         for d in draws {
-            draw(context, info, std::slice::from_ref(d))?;
+            draw(context, backend, info, std::slice::from_ref(d))?;
         }
         return Ok(());
     }
     // A geometry program emitting no vertex makes nothing to draw, stream or count.
-    if geometry_shader.is_some_and(|g| g.nir.geometry_vertices_out() == 0) {
+    if let Some(Drawn::Given(g)) = &geometry_shader
+        && g.prepared.geometry_vertices_out == 0
+    {
         return Ok(());
     }
-    let named_layer = geometry_shader.and_then(|g| g.named_layer);
+    let named_layer = geometry_shader.as_ref().and_then(Drawn::named_layer);
     let bound = &context.bound;
-    let (raster, depth_stencil, blend, elements) = (
+    let (Some(raster), Some(depth_stencil), Some(blend), Some(elements)) = (
         bound.raster,
         bound.depth_stencil,
         bound.blend,
         bound.elements,
-    );
-    if raster.is_null() || depth_stencil.is_null() || blend.is_null() || elements.is_null() {
+    ) else {
         return refused(format_args!(
             "a draw without rasterizer, depth, blend or vertex state"
         ));
-    }
-    // SAFETY: bound states live until Mesa unbinds and deletes them.
-    let (raster, depth_stencil, blend, elements) =
-        unsafe { (&*raster, &*depth_stencil, &*blend, &*elements) };
-    let mode = mesa_prim::from(info.mode);
-    let drops_adjacency = gs.is_null() && !tessellated && topology(mode).is_none();
+    };
+    let drops_adjacency = !staged_primitives && !tessellated && topology(mode).is_none();
     let api_topology =
         topology(mode).or_else(|| without_adjacency(mode).filter(|_| drops_adjacency));
-    if gs.is_null() && !tessellated && api_topology.is_none() {
+    if !staged_primitives && !tessellated && api_topology.is_none() {
         return refused(format_args!(
             "a primitive with adjacency without a geometry program, or one the screen does not \
              report"
         ));
     }
-    if raster.cull_both && gs.is_null() && api_topology.is_some_and(triangles) {
+    if raster.cull_both && !staged_primitives && api_topology.is_some_and(triangles) {
         return Ok(());
     }
-    let [vs, fs] = [Stage::Vertex, Stage::Fragment].map(|s| context.stages.get(s).shader);
-    if vs.is_null() || fs.is_null() {
+    let (Some(api_vs), Some(fs)) = (api_vs, fs) else {
         return refused(format_args!("a draw without a vertex or fragment program"));
-    }
-    let (viewport, mut transform) = viewport(&bound.viewport, raster.minus_one);
-    let screen = context.screen();
-    let mut backend = screen.backend();
-    let backend = &mut *backend;
+    };
+    let given_viewport = bound.viewport.ok_or("a draw without a viewport")?;
+    let (viewport, mut transform) = viewport(given_viewport, raster.minus_one);
     transform.fixed_point_size = !backend.caps().features.contains(Features::POINT_SIZE);
     // The program whose points are rasterized: an evaluation program in point mode, or the
     // vertex program of a draw of points.
-    let pointed = if !gs.is_null() {
+    let pointed = if staged_primitives {
         None
     } else if tessellated {
-        // SAFETY: a bound shader lives until Mesa unbinds and deletes it.
-        unsafe { &*tes }.nir.makes_points().then_some(tes)
+        api_tes.as_ref().filter(|tes| tes.prepared.makes_points)
     } else {
-        (mode == MESA_PRIM_POINTS).then_some(vs)
+        (mode == MESA_PRIM_POINTS).then_some(&api_vs)
     };
-    // SAFETY: bound shaders live until Mesa unbinds and deletes them.
-    let fragment_program = unsafe { &*fs };
-    let squares = match (pointed, geometry_shader) {
+    let squares = match (pointed, &geometry_shader) {
         // Points that are not rasterized are not drawn as squares.
         _ if raster.discard => None,
-        (Some(before), _) => {
-            // SAFETY: as above.
-            let before = unsafe { &*before };
-            squares_for(
-                &mut context.programs,
-                backend,
-                before,
-                fragment_program,
-                raster,
-            )?
-            .map(|(before, geometry, at)| (before, geometry, at, 0))
+        (Some(before), _) => squares_for(context.programs, backend, before, &fs, raster)?
+            .map(|(before, geometry, at)| (Some(before), geometry, at, 0)),
+        (None, Some(Drawn::Given(g))) if g.prepared.makes_points => {
+            geometry_squares_for(context.programs, backend, g, &fs, raster)?
+                .map(|(geometry, at, block)| (None, geometry, at, block))
         }
-        (None, Some(g)) if g.nir.makes_points() => {
-            geometry_squares_for(&mut context.programs, backend, g, fragment_program, raster)?
-                .map(|(geometry, at, block)| (std::ptr::null(), geometry, at, block))
+        (None, Some(Drawn::Made(g))) if Drawn::Made(Rc::clone(g)).makes_points() => {
+            let before = last_given(tessellated, &api_tes, &api_vs)?;
+            passed_on_are_pixels(context.programs, backend, before, &fs, raster)?;
+            None
         }
         (None, _) => None,
     };
-    // The vertex program the API bound, which streams what it writes.
-    let api_vs = vs;
+    let fragment_shader = &Drawn::Given(Rc::clone(&fs));
+    // A geometry program the API bound, rewritten to make squares, keeps its own variant.
+    let own_squares = squares.is_none() || staged_primitives;
     // Where the squares read their block: 0 for the squares' own geometry program, another for a
     // geometry program rewritten to make them.
+    let api_vs = &Drawn::Given(api_vs);
+    let given_tes = api_tes.map(Drawn::Given);
     let (vs, tes, gs, point_coord, squares_block_at) = match squares {
         Some((before, geometry, at, block)) => {
             backend.record_slow_path(SlowPath::PointsAsQuads);
-            if before.is_null() {
-                (vs, tes, geometry, Some(at), block)
-            } else if tessellated {
-                (vs, before, geometry, Some(at), block)
-            } else {
-                (before, tes, geometry, Some(at), block)
-            }
+            let (vs, tes) = match before {
+                Some(before) if tessellated => (api_vs.clone(), Some(before)),
+                Some(before) => (before, given_tes),
+                None => (api_vs.clone(), given_tes),
+            };
+            (vs, tes, Some(geometry), Some(at), block)
         }
-        None => (vs, tes, gs, None, 0),
+        None => (api_vs.clone(), given_tes, geometry_shader.clone(), None, 0),
     };
-    // A geometry program the API bound, rewritten to make squares, keeps its own variant.
-    let own_squares = point_coord.is_none() || geometry_shader.is_some();
     if transform.half_z {
         backend.record_slow_path(SlowPath::ClipDepthRewrite);
     }
     if transform.reverse_z {
         backend.record_slow_path(SlowPath::ViewportDepthFlip);
     }
-    let fragment_shader = fragment_program;
     let fragment = Variant {
-        swizzles: swizzles(context.stages.get(Stage::Fragment)),
-        targets: target_kinds(&context.framebuffer.state),
-        nearest: nearest_samplers(context.stages.get(Stage::Fragment)),
-        border: border_in_program(context.stages.get(Stage::Fragment)),
-        lod_bias: lod_bias_in_program(context.stages.get(Stage::Fragment)),
+        swizzles: swizzles(&context.stages.get(Stage::Fragment)),
+        targets: target_kinds(context.framebuffer),
+        nearest: nearest_samplers(&context.stages.get(Stage::Fragment)),
+        border: border_in_program(&context.stages.get(Stage::Fragment)),
+        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Fragment)),
         second_source: second_source_alpha(
             backend,
             &blend.desc,
-            &context.framebuffer.state,
+            context.framebuffer,
             bound.blend_color,
         ),
-        // OpenGL's single-sampled targets, which a host counts as one sample.
-        single_sampled: fragment_shader.writes_sample_mask
-            && context.framebuffer.state.samples == 0,
-        samples: if fragment_shader.reads_sample_positions || fragment_shader.fetches_target {
-            context.framebuffer.samples.max(1)
+        samples: if fs.prepared.reads_sample_positions
+            || fs.prepared.fetches_target
+            || fs.prepared.writes_sample_mask
+        {
+            context.framebuffer.target_samples.max(1)
         } else {
             0
         },
-        image_formats: image_formats(context.stages.get(Stage::Fragment)),
-        texture_layers: texture_layers(context.stages.get(Stage::Fragment)),
+        image_formats: image_formats(&context.stages.get(Stage::Fragment)),
+        texture_layers: texture_layers(&context.stages.get(Stage::Fragment)),
         named_layer,
         point_coord,
         ..Variant::default()
@@ -2472,12 +2476,12 @@ fn draw<B: Gpu>(
     if fragment.second_source.is_some() {
         backend.record_slow_path(SlowPath::BlendInShader);
     }
-    let programs = &mut context.programs;
+    let programs = &mut *context.programs;
     // The fragment program first: the last stage's outputs are interpolated as its inputs.
     let built_fragment = programs.built_for(backend, fragment_shader, &fragment)?;
     if early_tests_matter(
         built_fragment.early_tests,
-        !context.framebuffer.state.zsbuf.texture.is_null(),
+        context.framebuffer.depth.is_some(),
         depth_stencil.depth || depth_stencil.stencil,
     ) {
         return refused(format_args!(
@@ -2496,13 +2500,13 @@ fn draw<B: Gpu>(
             raster.provoking
         },
     };
-    let (pulled, paths) = pulled_inputs(elements, &bound.vertex_buffers);
+    let (pulled, paths) = pulled_inputs(elements, bound.vertex_buffers);
     let vertex = Variant {
         transform,
-        swizzles: swizzles(context.stages.get(Stage::Vertex)),
-        nearest: nearest_samplers(context.stages.get(Stage::Vertex)),
-        border: border_in_program(context.stages.get(Stage::Vertex)),
-        lod_bias: lod_bias_in_program(context.stages.get(Stage::Vertex)),
+        swizzles: swizzles(&context.stages.get(Stage::Vertex)),
+        nearest: nearest_samplers(&context.stages.get(Stage::Vertex)),
+        border: border_in_program(&context.stages.get(Stage::Vertex)),
+        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Vertex)),
         interpolation: inputs.clone(),
         pulled: pulled
             .iter()
@@ -2515,15 +2519,13 @@ fn draw<B: Gpu>(
         points_in: 0,
         tessellator: None,
         samples: 0,
-        single_sampled: false,
         image_formats: Vec::new(),
-        texture_layers: texture_layers(context.stages.get(Stage::Vertex)),
+        texture_layers: texture_layers(&context.stages.get(Stage::Vertex)),
         named_layer: None,
         point_coord: None,
         counting: false,
     };
-    // SAFETY: as above.
-    let vertex = fit_input_kinds(programs, backend, unsafe { &*vs }, vertex, elements)?;
+    let vertex = fit_input_kinds(programs, backend, &vs, vertex, elements)?;
     // The program fetches the inputs of other kinds as well, so the draw binds their streams too.
     let pulled: Vec<u32> = vertex
         .pulled
@@ -2542,11 +2544,11 @@ fn draw<B: Gpu>(
     } else {
         Variant {
             transform,
-            swizzles: swizzles(context.stages.get(Stage::Geometry)),
-            nearest: nearest_samplers(context.stages.get(Stage::Geometry)),
-            border: border_in_program(context.stages.get(Stage::Geometry)),
-            lod_bias: lod_bias_in_program(context.stages.get(Stage::Geometry)),
-            texture_layers: texture_layers(context.stages.get(Stage::Geometry)),
+            swizzles: swizzles(&context.stages.get(Stage::Geometry)),
+            nearest: nearest_samplers(&context.stages.get(Stage::Geometry)),
+            border: border_in_program(&context.stages.get(Stage::Geometry)),
+            lod_bias: lod_bias_in_program(&context.stages.get(Stage::Geometry)),
+            texture_layers: texture_layers(&context.stages.get(Stage::Geometry)),
             interpolation: inputs,
             named_layer,
             ..Variant::default()
@@ -2556,39 +2558,32 @@ fn draw<B: Gpu>(
     // control program's patches; before a geometry program, which takes its position as a vertex
     // program's, it only runs in the stage helper, untransformed.
     let evaluation = Variant {
-        transform: if gs.is_null() {
+        transform: if gs.is_none() {
             transform
         } else {
             streamed_transform(transform)
         },
-        swizzles: swizzles(context.stages.get(Stage::TessEvaluation)),
-        nearest: nearest_samplers(context.stages.get(Stage::TessEvaluation)),
-        border: border_in_program(context.stages.get(Stage::TessEvaluation)),
-        lod_bias: lod_bias_in_program(context.stages.get(Stage::TessEvaluation)),
-        texture_layers: texture_layers(context.stages.get(Stage::TessEvaluation)),
-        interpolation: if gs.is_null() {
+        swizzles: swizzles(&context.stages.get(Stage::TessEvaluation)),
+        nearest: nearest_samplers(&context.stages.get(Stage::TessEvaluation)),
+        border: border_in_program(&context.stages.get(Stage::TessEvaluation)),
+        lod_bias: lod_bias_in_program(&context.stages.get(Stage::TessEvaluation)),
+        texture_layers: texture_layers(&context.stages.get(Stage::TessEvaluation)),
+        interpolation: if gs.is_none() {
             geometry.interpolation.clone()
         } else {
             Vec::new()
         },
-        // SAFETY: as above.
-        points_in: if tessellated {
-            unsafe { &*tcs }.nir.control_points_out()
-        } else {
-            0
-        },
+        points_in: tcs
+            .as_ref()
+            .map_or(0, |tcs| tcs.prepared.control_points_out),
         ..Variant::default()
     };
-    let (first, first_variant, first_stage) = if !gs.is_null() {
-        (gs, geometry.clone(), Stage::Geometry)
-    } else if tessellated {
-        (tes, evaluation.clone(), Stage::TessEvaluation)
-    } else {
-        (vs, vertex.clone(), Stage::Vertex)
+    let (first_shader, first_variant, first_stage) = match (&gs, &tes) {
+        (Some(gs), _) => (gs, geometry.clone(), Stage::Geometry),
+        (None, Some(tes)) => (tes, evaluation.clone(), Stage::TessEvaluation),
+        (None, None) => (&vs, vertex.clone(), Stage::Vertex),
     };
-    // SAFETY: as above.
-    let first_shader = unsafe { &*first };
-    let first_id = first_shader.id;
+    let first_id = first_shader.id();
     programs.built_for(backend, first_shader, &first_variant)?;
     if !first_variant.swizzles.is_empty() || !fragment.swizzles.is_empty() {
         backend.record_slow_path(SlowPath::SwizzleInShader);
@@ -2602,48 +2597,33 @@ fn draw<B: Gpu>(
     if !vertex.packed.is_empty() {
         backend.record_slow_path(SlowPath::VertexFormatConverted);
     }
-    let made = if tessellated {
+    let made = if let (Some(tes), Some(tcs)) = (&tes, tcs) {
         let Some(d) = draws.first() else {
             return Ok(());
         };
         backend.record_slow_path(SlowPath::TessellationAsCompute);
         let control = Variant {
-            swizzles: swizzles(context.stages.get(Stage::TessControl)),
-            nearest: nearest_samplers(context.stages.get(Stage::TessControl)),
-            border: border_in_program(context.stages.get(Stage::TessControl)),
-            lod_bias: lod_bias_in_program(context.stages.get(Stage::TessControl)),
-            texture_layers: texture_layers(context.stages.get(Stage::TessControl)),
+            swizzles: swizzles(&context.stages.get(Stage::TessControl)),
+            nearest: nearest_samplers(&context.stages.get(Stage::TessControl)),
+            border: border_in_program(&context.stages.get(Stage::TessControl)),
+            lod_bias: lod_bias_in_program(&context.stages.get(Stage::TessControl)),
+            texture_layers: texture_layers(&context.stages.get(Stage::TessControl)),
             points_in: u32::from(context.bound.patch_vertices),
             ..Variant::default()
         };
-        // SAFETY: as above.
-        let (stages, geometry_stage) = unsafe {
-            (
-                [(&*vs, &vertex), (&*tcs, &control), (&*tes, &evaluation)],
-                gs.as_ref().map(|g| (g, &geometry)),
-            )
-        };
+        let tcs = Drawn::Given(tcs);
+        let stages = [(&vs, &vertex), (&tcs, &control), (tes, &evaluation)];
+        let geometry_stage = gs.as_ref().map(|g| (g, &geometry));
         // Squares made after tessellation would stream and count squares, not the API's points.
-        let squares_block = match point_coord {
-            Some(_) if context.streams.active() || !context.counting.is_empty() => {
+        if point_coord.is_some() {
+            if context.streams.active() || context.queries.counts_primitives() {
                 return refused(format_args!(
                     "points drawn as squares after tessellation or a geometry program while \
                      streaming or counting (not built)"
                 ));
             }
-            Some(_) => Some(state::Constants {
-                bytes: square_block(&context.bound.viewport, raster),
-                ..state::Constants::default()
-            }),
-            None => None,
-        };
-        let block_at = squares_block_at as usize;
-        let held = squares_block.map(|block| {
-            std::mem::replace(
-                &mut context.stages.get_mut(Stage::Geometry).constants[block_at],
-                block,
-            )
-        });
+            context.stages.square = Some((squares_block_at, square_block(given_viewport, raster)));
+        }
         let made = run_tessellated(
             context,
             backend,
@@ -2653,25 +2633,21 @@ fn draw<B: Gpu>(
             (info, d),
             staged_provoking,
         );
-        if let Some(held) = held {
-            context.stages.get_mut(Stage::Geometry).constants[block_at] = held;
-        }
+        context.stages.square = None;
         match made? {
             Some(made) => Some(made),
             None => return Ok(()),
         }
-    } else if gs.is_null() {
+    } else if gs.is_none() {
         for path in paths {
             backend.record_slow_path(path);
         }
         if context.streams.active() {
             for d in draws {
-                // SAFETY: as above.
-                let vertex_stage = (unsafe { &*vs }, &vertex);
                 run_stages(
                     context,
                     backend,
-                    vertex_stage,
+                    (&vs, &vertex),
                     None,
                     elements,
                     (info, d),
@@ -2681,11 +2657,10 @@ fn draw<B: Gpu>(
         }
         None
     } else {
-        let Some(d) = draws.first() else {
+        let (Some(d), Some(gs)) = (draws.first(), &gs) else {
             return Ok(());
         };
-        // SAFETY: as above.
-        let (vertex_stage, geometry_stage) = unsafe { ((&*vs, &vertex), (&*gs, &geometry)) };
+        let (vertex_stage, geometry_stage) = ((&vs, &vertex), (gs, &geometry));
         let made = match point_coord {
             None => run_stages(
                 context,
@@ -2697,10 +2672,10 @@ fn draw<B: Gpu>(
                 staged_provoking,
             )?,
             Some(_) => {
-                let square = square_block(&context.bound.viewport, raster);
+                let square = square_block(given_viewport, raster);
                 // A rewritten geometry program would stream and count squares, not its points.
-                if geometry_shader.is_some()
-                    && (context.streams.active() || !context.counting.is_empty())
+                if staged_primitives
+                    && (context.streams.active() || context.queries.counts_primitives())
                 {
                     return refused(format_args!(
                         "points drawn as squares after tessellation or a geometry program while \
@@ -2708,12 +2683,10 @@ fn draw<B: Gpu>(
                     ));
                 }
                 if context.streams.active() {
-                    // SAFETY: as above.
-                    let streamed = (unsafe { &*api_vs }, &vertex);
                     run_stages(
                         context,
                         backend,
-                        streamed,
+                        (api_vs, &vertex),
                         None,
                         elements,
                         (info, d),
@@ -2728,7 +2701,7 @@ fn draw<B: Gpu>(
                     elements,
                     (info, d),
                     staged_provoking,
-                    (squares_block_at as usize, square),
+                    (squares_block_at, square),
                 )?
             }
         };
@@ -2738,8 +2711,16 @@ fn draw<B: Gpu>(
         }
     };
     if !context.streams.active() {
-        let staged = (!gs.is_null() && point_coord.is_none()) || tessellated;
-        query::count_drawn::<B>(&context.counting, info, draws, staged)?;
+        // The stage helper counted what a geometry or tessellation stage made.
+        let staged = (gs.is_some() && point_coord.is_none()) || tessellated;
+        if !staged {
+            context.queries.count_drawn(
+                mode,
+                draws.iter().map(|d| d.count),
+                info.instance_count,
+                info.restart.is_some(),
+            )?;
+        }
     }
     let topology = match &made {
         Some(m) => m.out.topology,
@@ -2752,28 +2733,22 @@ fn draw<B: Gpu>(
     }
     // A counted occlusion query draws each host draw again with the fragment program's counting
     // form.
-    let counting_program = if context.counts_samples {
+    let counting_program = if context.queries.counter().is_some() {
         let counting = Variant {
             counting: true,
             ..fragment.clone()
         };
         let first = (first_id, &first_variant);
-        let made = counting_program(
-            &mut context.programs,
-            backend,
-            first,
-            fragment_shader,
-            counting,
-        );
+        let made = counting_program(context.programs, backend, first, fragment_shader, counting);
         Some(made?)
     } else {
         None
     };
     let bound = &context.bound;
-    let programs = &mut context.programs;
+    let programs = &mut *context.programs;
     let built = [
         &programs.built[&(first_id, first_variant.clone())],
-        &programs.built[&(fragment_shader.id, fragment.clone())],
+        &programs.built[&(fragment_shader.id(), fragment.clone())],
     ];
     // Flat values from the vertex OpenGL names where the host takes the other: indices rewritten
     // (the stage helper turned what it made already).
@@ -2786,7 +2761,7 @@ fn draw<B: Gpu>(
         host: raster.host_provoking,
     });
     let fragment_second_source = fragment.second_source.is_some();
-    let program_key = (first_id, first_variant, fragment_shader.id, fragment);
+    let program_key = (first_id, first_variant, fragment_shader.id(), fragment);
     if let Entry::Vacant(slot) = programs.programs.entry(program_key.clone()) {
         slot.insert(
             backend
@@ -2812,19 +2787,22 @@ fn draw<B: Gpu>(
         Some(_) if first_stage == Stage::TessEvaluation => (Vec::new(), &both[..]),
         Some(_) => (Vec::new(), &both[1..]),
         None => (
-            fetched_streams(elements, &context.bound.vertex_buffers, &pulled)?,
+            fetched_streams(elements, context.bound.vertex_buffers, &pulled)?,
             &both[..],
         ),
     };
     let mut images = Images::default();
-    if fragment_shader.fetches_target {
+    if fragment_shader.fetches_target() {
         context
             .tracker
             .close(backend)
             .map_err(|e| format!("closing the pass for a copy: {e:?}"))?;
-        images.fetch_target(backend, &context.framebuffer.state.cbufs[0])?;
+        let target: Option<&Attached<B>> =
+            context.framebuffer.colors.first().and_then(Option::as_ref);
+        let target = target.ok_or("a program fetching a target that is not bound")?;
+        images.fetch_target(backend, target)?;
     }
-    close_for_copies(&mut context.tracker, backend, &context.stages, drawn)?;
+    close_for_copies(context.tracker, backend, &context.stages, drawn)?;
     let mut sets = binding_sets(
         backend,
         &context.stages,
@@ -2861,7 +2839,7 @@ fn draw<B: Gpu>(
                 .then(|| {
                     helper_block(
                         built[1],
-                        context.stages.get(Stage::Fragment),
+                        &context.stages.get(Stage::Fragment),
                         &[],
                         storage_align,
                         info.start_instance,
@@ -2886,14 +2864,14 @@ fn draw<B: Gpu>(
         programs,
         backend,
         &blend.desc,
-        &context.framebuffer.state,
+        context.framebuffer,
         bound.blend_color,
         fragment_second_source,
     );
     let bound = &context.bound;
     let [.., alpha] = bound.blend_color;
     let blend_constant = if alpha_constant {
-        [alpha; state::COLOR_CHANNELS]
+        [alpha; COLOR_CHANNELS]
     } else {
         bound.blend_color
     };
@@ -2913,12 +2891,11 @@ fn draw<B: Gpu>(
                 let stream = bound
                     .vertex_buffers
                     .get(i)
-                    .filter(|s| read && !s.resource.is_null());
+                    .and_then(Option::as_ref)
+                    .filter(|_| read);
                 streams.push(stream.and_then(|s| {
-                    // SAFETY: a bound stream holds a reference on a live buffer.
-                    let resource = unsafe { Resource::<B>::of(s.resource) };
                     Some(VertexBinding {
-                        buffer: resource.buffer()?,
+                        buffer: s.resource.buffer()?,
                         offset: u64::from(s.offset),
                     })
                 }));
@@ -2928,13 +2905,8 @@ fn draw<B: Gpu>(
     let fan = matches!(topology, Topology::TriangleFan | Topology::LineLoop);
     let restart = match &made {
         Some(m) => m.out.index_offset.is_some(),
-        None => info.primitive_restart(),
+        None => info.restart.is_some(),
     };
-    // Restart at an index other than the largest, where the host restarts.
-    let other_restart = restart
-        && info.index_size > 0
-        && info.restart_index
-            != INDEX_FORMATS[index_format(info.index_size) as usize].restart_value;
     // Indices in a buffer the host cannot draw as they are (a fan or loop, flat values from the
     // other vertex, restart in a list or at another index, 8-bit indices the back end lacks): read
     // back now (`ReadBackWait`), then converted as the program's own.
@@ -2943,21 +2915,22 @@ fn draw<B: Gpu>(
             || drops_adjacency
             || provoking.is_some()
             || indices::restarts_otherwise(mode, restart)
-            || other_restart
-            || needs_widening(backend, index_format(info.index_size)));
-    let read = if rewritten_on_host && info.index_size > 0 && !info.has_user_indices() {
-        Some(read_indices(&mut context.tracker, backend, info, draws)?)
+            // Restart at an index other than the largest, where the host restarts.
+            || info.restarts_elsewhere()
+            || needs_widening(backend, info.format));
+    let read = if rewritten_on_host && matches!(info.indices, Indices::Buffer(_)) {
+        Some(read_indices(context.tracker, backend, info, draws)?)
     } else {
         None
     };
     // Targets drawn through twins see their textures as they are now.
     context
         .framebuffer
-        .copy_into_twins(&mut context.tracker, backend)?;
+        .copy_into_twins(context.tracker, backend)?;
     // A layered framebuffer is drawn a layer at a time (`LayerSplit`), each run into that
     // layer's targets; another draws once.
     let runs = match &layered {
-        Some(_) => crate::context::layers(&context.framebuffer.state),
+        Some(_) => context.framebuffer.layer_count(),
         None => 1,
     };
     if runs > 1 {
@@ -2974,12 +2947,10 @@ fn draw<B: Gpu>(
     let mut run_views = Vec::new();
     for run in 0..runs {
         if run > 0 {
-            let (targets, views, _) = crate::context::layer_targets(
-                backend,
-                &context.framebuffer.state,
-                run,
-                &mut Vec::new(),
-            );
+            let (targets, views, _) =
+                context
+                    .framebuffer
+                    .layer_targets(backend, run, &mut Vec::new());
             run_views.extend(views);
             context
                 .tracker
@@ -2998,23 +2969,30 @@ fn draw<B: Gpu>(
             .tracker
             .before_draw(backend, &[])
             .map_err(|e| format!("{e:?}"))?;
-        let s = &bound.scissor;
-        let scissor = ScissorRect {
-            x: s.minx,
-            y: s.miny,
-            width: s.maxx.saturating_sub(s.minx),
-            height: s.maxy.saturating_sub(s.miny),
-        };
+        let scissor = bound.scissor.map_or(
+            ScissorRect {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+            },
+            |s| ScissorRect {
+                x: s.minx,
+                y: s.miny,
+                width: s.maxx.saturating_sub(s.minx),
+                height: s.maxy.saturating_sub(s.miny),
+            },
+        );
         match (raster.scissor, area) {
             (true, Some(area)) => cut_scissors(&[scissor], area, &mut scissors),
             (true, None) => scissors.push(scissor),
             (false, Some(area)) => scissors.push(area),
             (false, None) => {}
         }
-        let samples = context.framebuffer.samples.clamp(1, u32::BITS);
+        let samples = context.framebuffer.target_samples.clamp(1, u32::BITS);
         let all = u32::MAX >> (u32::BITS - samples);
         let mask = Some(bound.sample_mask & all).filter(|&m| samples > 1 && m != all);
-        let blocks = masked_blocks(&mut context.programs, backend, raster, mask, squared)?;
+        let blocks = masked_blocks(context.programs, backend, raster, mask, squared)?;
         let bound = &context.bound;
         let passes = face_passes(
             backend,
@@ -3047,13 +3025,16 @@ fn draw<B: Gpu>(
                 instances: 0,
             },
         };
-        let mut counting = counting_program.as_ref().map(|program| Counting {
-            counter: &mut context.counter,
-            tracker: &mut context.tracker,
-            program,
-            alpha_to_coverage,
-            writes_depth_stencil: depth_stencil.depth || depth_stencil.stencil,
-        });
+        let mut counting = match &counting_program {
+            Some(program) => Some(Counting {
+                counter: context.queries.counter().ok_or("the count of samples")?,
+                tracker: &mut *context.tracker,
+                program,
+                alpha_to_coverage,
+                writes_depth_stencil: depth_stencil.depth || depth_stencil.stencil,
+            }),
+            None => None,
+        };
         for (depth_stencil, block, stencil_reference) in passes {
             let pass = DrawCall {
                 depth_stencil,
@@ -3107,7 +3088,7 @@ fn draw<B: Gpu>(
     images.finish(backend);
     context
         .framebuffer
-        .copy_back_twins(&mut context.tracker, backend)
+        .copy_back_twins(context.tracker, backend)
 }
 
 /// Whether a topology draws triangles, which have faces.
@@ -3191,11 +3172,11 @@ fn counting_program<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
     (first_id, first_variant): (ShaderId, &Variant),
-    fragment: &Shader,
+    fragment: &Drawn,
     counting: Variant,
 ) -> Result<B::Program, String> {
     programs.built_for(backend, fragment, &counting)?;
-    let key = (first_id, first_variant.clone(), fragment.id, counting);
+    let key = (first_id, first_variant.clone(), fragment.id(), counting);
     if let Some(program) = programs.programs.get(&key) {
         return Ok(program.clone());
     }
@@ -3206,7 +3187,7 @@ fn counting_program<B: Gpu>(
             .ok_or("a counted program without its shader")
     };
     let vertex = shader(&programs.built[&(first_id, first_variant.clone())])?;
-    let counting = shader(&programs.built[&(fragment.id, key.3.clone())])?;
+    let counting = shader(&programs.built[&(fragment.id(), key.3.clone())])?;
     let program = backend
         .create_program(&Program::Render {
             vertex: &vertex,
@@ -3344,11 +3325,11 @@ enum HelperIndices {
 fn helper_indices<B: Gpu>(
     tracker: &mut PassTracker<B>,
     backend: &mut B,
-    info: &pipe_draw_info,
-    d: &pipe_draw_start_count_bias,
+    info: &Call<'_, B>,
+    d: &DrawStartCountBias,
     provoking: ProvokingVertex,
 ) -> Result<HelperIndices, String> {
-    let mode = mesa_prim::from(info.mode);
+    let mode = info.mode;
     let fan = stage_topology(mode).is_none();
     let strip = matches!(
         mode,
@@ -3357,13 +3338,10 @@ fn helper_indices<B: Gpu>(
             | MESA_PRIM_LINE_STRIP_ADJACENCY
             | MESA_PRIM_TRIANGLE_STRIP_ADJACENCY
     );
-    let indexed = info.index_size > 0;
-    let format = index_format(info.index_size);
-    let restart = info.primitive_restart();
-    let restarts_as_helper = restart == strip
-        && (!restart || info.restart_index == INDEX_FORMATS[format as usize].restart_value);
+    let indexed = info.indexed();
+    let restarts_as_helper = info.restart.is_some() == strip && !info.restarts_elsewhere();
     // The helper reads 16- and 32-bit indices.
-    let widened = indexed && format == IndexFormat::U8;
+    let widened = indexed && info.format == IndexFormat::U8;
     // The helper gives an odd triangle of a strip its first vertex first, as Direct3D does;
     // OpenGL with the last vertex provoking gives it the strip's order of its first two.
     let reordered = provoking == ProvokingVertex::Last
@@ -3371,7 +3349,8 @@ fn helper_indices<B: Gpu>(
             mode,
             MESA_PRIM_TRIANGLE_STRIP | MESA_PRIM_TRIANGLE_STRIP_ADJACENCY
         );
-    let own = !indexed || (!info.has_user_indices() && !widened && restarts_as_helper);
+    let in_memory = matches!(info.indices, Indices::Memory(_));
+    let own = !indexed || (!in_memory && !widened && restarts_as_helper);
     if !fan && !reordered && own {
         return Ok(HelperIndices::Own);
     }
@@ -3384,22 +3363,19 @@ fn helper_indices<B: Gpu>(
     for (_, path) in paths.into_iter().filter(|&(taken, _)| taken) {
         backend.record_slow_path(path);
     }
+    let read;
     let rewritten = if !indexed {
-        indices::generated(mode, d.start, d.count, true, provoking, provoking)?
-    } else if info.has_user_indices() {
-        let size = usize::from(info.index_size);
-        let length = d.count as usize * size;
-        // SAFETY: st/mesa's indices in memory hold the draw's range.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(
-                info.index.user.cast::<u8>().add(d.start as usize * size),
-                length,
-            )
-        };
-        indices::translated(info, bytes, restart, true, provoking, provoking)?
+        indices::generated(mode, d.start, d.count, true, provoking, provoking)
     } else {
-        let (bytes, _) = read_indices(tracker, backend, info, std::slice::from_ref(d))?;
-        indices::translated(info, &bytes, restart, true, provoking, provoking)?
+        let bytes = match info.memory(d)? {
+            Some(bytes) => bytes,
+            None => {
+                (read, _) = read_indices(tracker, backend, info, std::slice::from_ref(d))?;
+                read.as_slice()
+            }
+        };
+        let conventions = (provoking, provoking);
+        indices::translated(mode, bytes, info.format, info.restart, true, conventions)
     };
     Ok(rewritten.map_or(HelperIndices::Nothing, HelperIndices::Rewritten))
 }
@@ -3411,65 +3387,72 @@ fn helper_indices<B: Gpu>(
 fn squares_for<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &B,
-    vs: &Shader,
+    vs: &Rc<Shader>,
     fs: &Shader,
-    raster: &state::Raster<B>,
-) -> Result<Option<(*const Shader, *const Shader, u32)>, String> {
+    raster: &Raster<B>,
+) -> Result<Option<(Drawn, Drawn, u32)>, String> {
     if backend.caps().features.contains(Features::POINT_SIZE) {
         return Ok(None);
     }
     // After every generic location either program uses.
-    let at = vs.nir.generic_end().max(fs.nir.generic_end());
-    let made = match programs.squares.entry((vs.id, at)) {
+    let at = vs.prepared.generic_end.max(fs.prepared.generic_end);
+    let made = match programs.squares.entry((vs.prepared.key, at)) {
         Entry::Occupied(made) => made.into_mut(),
         Entry::Vacant(slot) => {
-            let mut copy = vs.nir.try_clone().ok_or("out of memory")?;
-            let sized = copy.point_size_also_at(at);
-            // Points every one of which is a pixel are the back end's own.
-            if copy.point_size_at_most(ONE_PIXEL) {
-                slot.insert(None);
-                return Ok(None);
-            }
             let largest = crate::caps::largest_point_size(backend.caps());
-            let square = if sized { &copy } else { &vs.nir }.point_square(at, largest);
-            let Some(mut nir) = square else {
-                return refused(format_args!(
-                    "points drawn as squares from a program writing clip distances or outputs at \
-                     offsets known only when run (not built)"
-                ));
-            };
-            nir.uniform_blocks_as_words();
-            let shader = |stage, nir: Nir| -> Result<Shader, String> {
-                Ok(Shader {
-                    stage,
-                    id: nir.key().map_err(|e| e.to_string())?,
-                    nir,
-                    streamed: Ok(None),
-                    reads_sample_positions: false,
-                    writes_sample_mask: false,
-                    fetches_target: false,
-                    formatless_images: vs.formatless_images,
-                    integer_sampled: vs.integer_sampled,
-                    named_layer: None,
-                    pass_through: None,
-                })
-            };
-            let before = if sized {
-                Some(shader(vs.stage, copy)?)
-            } else {
-                None
-            };
-            slot.insert(Some(Box::new(Squares {
-                before,
-                sized,
-                geometry: Some(Shader {
-                    formatless_images: 0,
-                    integer_sampled: 0,
-                    ..shader(Stage::Geometry, nir)?
-                }),
-            })))
+            let made = vs.prepared.points_as_squares(at, largest);
+            slot.insert(squares_made(made.map_err(|e| e.to_string())?, vs.stage)?)
         }
     };
+    let Some(made) = wide(made, raster, backend, at)? else {
+        return Ok(None);
+    };
+    let Some(geometry) = &made.geometry else {
+        return refused(format_args!(
+            "points drawn as squares from a program writing clip distances or outputs at \
+             offsets known only when run (not built)"
+        ));
+    };
+    let before = match &made.before {
+        Some(copy) => Drawn::Made(Rc::clone(copy)),
+        None => Drawn::Given(Rc::clone(vs)),
+    };
+    Ok(Some((before, Drawn::Made(Rc::clone(geometry)), at)))
+}
+
+/// What the compiler made of points drawn as squares after a program of stage `before`, kept: none
+/// where every point is one pixel, which the back end draws itself.
+fn squares_made(
+    made: MadeSquares<Bridge>,
+    before_stage: Stage,
+) -> Result<Option<Box<Squares>>, String> {
+    let kept = |stage, made| {
+        MadeShader::new(stage, made, Ok(None), false)
+            .map_err(|e| format!("points drawn as squares: {e}"))
+    };
+    Ok(match made {
+        MadeSquares::OnePixel => None,
+        MadeSquares::Refused => Some(Box::new(Squares {
+            before: None,
+            geometry: None,
+            sized: false,
+        })),
+        MadeSquares::Made { before, geometry } => Some(Box::new(Squares {
+            sized: before.is_some(),
+            before: before.map(|copy| kept(before_stage, copy)).transpose()?,
+            geometry: Some(kept(Stage::Geometry, geometry)?),
+        })),
+    })
+}
+
+/// The squares `made` of points larger than one pixel, none where they are not; refused where the
+/// host passes no `gl_PointCoord` at location `at`.
+fn wide<'m, B: Gpu>(
+    made: &'m Option<Box<Squares>>,
+    raster: &Raster<B>,
+    backend: &B,
+    at: u32,
+) -> Result<Option<&'m Squares>, String> {
     let Some(made) = made else {
         return Ok(None);
     };
@@ -3481,15 +3464,38 @@ fn squares_for<B: Gpu>(
             "points drawn as squares passing gl_PointCoord at location {at}, past the host's"
         ));
     }
-    let before = made
-        .before
-        .as_ref()
-        .map_or(std::ptr::from_ref(vs), std::ptr::from_ref);
-    let geometry = made
-        .geometry
-        .as_ref()
-        .ok_or("points drawn as squares without their geometry program")?;
-    Ok(Some((before, std::ptr::from_ref(geometry), at)))
+    Ok(Some(made))
+}
+
+/// The program st/mesa handed over that runs last before the rasterizer or a geometry program.
+fn last_given<'s>(
+    tessellated: bool,
+    tes: &'s Option<Rc<Shader>>,
+    vs: &'s Rc<Shader>,
+) -> Result<&'s Rc<Shader>, String> {
+    match tessellated {
+        true => Ok(tes
+            .as_ref()
+            .ok_or("a draw without its evaluation program")?),
+        false => Ok(vs),
+    }
+}
+
+/// Refuses points of `before`, passed on by a pass-through geometry program, that are larger than one
+/// pixel: squares of a program the driver's steps made are not built.
+fn passed_on_are_pixels<B: Gpu>(
+    programs: &mut Programs<B>,
+    backend: &B,
+    before: &Rc<Shader>,
+    fs: &Shader,
+    raster: &Raster<B>,
+) -> Result<(), String> {
+    match squares_for(programs, backend, before, fs, raster)? {
+        None => Ok(()),
+        Some(_) => refused(format_args!(
+            "points of a program using storage drawn as squares (not built)"
+        )),
+    }
 }
 
 /// A geometry program whose output is points rewritten to draw them as squares where the back end
@@ -3501,58 +3507,24 @@ fn geometry_squares_for<B: Gpu>(
     backend: &B,
     gs: &Shader,
     fs: &Shader,
-    raster: &state::Raster<B>,
-) -> Result<Option<(*const Shader, u32, u32)>, String> {
+    raster: &Raster<B>,
+) -> Result<Option<(Drawn, u32, u32)>, String> {
     if backend.caps().features.contains(Features::POINT_SIZE) {
         return Ok(None);
     }
-    let at = gs.nir.generic_end().max(fs.nir.generic_end());
+    let at = gs.prepared.generic_end.max(fs.prepared.generic_end);
     let block = crate::caps::uniform_blocks(backend.caps());
-    let made = match programs.squares.entry((gs.id, at)) {
+    let made = match programs.squares.entry((gs.prepared.key, at)) {
         Entry::Occupied(made) => made.into_mut(),
         Entry::Vacant(slot) => {
-            let mut probe = gs.nir.try_clone().ok_or("out of memory")?;
-            let sized = probe.point_size_also_at(at);
-            // Points every one of which is a pixel are the back end's own.
-            if probe.point_size_at_most(ONE_PIXEL) {
-                slot.insert(None);
-                return Ok(None);
-            }
             let largest = crate::caps::largest_point_size(backend.caps());
-            let geometry = match gs.nir.geometry_squares(at, largest, block) {
-                Some(nir) => Some(Shader {
-                    stage: Stage::Geometry,
-                    id: nir.key().map_err(|e| e.to_string())?,
-                    nir,
-                    streamed: Ok(None),
-                    reads_sample_positions: false,
-                    writes_sample_mask: false,
-                    fetches_target: false,
-                    formatless_images: gs.formatless_images,
-                    integer_sampled: gs.integer_sampled,
-                    named_layer: gs.named_layer,
-                    pass_through: None,
-                }),
-                None => None,
-            };
-            slot.insert(Some(Box::new(Squares {
-                before: None,
-                geometry,
-                sized,
-            })))
+            let made = gs.prepared.geometry_points_as_squares(at, largest, block);
+            slot.insert(squares_made(made.map_err(|e| e.to_string())?, gs.stage)?)
         }
     };
-    let Some(made) = made else {
+    let Some(made) = wide(made, raster, backend, at)? else {
         return Ok(None);
     };
-    if !made.sized && raster.point_size <= ONE_PIXEL {
-        return Ok(None);
-    }
-    if !crate::caps::point_coordinate_passes(&backend.caps().limits, at) {
-        return refused(format_args!(
-            "points drawn as squares passing gl_PointCoord at location {at}, past the host's"
-        ));
-    }
     let Some(geometry) = &made.geometry else {
         return refused(format_args!(
             "points of a geometry program drawn as squares where it writes clip distances, \
@@ -3560,13 +3532,13 @@ fn geometry_squares_for<B: Gpu>(
              (not built)"
         ));
     };
-    Ok(Some((std::ptr::from_ref(geometry), at, block)))
+    Ok(Some((Drawn::Made(Rc::clone(geometry)), at, block)))
 }
 
 /// The uniform block of a point's square (`Nir::point_square`): the bound size, half a pixel's
 /// clip-space length over w in x and in y (signed as the viewport's scale), and the direction of
 /// `gl_PointCoord`'s t.
-fn square_block<B: Gpu>(viewport: &pipe_viewport_state, raster: &state::Raster<B>) -> Vec<u8> {
+fn square_block<B: Gpu>(viewport: &ViewportState, raster: &Raster<B>) -> Vec<u8> {
     let [sx, sy, _] = viewport.scale;
     let words: [f32; SQUARE_WORDS] = [
         raster.point_size,
@@ -3585,23 +3557,16 @@ fn square_block<B: Gpu>(viewport: &pipe_viewport_state, raster: &state::Raster<B
 /// program and the geometry program making squares, which reads `block` as its uniform block
 /// `at`, and neither streams nor counts what it makes (the API's points are counted as drawn).
 fn draw_squares<B: Gpu>(
-    context: &mut Context<B>,
+    context: &mut Context<'_, B>,
     backend: &mut B,
-    (vertex, geometry): ((&Shader, &Variant), (&Shader, &Variant)),
-    elements: &state::Elements<B>,
-    range: (&pipe_draw_info, &pipe_draw_start_count_bias),
+    (vertex, geometry): ((&Drawn, &Variant), (&Drawn, &Variant)),
+    elements: &Elements<B>,
+    range: (&Call<'_, B>, &DrawStartCountBias),
     provoking: Provoking,
-    (at, block): (usize, Vec<u8>),
+    square: (u32, Vec<u8>),
 ) -> Result<Option<Made<B>>, String> {
-    let squares_block = state::Constants {
-        bytes: block,
-        ..state::Constants::default()
-    };
-    let held = std::mem::replace(
-        &mut context.stages.get_mut(Stage::Geometry).constants[at],
-        squares_block,
-    );
-    let counting = std::mem::take(&mut context.counting);
+    context.stages.square = Some(square);
+    let counts = context.queries.hold();
     let made = run_stages(
         context,
         backend,
@@ -3611,8 +3576,8 @@ fn draw_squares<B: Gpu>(
         range,
         provoking,
     );
-    context.counting = counting;
-    context.stages.get_mut(Stage::Geometry).constants[at] = held;
+    context.queries.resume(counts);
+    context.stages.square = None;
     made
 }
 
@@ -3622,35 +3587,35 @@ fn draw_squares<B: Gpu>(
 /// made, to draw, its flat values from `provoking.host`; `None` without one, or where it made no
 /// primitive.
 fn run_stages<B: Gpu>(
-    context: &mut Context<B>,
+    context: &mut Context<'_, B>,
     backend: &mut B,
-    (vs, vertex): (&Shader, &Variant),
-    geometry: Option<(&Shader, &Variant)>,
-    elements: &state::Elements<B>,
-    (info, d): (&pipe_draw_info, &pipe_draw_start_count_bias),
+    (vs, vertex): (&Drawn, &Variant),
+    geometry: Option<(&Drawn, &Variant)>,
+    elements: &Elements<B>,
+    (info, d): (&Call<'_, B>, &DrawStartCountBias),
     provoking: Provoking,
 ) -> Result<Option<Made<B>>, String> {
     let declared = geometry
-        .map_or(&vs.streamed, |(gs, _)| &gs.streamed)
+        .map_or(vs.streamed(), |(gs, _)| gs.streamed())
         .clone()?;
     let streaming = context.streams.active() && declared.is_some();
     if geometry.is_none() && !streaming {
         return Ok(None);
     }
     // Primitives a geometry program made are counted by the stream stage, run without buffers.
-    let counting = !streaming && !context.counting.is_empty();
+    let counting = !streaming && context.queries.counts_primitives();
     let added = counting && declared.is_none();
     let declared = if added {
         Some(counted_only())
     } else {
         declared
     };
-    let mode = mesa_prim::from(info.mode);
+    let mode = info.mode;
     // A draw of no whole primitive records nothing, its statistics included.
-    if indices::trimmed(mode, d.count) == 0 {
+    if indices::primitives(mode, d.count) == 0 {
         return Ok(None);
     }
-    let host_indices = helper_indices(&mut context.tracker, backend, info, d, provoking.api)?;
+    let host_indices = helper_indices(context.tracker, backend, info, d, provoking.api)?;
     let (topology, range_count) = match &host_indices {
         HelperIndices::Nothing => return Ok(None),
         HelperIndices::Own => (stage_topology(mode).ok_or("a fan or loop")?, d.count),
@@ -3660,10 +3625,10 @@ fn run_stages<B: Gpu>(
         ),
     };
     let (streamed, locations) = streamed_variant(vertex, elements);
-    let programs = &mut context.programs;
+    let programs = &mut *context.programs;
     programs.built_for(backend, vs, &streamed)?;
-    let vertex_key = (vs.id, streamed);
-    let geometry_key = geometry.map(|(gs, v)| (gs.id, v.clone()));
+    let vertex_key = (vs.id(), streamed);
+    let geometry_key = geometry.map(|(gs, v)| (gs.id(), v.clone()));
     let built_vertex = &programs.built[&vertex_key];
     let built_geometry = match &geometry_key {
         Some(key) => Some(&programs.built[key]),
@@ -3674,16 +3639,11 @@ fn run_stages<B: Gpu>(
             "helper constants in a geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, &context.bound.vertex_buffers, &locations)?;
+    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
     let mut images = Images::default();
     let mut bound_stages = vec![(Stage::Vertex, built_vertex)];
     bound_stages.extend(built_geometry.map(|g| (Stage::Geometry, g)));
-    close_for_copies(
-        &mut context.tracker,
-        backend,
-        &context.stages,
-        &bound_stages,
-    )?;
+    close_for_copies(context.tracker, backend, &context.stages, &bound_stages)?;
     let vertex_sets = binding_sets(
         backend,
         &context.stages,
@@ -3761,24 +3721,19 @@ fn run_stages<B: Gpu>(
             offset: 0,
             format: r.format,
         }),
-        _ if info.index_size == 0 => None,
-        _ => {
-            // SAFETY: an indexed draw without indices in memory names a live buffer.
-            let resource = unsafe { Resource::<B>::of(info.index.resource) };
-            Some(StageIndex {
-                buffer: resource.buffer().ok_or("indices in a texture")?,
-                size: u64::from(resource.base.width0).next_multiple_of(STORAGE_WORD),
-                offset: 0,
-                format: index_format(info.index_size),
-            })
-        }
+        _ => info.index_buffer()?.map(|(buffer, bytes)| StageIndex {
+            buffer,
+            size: bytes.next_multiple_of(STORAGE_WORD),
+            offset: 0,
+            format: info.format,
+        }),
     };
     let range = match (&host_indices, index.is_some()) {
         // Indices made from a draw without any name the vertices themselves.
         (HelperIndices::Rewritten(_), _) => DrawRange::Indexed {
             first: 0,
             count: range_count,
-            base_vertex: if info.index_size > 0 { d.index_bias } else { 0 },
+            base_vertex: if info.indexed() { d.index_bias } else { 0 },
             first_instance: info.start_instance,
             instances: info.instance_count,
         },
@@ -3826,12 +3781,8 @@ fn run_stages<B: Gpu>(
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streaming || counting {
-        let statistics = context
-            .streams
-            .filled
-            .as_ref()
-            .ok_or("stream output's block")?;
-        query::count_emitted(&context.counting, backend, statistics)?;
+        let statistics = context.streams.statistics()?;
+        context.queries.count_emitted(backend, statistics)?;
     }
     let made = match (out, &staged.layout) {
         (Some(out), Some(layout)) => Some(Made {
@@ -3852,12 +3803,12 @@ fn run_stages<B: Gpu>(
 /// no whole patch. The control program's variant is completed here with its evaluation program's
 /// tessellator.
 fn run_tessellated<B: Gpu>(
-    context: &mut Context<B>,
+    context: &mut Context<'_, B>,
     backend: &mut B,
-    [(vs, vertex), (tcs, control), (tes, evaluation)]: [(&Shader, &Variant); TESSELLATED.len()],
-    geometry: Option<(&Shader, &Variant)>,
-    elements: &state::Elements<B>,
-    (info, d): (&pipe_draw_info, &pipe_draw_start_count_bias),
+    [(vs, vertex), (tcs, control), (tes, evaluation)]: [(&Drawn, &Variant); TESSELLATED.len()],
+    geometry: Option<(&Drawn, &Variant)>,
+    elements: &Elements<B>,
+    (info, d): (&Call<'_, B>, &DrawStartCountBias),
     provoking: Provoking,
 ) -> Result<Option<Made<B>>, String> {
     let points = context.bound.patch_vertices;
@@ -3865,11 +3816,11 @@ fn run_tessellated<B: Gpu>(
         return Ok(None);
     }
     let declared = geometry
-        .map_or(&tes.streamed, |(gs, _)| &gs.streamed)
+        .map_or(tes.streamed(), |(gs, _)| gs.streamed())
         .clone()?;
     let streaming = context.streams.active() && declared.is_some();
     // Primitives made are counted by the stream stage, run without buffers.
-    let counting = !streaming && !context.counting.is_empty();
+    let counting = !streaming && context.queries.counts_primitives();
     let declared = match (streaming, counting) {
         (true, _) => declared,
         (false, true) => Some(declared.unwrap_or_else(counted_only)),
@@ -3877,14 +3828,15 @@ fn run_tessellated<B: Gpu>(
     };
     // After the domain stage the helper runs a stage of its own.
     let later = declared.is_some() || geometry.is_some();
-    let indexed = info.index_size > 0;
-    if indexed && (info.has_user_indices() || index_format(info.index_size) == IndexFormat::U8) {
+    let indexed = info.indexed();
+    let in_memory = matches!(info.indices, Indices::Memory(_));
+    if indexed && (in_memory || info.format == IndexFormat::U8) {
         return refused(format_args!(
             "patches from indices in memory or of single bytes (not built)"
         ));
     }
     let (streamed, locations) = streamed_variant(vertex, elements);
-    let programs = &mut context.programs;
+    let programs = &mut *context.programs;
     programs.built_for(backend, vs, &streamed)?;
     let tessellator = programs
         .built_for(backend, tes, evaluation)?
@@ -3906,7 +3858,7 @@ fn run_tessellated<B: Gpu>(
         ..evaluation.clone()
     };
     programs.built_for(backend, tes, &computed)?;
-    let id = |shader: &Shader| shader.id;
+    let id = |shader: &Drawn| shader.id();
     let geometry_key = geometry.map_or_else(Default::default, |(gs, v)| (id(gs), v.clone()));
     let key = (
         [
@@ -3925,7 +3877,7 @@ fn run_tessellated<B: Gpu>(
             "helper constants in a control or geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, &context.bound.vertex_buffers, &locations)?;
+    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
     let mut images = Images::default();
     let mut bound_stages = vec![
         (Stage::Vertex, built_vertex),
@@ -3933,12 +3885,7 @@ fn run_tessellated<B: Gpu>(
         (Stage::TessEvaluation, built_evaluation),
     ];
     bound_stages.extend(built_geometry.map(|g| (Stage::Geometry, g)));
-    close_for_copies(
-        &mut context.tracker,
-        backend,
-        &context.stages,
-        &bound_stages,
-    )?;
+    close_for_copies(context.tracker, backend, &context.stages, &bound_stages)?;
     let vertex_sets = binding_sets(
         backend,
         &context.stages,
@@ -4037,18 +3984,12 @@ fn run_tessellated<B: Gpu>(
         .tracker
         .close(backend)
         .map_err(|e| format!("{e:?}"))?;
-    let index = if indexed {
-        // SAFETY: an indexed draw without indices in memory names a live buffer.
-        let resource = unsafe { Resource::<B>::of(info.index.resource) };
-        Some(StageIndex {
-            buffer: resource.buffer().ok_or("indices in a texture")?,
-            size: u64::from(resource.base.width0).next_multiple_of(STORAGE_WORD),
-            offset: 0,
-            format: index_format(info.index_size),
-        })
-    } else {
-        None
-    };
+    let index = info.index_buffer()?.map(|(buffer, bytes)| StageIndex {
+        buffer,
+        size: bytes.next_multiple_of(STORAGE_WORD),
+        offset: 0,
+        format: info.format,
+    });
     let range = if indexed {
         DrawRange::Indexed {
             first: d.start,
@@ -4101,12 +4042,8 @@ fn run_tessellated<B: Gpu>(
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streaming || counting {
-        let statistics = context
-            .streams
-            .filled
-            .as_ref()
-            .ok_or("stream output's block")?;
-        query::count_emitted(&context.counting, backend, statistics)?;
+        let statistics = context.streams.statistics()?;
+        context.queries.count_emitted(backend, statistics)?;
     }
     Ok(match (out, &staged.layout) {
         (Some(out), Some(layout)) => Some(Made {
@@ -4145,10 +4082,7 @@ fn domain_read<B: Gpu>(binding: u32, range: &BufferRange<B::Buffer>) -> BindingE
 /// The variant of a vertex program the stage helper runs, and the locations of its inputs: every
 /// input fetched in it, its position streamed as written (before the host's depth range and
 /// flips, which a stage after it or the stream's reader takes).
-fn streamed_variant<B: Gpu>(
-    vertex: &Variant,
-    elements: &state::Elements<B>,
-) -> (Variant, Vec<u32>) {
+fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Variant, Vec<u32>) {
     let mut locations: Vec<u32> = elements
         .desc
         .attributes
@@ -4200,8 +4134,8 @@ fn depth_steps(drawn: PositionTransform) -> PositionTransform {
 
 /// The streams of the inputs at `pulled`, which the vertex program fetches itself.
 fn fetched_streams<'a, B: Gpu + 'a>(
-    elements: &state::Elements<B>,
-    streams: &'a [state::VertexBuffer],
+    elements: &Elements<B>,
+    streams: &'a [Option<Vertex<B>>],
     pulled: &[u32],
 ) -> Result<Vec<Pulled<'a, B>>, String> {
     let mut fetched = Vec::new();
@@ -4219,14 +4153,13 @@ fn fetched_streams<'a, B: Gpu + 'a>(
         let layout = elements.desc.streams[stream].ok_or("an element of no stream")?;
         let bound_stream = streams
             .get(stream)
-            .filter(|s| !s.resource.is_null())
+            .and_then(Option::as_ref)
             .ok_or("a fetched vertex stream that is not bound")?;
-        // SAFETY: a bound stream holds a reference on a live buffer.
-        let resource = unsafe { Resource::<B>::of(bound_stream.resource) };
+        let resource = &bound_stream.resource;
         fetched.push(Pulled {
             location,
             buffer: resource.buffer().ok_or("a vertex stream in a texture")?,
-            buffer_bytes: u64::from(resource.base.width0),
+            buffer_bytes: u64::from(resource.template.width0),
             stream_offset: u64::from(bound_stream.offset),
             attribute_offset: attribute.offset,
             stride: layout.stride,
@@ -4270,7 +4203,7 @@ struct RasterBlocks<R> {
 fn masked_blocks<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
-    raster: &state::Raster<B>,
+    raster: &Raster<B>,
     mask: Option<u32>,
     squared: bool,
 ) -> Result<RasterBlocks<B::Raster>, String> {
@@ -4343,7 +4276,7 @@ fn masked_blocks<B: Gpu>(
 /// (`StencilFacesSplit`). Points and lines are front faces, as OpenGL draws them.
 fn face_passes<'a, B: Gpu>(
     backend: &mut B,
-    depth_stencil: &'a state::DepthStencil<B>,
+    depth_stencil: &'a DepthStencil<B>,
     raster: &'a RasterBlocks<B::Raster>,
     cull: CullMode,
     triangles: bool,
@@ -4397,19 +4330,19 @@ fn face_passes<'a, B: Gpu>(
 fn read_indices<B: Gpu>(
     tracker: &mut PassTracker<B>,
     backend: &mut B,
-    info: &pipe_draw_info,
-    draws: &[pipe_draw_start_count_bias],
+    info: &Call<'_, B>,
+    draws: &[DrawStartCountBias],
 ) -> Result<(Vec<u8>, u32), String> {
-    let bytes = u64::from(info.index_size);
+    let bytes = u64::from(INDEX_FORMATS[info.format as usize].size);
     let first = draws.iter().map(|d| d.start).min().unwrap_or(0);
     let end = draws
         .iter()
         .map(|d| u64::from(d.start) + u64::from(d.count))
         .max()
         .unwrap_or(0);
-    // SAFETY: an index buffer of this driver, held by st/mesa for the draw.
-    let resource = unsafe { Resource::<B>::of(info.index.resource) };
-    let buffer = resource.buffer().ok_or("indices in a texture")?;
+    let (buffer, _) = info
+        .index_buffer()?
+        .ok_or("a draw's indices read back from no buffer")?;
     tracker.close(backend).map_err(|e| format!("{e:?}"))?;
     // Read backs move whole words: the words around the indices, then the indices from them.
     let (start, stop) = (u64::from(first) * bytes, end * bytes);
@@ -4439,21 +4372,8 @@ struct Provoking {
 }
 
 /// Whether `indices` hold the largest value of their format, at which the host's strips restart.
-fn holds_largest(indices: &[u8], format: IndexFormat) -> bool {
-    let largest = INDEX_FORMATS[format as usize].restart_value;
-    match format {
-        IndexFormat::U8 => indices.iter().any(|&i| u32::from(i) == largest),
-        IndexFormat::U16 => indices
-            .as_chunks::<{ size_of::<u16>() }>()
-            .0
-            .iter()
-            .any(|i| u32::from(u16::from_le_bytes(*i)) == largest),
-        IndexFormat::U32 => indices
-            .as_chunks::<{ size_of::<u32>() }>()
-            .0
-            .iter()
-            .any(|i| u32::from_le_bytes(*i) == largest),
-    }
+fn holds_largest(bytes: &[u8], format: IndexFormat) -> bool {
+    indices::numbers(bytes, format).contains(&INDEX_FORMATS[format as usize].restart_value)
 }
 
 /// Draws `rewritten`'s indices, from the ring, with `base`'s blocks.
@@ -4463,7 +4383,7 @@ fn draw_rewritten<B: Gpu>(
     base: &DrawCall<'_, B>,
     rewritten: &indices::Rewritten,
     base_vertex: i32,
-    info: &pipe_draw_info,
+    info: &Call<'_, B>,
 ) -> Result<(), String> {
     let mut offset = [0];
     let ring = backend
@@ -4510,8 +4430,8 @@ fn draw_ranges<B: Gpu>(
     backend: &mut B,
     counting: &mut Option<Counting<'_, B>>,
     base: &DrawCall<'_, B>,
-    info: &pipe_draw_info,
-    draws: &[pipe_draw_start_count_bias],
+    info: &Call<'_, B>,
+    draws: &[DrawStartCountBias],
     read: Option<&(Vec<u8>, u32)>,
     host_provoking: ProvokingVertex,
     provoking: Option<Provoking>,
@@ -4521,10 +4441,8 @@ fn draw_ranges<B: Gpu>(
     let fan = matches!(topology, Topology::TriangleFan | Topology::LineLoop);
     let counted_fan = fan && counting.is_some();
     let restart = base.restart;
-    let index_size = info.index_size;
-    let user_indices = info.has_user_indices();
-    let format = index_format(index_size);
-    let mode = mesa_prim::from(info.mode);
+    let format = info.format;
+    let mode = info.mode;
     let strip = matches!(topology, Topology::LineStrip | Topology::TriangleStrip);
     let restart_switch = backend.caps().features.contains(Features::RESTART_SWITCH);
     let same = Provoking {
@@ -4538,20 +4456,20 @@ fn draw_ranges<B: Gpu>(
         if d.count == 0 {
             continue;
         }
-        if index_size == 0 && (provoking.is_some() || drops_adjacency || counted_fan) {
+        if !info.indexed() && (provoking.is_some() || drops_adjacency || counted_fan) {
             if provoking.is_some() {
                 backend.record_slow_path(SlowPath::ProvokingRewrite);
             }
             let p = provoking.unwrap_or(same);
             // Lists with adjacency, whose adjacent vertices are then dropped.
             let lists = drops_adjacency;
-            if let Some(r) = indices::generated(mode, d.start, d.count, lists, p.api, p.host)? {
+            if let Some(r) = indices::generated(mode, d.start, d.count, lists, p.api, p.host) {
                 let r = indices::without_adjacency(r);
                 draw_rewritten(backend, counting, base, &r, 0, info)?;
             }
             continue;
         }
-        if index_size == 0 {
+        if !info.indexed() {
             let vertices = DrawCall {
                 index: None,
                 range: DrawRange::Vertices {
@@ -4582,7 +4500,7 @@ fn draw_ranges<B: Gpu>(
             }
             continue;
         }
-        let bytes = u64::from(index_size);
+        let bytes = u64::from(INDEX_FORMATS[format as usize].size);
         let range = || DrawRange::Indexed {
             first: 0,
             count: d.count,
@@ -4594,19 +4512,14 @@ fn draw_ranges<B: Gpu>(
         let length = (u64::from(d.count) * bytes) as usize;
         let host = match read {
             Some((indices, first)) => Some(&indices[at(*first)..at(*first) + length]),
-            // SAFETY: Mesa's indices cover the draw's range.
-            None if user_indices => Some(unsafe {
-                std::slice::from_raw_parts(info.index.user.cast::<u8>().add(at(0)), length)
-            }),
-            None => None,
+            None => info.memory(d)?,
         };
         if let Some(indices) = host {
             // Restart cut where the host would not, or made where OpenGL does not: lists never
             // restart there, and its strips always do at the largest value.
             // A rewritten draw is cut at every restart value: its primitives may become lists.
             // The host restarts only at the largest value.
-            let other_restart =
-                restart && info.restart_index != INDEX_FORMATS[format as usize].restart_value;
+            let other_restart = info.restarts_elsewhere();
             let cut = indices::restarts_otherwise(mode, restart) || other_restart;
             let lists_only = (!restart || other_restart)
                 && strip
@@ -4623,7 +4536,10 @@ fn draw_ranges<B: Gpu>(
                 }
                 let Provoking { api, host } = provoking.unwrap_or(same);
                 let lists = lists_only || drops_adjacency;
-                let rewritten = indices::translated(info, indices, restart, lists, api, host)?;
+                let conventions = (api, host);
+                let restart = info.restart;
+                let rewritten =
+                    indices::translated(mode, indices, format, restart, lists, conventions);
                 if let Some(r) = rewritten {
                     let r = indices::without_adjacency(r);
                     draw_rewritten(backend, counting, base, &r, d.index_bias, info)?;
@@ -4685,9 +4601,9 @@ fn draw_ranges<B: Gpu>(
                 "indices of one byte in a buffer on a back end without them"
             ));
         }
-        // SAFETY: an index buffer of this driver, held by st/mesa for the draw.
-        let resource = unsafe { Resource::<B>::of(info.index.resource) };
-        let buffer = resource.buffer().ok_or("indices in a texture")?;
+        let (buffer, _) = info
+            .index_buffer()?
+            .ok_or("a draw's indices in no buffer")?;
         host_draw(
             backend,
             counting,
@@ -4708,8 +4624,8 @@ fn draw_ranges<B: Gpu>(
 /// The inputs the vertex program fetches from their streams itself, by location, and why: those
 /// the elements state named, and those of streams bound at offsets the back end cannot read from.
 fn pulled_inputs<B: Gpu>(
-    elements: &state::Elements<B>,
-    streams: &[state::VertexBuffer],
+    elements: &Elements<B>,
+    streams: &[Option<Vertex<B>>],
 ) -> (Vec<u32>, Vec<SlowPath>) {
     let mut pulled = Vec::new();
     let mut paths = Vec::new();
@@ -4725,7 +4641,8 @@ fn pulled_inputs<B: Gpu>(
     for a in elements.desc.attributes.iter().flatten() {
         let unaligned = streams
             .get(usize::from(a.stream))
-            .is_some_and(|s| !s.offset.is_multiple_of(state::VERTEX_ALIGNMENT));
+            .and_then(Option::as_ref)
+            .is_some_and(|s| !s.offset.is_multiple_of(VERTEX_ALIGNMENT));
         if unaligned && !pulled.contains(&a.location) {
             pulled.push(a.location);
             note(SlowPath::VertexPulledInShader, &mut paths);
@@ -4800,17 +4717,10 @@ fn by_slot<T: Copy>(
 }
 
 /// The layers of the multisampled arrays a stage binds, by unit.
-fn texture_layers<B: Gpu>(stage: &state::StageState<B>) -> Vec<(u32, u32)> {
+fn texture_layers<B: Gpu>(stage: &StageState<'_, B>) -> Vec<(u32, u32)> {
     stage
-        .views
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| !v.is_null())
-        .filter_map(|(unit, &v)| {
-            // SAFETY: the slot holds a reference on a live view of this driver.
-            let count = unsafe { View::<B>::of(v) }.layer_count()?;
-            Some((unit as u32, count))
-        })
+        .viewed()
+        .filter_map(|(unit, view, _)| Some((unit, view.layer_count()?)))
         .collect()
 }
 
@@ -4828,51 +4738,38 @@ const UNDEFINED_INTEGER_SAMPLER: NearestSampler = NearestSampler {
 
 /// The samplers bound with a stage's integer textures, by unit, and the undefined one at the
 /// units where its program samples integers from a texture that holds none.
-fn nearest_samplers<B: Gpu>(stage: &state::StageState<B>) -> Vec<NearestSampler> {
-    // SAFETY: a bound shader lives until Mesa unbinds and deletes it.
-    let integer_sampled = unsafe { stage.shader.as_ref() }.map_or(0, |s| s.integer_sampled);
+fn nearest_samplers<B: Gpu>(stage: &StageState<'_, B>) -> Vec<NearestSampler> {
+    let integer_sampled = stage.shader.map_or(0, |s| s.prepared.integer_sampled_units);
     stage
-        .views
-        .iter()
-        .zip(&stage.samplers)
-        .enumerate()
-        .filter(|(_, (v, _))| !v.is_null())
-        .filter_map(|(unit, (&v, &s))| {
-            // SAFETY: the slots hold a reference on a live view of this driver and a bound
-            // sampler or none, which lives until Mesa unbinds and deletes it.
-            let (view, sampler) = unsafe { (View::<B>::of(v), s.as_ref()) };
+        .viewed()
+        .filter_map(|(unit, view, sampler)| {
             let nearest = if view.integer {
                 sampler?.nearest?
             } else if integer_sampled
-                .checked_shr(unit as u32)
+                .checked_shr(unit)
                 .is_some_and(|bits| bits & 1 != 0)
             {
                 UNDEFINED_INTEGER_SAMPLER
             } else {
                 return None;
             };
-            Some(NearestSampler {
-                unit: unit as u32,
-                ..nearest
-            })
+            Some(NearestSampler { unit, ..nearest })
         })
         .collect()
 }
 
 /// The units of a stage whose sampler's border colour the program applies, a bit each: those
 /// whose texture is not integer (an integer texture's nearest load applies it, `NearestSampler`).
-fn border_in_program<B: Gpu>(stage: &state::StageState<B>) -> u16 {
+fn border_in_program<B: Gpu>(stage: &StageState<'_, B>) -> u16 {
     let mut mask = 0;
-    for (unit, (&v, &s)) in stage.views.iter().zip(&stage.samplers).enumerate() {
-        if v.is_null() || s.is_null() {
+    for (unit, view, sampler) in stage.viewed() {
+        let Some(sampler) = sampler else {
             continue;
-        }
-        // SAFETY: as in `nearest_samplers`.
-        let (view, sampler) = unsafe { (View::<B>::of(v), &*s) };
+        };
         if sampler.border_in_program.is_none() || view.integer {
             continue;
         }
-        if unit >= u16::BITS as usize {
+        if unit >= u16::BITS {
             refuse(format_args!(
                 "a border colour at a texture unit past the variant's"
             ));
@@ -4883,14 +4780,14 @@ fn border_in_program<B: Gpu>(stage: &state::StageState<B>) -> u16 {
 }
 
 /// The kind of each bound colour target, by location.
-fn target_kinds(framebuffer: &pipe_framebuffer_state) -> outputs::Targets {
+fn target_kinds<B: Gpu>(framebuffer: &Framebuffer<B>) -> outputs::Targets {
     framebuffer
-        .cbufs
+        .colors
         .iter()
-        .take(usize::from(framebuffer.nr_cbufs))
         .enumerate()
         .filter_map(|(i, s)| {
-            let kind = match FORMAT_FACTS[crate::format::format(s.format())? as usize].kind {
+            let format = crate::format::format(s.as_ref()?.format)?;
+            let kind = match FORMAT_FACTS[format as usize].kind {
                 FormatKind::Uint => naga::ScalarKind::Uint,
                 FormatKind::Sint => naga::ScalarKind::Sint,
                 _ => naga::ScalarKind::Float,
@@ -4902,33 +4799,30 @@ fn target_kinds(framebuffer: &pipe_framebuffer_state) -> outputs::Targets {
 
 /// The formats of the images of textures bound at the units where a stage's program declares
 /// images without a format.
-fn image_formats<B: Gpu>(stage: &state::StageState<B>) -> Vec<(u32, Format)> {
-    // SAFETY: a bound shader lives until Mesa unbinds and deletes it.
-    let Some(shader) = (unsafe { stage.shader.as_ref() }) else {
+fn image_formats<B: Gpu>(stage: &StageState<'_, B>) -> Vec<(u32, Format)> {
+    let Some(shader) = stage.shader else {
         return Vec::new();
     };
     (0..u64::BITS)
-        .filter(|unit| shader.formatless_images & (1 << unit) != 0)
+        .filter(|unit| shader.prepared.formatless_images & (1 << unit) != 0)
         .filter_map(|unit| {
             let image = bound_image(stage, unit).ok()?;
             if views_buffer::<B>(image) {
                 return None;
             }
-            Some((unit, crate::format::format(image.format)?))
+            Some((unit, crate::format::format(image.format.0)?))
         })
         .collect()
 }
 
 /// The units of a stage whose sampler's level-of-detail bias the program adds, a bit each: those
 /// with a bias other than zero (the host's samplers have none).
-fn lod_bias_in_program<B: Gpu>(stage: &state::StageState<B>) -> u16 {
+fn lod_bias_in_program<B: Gpu>(stage: &StageState<'_, B>) -> u16 {
     let mut mask = 0;
-    for (unit, (&v, &s)) in stage.views.iter().zip(&stage.samplers).enumerate() {
-        if v.is_null() || s.is_null() {
+    for (unit, view, sampler) in stage.viewed() {
+        let Some(sampler) = sampler else {
             continue;
-        }
-        // SAFETY: as in `nearest_samplers`.
-        let (view, sampler) = unsafe { (View::<B>::of(v), &*s) };
+        };
         if sampler.lod_bias == 0.0 {
             continue;
         }
@@ -4937,7 +4831,7 @@ fn lod_bias_in_program<B: Gpu>(stage: &state::StageState<B>) -> u16 {
                 "a level-of-detail bias on the sampler of an integer texture (not built)"
             ));
         }
-        if unit >= u16::BITS as usize {
+        if unit >= u16::BITS {
             refuse(format_args!(
                 "a level-of-detail bias at a texture unit past the variant's"
             ));
@@ -4948,19 +4842,13 @@ fn lod_bias_in_program<B: Gpu>(stage: &state::StageState<B>) -> u16 {
 }
 
 /// The swizzles of a stage's bound views that rearrange their results.
-fn swizzles<B: Gpu>(stage: &state::StageState<B>) -> Vec<TextureSwizzle> {
+fn swizzles<B: Gpu>(stage: &StageState<'_, B>) -> Vec<TextureSwizzle> {
     stage
-        .views
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| !v.is_null())
-        .filter_map(|(unit, &v)| {
-            // SAFETY: the slot holds a reference on a live view of this driver.
-            let swizzle = unsafe { View::<B>::of(v) }.swizzle;
-            (swizzle != IDENTITY).then_some(TextureSwizzle {
-                unit: unit as u32,
-                swizzle,
-            })
+        .viewed()
+        .filter(|(_, view, _)| view.swizzle != IDENTITY)
+        .map(|(unit, view, _)| TextureSwizzle {
+            unit,
+            swizzle: view.swizzle,
         })
         .collect()
 }

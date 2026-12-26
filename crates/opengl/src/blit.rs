@@ -1,217 +1,582 @@
-//! Blits: Gallium's blitter, drawing through the driver's own draws with the state it saves and
-//! puts back.
+//! Blits on the Gallium trait: a resolve or a copy of the back end's own where the blit is one, and
+//! otherwise a draw of the driver's that reads the source texel by texel, filters it, and writes the
+//! destination's colour, depth or stencil. A stencil is written a bit a draw, as no program writes one
+//! on the host.
 
-use std::ffi::c_uint;
+use std::collections::HashMap;
+use std::sync::Arc;
 
+use wcontainers_gallium::{
+    BlitInfo, PipeBox, SamplerViewTemplate, SamplerViewU, SamplerViewUBuf, SamplerViewUTex,
+    Tex2dFromBuf, values,
+};
 use wcontainers_gpu::{
-    Gpu, caps::FormatUse, format::FORMAT_FACTS, format::Format, format::FormatKind,
-    resource::Extent, resource::Origin, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, slow::SlowPath,
+    Gpu, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, Object, RingKind, caps::Features, caps::FormatUse,
+    draw::DrawCall, draw::DrawRange, draw::ScissorRect, draw::Viewport, format::FORMAT_FACTS,
+    format::Format, format::FormatKind, passes::PassTracker, reflect::SLOT_KINDS,
+    reflect::SlotKind, resource::BindingEntry, resource::BindingResource, resource::BufferRange,
+    resource::CompareFn, resource::Extent, resource::Origin, resource::TextureDesc,
+    resource::TextureDimension, resource::TextureRegion, shader::Program, shader::ShaderModule,
+    shader::ShaderStage, shader::StageSet, slow::SlowPath, state::BlendDesc, state::ColorWrites,
+    state::CullMode, state::DepthStencilDesc, state::FillMode, state::FrontFace,
+    state::ProvokingVertex, state::RasterDesc, state::RenderTargetBlend, state::StencilFace,
+    state::StencilOp, state::Topology, state::VertexLayoutDesc,
 };
 
-use crate::context::Context;
-use crate::gallium::*;
-use crate::resource::{self, Resource};
-use crate::state::{Stage, refuse};
+use crate::framebuffer::{Attached, Framebuffer};
+use crate::guest::refused;
+use crate::pipe::*;
+use crate::resources::Resource;
+use crate::states::{Retired, retire};
+use crate::views::{self, SamplerView, corner};
 
-/// The fragment stage's uniform buffer the blitter uses (`cb_slot`), saved with its bytes.
-fn save_constants<B: Gpu>(context: &mut Context<B>, blitter: &mut blitter_context) {
-    let slot = blitter.cb_slot as usize;
-    let constants = &context.stages.get(Stage::Fragment).constants[slot];
-    context.blit_bytes.clone_from(&constants.bytes);
-    let saved = &mut blitter.saved_fs_constant_buffer;
-    // SAFETY: the slot's resource is null or live; the blitter's copy takes its own reference.
-    unsafe { resource::reference(&mut saved.buffer, constants.resource) };
-    if context.blit_bytes.is_empty() {
-        saved.user_buffer = std::ptr::null();
-        saved.buffer_offset = constants.offset;
-        saved.buffer_size = constants.size;
-    } else {
-        saved.user_buffer = context.blit_bytes.as_ptr().cast();
-        saved.buffer_offset = 0;
-        saved.buffer_size = context.blit_bytes.len() as u32;
+/// The parts of a texel a blit writes.
+const COLOUR: u32 = PIPE_MASK_RGBA;
+const DEPTH: u32 = PIPE_MASK_Z;
+const STENCIL: u32 = PIPE_MASK_S;
+
+/// What a blit's program reads and writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Shape {
+    writes: Writes,
+    /// The kind of value the source's texels are.
+    kind: naga::ScalarKind,
+    /// The source is a depth texture's depth.
+    from_depth: bool,
+    /// The source is a volume texture, of which two slices may blend.
+    volume: bool,
+    /// The source's samples.
+    samples: u32,
+    /// What of them each pixel or sample written takes.
+    takes: Takes,
+    linear: bool,
+    /// The channel of the source each written one is, or 4 for zero and 5 for one.
+    swizzle: [u8; 4],
+}
+
+/// What a blit's program writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Writes {
+    Colour,
+    Depth,
+    /// The pixels whose source has the bit the draw is of.
+    StencilBit,
+}
+
+/// Which of a multisampled source's samples a blit takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Takes {
+    /// The first, as OpenGL takes one of integers, depths and stencils.
+    First,
+    /// Their average.
+    Average,
+    /// Each sample written takes the source's of its number.
+    Each,
+}
+
+/// The programs and blocks blits are drawn with, made at the first that needs each.
+pub struct Blits<B: Gpu> {
+    programs: HashMap<Shape, B::Program>,
+    blends: HashMap<ColorWrites, B::Blend>,
+    /// By the stencil bits written; none for colour, and depth where `true`.
+    depth_stencils: HashMap<(bool, u8), B::DepthStencil>,
+    raster: Option<B::Raster>,
+    layout: Option<B::VertexLayout>,
+}
+
+impl<B: Gpu> Default for Blits<B> {
+    fn default() -> Self {
+        Blits {
+            programs: HashMap::new(),
+            blends: HashMap::new(),
+            depth_stencils: HashMap::new(),
+            raster: None,
+            layout: None,
+        }
     }
 }
 
-/// Everything the blitter changes, saved in it so that it puts it back after its draws.
-fn save<B: Gpu>(context: &mut Context<B>, blitter: &mut blitter_context) {
-    // The render condition, which the blitter lifts for a blit that ignores it; every mode waits.
-    let (query, condition) = context.condition.unwrap_or((std::ptr::null_mut(), false));
-    blitter.saved_render_cond_query = query;
-    blitter.saved_render_cond_cond = condition;
-    blitter.saved_render_cond_mode = PIPE_RENDER_COND_WAIT;
-    let bound = &context.bound;
-    blitter.saved_blend_state = bound.blend.cast_mut().cast();
-    blitter.saved_dsa_state = bound.depth_stencil.cast_mut().cast();
-    blitter.saved_rs_state = bound.raster.cast_mut().cast();
-    blitter.saved_velem_state = bound.elements.cast_mut().cast();
-    blitter.saved_vs = context.stages.get(Stage::Vertex).shader.cast_mut().cast();
-    blitter.saved_fs = context.stages.get(Stage::Fragment).shader.cast_mut().cast();
-    blitter.saved_gs = context.stages.get(Stage::Geometry).shader.cast_mut().cast();
-    blitter.saved_tcs = context
-        .stages
-        .get(Stage::TessControl)
-        .shader
-        .cast_mut()
-        .cast();
-    blitter.saved_tes = context
-        .stages
-        .get(Stage::TessEvaluation)
-        .shader
-        .cast_mut()
-        .cast();
-    blitter.saved_ms = std::ptr::null_mut();
-    blitter.saved_stencil_ref = pipe_stencil_ref {
-        ref_value: bound.stencil_ref,
+const VERTEX_ENTRY: &str = "vs";
+const FRAGMENT_ENTRY: &str = "fs";
+/// The words of the program's uniform block.
+const BLOCK_WORDS: usize = 12;
+
+impl Shape {
+    /// The program's WGSL. Its block holds where the source is read at a pixel's centre (`start` and
+    /// `pace`, in texels), the slices read and how far the second counts, and the bit of a stencil.
+    fn wgsl(self) -> String {
+        let picture = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+        let block = SLOT_KINDS[SlotKind::Uniform as usize].first_binding;
+        let scalar = match self.kind {
+            naga::ScalarKind::Sint => "i32",
+            naga::ScalarKind::Uint => "u32",
+            _ => "f32",
+        };
+        let multisampled = self.samples > 1;
+        let texture = match (self.from_depth, multisampled, self.volume) {
+            (true, true, _) => "texture_depth_multisampled_2d".into(),
+            (true, false, _) => "texture_depth_2d_array".into(),
+            (false, true, _) => format!("texture_multisampled_2d<{scalar}>"),
+            (false, false, true) => format!("texture_3d<{scalar}>"),
+            (false, false, false) => format!("texture_2d_array<{scalar}>"),
+        };
+        let load = match (multisampled, self.volume) {
+            (true, _) => "textureLoad(picture, at, s)",
+            (false, true) => "textureLoad(picture, vec3<i32>(at, z), 0)",
+            (false, false) => "textureLoad(picture, at, z, 0)",
+        };
+        let load = match self.from_depth {
+            true => format!("vec4<f32>({load}, 0.0, 0.0, 1.0)"),
+            false => load.into(),
+        };
+        let texel = match self.linear {
+            true => {
+                "    let p = point - 0.5;
+    let low = floor(p);
+    let part = p - low;
+    let at = vec2<i32>(low);
+    let above = mix(load(at, z, s), load(at + vec2<i32>(1, 0), z, s), part.x);
+    let below = mix(load(at + vec2<i32>(0, 1), z, s), load(at + 1, z, s), part.x);
+    return mix(above, below, part.y);"
+            }
+            false => "    return load(vec2<i32>(floor(point)), z, s);",
+        };
+        let sample = match self.takes {
+            Takes::First => "    let t = slices(point, 0);".into(),
+            Takes::Each => "    let t = slices(point, i32(own));".into(),
+            Takes::Average => format!(
+                "    var t = vec4<f32>(0.0);
+    for (var s = 0; s < {samples}; s++) {{ t += slices(point, s); }}
+    t /= {samples}.0;",
+                samples = self.samples
+            ),
+        };
+        let slices = match self.volume && self.kind == naga::ScalarKind::Float {
+            true => {
+                "    return mix(texel(point, block.z.x, s), texel(point, block.z.y, s), block.next.x);"
+            }
+            false => "    return texel(point, block.z.x, s);",
+        };
+        let channel = |c: u8| match c {
+            0..4 => format!("t[{c}]"),
+            4 => format!("{scalar}(0)"),
+            _ => format!("{scalar}(1)"),
+        };
+        let own = match self.takes {
+            Takes::Each => ", @builtin(sample_index) own: u32",
+            _ => "",
+        };
+        let (output, write) = match self.writes {
+            Writes::Colour => (
+                format!("-> @location(0) vec4<{scalar}> "),
+                format!(
+                    "    return vec4<{scalar}>({});",
+                    self.swizzle.map(channel).join(", ")
+                ),
+            ),
+            Writes::Depth => (
+                "-> @builtin(frag_depth) f32 ".into(),
+                "    return t.x;".into(),
+            ),
+            Writes::StencilBit => (
+                String::new(),
+                "    if (u32(t.x) & block.bit.x) == 0u { discard; }".into(),
+            ),
+        };
+        format!(
+            "struct Block {{ start: vec2<f32>, pace: vec2<f32>, z: vec2<i32>, next: vec2<f32>, bit: vec4<u32> }}
+@group(0) @binding({block}) var<uniform> block: Block;
+@group(0) @binding({picture}) var picture: {texture};
+@vertex fn {VERTEX_ENTRY}(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
+    let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
+}}
+fn load(place: vec2<i32>, z: i32, s: i32) -> vec4<{scalar}> {{
+    let at = clamp(place, vec2<i32>(0), vec2<i32>(textureDimensions(picture).xy) - 1);
+    return {load};
+}}
+fn texel(point: vec2<f32>, z: i32, s: i32) -> vec4<{scalar}> {{
+{texel}
+}}
+fn slices(point: vec2<f32>, s: i32) -> vec4<{scalar}> {{
+{slices}
+}}
+@fragment fn {FRAGMENT_ENTRY}(@builtin(position) at: vec4<f32>{own}) {output}{{
+    let point = block.start + at.xy * block.pace;
+{sample}
+{write}
+}}"
+        )
+    }
+}
+
+/// The entry point `entry` of the program `source`, which may run once a sample.
+fn module_of(source: &str, entry: &str, stage: ShaderStage) -> Result<ShaderModule, String> {
+    let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
+    let info = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::MULTISAMPLED_SHADING,
+    )
+    .validate(&module)
+    .map_err(|e| format!("a blit's program: {e:?}"))?;
+    Ok(ShaderModule {
+        module,
+        info,
+        entry_point: entry.into(),
+        stage,
+        key: *blake3::Hasher::new()
+            .update(source.as_bytes())
+            .update(entry.as_bytes())
+            .finalize()
+            .as_bytes(),
+    })
+}
+
+impl<B: Gpu> Blits<B> {
+    fn program(&mut self, backend: &mut B, shape: Shape) -> Result<B::Program, String> {
+        if let Some(program) = self.programs.get(&shape) {
+            return Ok(program.clone());
+        }
+        let source = shape.wgsl();
+        let mut shader = |entry, stage| {
+            backend
+                .create_shader(&module_of(&source, entry, stage)?)
+                .map_err(|e| format!("a blit's program: {e:?}"))
+        };
+        let vertex = shader(VERTEX_ENTRY, ShaderStage::Vertex)?;
+        let fragment = shader(FRAGMENT_ENTRY, ShaderStage::Fragment)?;
+        let program = backend
+            .create_program(&Program::Render {
+                vertex: &vertex,
+                fragment: Some(&fragment),
+            })
+            .map_err(|e| format!("a blit's program: {e:?}"))?;
+        backend.destroy(Object::Shader(vertex));
+        backend.destroy(Object::Shader(fragment));
+        self.programs.insert(shape, program.clone());
+        Ok(program)
+    }
+
+    /// The blend writing the channels `writes` of each target.
+    fn blend(&mut self, backend: &mut B, writes: ColorWrites) -> Result<B::Blend, String> {
+        if let Some(blend) = self.blends.get(&writes) {
+            return Ok(blend.clone());
+        }
+        let blend = backend
+            .create_blend(&BlendDesc {
+                targets: [RenderTargetBlend {
+                    blend: None,
+                    writes,
+                }; MAX_COLOR_TARGETS],
+                same_for_all: true,
+                alpha_to_coverage: false,
+                logic_op: None,
+            })
+            .map_err(|e| format!("a blit's blend: {e:?}"))?;
+        self.blends.insert(writes, blend.clone());
+        Ok(blend)
+    }
+
+    /// The block writing the program's depth where `depth`, and `bits` of the stencil reference.
+    fn depth_stencil(
+        &mut self,
+        backend: &mut B,
+        depth: bool,
+        bits: u8,
+    ) -> Result<B::DepthStencil, String> {
+        if let Some(block) = self.depth_stencils.get(&(depth, bits)) {
+            return Ok(block.clone());
+        }
+        let replace = StencilFace {
+            compare: CompareFn::Always,
+            fail: StencilOp::Keep,
+            depth_fail: StencilOp::Keep,
+            pass: StencilOp::Replace,
+        };
+        let block = backend
+            .create_depth_stencil(&DepthStencilDesc {
+                depth_compare: depth.then_some(CompareFn::Always),
+                depth_write: depth,
+                stencil: (bits != 0).then_some((replace, replace)),
+                stencil_read_mask: [u8::MAX; 2],
+                stencil_write_mask: [bits; 2],
+                depth_bounds: None,
+            })
+            .map_err(|e| format!("a blit's depth and stencil: {e:?}"))?;
+        self.depth_stencils.insert((depth, bits), block.clone());
+        Ok(block)
+    }
+
+    fn raster(&mut self, backend: &mut B) -> Result<B::Raster, String> {
+        if let Some(raster) = &self.raster {
+            return Ok(raster.clone());
+        }
+        let raster = backend
+            .create_raster(&RasterDesc {
+                fill: FillMode::Solid,
+                cull: CullMode::None,
+                front: FrontFace::CounterClockwise,
+                depth_bias: 0,
+                depth_bias_slope: 0,
+                depth_bias_clamp: 0,
+                depth_clip: true,
+                scissor: true,
+                line_width: 1.0f32.to_bits(),
+                provoking: ProvokingVertex::First,
+                depth_minus_one: false,
+                sample_mask: u32::MAX,
+            })
+            .map_err(|e| format!("a blit's rasterizer: {e:?}"))?;
+        Ok(self.raster.insert(raster).clone())
+    }
+
+    fn layout(&mut self, backend: &mut B) -> Result<B::VertexLayout, String> {
+        if let Some(layout) = &self.layout {
+            return Ok(layout.clone());
+        }
+        let layout = backend
+            .create_vertex_layout(&VertexLayoutDesc {
+                streams: [None; MAX_VERTEX_STREAMS],
+                attributes: [None; MAX_VERTEX_STREAMS],
+            })
+            .map_err(|e| format!("a blit's vertices: {e:?}"))?;
+        Ok(self.layout.insert(layout).clone())
+    }
+
+    /// Gives its objects back, with the context.
+    pub fn release(&mut self, retired: &Retired<B>) {
+        let Blits {
+            programs,
+            blends,
+            depth_stencils,
+            raster,
+            layout,
+        } = std::mem::take(self);
+        let programs = programs.into_values().map(Object::Program);
+        let blends = blends.into_values().map(Object::Blend);
+        let blocks = depth_stencils.into_values().map(Object::DepthStencil);
+        let objects = programs.chain(blends).chain(blocks);
+        let rasters = raster.map(Object::Raster).into_iter();
+        let layouts = layout.map(Object::VertexLayout).into_iter();
+        for object in objects.chain(rasters).chain(layouts) {
+            retire(retired, object);
+        }
+    }
+}
+
+/// One side of a blit: its texture, the format it is seen in, its level and its box.
+#[derive(Clone, Copy)]
+struct Side<'a, B: Gpu> {
+    resource: &'a Arc<Resource<B>>,
+    format: u32,
+    level: u32,
+    area: PipeBox,
+}
+
+impl<B: Gpu> Side<'_, B> {
+    /// Whether its box is the whole of its level, one layer of it.
+    fn is_whole(&self) -> bool {
+        let side = |size: u32| i64::from((size >> self.level).max(1));
+        let (area, template) = (&self.area, &self.resource.template);
+        (area.x, area.y, area.depth) == (0, 0, 1)
+            && i64::from(area.width) == side(template.width0)
+            && i64::from(area.height) == side(template.height0)
+    }
+
+    fn samples(&self) -> u32 {
+        u32::from(self.resource.template.nr_samples).max(1)
+    }
+}
+
+/// What a blit is beside its two sides.
+struct Asked<'a> {
+    mask: u32,
+    linear: bool,
+    first_sample: bool,
+    scissor: Option<&'a wcontainers_gallium::ScissorState>,
+    swizzle: Option<[u8; 4]>,
+}
+
+/// What blits draw with: the pass tracker, whose targets are put back after them, and what they made.
+pub struct Blitter<'s, B: Gpu> {
+    pub tracker: &'s mut PassTracker<B>,
+    pub made: &'s mut Blits<B>,
+    pub retired: &'s Retired<B>,
+}
+
+/// `pipe_context.blit`, which the render condition let through.
+pub fn blit<B: Gpu>(
+    with: &mut Blitter<'_, B>,
+    backend: &mut B,
+    info: &BlitInfo<'_, Resource<B>>,
+) -> Result<(), String> {
+    if info.num_window_rectangles != 0 || info.alpha_blend || info.dst_sample != 0 {
+        return refused(format_args!(
+            "a blit through window rectangles, blended or into one sample (the screen reports none)"
+        ));
+    }
+    let source = Side {
+        resource: info.src.resource.ok_or("a blit from no texture")?,
+        format: info.src.format.0,
+        level: info.src.level,
+        area: info.src.box_,
     };
-    blitter.saved_viewport = bound.viewport;
-    blitter.saved_scissor = bound.scissor;
-    blitter.is_sample_mask_saved = true;
-    blitter.saved_sample_mask = bound.sample_mask;
-    blitter.saved_min_samples = 1;
-    blitter.saved_fb_state.nr_cbufs = 0;
-    // SAFETY: both framebuffers are complete; the copy takes its own references.
-    unsafe { util_copy_framebuffer_state(&mut blitter.saved_fb_state, &context.framebuffer.state) };
-    let fragment = context.stages.get(Stage::Fragment);
-    let samplers = blitter.saved_sampler_states.len();
-    blitter.saved_num_sampler_states = samplers as u32;
-    for (saved, &sampler) in blitter
-        .saved_sampler_states
-        .iter_mut()
-        .zip(&fragment.samplers)
-    {
-        *saved = sampler.cast_mut().cast();
+    let target = Side {
+        resource: info.dst.resource.ok_or("a blit into no texture")?,
+        format: info.dst.format.0,
+        level: info.dst.level,
+        area: info.dst.box_,
+    };
+    let asked = Asked {
+        mask: info.mask,
+        linear: info.filter == values::TexFilter::PIPE_TEX_FILTER_LINEAR,
+        first_sample: info.sample0_only,
+        scissor: info.scissor_enable.then_some(&info.scissor),
+        swizzle: info.swizzle_enable.then_some(info.swizzle),
+    };
+    let layered = |side: &Side<'_, B>| !side.resource.layers().is_empty();
+    if !layered(&source) && !layered(&target) {
+        return one(with, backend, &source, &target, &asked);
     }
-    let views = blitter.saved_sampler_views.len();
-    blitter.saved_num_sampler_views = views as u32;
-    for (saved, &view) in blitter.saved_sampler_views.iter_mut().zip(&fragment.views) {
-        // SAFETY: the views are null or live; the blitter's copy takes its own reference.
-        unsafe { crate::view::reference(saved, view) };
+    // A texture held a layer a resource, layer by layer.
+    if source.area.depth != target.area.depth {
+        return refused(format_args!(
+            "a blit scaling the layers of a multisampled array"
+        ));
     }
-    let streams = &context.bound.vertex_buffers;
-    blitter.saved_num_vb = streams.len() as u32;
-    for (saved, stream) in blitter.saved_vertex_buffers.iter_mut().zip(streams) {
-        saved.is_user_buffer = false;
-        saved.buffer_offset = stream.offset;
-        // SAFETY: the stream's resource is live; the blitter's copy takes its own reference.
-        unsafe { resource::reference(&mut saved.buffer.resource, stream.resource) };
+    for i in 0..target.area.depth {
+        let layer = |side: &Side<'_, B>| -> Result<(Option<Arc<Resource<B>>>, PipeBox), String> {
+            let z = side.area.z + i;
+            let of = side.resource.layers();
+            let held = of.get(usize::try_from(z).unwrap_or(usize::MAX)).cloned();
+            if held.is_none() && !of.is_empty() {
+                return Err("a blit of a layer past a multisampled array's".into());
+            }
+            let z = if held.is_some() { 0 } else { z };
+            Ok((
+                held,
+                PipeBox {
+                    z,
+                    depth: 1,
+                    ..side.area
+                },
+            ))
+        };
+        let ((from, from_area), (to, to_area)) = (layer(&source)?, layer(&target)?);
+        let source = Side {
+            resource: from.as_ref().unwrap_or(source.resource),
+            area: from_area,
+            ..source
+        };
+        let target = Side {
+            resource: to.as_ref().unwrap_or(target.resource),
+            area: to_area,
+            ..target
+        };
+        one(with, backend, &source, &target, &asked)?;
     }
-    blitter.saved_num_so_targets = 0;
-    blitter.saved_render_cond_query = std::ptr::null_mut();
-    blitter.saved_num_window_rectangles = 0;
-    save_constants(context, blitter);
+    Ok(())
+}
+
+/// A blit between two textures each held whole.
+fn one<B: Gpu>(
+    with: &mut Blitter<'_, B>,
+    backend: &mut B,
+    source: &Side<'_, B>,
+    target: &Side<'_, B>,
+    asked: &Asked<'_>,
+) -> Result<(), String> {
+    with.tracker
+        .close(backend)
+        .map_err(|e| format!("closing a pass: {e:?}"))?;
+    let plain = asked.mask == COLOUR && asked.scissor.is_none() && asked.swizzle.is_none();
+    if plain && (whole_resolve(backend, source, target) || bit_copy(backend, source, target)) {
+        return Ok(());
+    }
+    let sources = [
+        (COLOUR, Writes::Colour),
+        (DEPTH, Writes::Depth),
+        (STENCIL, Writes::StencilBit),
+    ];
+    for (part, writes) in sources {
+        if asked.mask & part != 0 {
+            drawn(with, backend, source, target, asked, writes)?;
+        }
+    }
+    Ok(())
 }
 
 /// Resolves a whole multisampled level's layer into a single-sampled one of its size and format
 /// by the back end's own resolve, where the blit is that and nothing more; false for any other.
-fn whole_resolve<B: Gpu>(
-    context: &mut Context<B>,
-    info: &pipe_blit_info,
-    from: &Resource<B>,
-    to: &Resource<B>,
-) -> bool {
-    let (src, dst) = (&info.src, &info.dst);
-    let (Some((from_texture, _)), Some((to_texture, _)), Some(format)) = (
-        from.texture(),
-        to.texture(),
-        crate::format::format(src.format),
+fn whole_resolve<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>) -> bool {
+    let (Some((from, _)), Some((to, _)), Some(format)) = (
+        source.resource.texture(),
+        target.resource.texture(),
+        crate::format::format(source.format),
     ) else {
         return false;
     };
-    let whole = |area: &pipe_box, resource: &Resource<B>, level: c_uint| {
-        let side = |size: u32| (size >> level).max(1);
-        area.x == 0
-            && area.y == 0
-            && area.depth == 1
-            && area.width as u32 == side(resource.base.width0)
-            && area.height as u32 == side(resource.base.height0)
-    };
-    // The host resolves only formats it averages; Gallium's blitter takes the rest (integers, one
-    // sample of each pixel, as OpenGL resolves them).
-    let resolves =
-        context.screen().caps().formats.uses[format as usize].contains(FormatUse::RESOLVE);
+    // The host resolves only formats it averages; a draw takes the rest (integers, one sample of
+    // each pixel, as OpenGL resolves them).
+    let resolves = backend.caps().formats.uses[format as usize].contains(FormatUse::RESOLVE);
+    let own = |side: &Side<'_, B>| side.format == side.resource.template.format.0;
+    let (a, b) = (&source.area, &target.area);
     let plain = resolves
-        && from.base.nr_samples > 1
-        && to.base.nr_samples <= 1
-        && src.format == dst.format
-        && src.format == from.base.format()
-        && dst.format == to.base.format()
-        && info.mask == PIPE_MASK_RGBA
-        && !info.scissor_enable
-        && !info.swizzle_enable
-        && !info.alpha_blend
-        && info.num_window_rectangles == 0
-        && (src.box_.width, src.box_.height) == (dst.box_.width, dst.box_.height)
-        && whole(&src.box_, from, src.level)
-        && whole(&dst.box_, to, dst.level);
+        && source.samples() > 1
+        && target.samples() == 1
+        && source.format == target.format
+        && own(source)
+        && own(target)
+        && (a.width, a.height) == (b.width, b.height)
+        && source.is_whole()
+        && target.is_whole();
     if !plain {
         return false;
     }
-    let region = |texture, level, layer| TextureRegion {
+    let region = |texture, level, z: i16| TextureRegion {
         texture,
         mip: level,
-        layer,
+        layer: u32::from(z.unsigned_abs()),
         origin: Origin::default(),
         stencil: false,
     };
-    let mut backend = context.screen().backend();
-    if let Err(error) = context.tracker.close(&mut backend) {
-        refuse(format!("closing a pass: {error:?}"));
-    }
-    let layer = src.box_.z as u32;
     backend.resolve(
-        &region(from_texture, src.level, layer),
-        &region(to_texture, dst.level, dst.box_.z as u32),
+        &region(from, source.level, a.z),
+        &region(to, target.level, b.z),
         format,
     );
     true
 }
 
 /// Copies texels unchanged where the blit is a copy of their bits and nothing more: one format
-/// for both sides, whose texels are as large as each texture's, unscaled, unmasked and
-/// single-sampled, and either integer or seen in another format than a texture's own and not sRGB
-/// (st/mesa's image copies between formats of one size, seen as one canonical format, unsigned
-/// integer or unsigned normalised, which a blit carries bit for bit); false for any other. The
-/// host copies between formats of one texel size, which no view of a texture in another format is
-/// needed for.
-fn bit_copy<B: Gpu>(
-    context: &mut Context<B>,
-    info: &pipe_blit_info,
-    from: &Resource<B>,
-    to: &Resource<B>,
-) -> bool {
-    let (src, dst) = (&info.src, &info.dst);
-    let (Some((from_texture, from_desc)), Some((to_texture, to_desc)), Some(format)) = (
-        from.texture(),
-        to.texture(),
-        crate::format::format(src.format),
+/// for both sides, whose texels are as large as each texture's, unscaled and single-sampled, and
+/// either integer or seen in another format than a texture's own and not sRGB (st/mesa's image
+/// copies between formats of one size, seen as one canonical format, which a blit carries bit for
+/// bit); false for any other. The host copies between formats of one texel size, which no view of
+/// a texture in another format is needed for.
+fn bit_copy<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>) -> bool {
+    let (Some((from, from_desc)), Some((to, to_desc)), Some(format)) = (
+        source.resource.texture(),
+        target.resource.texture(),
+        crate::format::format(source.format),
     ) else {
         return false;
     };
+    let facts = &FORMAT_FACTS[format as usize];
     let one_texel = |f: Format| {
-        let (width, height, bytes) = FORMAT_FACTS[f as usize].block;
-        width == 1
-            && height == 1
-            && bytes == FORMAT_FACTS[format as usize].block.2
-            && !FORMAT_FACTS[f as usize].depth_stencil
+        let theirs = &FORMAT_FACTS[f as usize];
+        theirs.block == (1, 1, facts.block.2) && !theirs.depth_stencil
     };
-    let (a, b) = (&src.box_, &dst.box_);
-    let reinterprets = src.format != from.base.format() || dst.format != to.base.format();
-    let exact = matches!(
-        FORMAT_FACTS[format as usize].kind,
-        FormatKind::Uint | FormatKind::Sint
-    ) || reinterprets && FORMAT_FACTS[format as usize].linear == format;
-    let plain = src.format == dst.format
+    let own = |side: &Side<'_, B>| side.format == side.resource.template.format.0;
+    let reinterprets = !own(source) || !own(target);
+    let exact = matches!(facts.kind, FormatKind::Uint | FormatKind::Sint)
+        || reinterprets && facts.linear == format;
+    let (a, b) = (&source.area, &target.area);
+    let plain = source.format == target.format
         && exact
-        && one_texel(from_desc.format)
-        && one_texel(to_desc.format)
-        && from_desc.samples <= 1
-        && to_desc.samples <= 1
-        && info.mask == PIPE_MASK_RGBA
-        && !info.scissor_enable
-        && !info.swizzle_enable
-        && !info.alpha_blend
-        && info.num_window_rectangles == 0
+        && [from_desc, to_desc]
+            .iter()
+            .all(|d| one_texel(d.format) && d.samples <= 1)
         && a.width > 0
         && a.height > 0
         && a.depth > 0
@@ -219,181 +584,464 @@ fn bit_copy<B: Gpu>(
     if !plain {
         return false;
     }
-    let mut backend = context.screen().backend();
-    if let Err(error) = context.tracker.close(&mut backend) {
-        refuse(format!("closing a pass: {error:?}"));
-    }
-    let corner = |texture, desc: &TextureDesc, level, at: &pipe_box| {
-        crate::view::corner::<B>(
-            texture,
-            desc.dimension == TextureDimension::D3,
-            level,
-            at.x as u32,
-            at.y as u32,
-            at.z as u32,
-        )
+    let at = |texture, desc: &TextureDesc, level, area: &PipeBox| {
+        let three_d = desc.dimension == TextureDimension::D3;
+        let first = corner::<B>(texture, three_d, level, u32::from(area.z.unsigned_abs()));
+        TextureRegion {
+            origin: Origin {
+                x: area.x.unsigned_abs(),
+                y: area.y.unsigned_abs(),
+                ..first.origin
+            },
+            ..first
+        }
     };
     backend.copy_texture(
-        &corner(from_texture, from_desc, src.level, a),
-        &corner(to_texture, to_desc, dst.level, b),
+        &at(from, from_desc, source.level, a),
+        &at(to, to_desc, target.level, b),
         Extent {
-            width: a.width as u32,
-            height: a.height as u32,
-            depth_or_layers: a.depth as u32,
+            width: a.width.unsigned_abs(),
+            height: a.height.unsigned_abs(),
+            depth_or_layers: u32::from(a.depth.unsigned_abs()),
         },
     );
     true
 }
 
-/// `pipe_context::blit`.
-pub unsafe extern "C" fn blit<B: Gpu>(pipe: *mut pipe_context, info: *const pipe_blit_info) {
-    crate::state::guest_call(pipe, (), move || {
-        // SAFETY: Mesa passes this driver's context and a blit.
-        let context = unsafe { Context::<B>::of(pipe) };
-        if context.blitter.is_null() {
-            // SAFETY: the context is complete; the blitter keeps a pointer to it.
-            context.blitter = unsafe { util_blitter_create(pipe) };
-        }
-        // SAFETY: as above.
-        if unsafe { (*info).render_condition_enable } && !crate::query::condition_holds(context) {
-            return;
-        }
-        // SAFETY: as above; the blit names two resources of this driver.
-        let (info, from, to) = unsafe {
-            (
-                &*info,
-                Resource::<B>::of((*info).src.resource),
-                Resource::<B>::of((*info).dst.resource),
-            )
-        };
-        if !from.layers().is_empty() || !to.layers().is_empty() {
-            by_layers(pipe, info, from, to);
-            return;
-        }
-        if whole_resolve(context, info, from, to) || bit_copy(context, info, from, to) {
-            return;
-        }
-        let blitter = context.blitter;
-        let mut info = *info;
-        if info.mask & PIPE_MASK_S != 0 {
-            stencil_by_bits(context, &info);
-            info.mask &= !PIPE_MASK_S;
-            if info.mask == 0 {
-                return;
-            }
-        }
-        // SAFETY: the blitter was made on this context.
-        if !unsafe { util_blitter_is_blit_supported(blitter, &info) } {
-            refuse(format_args!(
-                "a blit Gallium's blitter does not make (Gallium's formats {} to {}, of textures in {} \
-                 and {}, mask {:#x})",
-                info.src.format,
-                info.dst.format,
-                from.base.format(),
-                to.base.format(),
-                info.mask
-            ));
-        }
-        // SAFETY: as above; the blitter is used by this context's thread only.
-        save(context, unsafe { &mut *blitter });
-        // SAFETY: as above; every state the blitter changes is saved.
-        unsafe { util_blitter_blit(blitter, &info, std::ptr::null_mut()) };
-    })
+/// How one axis of a blit goes: the pixels it covers, and where the source is read at pixel
+/// coordinate `x`: `from + x * step`. Either side may run backwards.
+fn axis(source: (i32, i32), target: (i32, i32)) -> Option<(i32, i32, f32, f32)> {
+    let ((at, length), (first, size)) = (source, target);
+    if size == 0 || length == 0 {
+        return None;
+    }
+    let step = length as f32 / size as f32;
+    let from = at as f32 - first as f32 * step;
+    let (low, high) = (first.min(first + size), first.max(first + size));
+    Some((low, high, from, step))
 }
 
-/// A blit from or into a texture held a layer a resource, as a blit a layer between the layers'
-/// own resources.
-fn by_layers<B: Gpu>(
-    pipe: *mut pipe_context,
-    info: &pipe_blit_info,
-    from: &Resource<B>,
-    to: &Resource<B>,
-) {
-    let (src, dst) = (info.src.box_, info.dst.box_);
-    if src.depth != dst.depth {
-        refuse(format_args!(
-            "a blit scaling the layers of a multisampled array"
+/// The view of the source's level a blit reads: its colour or depth, or its stencil.
+fn seen<B: Gpu>(
+    backend: &mut B,
+    retired: &Retired<B>,
+    source: &Side<'_, B>,
+    stencil: bool,
+) -> SamplerView<B> {
+    let format = match (stencil, source.format) {
+        (true, PIPE_FORMAT_Z24_UNORM_S8_UINT) => PIPE_FORMAT_X24S8_UINT,
+        (true, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT) => PIPE_FORMAT_X32_S8X24_UINT,
+        (_, format) => format,
+    };
+    let template = &source.resource.template;
+    let volume = template.target.0 == PIPE_TEXTURE_3D;
+    let multisampled = source.samples() > 1;
+    let layers = if volume { 0 } else { template.array_size };
+    views::create(
+        backend,
+        retired,
+        source.resource,
+        &SamplerViewTemplate {
+            format: values::Format(format),
+            astc_decode_format: 0,
+            is_tex2d_from_buf: false,
+            target: match (volume, multisampled) {
+                (true, _) => values::TextureTarget::PIPE_TEXTURE_3D,
+                (false, true) => values::TextureTarget::PIPE_TEXTURE_2D,
+                (false, false) => values::TextureTarget::PIPE_TEXTURE_2D_ARRAY,
+            },
+            swizzle_r: values::Swizzle::PIPE_SWIZZLE_X,
+            swizzle_g: values::Swizzle::PIPE_SWIZZLE_Y,
+            swizzle_b: values::Swizzle::PIPE_SWIZZLE_Z,
+            swizzle_a: values::Swizzle::PIPE_SWIZZLE_W,
+            u: SamplerViewU {
+                tex: SamplerViewUTex {
+                    first_layer: 0,
+                    last_layer: u32::from(layers).saturating_sub(1),
+                    first_level: source.level,
+                    last_level: source.level,
+                    min_lod_clamp: 0.0,
+                },
+                buf: SamplerViewUBuf { offset: 0, size: 0 },
+                tex2d_from_buf: Tex2dFromBuf {
+                    offset: 0,
+                    row_stride: 0,
+                    width: 0,
+                    height: 0,
+                },
+            },
+        },
+    )
+}
+
+/// A blit drawn: each layer or slice of the destination's box by a triangle over the box's pixels.
+fn drawn<B: Gpu>(
+    with: &mut Blitter<'_, B>,
+    backend: &mut B,
+    source: &Side<'_, B>,
+    target: &Side<'_, B>,
+    asked: &Asked<'_>,
+    writes: Writes,
+) -> Result<(), String> {
+    let (a, b) = (&source.area, &target.area);
+    let (Some(across), Some(down)) = (
+        axis((a.x, a.width), (b.x, b.width)),
+        axis((a.y, a.height), (b.y, b.height)),
+    ) else {
+        return Ok(());
+    };
+    let limits = asked.scissor.map_or([0, i64::MAX, 0, i64::MAX], |s| {
+        [s.minx, s.maxx, s.miny, s.maxy].map(i64::from)
+    });
+    let clipped = |low: i32, high: i32, least: i64, most: i64| {
+        let low = i64::from(low).max(least).max(0);
+        let high = i64::from(high).min(most);
+        u32::try_from(low).ok().zip(u32::try_from(high - low).ok())
+    };
+    let (Some((x, width)), Some((y, height))) = (
+        clipped(across.0, across.1, limits[0], limits[1]),
+        clipped(down.0, down.1, limits[2], limits[3]),
+    ) else {
+        return Ok(());
+    };
+    if width == 0 || height == 0 {
+        return Ok(());
+    }
+    let area = ScissorRect {
+        x,
+        y,
+        width,
+        height,
+    };
+    let stencil = writes == Writes::StencilBit;
+    let view = seen(backend, with.retired, source, stencil);
+    view.copy_texels(backend)?;
+    let from_kind = crate::format::format(view.template.format.0)
+        .map(|f| FORMAT_FACTS[f as usize].kind)
+        .filter(|_| !stencil);
+    let samples = [source.samples(), target.samples()];
+    let float = view.sampled == naga::ScalarKind::Float && writes == Writes::Colour;
+    let shape = Shape {
+        writes,
+        kind: view.sampled,
+        from_depth: matches!(
+            from_kind,
+            Some(FormatKind::Depth | FormatKind::DepthStencil)
+        ),
+        volume: source.resource.template.target.0 == PIPE_TEXTURE_3D,
+        samples: samples[0],
+        takes: match samples {
+            [from, to] if from > 1 && from == to => Takes::Each,
+            [from, 1] if from > 1 && float && !asked.first_sample => Takes::Average,
+            _ => Takes::First,
+        },
+        linear: asked.linear && float,
+        swizzle: asked.swizzle.unwrap_or([0, 1, 2, 3]),
+    };
+    if shape.takes == Takes::Each && !backend.caps().features.contains(Features::SAMPLE_SHADING) {
+        return refused(format_args!(
+            "a blit between multisampled textures on a back end that runs no program per sample"
         ));
     }
-    for i in 0..src.depth {
-        let mut one = *info;
-        for (side, resource, z) in [
-            (&mut one.src, from, src.z + i),
-            (&mut one.dst, to, dst.z + i),
-        ] {
-            side.box_.depth = 1;
-            side.box_.z = z;
-            if let Some(&layer) = resource.layers().get(z as usize) {
-                side.resource = layer;
-                side.box_.z = 0;
-            }
-        }
-        // SAFETY: the context Mesa passed; the blit names two live resources of this driver.
-        unsafe { blit::<B>(pipe, &one) };
+    let channels = match writes {
+        Writes::Colour => crate::states::writes(asked.mask),
+        Writes::Depth | Writes::StencilBit => ColorWrites::empty(),
+    };
+    backend.record_slow_path(match writes {
+        Writes::Colour => SlowPath::CopyThroughBuffer,
+        Writes::Depth => SlowPath::DepthWrittenByDraw,
+        Writes::StencilBit => SlowPath::StencilWrittenByDraw,
+    });
+    let slices = i32::from(b.depth).unsigned_abs();
+    let deep = f32::from(a.depth) / f32::from(b.depth);
+    let kept = with.tracker.targets().cloned();
+    let mut done = Ok(());
+    for i in 0..slices {
+        // Where the slice's middle falls in the source, as its first and next slices and the share
+        // of the next.
+        let middle = f32::from(a.z) + (i as f32 + 0.5) * deep;
+        let (first, share) = match shape.volume && shape.linear && slices != 1 {
+            true => (
+                (middle - 0.5).floor(),
+                (middle - 0.5) - (middle - 0.5).floor(),
+            ),
+            false => (middle.floor(), 0.0),
+        };
+        let last = (u32::from(source.resource.template.depth0) >> source.level).max(1) as f32 - 1.0;
+        let within = |z: f32| match shape.volume {
+            true => z.clamp(0.0, last) as i32,
+            false => z as i32,
+        };
+        let block = Block {
+            from: [across.2, down.2],
+            step: [across.3, down.3],
+            z: [within(first), within(first + 1.0)],
+            share,
+        };
+        let layer = (i32::from(b.z) + i as i32).unsigned_abs();
+        done = done.and_then(|()| {
+            slice(
+                with, backend, &view, shape, channels, target, layer, area, &block,
+            )
+        });
+    }
+    if let Some(kept) = kept {
+        with.tracker
+            .set_targets(backend, kept)
+            .map_err(|e| format!("the framebuffer's targets: {e:?}"))?;
+    }
+    done
+}
+
+/// What one slice of a blit reads of its source.
+struct Block {
+    from: [f32; 2],
+    step: [f32; 2],
+    z: [i32; 2],
+    share: f32,
+}
+
+impl Block {
+    /// As the program holds it, for the stencil bit `bit`.
+    fn bytes(&self, bit: u32) -> Vec<u8> {
+        let [from, step] = [self.from, self.step].map(|v| v.map(f32::to_bits));
+        let z = self.z.map(i32::cast_unsigned);
+        let share = self.share.to_bits();
+        let words: [u32; BLOCK_WORDS] = [
+            from[0], from[1], step[0], step[1], z[0], z[1], share, 0, bit, 0, 0, 0,
+        ];
+        words.into_iter().flat_map(u32::to_le_bytes).collect()
     }
 }
 
-/// A blit's stencil, which no program writes on the host (no stencil export): the destination's
-/// stencil cleared within the blit, then each bit of it set by a draw keeping the fragments whose
-/// source has it (Gallium's blitter, `util_blitter_stencil_fallback`).
-fn stencil_by_bits<B: Gpu>(context: &mut Context<B>, info: &pipe_blit_info) {
-    let blitter = context.blitter;
-    let (src, dst) = (&info.src, &info.dst);
-    let mut surface = pipe_surface::default();
-    // SAFETY: the blit's destination is a live texture of this driver; the template is filled.
-    unsafe {
-        util_blitter_default_dst_texture(&mut surface, dst.resource, dst.level, dst.box_.z as u32)
+/// Draws one slice of a blit into layer `layer` of its target.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one draw of a blit: what it reads, what it writes and where"
+)]
+fn slice<B: Gpu>(
+    with: &mut Blitter<'_, B>,
+    backend: &mut B,
+    view: &SamplerView<B>,
+    shape: Shape,
+    channels: ColorWrites,
+    target: &Side<'_, B>,
+    layer: u32,
+    area: ScissorRect,
+    block: &Block,
+) -> Result<(), String> {
+    let failed = |e| format!("a blit: {e:?}");
+    let attached = Attached {
+        resource: Arc::clone(target.resource),
+        format: target.format,
+        level: target.level,
+        first_layer: layer,
+        last_layer: layer,
     };
-    let b = &dst.box_;
-    let (mut x0, mut y0, mut x1, mut y1) = (b.x, b.y, b.x + b.width, b.y + b.height);
-    if info.scissor_enable {
-        let s = &info.scissor;
-        x0 = x0.max(s.minx as i32);
-        y0 = y0.max(s.miny as i32);
-        x1 = x1.min(s.maxx as i32);
-        y1 = y1.min(s.maxy as i32);
+    let mut framebuffer = Framebuffer::default();
+    match shape.writes {
+        Writes::Colour => framebuffer.colors = vec![Some(attached)],
+        Writes::Depth | Writes::StencilBit => framebuffer.depth = Some(attached),
     }
-    if x1 > x0 && y1 > y0 {
-        // SAFETY: as above; the blitter is used by this context's thread only.
-        save(context, unsafe { &mut *blitter });
-        // SAFETY: as above; every state the blitter changes is saved.
-        unsafe {
-            util_blitter_clear_depth_stencil(
-                blitter,
-                &mut surface,
-                PIPE_CLEAR_STENCIL,
-                0.0,
-                0,
-                x0 as u32,
-                y0 as u32,
-                (x1 - x0) as u32,
-                (y1 - y0) as u32,
-            )
-        };
+    let mut twins = Vec::new();
+    let (targets, made, _) = framebuffer.layer_targets(backend, 0, &mut twins);
+    (framebuffer.views, framebuffer.twins) = (made, twins);
+    if framebuffer.views.is_empty() {
+        return refused(format_args!(
+            "a blit into a texture seen in Gallium's format {}, which the device lacks",
+            target.format
+        ));
     }
-    let scissor = if info.scissor_enable {
-        &info.scissor as *const pipe_scissor_state
-    } else {
-        std::ptr::null()
+    let size = targets.colors[0].as_ref().map_or_else(
+        || targets.depth.as_ref().map(|t| (t.width, t.height)),
+        |c| Some((c.target.width, c.target.height)),
+    );
+    let (wide, high) = size.unwrap_or_default();
+    let area = ScissorRect {
+        width: area.width.min(wide.saturating_sub(area.x)),
+        height: area.height.min(high.saturating_sub(area.y)),
+        ..area
     };
-    // One draw a bit (and sample) writes the stencil, as for a stencil copy the host makes whole.
-    context
-        .screen()
-        .backend()
-        .record_slow_path(SlowPath::StencilWrittenByDraw);
-    // SAFETY: as above.
-    save(context, unsafe { &mut *blitter });
-    // SAFETY: as above; both resources are live textures of this driver.
-    unsafe {
-        util_blitter_stencil_fallback(
-            blitter,
-            dst.resource,
-            dst.level,
-            &dst.box_,
-            src.resource,
-            src.level,
-            &src.box_,
-            scissor,
-        )
+    framebuffer.copy_into_twins(with.tracker, backend)?;
+    with.tracker.set_targets(backend, targets).map_err(failed)?;
+    // The stencil is cleared within the blit, then each bit of it set where the source has it.
+    let bits: Vec<u8> = match shape.writes {
+        Writes::StencilBit => (0..u8::BITS).map(|bit| 1 << bit).collect(),
+        Writes::Colour | Writes::Depth => vec![0],
     };
+    let draw = || -> Result<(), String> {
+        {
+            if shape.writes == Writes::StencilBit {
+                clear_stencil(backend, &framebuffer, area)?;
+            }
+            let program = with.made.program(backend, shape)?;
+            let blend = with.made.blend(backend, channels)?;
+            let raster = with.made.raster(backend)?;
+            let layout = with.made.layout(backend)?;
+            for bit in bits {
+                let depth = shape.writes == Writes::Depth;
+                let depth_stencil = with.made.depth_stencil(backend, depth, bit)?;
+                let align = backend.caps().limits.min_uniform_offset_alignment;
+                let bytes = block.bytes(bit.into());
+                let mut offset = [0];
+                let ring = backend
+                    .write_buffer_ring(RingKind::Data, &[&bytes], align, &mut offset)
+                    .map_err(failed)?;
+                let entry = |kind: SlotKind, resource| BindingEntry {
+                    binding: SLOT_KINDS[kind as usize].first_binding,
+                    stages: StageSet::FRAGMENT,
+                    resource,
+                };
+                let set = backend
+                    .create_binding_set(&[
+                        entry(
+                            SlotKind::Uniform,
+                            BindingResource::UniformBuffer(BufferRange {
+                                buffer: &ring,
+                                offset: offset[0],
+                                size: bytes.len() as u64,
+                            }),
+                        ),
+                        entry(SlotKind::Texture, BindingResource::Texture(view.view()?)),
+                    ])
+                    .map_err(failed)?;
+                with.tracker.before_draw(backend, &[]).map_err(failed)?;
+                backend.draw(&DrawCall {
+                    program: &program,
+                    blend: &blend,
+                    depth_stencil: &depth_stencil,
+                    raster: &raster,
+                    vertex_layout: &layout,
+                    bindings: [Some(&set), None, None, None],
+                    vertex_buffers: &[],
+                    index: None,
+                    topology: Topology::TriangleList,
+                    restart: false,
+                    viewports: &[Viewport {
+                        x: 0,
+                        y: 0,
+                        width: (wide as f32).to_bits(),
+                        height: (high as f32).to_bits(),
+                        min_depth: 0,
+                        max_depth: 1.0f32.to_bits(),
+                    }],
+                    scissors: &[area],
+                    blend_constant: [0; 4],
+                    stencil_reference: [u8::MAX; 2],
+                    immediates: &[],
+                    range: DrawRange::Vertices {
+                        first: 0,
+                        count: crate::windows::COPY_VERTICES,
+                        first_instance: 0,
+                        instances: 1,
+                    },
+                });
+                backend.destroy(Object::BindingSet(set));
+            }
+            Ok(())
+        }
+    };
+    let result = match area.width != 0 && area.height != 0 {
+        true => draw(),
+        false => Ok(()),
+    };
+    let back = framebuffer.copy_back_twins(with.tracker, backend);
+    with.tracker.close(backend).map_err(failed)?;
+    framebuffer.release(|object| backend.destroy(object));
+    result.and(back)
+}
+
+/// Clears the stencil of `framebuffer`'s depth and stencil target within `area` (outside a pass).
+fn clear_stencil<B: Gpu>(
+    backend: &mut B,
+    framebuffer: &Framebuffer<B>,
+    area: ScissorRect,
+) -> Result<(), String> {
+    let surface = framebuffer
+        .depth
+        .as_ref()
+        .ok_or("a stencil blit into no stencil")?;
+    let (view, format) = crate::framebuffer::surface_view(backend, surface, surface.first_layer)
+        .ok_or("a stencil blit into a format the device lacks")?;
+    let value = wcontainers_gpu::ClearValue::DepthStencil {
+        depth: None,
+        stencil: Some(0),
+    };
+    let cleared = backend.clear_rects(&view, format, value, &[area]);
+    backend.destroy(Object::TextureView(view));
+    cleared.map_err(|e| format!("a blit's stencil: {e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every shape's program is WGSL a back end takes: each part written, from each kind and number of samples, from a layer
+    /// or slices, filtered or not, and rearranged with zeros and ones.
+    #[test]
+    fn every_blits_program_is_valid() {
+        use naga::ScalarKind::{Float, Sint, Uint};
+        let mut made = 0;
+        for (writes, kind, from_depth) in [
+            (Writes::Colour, Float, false),
+            (Writes::Colour, Uint, false),
+            (Writes::Colour, Sint, false),
+            (Writes::Depth, Float, true),
+            (Writes::Depth, Float, false),
+            (Writes::StencilBit, Uint, false),
+        ] {
+            let float = kind == Float && writes == Writes::Colour;
+            let kinds = [
+                (1, false, Takes::First),
+                (1, true, Takes::First),
+                (4, false, Takes::First),
+                (4, false, Takes::Each),
+                (4, false, Takes::Average),
+            ];
+            for (samples, volume, takes) in kinds {
+                for linear in [false, true] {
+                    if (linear || takes == Takes::Average) && !float || volume && from_depth {
+                        continue;
+                    }
+                    let shape = Shape {
+                        writes,
+                        kind,
+                        from_depth,
+                        volume,
+                        samples,
+                        takes,
+                        linear,
+                        swizzle: [2, 4, 5, 0],
+                    };
+                    for (entry, stage) in [
+                        (VERTEX_ENTRY, ShaderStage::Vertex),
+                        (FRAGMENT_ENTRY, ShaderStage::Fragment),
+                    ] {
+                        let source = shape.wgsl();
+                        let module = module_of(&source, entry, stage)
+                            .unwrap_or_else(|e| panic!("{shape:?}: {e}"));
+                        let named = |e: &naga::EntryPoint| e.name == entry;
+                        assert!(module.module.entry_points.iter().any(named));
+                    }
+                    made += 1;
+                }
+            }
+        }
+        assert_eq!(made, 29);
+    }
+
+    /// An axis reads its source at each pixel's centre from its box's start by the boxes' ratio, forwards or back, and a box of no
+    /// length covers nothing.
+    #[test]
+    fn an_axis_goes_from_box_to_box() {
+        for (source, target, want) in [
+            ((3, 4), (10, 8), Some((10, 18, -2.0, 0.5))),
+            ((7, -4), (10, 4), Some((10, 14, 17.0, -1.0))),
+            ((3, 4), (18, -8), Some((10, 18, 12.0, -0.5))),
+            ((3, 0), (10, 8), None),
+            ((3, 4), (10, 0), None),
+        ] {
+            assert_eq!(axis(source, target), want, "{source:?} to {target:?}");
+        }
+    }
 }

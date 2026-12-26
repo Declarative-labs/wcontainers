@@ -131,6 +131,11 @@ fn whole<B: Gpu>(filled: &B::Buffer) -> BufferRange<&B::Buffer> {
 }
 
 impl<B: Gpu> Streams<B> {
+    /// The stage helper's block, which holds the statistics of the draw it ran last.
+    pub fn statistics(&self) -> Result<&B::Buffer, String> {
+        Ok(self.filled.as_ref().ok_or("stream output's block")?)
+    }
+
     /// Whether any target is bound.
     pub fn active(&self) -> bool {
         self.targets.iter().any(Option::is_some)
