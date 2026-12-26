@@ -59,6 +59,9 @@ fn a_choice_counts_through_its_values() {
     assert_eq!(of_three(4), ["abca", "aaab"]);
     assert_eq!(of_three(9), ["abcabcabc", "aaabbbccc"]);
     assert_eq!(of_three(10).len(), 3);
+    // Told by what it is until it is its first value ever after, by which of two equal ones aside.
+    let always = |code: usize| Choice { numbers: vec![1, 1, 2], code }.always();
+    assert_eq!([always(0), always(1), always(2), always(3), always(6)], [vec![1], vec![1], vec![2, 1], vec![1], vec![1, 2, 1]]);
 }
 
 /// Two choices of other values, a choice and a number, and a choice and a Boolean are each told apart in some round where C passes the
@@ -107,6 +110,10 @@ fn a_call_is_made_in_the_rounds_its_values_need() {
     let mut calls = Vec::new();
     in_rounds(|| calls.push(round()));
     assert_eq!(calls, [0]);
+    in_rounds(|| {
+        KnownValues::new().later(Some(round()));
+    });
+    assert_eq!(round(), 0, "after a call of two rounds");
     assert_eq!(drawn(|values| values.later(Some(round()))), [None, Some(1)]);
     assert_eq!(drawn(|values| values.later(None::<u32>)), [None, None]);
     assert_eq!(drawn(|values| values.in_turn(['a', 'b', 'c'])), ['a', 'b', 'c']);

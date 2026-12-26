@@ -224,11 +224,19 @@ pub(crate) fn suite() -> Suite<MadeUp, MadeUp> {
         limits: &[(DATA, LIMITED, Some(REFUSED), false)],
         objects: |api| api,
         make_many: |_| {},
-        ask_all: |api| api.log("ID3D11Resource::GetType", "", BUFFER),
+        ask_all,
         drive,
         drive_limits,
         objects_made,
     }
+}
+
+/// Asks each object held which it is: another buffer, then the one `PRIORITY` is called on.
+fn ask_all(_: &MadeUp) {
+    RECEIVED.with_borrow_mut(|received| {
+        received
+            .extend([3, 7].map(|object| format!("ID3D11Resource::GetType() on #{BUFFER}@{object}")))
+    });
 }
 
 fn objects_made(_: &MadeUp) -> ObjectsMade {

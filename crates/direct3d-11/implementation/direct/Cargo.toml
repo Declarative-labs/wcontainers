@@ -37,7 +37,13 @@ name = "exact"
 path = "tests/exact/main.rs"
 required-features = ["c-caller"]
 
+[[test]]
+name = "documented"
+path = "tests/documented/main.rs"
+required-features = ["c-caller"]
+
 [dev-dependencies]
+wcontainers-direct3d-11-conformance = { path = "../../conformance" }
 wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/direct" }
 wcontainers-direct3d-11-hostile = { path = "../hostile" }
 wcontainers-direct3d-12-hostile = { path = "../../../direct3d-12/implementation/hostile" }

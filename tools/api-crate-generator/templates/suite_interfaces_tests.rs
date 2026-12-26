@@ -75,6 +75,7 @@ fn a_type_is_read_without_its_references() {
     assert_eq!(typed("direct3d_11::structures::Pair"), named("direct3d_11::Pair"));
     assert_eq!(typed("&[Option<&core::ffi::CStr>]"), list(Type::Named("Option".to_string(), vec![named("CStr")])));
     assert_eq!(typed("&[f32; crate::constants::FOUR]"), Type::Array(Box::new(named("f32"))));
+    assert_eq!(typed("Held<'_, u32>"), Type::Named("direct3d_12::Held".to_string(), vec![named("u32")]), "a lifetime and the comma after it are no type");
     assert_eq!(typed("(u32, Vec<bool>,)"), Type::Tuple(vec![named("u32"), Type::Named("Vec".to_string(), vec![named("bool")])]));
     assert_eq!(typed("&<<Self as Object>::Api as Direct3D12>::Buffer"), Type::Object("direct3d_12::Buffer".to_string()));
     assert_eq!(typed("&'a <A as direct3d_11::Direct3D11>::Buffer"), Type::Object("direct3d_11::Buffer".to_string()));

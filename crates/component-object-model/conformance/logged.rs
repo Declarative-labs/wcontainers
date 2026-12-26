@@ -282,10 +282,7 @@ fn places_misnamed(expression: &str) -> Vec<String> {
             .map(arguments)
             .and_then(|named| named.get(1)?.strip_suffix(object))
             .unwrap_or_default();
-        if of.is_empty()
-            || given.get(2) != Some(&format!("{of}{number}").as_str())
-            || given.len() != 3
-        {
+        if given.get(2) != Some(&format!("{of}{number}").as_str()) || given.len() != 3 {
             misnamed.push(given[1..].join(","));
         }
     }

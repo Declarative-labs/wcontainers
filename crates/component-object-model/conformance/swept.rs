@@ -57,7 +57,7 @@ type Limited = (bool, usize, usize);
 /// Returns the limits a call of `method`, at `place`, must be drawn against.
 fn limited(interfaces: &Interfaces, place: &str, method: &Method) -> Limited {
     let mut lists = Vec::new();
-    for (name, ty) in method.parameters.iter().filter(|(_, ty)| !is_a_text(ty)) {
+    for (name, ty) in &method.parameters {
         lists_of(interfaces, name, ty, &mut lists);
     }
     lists.retain(|part| !is_long_elsewhere(place, part));

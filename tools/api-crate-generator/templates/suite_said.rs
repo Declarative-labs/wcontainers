@@ -118,6 +118,12 @@ said! {
     ReceivedPast: "reaches the implementation one past a limit",
     AnsweredPast: "is not how a glue refuses it one past a limit",
     LoggedAsAnother: "is not its one call in both of the implementation's logs",
+    // What C reads between the two glues.
+    NotReadByC: "is no call C is asked for by its documented name",
+    NotWhatCReads: "is not what C reads by its documented name",
+    ReadByCAlone: "is read by C, and is no part of what is received",
+    NotHandedOut: "is no value C reads of those handed out, in their order",
+    OneAddressForTwo: "are two objects at one address",
     // A drive as a whole.
     Panicked: "calls panicked",
     CalledNothing: "called no method",

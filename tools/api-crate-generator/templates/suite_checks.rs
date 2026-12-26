@@ -5,6 +5,7 @@
 
 pub mod answers;
 pub mod arguments;
+pub mod documented;
 pub mod drives;
 mod exceptions;
 mod interfaces;
@@ -200,6 +201,21 @@ pub(crate) fn logged_lines(received: &str) -> Vec<&str> {
     inside.split(BETWEEN_LOGGED).collect()
 }
 
+/// What each of C's notes starts with, among the lines the implementation logged (documented.rs).
+const OF_C: &str = "C ";
+
+/// Returns whether `line` is a note of C's.
+pub(crate) fn is_of_c(line: &str) -> bool {
+    line.starts_with(OF_C)
+}
+
+/// Returns when C read a value of a call of `place`, its documented path, and what it read; none of a line that is no such note.
+pub(crate) fn of_c<'a>(line: &'a str, place: &str) -> Option<(&'a str, &'a str, &'a str)> {
+    let (way, rest) = line.strip_prefix(OF_C)?.strip_prefix(place)?.strip_prefix(' ')?.split_once(' ')?;
+    let (path, value) = rest.split_once('=')?;
+    Some((way, path, value))
+}
+
 /// Returns whether the logged line `logged` is the call `call`, on whichever object.
 fn is_the_call(logged: &str, call: &str) -> bool {
     logged.strip_prefix(call).is_some_and(|rest| rest.is_empty() || rest.starts_with(ON_AN_OBJECT))
@@ -208,7 +224,7 @@ fn is_the_call(logged: &str, call: &str) -> bool {
 /// Returns `line` without the calls the calling glue makes of its own for `place` (`extra`), on whichever object each is made.
 pub(crate) fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
     let own: Vec<&str> = extra.iter().filter(|(of, _)| *of == place).map(|(_, call)| *call).collect();
-    let Some((label, received)) = line.split_once(RECEIVED).filter(|_| !own.is_empty()) else { return line.to_string() };
+    let Some((label, received)) = line.split_once(RECEIVED) else { return line.to_string() };
     let left: Vec<&str> = logged_lines(received).into_iter().filter(|logged| !own.iter().any(|call| is_the_call(logged, call))).collect();
     format!("{label}{RECEIVED}{}", shown_lines(&left))
 }

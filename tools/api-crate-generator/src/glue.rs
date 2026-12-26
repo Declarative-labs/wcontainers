@@ -428,6 +428,8 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) mirror_check: std::cell::Cell<bool>,
     /// The checks written so far for the crate being written.
     pub(super) mirror_checks: RefCell<String>,
+    /// Each API's exports as its serving glue writes them: the documented name, the field of `Library`, and what it takes and returns.
+    system_entries: RefCell<BTreeMap<usize, Vec<write::LibraryEntry>>>,
     /// Each union codec of the crate being written and its test that every member alone is written: (ident, test).
     pub(super) union_tests: RefCell<Vec<(String, String)>>,
     /// The structures whose offsets of fields pointing at memory (`POINTED_`) the crate being written holds.
@@ -481,6 +483,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             suite_most: RefCell::default(),
             mirror_check: std::cell::Cell::new(std::env::var_os("MIRROR_CHECK").is_some()),
             mirror_checks: RefCell::new(String::new()),
+            system_entries: RefCell::default(),
             union_tests: RefCell::new(Vec::new()),
             pointed_written: RefCell::new(BTreeSet::new()),
             suite_limit: RefCell::new(Vec::new()),
@@ -1766,9 +1769,12 @@ mod hostile;
 mod choices;
 #[path = "glue_c_caller.rs"]
 mod c_caller;
+#[path = "glue_between.rs"]
+mod between;
 #[path = "glue_served.rs"]
 mod served;
 
+pub(super) use between::write_between;
 pub(super) use c_caller::write_c_caller;
 pub(super) use choices::ADDRESS_PARAMETER;
 pub(super) use hostile::{read_shapes, write_hostile, write_suite};

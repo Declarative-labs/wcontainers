@@ -97,8 +97,7 @@ impl VolatileBytesMut for SuiteBytes {
 }
 
 /// An answer the interface promises nothing more of than its type.
-pub fn answered<T>(answer: T) -> bool {
-    drop(answer);
+pub fn answered<T>(_answer: T) -> bool {
     true
 }
 

@@ -103,20 +103,18 @@ fn a_limit_notes_what_was_received_under_its_label() {
     assert_eq!(answers.into_lines(), ["I::M count C: the implementation received [\"ID3D11Resource::GetEvictionPriority() on #direct3d_11::Buffer@0\"]", "I::M count D: the implementation received []"]);
 }
 
-/// An object met before the drive is named by its place among those met, and one that is not as new.
+/// An object met before the drive is named by its place among those of its kind met, and one that is not as new.
 #[test]
 fn an_object_is_named_by_those_met() {
-    forget();
-    let answers = Answers::reading(LOGS);
-    answers.meet(|| {
-        MadeUp::default().set_data(&[1]);
-    });
-    one_limit(&mut Driven::default(), &answers, "I::M", || {
-        MadeUp::default().set_data(&[1]);
-        MadeUp::default().priority();
-    });
-    let lines = answers.into_lines();
-    assert!(lines[0].contains("on #direct3d_11::Device@0") && lines[0].contains("on #direct3d_11::Buffer@0"), "{lines:?}");
+    thread_local! {
+        static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    let log = |object: u32| LOGGED.with_borrow_mut(|logged| logged.push(format!("I::Get() on #a::Kind@{object}")));
+    let answers = Answers::reading(Logs { logged: || LOGGED.with_borrow(Vec::len), since: |from| LOGGED.with_borrow(|logged| logged[from..].to_vec()), ..LOGS });
+    log(5);
+    answers.meet(|| [9, 5].into_iter().for_each(log));
+    one_limit(&mut Driven::default(), &answers, "I::M", || [5, 9, 7].into_iter().for_each(log));
+    assert_eq!(answers.into_lines(), ["I::M: the implementation received [\"I::Get() on #a::Kind@1\", \"I::Get() on #a::Kind@0\", \"I::Get() on #a::Kind@new0\"]"]);
 }
 
 #[test]

@@ -14,7 +14,7 @@ use super::logged::logged_tests::RECORDED;
 use super::made_up::{CERTIFICATE, DATA, EXTRA, LOGS, MadeUp, PRIORITY, Wrong, forget, suite};
 use super::said::Said;
 use super::shown::shown_tests::suite as shown_by;
-use super::{arguments, limits, logged, otherwise, said, shown, swept, whole};
+use super::{arguments, documented, limits, logged, otherwise, said, shown, swept, whole};
 
 /// What a check tells of the stand-in made right, and of the one wrong in one thing.
 type Told = [Vec<String>; 2];
@@ -41,6 +41,27 @@ impl Call<'_> {
             format!("{} -> {answer}", self.place),
             self.received(&format!("{received:?}")),
         ]
+    }
+
+    /// Returns the lines of a round that answers `answer` and logs `arguments`, of which C notes `notes`.
+    fn noted(&self, answer: &str, arguments: &str, notes: &[&str]) -> Vec<String> {
+        let own = format!("{}({arguments}) on #{}@0", self.place, self.kind);
+        let received: Vec<String> = [own]
+            .into_iter()
+            .chain(notes.iter().map(|note| format!("C {} {note}", self.place)))
+            .collect();
+        vec![
+            format!("{} -> {answer}", self.place),
+            self.received(&format!("{received:?}")),
+        ]
+    }
+
+    /// Returns what is told of the call where C notes `notes` of it.
+    fn read_by_c(&self, answer: &str, arguments: &str, notes: &[&str]) -> Vec<String> {
+        of(
+            self.place,
+            said::told(documented::misread(self.alias, &self.noted(answer, arguments, notes)).0),
+        )
     }
 
     fn received(&self, received: &str) -> String {
@@ -150,6 +171,11 @@ const SESSION: Call<'static> = Call {
     kind: "direct3d_11::CryptoSession",
     more: "",
 };
+
+/// Returns what is told of a call of one argument of which C notes `right`, and of one of which it notes `wrong`.
+fn by_notes(right: [&str; 2], wrong: &[&str]) -> Told {
+    [&right[..], wrong].map(|notes| LATENCY.read_by_c("Ok(())", "max_latency=2", notes))
+}
 
 /// Returns what the reference tells of one round of `call` answering `answer`, by each of the arguments.
 fn by_arguments(call: &Call<'_>, answer: &str, arguments: [&str; 2]) -> Told {
@@ -485,6 +511,18 @@ fn stand_ins(said: Said) -> Told {
         Said::ReceivedPast => by_glues(Wrong::TakesMore),
         Said::AnsweredPast => by_glues(Wrong::AnswersMoreOtherwise),
         Said::LoggedAsAnother => [Wrong::Nothing, Wrong::LogsNoCall].map(|wrong| differences_through_both_glues(&suite(), || MadeUp::through_glues(Wrong::Nothing), &suite(), || MadeUp::wrong(wrong), LOGS, &DESIGN)),
+        Said::NotReadByC => by_notes(["in This=@a", "in MaxLatency=2"], &[]),
+        Said::NotWhatCReads => by_notes(["in This=@d0", "in MaxLatency=2"], &["in This=@d0"]),
+        Said::ReadByCAlone => by_notes(["in This=@d0", "in MaxLatency=2"], &["in This=@d0", "in MaxLatency=2", "in Flags=3"]),
+        Said::NotHandedOut => {
+            let lowest = Call { place: "IDXGIDevice1::GetMaximumFrameLatency", ..LATENCY };
+            ["out pMaxLatency=2", "out pMaxLatency=3"].map(|read| lowest.read_by_c("Ok(2)", "", &["in This=@d0", "out return=0", read]))
+        }
+        Said::OneAddressForTwo => ["@b0", "@a0"].map(|from| {
+            let notes = ["in This=@c0", "in pDstBuffer=@a0", "in DstOffset=2", &format!("in pSrcBuffer={from}"), "in SrcOffset=3", "in NumBytes=4"];
+            let lines = COPY.noted("nothing", "dst_buffer=\"#direct3d_12::Resource@0\", dst_offset=2, src_buffer=\"#direct3d_12::Resource@1\", src_offset=3, num_bytes=4", &notes);
+            said::told(documented::misread(COPY.alias, &lines).0)
+        }),
         Said::Panicked => [Wrong::Nothing, Wrong::Panics].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::CalledNothing => [Wrong::Nothing, Wrong::MakesNothing].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::HoldsAZero => [Wrong::Nothing, Wrong::AnswersZero].map(|wrong| answers_not_known(&suite(), MadeUp::wrong(wrong))),
@@ -547,9 +585,10 @@ fn each_check_says_what_no_other_does_at_one_place() {
 }
 
 /// The text of every module that holds a check, up to its tests.
-const CHECKS: [&str; 9] = [
+const CHECKS: [&str; 10] = [
     include_str!("suite.rs"),
     include_str!("arguments.rs"),
+    include_str!("documented.rs"),
     include_str!("drives.rs"),
     include_str!("limits.rs"),
     include_str!("logged.rs"),

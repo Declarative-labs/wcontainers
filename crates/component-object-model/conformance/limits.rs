@@ -147,7 +147,10 @@ fn differences_in(alias: &str, limits: &[Limit<'_>]) -> Vec<Finding> {
             .for_each(|(name, ty)| lists_of(&interfaces, name, ty, &mut lists));
         for (_, what, answer, asked_first) in given {
             let refusal = refused(&interfaces, &method.answer);
-            if refusal.is_none() || answer.map(str::to_string) != refusal {
+            if refusal
+                .as_deref()
+                .is_none_or(|refusal| *answer != Some(refusal))
+            {
                 found.push(
                     Said::RefusedOtherwise
                         .of(&place, format!("{what}: {answer:?}, for {refusal:?},")),

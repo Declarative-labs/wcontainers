@@ -2806,6 +2806,17 @@ fn every_answer_holds_known_values() {
 "#;
 
 /// The recorder a suite is run on whose API binds another's object, by its crate `@RECORDER@`: its getters answer one.
+/// Returns the recorder of `spec`'s API as a test takes it, an expression, with the function it calls, if any.
+///
+/// The recorder of an API that binds another's object (src/api.rs `Exception::Binds`) answers one.
+pub(super) fn recorder_value(spec: &crate::api::Api, recorder_crate: &str) -> (String, String) {
+    if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Binds { .. })) {
+        ("recorder()".to_string(), RECORDER_TAKEN.replace("@RECORDER@", recorder_crate))
+    } else {
+        (format!("{recorder_crate}::Recorder"), String::new())
+    }
+}
+
 const RECORDER_TAKEN: &str = "\n/// Returns the recorder, whose getters of a bound object answer one from now on.\nfn recorder() -> @RECORDER@::Recorder {\n    @RECORDER@::answer_bound(true);\n    @RECORDER@::Recorder\n}\n";
 
 /// The recorder's logs, as the drives of a suite read them.
@@ -3304,6 +3315,8 @@ fn write_suite_checks(crates: &Path) -> Result<(), String> {
         ("made_up.rs", include_str!("../templates/suite_made_up.rs")),
         ("answers.rs", include_str!("../templates/suite_answers.rs")),
         ("answers_tests.rs", include_str!("../templates/suite_answers_tests.rs")),
+        ("documented.rs", include_str!("../templates/suite_documented.rs")),
+        ("documented_tests.rs", include_str!("../templates/suite_documented_tests.rs")),
         ("drives.rs", include_str!("../templates/suite_drives.rs")),
         ("drives_tests.rs", include_str!("../templates/suite_drives_tests.rs")),
         ("exceptions.rs", include_str!("../templates/suite_exceptions.rs")),
@@ -3464,14 +3477,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         test.push_str("\n[[test]]\nname = \"interface_answers\"\npath = \"interface_answers.rs\"\n");
     }
     let recorder_crate = format!("{}_recorder", names::crate_name(&package(spec)));
-    // The recorder of an API that binds another's object (src/api.rs `Exception::Binds`) answers one.
-    let binds = implementation == RECORDER_FOLDER && spec.exceptions.iter().any(|exception| matches!(exception, Exception::Binds { .. }));
-    let taken = if binds { RECORDER_TAKEN.replace("@RECORDER@", &recorder_crate) } else { String::new() };
-    let value = match implementation {
-        HOSTILE_FOLDER => format!("{}_hostile::HostileLibrary", names::crate_name(&package(spec))),
-        _ if binds => "recorder()".to_string(),
-        _ => format!("{recorder_crate}::Recorder"),
-    };
+    let (value, taken) = if implementation == HOSTILE_FOLDER { (format!("{}_hostile::HostileLibrary", names::crate_name(&package(spec))), String::new()) } else { recorder_value(spec, &recorder_crate) };
     let checks_crate = names::crate_name(SUITE_CHECKS_PACKAGE);
     let filled = |template: &str| template.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value).replace("@CHECKS@", &checks_crate).replace("@RECORDER@", &recorder_crate).replace("@ALIAS@", &alias(spec)).replace("@FOLDER@", spec.folder);
     if implementation == RECORDER_FOLDER {

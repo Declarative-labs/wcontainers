@@ -1,8 +1,13 @@
 //! Builds the direct crate's C tests, only under the `c-caller` feature (the suite's job turns it on; every other build
-//! compiles no C): the generated hostile C caller (tests/c_caller/caller.c) and, for a whole API, the exactly sized
-//! caller and stand-in system (tests/exact/exact.c). The archive is linked into the test programs only. With
-//! STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang), to link with the Rust toolchain's
-//! AddressSanitizer runtime.
+//! compiles no C). Each archive is linked into the test programs only. With STAND_INS_ASAN set, the C is built with
+//! AddressSanitizer too (clang), to link with the Rust toolchain's AddressSanitizer runtime.
+//!
+//! - The C callers and stand-in systems the crate has (`CALLERS`), as one archive.
+//! - The C between the two glues (tests/documented), against the Windows headers MinGW-w64 has, as zig carries them: under
+//!   the GNU Lesser General Public License, version 2.1 or later, of which the test's object uses the data structure
+//!   layouts and names alone (its section 5), and of which nothing is copied here. They are looked in last, and the
+//!   headers of Windows's own C library that they include are left empty: tests/documented/windows_types.h of the COM
+//!   crate stands for those.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -10,20 +15,38 @@ fn main() {
     c_tests();
 }
 
+/// The C callers and stand-in systems a direct crate may have.
 #[cfg(feature = "c-caller")]
-fn c_tests() {
+const CALLERS: [&str; 3] = [
+    "tests/c_caller/caller.c",
+    "tests/exact/exact.c",
+    "tests/descriptors/descriptors.c",
+];
+
+/// The C between the glues, and the folder of what it includes beside the generated text.
+#[cfg(feature = "c-caller")]
+const DOCUMENTED: &str = "tests/documented/documented.c";
+#[cfg(feature = "c-caller")]
+const DOCUMENTED_INCLUDES: &str =
+    "../../../component-object-model/implementation/direct/tests/documented";
+
+/// The headers the Windows headers include that none of the names used here are in.
+#[cfg(feature = "c-caller")]
+const LEFT_EMPTY: [&str; 7] = [
+    "oaidl.h",
+    "ocidl.h",
+    "d3d10_1.h",
+    "d3d10misc.h",
+    "d3d10shader.h",
+    "d3d10effect.h",
+    "d3d10_1shader.h",
+];
+
+/// Returns a build of C of the tests: with AddressSanitizer where it is asked for.
+#[cfg(feature = "c-caller")]
+fn build() -> cc::Build {
     let mut build = cc::Build::new();
-    build
-        .file("tests/c_caller/caller.c")
-        .flag("-std=c11")
-        .flag("-D_POSIX_C_SOURCE=200809L")
-        .flag("-w")
-        .opt_level(1)
-        .cargo_metadata(false);
-    if std::path::Path::new("tests/exact/exact.c").exists() {
-        build.file("tests/exact/exact.c");
-        println!("cargo:rerun-if-changed=tests/exact/exact.c");
-    }
+    build.flag("-w").opt_level(1).cargo_metadata(false);
     if std::env::var_os("STAND_INS_ASAN").is_some() {
         // No section per data item or function, and no dead stripping of the instrumented globals: with cc's defaults,
         // zig 0.16.0's clang now and then writes an object holding a section symbol of no section, which no linker takes
@@ -38,15 +61,70 @@ fn c_tests() {
             .flag("-fno-omit-frame-pointer")
             .flag("-fno-sanitize=undefined");
     }
-    build.compile("direct_c_tests");
+    build
+}
+
+/// Returns the folder of zig's Windows headers, as `zig env` tells its library's.
+#[cfg(feature = "c-caller")]
+fn windows_headers() -> Option<std::path::PathBuf> {
+    let told = std::process::Command::new("zig").arg("env").output().ok()?;
+    let text = String::from_utf8(told.stdout).ok()?;
+    let line = text.lines().find(|line| line.contains("lib_dir"))?;
+    let folder = line.split('"').rev().nth(1)?;
+    let headers = std::path::Path::new(folder).join("libc/include/any-windows-any");
+    headers.join("d3d11.h").exists().then_some(headers)
+}
+
+#[cfg(feature = "c-caller")]
+fn c_tests() {
     let out = std::env::var("OUT_DIR").unwrap_or_default();
-    println!("cargo:rustc-link-arg-tests={out}/libdirect_c_tests.a");
+    let mut archives = Vec::new();
+    let callers: Vec<&str> = CALLERS
+        .into_iter()
+        .filter(|file| std::path::Path::new(file).exists())
+        .collect();
+    if !callers.is_empty() {
+        build()
+            .files(&callers)
+            .flag("-std=c11")
+            .flag("-D_POSIX_C_SOURCE=200809L")
+            .compile("direct_c_tests");
+        archives.push("direct_c_tests");
+    }
+    let Some(headers) = windows_headers() else {
+        println!("cargo::error=the Windows headers of zig are needed: run inside `nix develop`");
+        return;
+    };
+    let empty = std::path::Path::new(&out).join("left_empty");
+    let written = std::fs::create_dir_all(&empty).and_then(|()| {
+        LEFT_EMPTY
+            .iter()
+            .try_for_each(|name| std::fs::write(empty.join(name), ""))
+    });
+    if let Err(error) = written {
+        println!("cargo::error={}: {error}", empty.display());
+        return;
+    }
+    build()
+        .file(DOCUMENTED)
+        .flag("-std=gnu11")
+        .include(DOCUMENTED_INCLUDES)
+        .include(&empty)
+        .flag("-idirafter")
+        .flag(&headers)
+        .compile("direct_documented_tests");
+    archives.push("direct_documented_tests");
+    for archive in archives {
+        println!("cargo:rustc-link-arg-tests={out}/lib{archive}.a");
+    }
     println!("cargo:rustc-link-arg-tests=-lpthread");
-    // The archive comes after the libraries rustc names, so the C library and the compiler's runtime library are named
-    // again after it: on aarch64 Linux the C needs `__stack_chk_guard` (glibc) and the outlined atomics (libgcc).
+    // The archives come after the libraries rustc names, so the C library and the compiler's runtime library are named
+    // again after them: on aarch64 Linux the C needs `__stack_chk_guard` (glibc) and the outlined atomics (libgcc).
     println!("cargo:rustc-link-arg-tests=-lgcc");
     println!("cargo:rustc-link-arg-tests=-lc");
-    println!("cargo:rerun-if-changed=tests/c_caller/caller.c");
+    for file in callers.into_iter().chain([DOCUMENTED, DOCUMENTED_INCLUDES]) {
+        println!("cargo:rerun-if-changed={file}");
+    }
     println!("cargo:rerun-if-env-changed=STAND_INS_ASAN");
     println!("cargo:rerun-if-env-changed=CC");
     println!("cargo:rerun-if-env-changed=CFLAGS");

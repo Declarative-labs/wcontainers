@@ -1686,18 +1686,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(kinds_text, "    None\n}}\n");
     }
     // Exports.
-    let functions: Vec<&Method> = if spec.top_trait.is_some() {
-        g.read
-            .functions
-            .iter()
-            .filter(|((namespace, _), _)| spec.namespaces.contains(&namespace.as_str()))
-            .map(|(_, function)| function)
-            .filter(|function| spec.library.is_some_and(|library| function.library.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(library))))
-            .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let functions = writer.exports_of(api);
     let top = g.outside_top_path(api);
     let mut library = String::new();
     let mut exports_fn = String::new();
@@ -1781,6 +1770,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             if let Some(dll) = spec.library {
                 exports_fn.push_str(&system_library(top_name, dll, &system_entries));
             }
+            writer.system_entries.borrow_mut().insert(api, system_entries);
         }
     }
     // Held lookups of base-interface pointers (`ResourceRef` and the like) for the serving glue.
@@ -2085,7 +2075,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // the suite's job turns on; the recorder is the serving glue's implementation there.
     if descriptors {
         let _ = writeln!(manifest, "\n[features]\n# The C test (tests/descriptors): build.rs compiles its C only with this feature, which the suite's job turns on.\nc-caller = [\"dep:cc\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n\n[[test]]\nname = \"descriptors\"\npath = \"tests/descriptors/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[dev-dependencies]\n{}-recorder = {{ path = \"../recorder\" }}", package(spec));
-        std::fs::write(folder.join("build.rs"), include_str!("../templates/direct3d-12-direct/build.rs")).map_err(|error| format!("build.rs: {error}"))?;
         let tests = folder.join(TESTS_FOLDER).join("descriptors");
         std::fs::create_dir_all(&tests).map_err(|error| format!("{}: {error}", tests.display()))?;
         std::fs::write(tests.join("descriptors.c"), include_str!("../templates/direct3d-12-direct/descriptors_c.c")).map_err(|error| format!("descriptors.c: {error}"))?;
@@ -2210,7 +2199,7 @@ fn not_linked(dll: &str, export: &str) -> bool {
 }
 
 /// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type) with its return type.
-type LibraryEntry = (String, String, (Vec<(String, String)>, String));
+pub(super) type LibraryEntry = (String, String, (Vec<(String, String)>, String));
 
 /// Returns whether C may pass null for `part`, an input left out.
 fn may_be_absent(part: &Part) -> bool {

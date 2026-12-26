@@ -2408,6 +2408,8 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
         // The hostile C caller over every table and export (src/glue_c_caller.rs).
         report.push_str(&glue::write_c_caller(&writer, &out.join(CRATES_FOLDER))?);
+        // The C between the two glues, which reads what crosses by the header's own names (src/glue_between.rs).
+        report.push_str(&glue::write_between(&writer, &out.join(CRATES_FOLDER))?);
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
             for form in [RECORDER_FOLDER, glue::SERVED_FOLDER, HOSTILE_FOLDER] {

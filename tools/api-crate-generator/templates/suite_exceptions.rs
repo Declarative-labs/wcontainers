@@ -111,6 +111,20 @@ pub(crate) const STEADFAST: &[(&[&str], Shortage<'static>, &str)] = &[
 const ONE_ASKED: &str = "the feature level made is one of those asked for: the glue refuses any other";
 const LENT: &str = "the memory lent has the pitches of its texture: the serving glue refuses shorter ones (the recorder's tests/lending.rs)";
 
+const COMMANDS: &[&str] = &["direct3d_12"];
+const OF_ONE_TYPE: &str = "D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, which is of the member the drive passes";
+const OF_THE_KIND_BOUND: &str = "the interface of the one kind a back buffer is of, which the trait answers without its id";
+
+/// Everything C reads of a call by its documented name that the trait has no part for, or has otherwise, each with the suites and why.
+pub(crate) const READ_BY_C_ALONE: &[(&[&str], Shortage<'static>, &str)] = &[
+    (COMMANDS, ("ID3D12GraphicsCommandList::OMSetRenderTargets", "rtssinglehandletodescriptorrange=0", Said::ReadByCAlone), "the calling glue passes a list of descriptors, never a range"),
+    (COMMANDS, ("ID3D12GraphicsCommandList::ResourceBarrier", "barriers[0].type=0", Said::ReadByCAlone), OF_ONE_TYPE),
+    (COMMANDS, ("ID3D12GraphicsCommandList::ResourceBarrier", "barriers[1].type=0", Said::ReadByCAlone), OF_ONE_TYPE),
+    (GRAPHICS, ("IDXGISwapChain::GetBuffer", "riid=id 2879690461 46615 19640 168 102 188 68 215 235 31 162", Said::ReadByCAlone), OF_THE_KIND_BOUND),
+    (DEVICES, ("IDXGISwapChain::GetBuffer", "riid=id 1361150545 7731 17943 156 203 77 58 67 103 231 187", Said::ReadByCAlone), OF_THE_KIND_BOUND),
+    (DEVICES, ("ID3D11DeviceContext::GetData", ANSWER, Said::NotHandedOut), "S_OK says that the data was there, and S_FALSE that it was not"),
+];
+
 /// Returns the shortages of `table` that are found in the suite of the API `alias`.
 pub(crate) fn named_of<'t>(table: &'t [(&[&str], Shortage<'static>, &str)], alias: &str) -> Vec<Shortage<'t>> {
     table.iter().filter(|(suites, ..)| suites.contains(&alias)).map(|(_, shortage, _)| *shortage).collect()

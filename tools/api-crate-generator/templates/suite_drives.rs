@@ -5,7 +5,7 @@
 
 use super::answers::{Answers, Logs};
 use super::said::{Finding, Said, told};
-use super::{Driven, Limit, alone, answers_held, answers_unknown, compare_limits, compare_otherwise, compare_received, limit_line_place, needless, not_as_many, not_logged, otherwise, whole, without_extra};
+use super::{Driven, Limit, alone, answers_held, answers_unknown, compare_limits, compare_otherwise, compare_received, documented, limit_line_place, needless, not_as_many, not_logged, otherwise, whole, without_extra};
 
 /// One way an implementation answers otherwise: what is said of it, what sets it through both glues and directly, and what differs by design.
 pub type OtherAnswers<'a> = (&'a str, fn(bool), fn(bool), &'a [&'a str]);
@@ -153,6 +153,12 @@ pub fn calls_not_whole<A, O>(suite: &Suite<A, O>, api: impl Fn() -> A, logs: Log
         (limits_received(suite, objects, false, logs, &[]).0, made)
     });
     whole::differences(suite.alias, &lines, &limits, &made)
+}
+
+/// Returns each value of the drive of `api`, an implementation served and called through both glues, that C between them reads otherwise by the
+/// header's own names (`logs`: the implementation's, each call's followed by C's notes of it).
+pub fn misread_by_the_header<A, O>(suite: &Suite<A, O>, api: A, logs: Logs) -> Vec<String> {
+    documented::differences(suite.alias, &driven(suite, api, Some(logs)).1.into_lines())
 }
 
 /// Returns each answer of the recorder `api` that is not what each of `others` asks of it (otherwise.rs `differences`).

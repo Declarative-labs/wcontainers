@@ -367,6 +367,35 @@ fn each_limit_is_held_at_it_and_one_past_it() {
     );
 }
 
+/// The objects held are met before each drive whose arguments are compared, so that a line names each by its place among them.
+#[test]
+fn the_objects_are_met_before_each_drive() {
+    let unmet = || Suite {
+        ask_all: |_| {},
+        ..suite()
+    };
+    let told = differences_through_both_glues(
+        &unmet(),
+        || MadeUp::through_glues(Wrong::Nothing),
+        &suite(),
+        MadeUp::default,
+        LOGS,
+        &DESIGN,
+    );
+    let named = |line: &String| {
+        line.contains("direct3d_11::Buffer@0") && line.contains("direct3d_11::Buffer@1")
+    };
+    assert!(
+        told.len() == 3
+            && told.iter().all(named)
+            && ["ID3D11Resource", "failing: ", "nothing: "]
+                .iter()
+                .zip(&told)
+                .all(|(start, line)| line.starts_with(start)),
+        "{told:?}"
+    );
+}
+
 /// The objects at a limit are those made for it, of each implementation's.
 #[test]
 fn the_lists_at_a_limit_are_driven_on_as_many_objects_as_they_name() {

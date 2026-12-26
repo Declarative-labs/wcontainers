@@ -40,6 +40,7 @@ fn an_answer_shown_otherwise_than_its_type_says_is_told() {
 #[test]
 fn what_a_formatter_adds_is_no_difference() {
     assert_eq!(bare("tuple(vec![ a, b, ],)"), "tuple(vec![a,b])");
+    assert_eq!(bare("a.b,"), "a.b");
     assert_eq!(bare("match v { A => { x } }"), bare("matchv{A=>x}"));
     assert_eq!(bare("vec![match v { A => { x }, B => y, }, z,]"), bare("vec![matchv{A=>x,B=>y},z]"));
     assert_ne!(bare("[a, b]"), bare("[b, a]"));

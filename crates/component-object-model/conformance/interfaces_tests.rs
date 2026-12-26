@@ -101,6 +101,11 @@ fn a_type_is_read_without_its_references() {
         Type::Array(Box::new(named("f32")))
     );
     assert_eq!(
+        typed("Held<'_, u32>"),
+        Type::Named("direct3d_12::Held".to_string(), vec![named("u32")]),
+        "a lifetime and the comma after it are no type"
+    );
+    assert_eq!(
         typed("(u32, Vec<bool>,)"),
         Type::Tuple(vec![
             named("u32"),

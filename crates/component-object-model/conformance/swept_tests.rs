@@ -125,6 +125,11 @@ fn an_entry_that_writes_several_outs_is_compared() {
         Vec::<String>::new(),
         "one answer alone"
     );
+    assert_eq!(
+        told(&["ID3D11Device::CheckFormatSupport"], &[]),
+        Vec::<String>::new(),
+        "one answer, whatever it is given"
+    );
     let bytes = "ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData";
     assert_eq!(
         told(&[bytes], &[]),

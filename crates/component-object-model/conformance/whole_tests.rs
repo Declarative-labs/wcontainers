@@ -471,16 +471,49 @@ fn two_values_c_passes_alike_differ_in_some_round() {
     );
 }
 
+/// Two values of which each is there in some rounds alone are held to one another in those they share.
+#[test]
+fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
+    let round = |values: &[(&str, &str)]| {
+        values
+            .iter()
+            .map(|(path, text)| Leaf {
+                path: path.to_string(),
+                ty: "32 bits".to_string(),
+                text: text.to_string(),
+                is_truth: false,
+                members: Vec::new(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let of = |second: &str| {
+        twins(&[
+            round(&[("a", "2"), ("b", "2")]),
+            round(&[("a", "3"), ("b", second)]),
+            round(&[("c", "4")]),
+        ])
+    };
+    assert_eq!(
+        [of("3"), of("4")],
+        [vec!["a and b".to_string()], Vec::new()]
+    );
+}
+
 /// Two values after a C union share no byte of it, nor one of them and a member's.
 #[test]
 fn a_value_after_a_union_is_no_member_of_it() {
     let interfaces = Interfaces::read([(
         "a",
-        "/// A C union of `x`.\npub struct Either { pub small: u32, pub large: u32 }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }",
+        "pub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }",
     )]);
+    assert_eq!(
+        interfaces.unions,
+        BTreeSet::from(["a::Either".to_string()]),
+        "none declared before it"
+    );
     let twins_of = |[small, large, next, last]: [u32; 4]| {
         let text = format!(
-            "Whole {{ either: Either {{ small: {small}, large: {large} }}, next: {next}, last: {last} }}"
+            "Whole {{ either: Either {{ small: Pair {{ one: {small}, two: 30 }}, large: Pair {{ one: {large}, two: 30 }} }}, next: {next}, last: {last} }}"
         );
         let mut shown = Shown::new(&interfaces, &text);
         assert!(
@@ -493,7 +526,7 @@ fn a_value_after_a_union_is_no_member_of_it() {
     };
     assert_eq!(twins_of([2, 2, 3, 4]), Vec::<String>::new());
     assert_eq!(twins_of([2, 2, 3, 3]), ["a.last and a.next"]);
-    assert_eq!(twins_of([2, 5, 2, 4]), ["a.either.small and a.next"]);
+    assert_eq!(twins_of([2, 5, 2, 4]), ["a.either.small.one and a.next"]);
 }
 
 #[test]
@@ -1086,6 +1119,25 @@ fn each_list_of_a_line_is_counted() {
         [executed(1), executed(0)],
         [false, true].map(|twice| vec![(key_of(lists), "command_lists".to_string(), 2, twice)])
     );
+    // One object in a list and beside it is in the list once.
+    let made_up = Interfaces::read([(
+        "direct3d_12",
+        "pub trait Device { fn draw(&self, all: &[&<Self::Api as Direct3D12>::Buffer], one: &<Self::Api as Direct3D12>::Buffer); }",
+    )]);
+    let draw = &made_up.traits["direct3d_12::Device"].methods[0];
+    let drawn = |second: u32| {
+        limited_lists(
+            &format!(
+                "I::Draw count All: the implementation received [\"I::Draw(all=[#direct3d_12::Buffer@0, #direct3d_12::Buffer@{second}], one=#direct3d_12::Buffer@0)\"]"
+            ),
+            &BTreeMap::from([(key_of("I::Draw"), (draw, vec![None]))]),
+            &made_up,
+        )
+    };
+    assert_eq!(
+        [drawn(1), drawn(0)],
+        [false, true].map(|twice| vec![(key_of("I::Draw"), "all".to_string(), 2, twice)])
+    );
     // Its values are read and not noted: a line at a limit holds millions.
     let numbers = typed("Vec<u32>");
     let [whole, counted] = [
@@ -1095,6 +1147,13 @@ fn each_list_of_a_line_is_counted() {
     .map(|shown| read_answer_into(shown, &numbers));
     assert_eq!([whole.leaves.len(), counted.leaves.len()], [2, 0]);
     assert_eq!([whole.counted.len(), counted.counted.len()], [1, 1]);
+    let nothing = read_answer_into(Shown::counting(&interfaces, "[0, 3]"), &numbers);
+    assert!(
+        nothing.short.is_empty() && nothing.given.is_empty() && !whole.given.is_empty(),
+        "{:?} {:?}",
+        nothing.short,
+        nothing.given
+    );
     assert_eq!(listed("NoInterface::NoMethod -> [1, 2, 3]"), []);
     assert_eq!(listed(&format!("{place} wrote [1, 2, 3]")), []);
 }
@@ -1177,6 +1236,20 @@ fn a_drive_of_no_call_leaves_out_everything() {
             |told| told.contains("direct3d12::device ") || told.contains("id3d12resource::map")
         ),
         "made twice, and left out by name: {told:?}"
+    );
+    let told = differences(
+        "directx_graphics_infrastructure",
+        &[],
+        &[],
+        &[("directx_graphics_infrastructure::Device", 2, "")],
+    );
+    assert!(
+        told.iter()
+            .any(|told| told.starts_with("idxgidevice::getgputhreadpriority "))
+            && !told
+                .iter()
+                .any(|told| told.starts_with("idxgidevice::queryresourceresidency ")),
+        "both glues refuse the second: {told:?}"
     );
 }
 
@@ -1318,6 +1391,23 @@ fn a_list_is_long_where_the_limit_drive_shows_it_longer() {
     };
     assert!(told(&call, &[]) && told(&call, &limits(3)));
     assert!(!told(&call, &limits(4)), "shown longer");
+    let shorter = lines(
+        &[&format!("{place} -> nothing")],
+        &format!("{place} on direct3d_12::CommandQueue"),
+        &lists(2),
+    );
+    assert!(
+        told(&[&call[..], &shorter].concat(), &limits(3)),
+        "as long as the longest of its calls"
+    );
+    // A list answered is held to a limit as one given is.
+    let answered = "ID3D11DeviceContext::VSGetConstantBuffers";
+    let call = lines(
+        &[&format!("{answered} -> [an object, an object]")],
+        &format!("{answered} on direct3d_11::DeviceContext"),
+        &format!("[\"{answered}(start_slot=2, num_buffers=3) on #direct3d_11::DeviceContext@0\"]"),
+    );
+    assert!(differences("direct3d_11", &call, &[], &[("direct3d_11::DeviceContext", 2, "")]).contains(&"id3d11devicecontext::vsgetconstantbuffers the answer is never as long as a limit, and nothing says why".to_string()));
     assert!(!told(&[], &[]), "never called, which is told of the method");
 }
 
@@ -1408,6 +1498,10 @@ fn every_interface_and_export_an_api_answers_is_named() {
     assert!(
         !answered.contains("ID3D11Asynchronous1") && !answered.contains("ID3D12CommandList"),
         "no such interface, or one of no method"
+    );
+    assert!(
+        !answered.contains("ID3D11Predicate"),
+        "one that adds no method to the one it extends"
     );
 }
 

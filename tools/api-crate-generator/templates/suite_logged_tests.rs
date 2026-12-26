@@ -93,6 +93,15 @@ fn a_bracket_is_closed_by_its_own() {
 #[test]
 fn a_list_is_split_only_outside_brackets_and_texts() {
     assert_eq!(split(r#""a,(b",c(d,e),[f,g],{h,i},j"#), [r#""a,(b""#, "c(d,e)", "[f,g]", "{h,i}", "j"]);
+    assert_eq!(arguments("a,f(b,c),"), ["a", "f(b,c)"], "a last comma ends the last argument");
+}
+
+/// The caller's bytes are lent whole or are none: no list and no answer holds them.
+#[test]
+fn bytes_lent_are_told_by_their_type() {
+    let bytes = || Type::Named(HELD_BYTES.to_string(), Vec::new());
+    let of = |name: &str| Type::Named(name.to_string(), vec![bytes()]);
+    assert_eq!([bytes(), of(OPTION), of("Result"), Type::List(Box::new(bytes()))].map(|ty| lent(&ty)), [Some(false), Some(true), None, None]);
 }
 
 #[test]

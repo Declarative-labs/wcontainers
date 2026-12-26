@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::arguments::{KEPT, LEFT_OUT};
 use super::exceptions::{ANSWER, SHORT, Shortage, answered_by_a_glue, counted_together, named_of};
 use super::interfaces::{
-    BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS,
-    OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of, interface_of, key,
-    key_of, part_of,
+    BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method,
+    NUMBERS, OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of,
+    interface_of, key, key_of, part_of,
 };
 use super::said::{Finding, Said};
 use super::{NEW, RECEIVED, logged_lines, of_place, place_of};
@@ -64,19 +64,19 @@ pub const FEWEST: usize = 2;
 
 /// One call the drive noted: the method's place, the kind it was called on, and its lines.
 #[derive(Debug, Default, PartialEq)]
-struct Call<'a> {
-    place: &'a str,
+pub(crate) struct Call<'a> {
+    pub(crate) place: &'a str,
     /// The kind, none of an export.
-    kind: Option<&'a str>,
+    pub(crate) kind: Option<&'a str>,
     /// Whether every object element and optional list was passed none.
     nulled: bool,
-    answer: Option<&'a str>,
+    pub(crate) answer: Option<&'a str>,
     wrote: Vec<&'a str>,
-    received: &'a str,
+    pub(crate) received: &'a str,
 }
 
 /// Returns the calls the lines tell, each ending with the line of what the implementation received.
-fn calls(lines: &[String]) -> Vec<Call<'_>> {
+pub(crate) fn calls(lines: &[String]) -> Vec<Call<'_>> {
     let mut calls = Vec::new();
     let mut call = Call::default();
     for line in lines {
@@ -106,12 +106,12 @@ fn calls(lines: &[String]) -> Vec<Call<'_>> {
 
 /// One value that is a number, a Boolean, a text or an interface's id, as a line shows it.
 #[derive(Clone, Debug, PartialEq)]
-struct Leaf {
+pub(crate) struct Leaf {
     /// The part it is, each element of a list by its place in it.
-    path: String,
+    pub(crate) path: String,
     /// What C passes for it (`Interfaces::passed_as`), and its text, a Boolean's the number C passes.
-    ty: String,
-    text: String,
+    pub(crate) ty: String,
+    pub(crate) text: String,
     is_truth: bool,
     /// Each C union it is read from, by its path, with the member it is of.
     members: Vec<(String, String)>,
@@ -133,7 +133,7 @@ impl Leaf {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Listed {
     pub(crate) part: String,
-    path: String,
+    pub(crate) path: String,
     pub(crate) count: usize,
 }
 
@@ -156,16 +156,18 @@ pub(crate) struct Shown<'a> {
     /// Every list and every array, and each of them that is a list.
     pub(crate) lists: Vec<Listed>,
     counted: Vec<Listed>,
-    leaves: Vec<Leaf>,
+    pub(crate) leaves: Vec<Leaf>,
     /// The path of each optional value that is none.
-    nones: Vec<String>,
+    pub(crate) nones: Vec<String>,
+    /// Each object, descriptor and address, as it is named, by its path.
+    pub(crate) named_at: Vec<(String, String)>,
     /// The places in the lists, and the members of the C unions, of the value read now.
     places: Vec<usize>,
     members: Vec<(String, String)>,
 }
 
 impl<'a> Shown<'a> {
-    fn new(interfaces: &'a Interfaces, rest: &'a str) -> Shown<'a> {
+    pub(crate) fn new(interfaces: &'a Interfaces, rest: &'a str) -> Shown<'a> {
         Shown {
             interfaces,
             rest,
@@ -180,6 +182,7 @@ impl<'a> Shown<'a> {
             counted: Vec::new(),
             leaves: Vec::new(),
             nones: Vec::new(),
+            named_at: Vec::new(),
             places: Vec::new(),
             members: Vec::new(),
         }
@@ -191,6 +194,48 @@ impl<'a> Shown<'a> {
             counting: true,
             ..Shown::new(interfaces, rest)
         }
+    }
+
+    /// Returns what is shown of the part `root` alone.
+    pub(crate) fn within(&self, root: &str) -> Shown<'a> {
+        let is_of = |path: &str| {
+            path.strip_prefix(root)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([IN_PART, '[']))
+        };
+        let mut part = Shown::new(self.interfaces, self.rest);
+        part.leaves = self
+            .leaves
+            .iter()
+            .filter(|leaf| is_of(&leaf.path))
+            .cloned()
+            .collect();
+        part.nones = self
+            .nones
+            .iter()
+            .filter(|path| is_of(path))
+            .cloned()
+            .collect();
+        part.named_at = self
+            .named_at
+            .iter()
+            .filter(|(path, _)| is_of(path))
+            .cloned()
+            .collect();
+        part.lists = self
+            .lists
+            .iter()
+            .filter(|list| is_of(&list.path))
+            .cloned()
+            .collect();
+        part
+    }
+
+    /// Returns whether it shows no value.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.leaves.is_empty()
+            && self.nones.is_empty()
+            && self.named_at.is_empty()
+            && self.lists.is_empty()
     }
 
     /// Returns the path of the value read now, whose part is `part`: each `[]` by the place it stands for.
@@ -232,10 +277,8 @@ impl<'a> Shown<'a> {
         if self.counting {
             return;
         }
-        if said.is_of_nothing() {
-            self.empty
-                .push((self.path_of(part), part.to_string(), said));
-        }
+        self.empty
+            .push((self.path_of(part), part.to_string(), said));
         self.short.push((part.to_string(), said));
     }
 
@@ -280,6 +323,8 @@ impl<'a> Shown<'a> {
     /// Reads an object of one of `kinds`: its name in the log, or that it is one in an answer.
     fn read_object(&mut self, part: &str, kinds: &[&str]) -> Option<()> {
         if !self.named && self.pass(AN_OBJECT).is_some() {
+            self.named_at
+                .push((self.path_of(part), AN_OBJECT.to_string()));
             self.unnamed
                 .push(kinds.iter().map(|kind| (*kind).to_string()).collect());
             return Some(());
@@ -297,6 +342,7 @@ impl<'a> Shown<'a> {
             self.say(part, Said::IsOfAnotherKind);
         }
         self.objects.push((part.to_string(), name));
+        self.named_at.push((self.path_of(part), name.to_string()));
         Some(())
     }
 
@@ -398,7 +444,7 @@ impl<'a> Shown<'a> {
     /// Reads the value at `part` of type `ty`; none where the text shows no value of the type.
     ///
     /// `address` is what a structure's `Address` stands for.
-    fn read(&mut self, part: &str, ty: &Type, address: Option<&Type>) -> Option<()> {
+    pub(crate) fn read(&mut self, part: &str, ty: &Type, address: Option<&Type>) -> Option<()> {
         let (name, arguments) = match ty {
             Type::Object(kind) => return self.read_object(part, &[kind]),
             Type::List(element) => return self.read_elements(part, element, address, true),
@@ -470,7 +516,12 @@ impl<'a> Shown<'a> {
                 } else {
                     AT_INDEX
                 })?;
-                self.read_number(&part_of(part, of), name)
+                self.read_number(&part_of(part, of), name)?;
+                // (The object's name with the place in it.)
+                if let Some((_, name)) = self.named_at.last_mut() {
+                    *name = before[..before.len() - self.rest.len()].to_string();
+                }
+                Some(())
             }
             _ if TEXTS.contains(&name) => {
                 let text = self.pass_until(|character| AFTER_A_VALUE.contains(&character));
@@ -555,7 +606,11 @@ fn read_answer_into<'a>(mut shown: Shown<'a>, ty: &Type) -> Shown<'a> {
 }
 
 /// Reads the arguments a logged line shows after its bracket into `shown`, and the object it was called on (no `kind`: an export).
-fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>) -> Shown<'a> {
+pub(crate) fn read_arguments<'a>(
+    mut shown: Shown<'a>,
+    method: &Method,
+    kind: Option<&str>,
+) -> Shown<'a> {
     shown.named = true;
     for (parameter, ty) in &method.parameters {
         if shown.pass(&[parameter, GIVEN].concat()).is_none()
@@ -596,12 +651,12 @@ fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>)
 }
 
 /// Returns `line` without the marks its texts are shown in.
-fn bare(line: &str) -> String {
+pub(crate) fn bare(line: &str) -> String {
     line.replace(QUOTES, "")
 }
 
 /// Returns the implementation's own line of a call of `place` among all it `received`, from after its bracket, and each line after it.
-fn own_line(received: &str, place: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn own_line(received: &str, place: &str) -> Option<(String, Vec<String>)> {
     let mut lines = logged_lines(received)
         .into_iter()
         .skip_while(|line| !of_place(line, place))
@@ -970,7 +1025,6 @@ pub(crate) fn lists_of(interfaces: &Interfaces, part: &str, ty: &Type, lists: &m
                 .for_each(|ty| lists_of(interfaces, part, ty, lists)),
             (RESULT, _) => given
                 .iter()
-                .take(1)
                 .for_each(|ty| lists_of(interfaces, part, ty, lists)),
             (_, Some(Shape::Fields(fields))) => fields
                 .iter()
