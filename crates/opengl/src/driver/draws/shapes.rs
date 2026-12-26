@@ -84,7 +84,7 @@ fn holds<B: HostWindows>(
 }
 
 /// A view gives every texel of the levels and the layers or slices it names, seen as the texture's own format or as another.
-fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
+fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: &Gl<B>) {
     let picture = gl.texture(PIPE_TEXTURE_2D, SEEN, [SIDE, SIDE, 1], 1, 0);
     gl.framebuffer(&[&picture], None);
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
@@ -95,7 +95,7 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
     gl.context
         .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     for (target, size) in SHAPES {
-        let texture = made(&gl, target, size);
+        let texture = made(gl, target, size);
         for format in [HELD, SEEN] {
             let (kind, place) = match target {
                 PIPE_TEXTURE_2D => ("usampler2D", "ivec2(at)"),
@@ -110,7 +110,7 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
                     [0, 0]
                 };
                 let view = view_of(
-                    &gl,
+                    gl,
                     &texture,
                     (target, format),
                     [first, LEVELS - 1],
@@ -149,8 +149,8 @@ void main() {{
                                 "(v.xxxx >> uvec4(0, 8, 16, 24)) & 255u"
                             },
                         );
-                        over(&gl, "0.0", &source);
-                        super::settings::square(&gl);
+                        over(gl, "0.0", &source);
+                        super::settings::square(gl);
                         let want: Vec<u8> = (0..16)
                             .flat_map(|n| {
                                 let n = n % (w * h);
@@ -166,13 +166,13 @@ void main() {{
                 }
             }
         }
-        holds(&gl, (&texture, target, size), |_, _| None, "sampled");
+        holds(gl, (&texture, target, size), |_, _| None, "sampled");
     }
     gl.ok();
 }
 
 /// A draw into any part of a texture, as its own format or as another, changes what it covers of it and nothing else.
-fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
+fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: &Gl<B>) {
     let shown = |n: u32| {
         gl.context.set_viewport_states(
             0,
@@ -193,7 +193,7 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
                 if z >= deep {
                     continue;
                 }
-                let texture = made(&gl, target, size);
+                let texture = made(gl, target, size);
                 let surface = |texture: Option<&'_ Held<B>>| Surface {
                     reference: Reference { count: 0 },
                     format: values::Format(texture.map_or(0, |_| format)),
@@ -231,11 +231,11 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
                         "#version 330\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(0x0a090807u, 0, 0, 0); }"
                     }
                 };
-                over(&gl, "0.0", source);
+                over(gl, "0.0", source);
                 // The first row of all but the last column, where there is more than one.
                 let wide = (w - 1).max(1);
                 shown(wide);
-                super::settings::square(&gl);
+                super::settings::square(gl);
                 gl.context.texture_barrier(0);
                 let changed = |of: u32, at: u32| {
                     ((of, at) == (level, z)).then(|| {
@@ -247,7 +247,7 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
                     })
                 };
                 let what = format!("{format} of {target}, level {level}, {z}");
-                holds(&gl, (&texture, target, size), changed, &what);
+                holds(gl, (&texture, target, size), changed, &what);
             }
         }
     }
@@ -256,12 +256,12 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
 
 /// A program that loads and stores an image of any part of a texture, as its own format or as another, is given its texels and
 /// changes those it names of it and nothing else: of one layer or slice, or of all of them.
-fn every_part_of_a_texture_is_stored_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
+fn every_part_of_a_texture_is_stored_into_as_it_is_seen<B: HostWindows>(gl: &Gl<B>) {
     for (target, size) in SHAPES {
         for format in [HELD, SEEN] {
             for (level, single) in [(0, true), (1, true), (3, true), (0, false), (1, false)] {
                 let [w, h, deep] = level_of(target, size, level);
-                let texture = made(&gl, target, size);
+                let texture = made(gl, target, size);
                 let last = deep - 1;
                 let flat = single || target == PIPE_TEXTURE_2D;
                 let kind = match (flat, target) {
@@ -294,7 +294,7 @@ void main() {{
                 let mut view = image(&texture, format, (first, level), [0, 0]);
                 view.u.tex.last_layer = last;
                 view.u.tex.single_layer_view = single;
-                run(&gl, &source, view);
+                run(gl, &source, view);
                 let changed = |of: u32, z: u32| {
                     ((of, z) == (level, last)).then(|| {
                         let mut part = part(level, z, w, h);
@@ -309,7 +309,7 @@ void main() {{
                     })
                 };
                 let what = format!("{layout} {kind} of {target}, level {level}");
-                holds(&gl, (&texture, target, size), changed, &what);
+                holds(gl, (&texture, target, size), changed, &what);
             }
         }
     }

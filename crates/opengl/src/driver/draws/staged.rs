@@ -192,11 +192,11 @@ void main() {{
 /// Each stage of a program, whichever others it has, is given the texels its own views and samplers name, among stages that
 /// read textures of their own at the same slots: as they are, the channels rearranged, a layer of an array of samples, the
 /// border's colour, and the level its bias moves it to.
-fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: Gl<B>) {
+fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let samples = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 5], 1, 4);
     for layer in 0..5 {
-        layers_of(&gl, &samples, None, [layer; 2]);
+        layers_of(gl, &samples, None, [layer; 2]);
         let texel = Way::Samples.texel(layer.into());
         let colour = texel.map(|v| (f32::from(v) / 255.0).to_bits());
         gl.context
@@ -233,7 +233,7 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: Gl<B>) {
             }
             let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
             (
-                view_of(&gl, texture, (of, format), levels, [0, last], channels),
+                view_of(gl, texture, (of, format), levels, [0, last], channels),
                 sampler,
             )
         });
@@ -321,20 +321,7 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: Gl<B>) {
 
 /// How many primitives were made while `draw` ran.
 fn made<B: HostWindows>(gl: &Gl<B>, draw: impl FnOnce()) -> u64 {
-    let kind = values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED;
-    let query = gl.context.create_query(kind, 0).expect("a query");
-    let query = gl
-        .context
-        .begin_query(query)
-        .unwrap_or_else(|_| panic!("not begun"));
-    draw();
-    let query = gl
-        .context
-        .end_query(query)
-        .unwrap_or_else(|_| panic!("not ended"));
-    let mut bytes = [0; 8];
-    assert!(gl.context.get_query_result(&query, true, &mut bytes));
-    u64::from_le_bytes(bytes)
+    gl.counted(values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED, draw)
 }
 
 /// The programs that cut a patch of one vertex as `domain` says, by the levels [`levels`] sets.
@@ -376,7 +363,7 @@ fn levels<B: HostWindows>(gl: &Gl<B>, inner: u32, outer: [u32; 4]) {
 /// A patch makes the primitives its levels name (OpenGL 4.6, 11.2.2): two triangles a square of a grid, one triangle where every
 /// level is one, a line a segment of each row, and in point mode a point where the grid has a corner; as many again for each
 /// other patch, instance and range, and none where a level is nought.
-fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
+fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: &Gl<B>) {
     type Cut = (u32, [u32; 4], u64);
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -405,7 +392,7 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
             ..Sources::default()
         });
         for &(inner, outer, each) in cuts {
-            levels(&gl, inner, outer);
+            levels(gl, inner, outer);
             for (ranges, instances, patches) in [
                 (vec![(0, 2, 0)], 1, 1),
                 (vec![(1, 7, 0)], 1, 3),
@@ -416,7 +403,7 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
                     ..drawn(P::MESA_PRIM_PATCHES)
                 };
                 assert_eq!(
-                    made(&gl, || gl.draw(&info, &ranges)),
+                    made(gl, || gl.draw(&info, &ranges)),
                     each * patches,
                     "{domain}, {inner} and {outer:?}, {ranges:?} {instances} times"
                 );
@@ -424,8 +411,7 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
         }
         // No other primitive is drawn through these programs.
         assert_eq!(
-            made(&gl, || gl
-                .draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 6, 0)])),
+            made(gl, || gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 6, 0)])),
             0
         );
     }
@@ -434,14 +420,14 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
 
 /// A geometry program after a tessellated patch is given each primitive made of it, numbered by its patch, and what it makes is
 /// drawn and counted.
-fn primitives_of_patches_reach_a_geometry_program<B: HostWindows>(gl: Gl<B>) {
+fn primitives_of_patches_reach_a_geometry_program<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
     gl.context.set_patch_vertices(1);
     // A square of a grid of four by four, made twice over by two triangles, has its middle's pixel white in the patch's channel.
     let [control, evaluation] = cut("quads");
-    levels(&gl, 4, [4; 4]);
+    levels(gl, 4, [4; 4]);
     let geometry = "#version 400
 layout(triangles) in;
 layout(points, max_vertices = 1) out;
@@ -467,8 +453,8 @@ void main() { colour = told; }",
     });
     gl.blend(0xf, true);
     for (patches, texel) in [(1, [255, 0, 0, 255]), (3, [255, 255, 255, 255])] {
-        filled(&gl, &target, [0; 4]);
-        let count = made(&gl, || {
+        filled(gl, &target, [0; 4]);
+        let count = made(gl, || {
             gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, patches, 0)])
         });
         assert_eq!(count, 32 * u64::from(patches));

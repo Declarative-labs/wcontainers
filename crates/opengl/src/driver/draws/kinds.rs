@@ -15,7 +15,7 @@ on_each_device! {
 
 /// A program that samples a texture as numbers of a kind it does not hold is given an incomplete texture's, nought and an alpha
 /// of one, whatever kind of texture it is, and of samples nought alone; one that samples what it holds is given its texels.
-fn a_texture_of_another_kind_reads_as_none<B: HostWindows>(gl: Gl<B>) {
+fn a_texture_of_another_kind_reads_as_none<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let (flat, array, volume) = (PIPE_TEXTURE_2D, PIPE_TEXTURE_2D_ARRAY, PIPE_TEXTURE_3D);
@@ -76,12 +76,12 @@ fn a_texture_of_another_kind_reads_as_none<B: HostWindows>(gl: Gl<B>) {
                 );
             }
             let layers = if texture == volume { 0 } else { size[2] - 1 };
-            let view = view_of(&gl, &t, (texture, held), [0, 0], [0, layers], PLAIN);
+            let view = view_of(gl, &t, (texture, held), [0, 0], [0, layers], PLAIN);
             gl.context
                 .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
             for (read, prefix, _) in formats {
                 over(
-                    &gl,
+                    gl,
                     "0.0",
                     &format!(
                         "#version 400
@@ -91,7 +91,7 @@ void main() {{ colour = vec4({place}) * {} / 255.0; }}",
                         if read == held { whole } else { 255.0 },
                     ),
                 );
-                square(&gl);
+                square(gl);
                 let want = if read == held {
                     [10, 20, 30, 40]
                 } else {
@@ -109,7 +109,7 @@ void main() {{ colour = vec4({place}) * {} / 255.0; }}",
         .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     gl.framebuffer(&[&target], None);
     let view = view_of(
-        &gl,
+        gl,
         &samples,
         (flat, samples.template.format.0),
         [0, 0],
@@ -120,7 +120,7 @@ void main() {{ colour = vec4({place}) * {} / 255.0; }}",
         .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
     for (prefix, want) in [("", [51, 102, 153, 204]), ("u", [0; 4]), ("i", [0; 4])] {
         over(
-            &gl,
+            gl,
             "0.0",
             &format!(
                 "#version 400
@@ -129,7 +129,7 @@ layout(location = 0) out vec4 colour;
 void main() {{ colour = vec4(texelFetch(s, ivec2(1, 2), 3)); }}"
             ),
         );
-        square(&gl);
+        square(gl);
         let what = format!("{prefix}sampler2DMS");
         near(&gl.texels(&target, 0, 0, 4), &want.repeat(16), &what);
     }
@@ -138,7 +138,7 @@ void main() {{ colour = vec4(texelFetch(s, ivec2(1, 2), 3)); }}"
 
 /// A program reads the samples of the layer it numbers, from the view's first, of an array of layers of samples; one of integers
 /// where the array holds them.
-fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: Gl<B>) {
+fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
     let sampler = gl
@@ -150,7 +150,7 @@ fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: Gl<B>) {
     let array = PIPE_TEXTURE_2D_ARRAY;
     let samples = gl.texture(array, PIPE_FORMAT_R8G8B8A8_UNORM, [SIDE, SIDE, 4], 1, 4);
     for layer in 0..4 {
-        super::primitives::layers_of(&gl, &samples, None, [layer; 2]);
+        super::primitives::layers_of(gl, &samples, None, [layer; 2]);
         let colour = [0.2 * f32::from(layer + 1), 0.0, 0.0, 1.0].map(f32::to_bits);
         gl.context
             .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
@@ -158,7 +158,7 @@ fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: Gl<B>) {
     gl.framebuffer(&[&target], None);
     for [first, last] in [[0, 3], [1, 2], [3, 3]] {
         let of = (array, samples.template.format.0);
-        let view = view_of(&gl, &samples, of, [0, 0], [first, last], PLAIN);
+        let view = view_of(gl, &samples, of, [0, 0], [first, last], PLAIN);
         gl.context
             .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
         // Each column of the picture reads the layer of its number, those there are.
@@ -173,8 +173,8 @@ void main() {{
 }}",
             last - first
         );
-        over(&gl, "0.0", &source);
-        square(&gl);
+        over(gl, "0.0", &source);
+        square(gl);
         let row = (0..4u32).map(|x| [51 * (first + x.min(last - first) + 1) as u8, 0, 0, 255]);
         let row: Vec<u8> = row.collect::<Vec<_>>().concat();
         near(
@@ -188,7 +188,7 @@ void main() {{
 
 /// Many invocations that change one texel of an image at once each leave their change in it, of the level, the layers or the
 /// slice named, for each operation there is; the texels beside it stay.
-fn an_image_changed_at_once_keeps_every_change<B: HostWindows>(gl: Gl<B>) {
+fn an_image_changed_at_once_keeps_every_change<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R32_UINT;
     let word = |v: u32| v.to_le_bytes();
     // Eight invocations, four a texel of two: 1 + n of each n is added, or its bit set, or the largest kept.
@@ -267,7 +267,7 @@ void main() {{ uint n = gl_GlobalInvocationID.x; {}; }}",
             let mut view = image(&t, format, (layers[0], 1), [0, 0]);
             view.u.tex.last_layer = layers[1];
             view.u.tex.single_layer_view = kind == "uimage2D";
-            run(&gl, &source, view);
+            run(gl, &source, view);
             for z in 0..depth {
                 let mut want = word(100).repeat(16);
                 if z == changed {
@@ -284,11 +284,11 @@ void main() {{ uint n = gl_GlobalInvocationID.x; {}; }}",
 
 /// A block of constants longer than the bytes or the range bound to it reads those, and zeros past the end of what holds them;
 /// so does one nothing is bound to.
-fn a_block_longer_than_its_range_reads_zeros_past_it<B: HostWindows>(gl: Gl<B>) {
+fn a_block_longer_than_its_range_reads_zeros_past_it<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 in vec2 pixel;
@@ -357,7 +357,7 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
                 gl.context
                     .set_constant_buffer(fragment, slot, block.as_ref());
             }
-            square(&gl);
+            square(gl);
             seen.push(gl.texels(&target, 0, 0, 4));
         }
         let want = [rows[0].repeat(2), rows[1].repeat(2)].concat();

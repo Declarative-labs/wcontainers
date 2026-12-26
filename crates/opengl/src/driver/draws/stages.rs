@@ -19,7 +19,7 @@ const TRIANGLES: values::MesaPrim = values::MesaPrim::MESA_PRIM_TRIANGLES;
 
 /// Every attribute's bytes are read as its format says, by a stride and from an offset WebGPU takes and by ones it does not,
 /// once a vertex and once every second instance.
-fn a_vertex_format_gives_its_values_wherever_it_lies<B: HostWindows>(gl: Gl<B>) {
+fn a_vertex_format_gives_its_values_wherever_it_lies<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let ten =
@@ -163,7 +163,7 @@ void main() { colour = c; }",
                 ..Sources::default()
             });
             gl.vertices(&[(&held, lead, stride)], &[(0, 0, format, divisor)]);
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             let strip = values::MesaPrim::MESA_PRIM_TRIANGLE_STRIP;
             let info = DrawInfo {
                 start_instance: 0,
@@ -182,7 +182,7 @@ void main() { colour = c; }",
 
 /// A point covers the square of its size around its place, one pixel or as many as the program gives it, its coordinate from the
 /// corner the state names; a line covers the pixels it passes.
-fn a_point_covers_its_size_and_a_line_its_pixels<B: HostWindows>(gl: Gl<B>) {
+fn a_point_covers_its_size_and_a_line_its_pixels<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     // A place in pixels, and a size for the programs that give one.
@@ -214,7 +214,7 @@ void main() {{
         (false, 1.0, ["....", ".#..", "....", "...#"]),
         (true, 1.0, ["###.", "###.", "###.", "...#"]),
     ] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         placed(sized, WHITE);
         gl.raster_of(|state| {
             state.point_size = size;
@@ -227,7 +227,7 @@ void main() {{
     }
     // The coordinate grows across the point, and down it from the corner named.
     for upper in [true, false] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         placed(
             true,
             "#version 330
@@ -283,7 +283,7 @@ void main() { colour = vec4(gl_PointCoord, 0.0, 1.0); }",
             ["####", "...#", "...#", "...#"],
         ),
     ] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         placed(false, WHITE);
         gl.vertices(
             &[(&places, 0, 12)],
@@ -298,7 +298,7 @@ void main() { colour = vec4(gl_PointCoord, 0.0, 1.0); }",
 
 /// A patch of four corners is drawn as the squares its levels cut it into, by a control program's levels and by those the
 /// context holds; a level of nought draws none of it.
-fn a_patch_is_tessellated_by_its_levels<B: HostWindows>(gl: Gl<B>) {
+fn a_patch_is_tessellated_by_its_levels<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let places = gl.buffer(&corners());
@@ -344,7 +344,7 @@ void main() { colour = vec4(place, 0.0, 1.0); }";
         .collect();
     let indices = gl.buffer(&indices);
     for (level, drawn_at_all) in [("1.0", true), ("2.0", true), ("3.0", true), ("0.0", false)] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         gl.program(&Sources {
             vertex: Some(vertex),
             control: Some(&control(level)),
@@ -381,10 +381,10 @@ void main() { colour = vec4(place, 0.0, 1.0); }";
 }
 
 /// A query answers for the draws made while it ran and was not paused: whether any sample passed, how many, and the time.
-fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
+fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
-    over(&gl, "0.0", WHITE);
+    over(gl, "0.0", WHITE);
     use values::QueryType as Q;
     let made = |kind| gl.context.create_query(kind, 0).expect("a query");
     let begin = |query| {
@@ -392,16 +392,8 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
             .begin_query(query)
             .unwrap_or_else(|_| panic!("a query not begun"))
     };
-    let end = |query| {
-        gl.context
-            .end_query(query)
-            .unwrap_or_else(|_| panic!("a query not ended"))
-    };
-    let result = |query: &_| {
-        let mut bytes = [0; 8];
-        assert!(gl.context.get_query_result(query, true, &mut bytes));
-        u64::from_le_bytes(bytes)
-    };
+    let end = |query| gl.ended(query);
+    let result = |query: &_| gl.result(query);
     for kind in [
         Q::PIPE_QUERY_OCCLUSION_PREDICATE,
         Q::PIPE_QUERY_OCCLUSION_PREDICATE_CONSERVATIVE,
@@ -415,18 +407,18 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
         // One query, begun again each time; what is drawn between is not its own.
         let mut query = made(kind);
         for draws in [0u64, 2, 0, 1] {
-            square(&gl);
+            square(gl);
             let begun = begin(query);
             for n in 0..draws {
                 if n == 1 {
                     // Another draw while no query runs.
                     gl.context.set_active_query_state(false);
-                    square(&gl);
+                    square(gl);
                     gl.context.set_active_query_state(true);
                     // And a pass between, which the query runs across.
                     gl.context.texture_barrier(0);
                 }
-                square(&gl);
+                square(gl);
             }
             query = end(begun);
             let want = match each {
@@ -440,13 +432,13 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
     }
     let before = gl.context.get_timestamp();
     let elapsed = begin(made(Q::PIPE_QUERY_TIME_ELAPSED));
-    square(&gl);
+    square(gl);
     let elapsed = end(elapsed);
     let stamp = gl
         .context
         .create_query_end_only_query(Q::PIPE_QUERY_TIMESTAMP, 0)
         .expect("a timestamp");
-    square(&gl);
+    square(gl);
     assert!(gl.context.end_query_end_only_query(&stamp));
     let mut bytes = [0; 8];
     assert!(
@@ -467,6 +459,7 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
             .is_none()
     );
     gl.context.destroy_query_end_only_query(stamp);
+    gl.context.destroy_query(elapsed);
     gl.ok();
 }
 
@@ -520,7 +513,7 @@ pub(super) const PLAIN: [u32; 4] = [0, 1, 2, 3];
 
 /// A view of each kind of texture reads the levels and the layers it names, from its own first ones, its channels as it picks
 /// them.
-fn a_view_reads_its_own_part_of_each_kind_of_texture<B: HostWindows>(gl: Gl<B>) {
+fn a_view_reads_its_own_part_of_each_kind_of_texture<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
@@ -550,7 +543,7 @@ fn a_view_reads_its_own_part_of_each_kind_of_texture<B: HostWindows>(gl: Gl<B>) 
     };
     let read = |sampler: &str, fetch: &str| {
         over(
-            &gl,
+            gl,
             "0.0",
             &format!(
                 "#version 430
@@ -564,7 +557,7 @@ void main() {{ colour = {fetch}; }}"
     let check = |view: &Arc<_>, want: [u8; 4], what: &str| {
         gl.context
             .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(view)]));
-        square(&gl);
+        square(gl);
         assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(16), "{what}");
     };
     let sampler = gl.context.create_sampler_state(&plain_sampler());
@@ -574,12 +567,12 @@ void main() {{ colour = {fetch}; }}"
     let flat = made(PIPE_TEXTURE_2D, [8, 8, 1], 4);
     read("sampler2D", "texelFetch(one, ivec2(1, 0), 1)");
     check(
-        &view_of(&gl, &flat, (PIPE_TEXTURE_2D, format), [1, 3], [0, 0], PLAIN),
+        &view_of(gl, &flat, (PIPE_TEXTURE_2D, format), [1, 3], [0, 0], PLAIN),
         texel(2, 0, 1, 0),
         "2D from level 1",
     );
     let picked = view_of(
-        &gl,
+        gl,
         &flat,
         (PIPE_TEXTURE_2D, format),
         [0, 3],
@@ -591,7 +584,7 @@ void main() {{ colour = {fetch}; }}"
     let line = made(PIPE_TEXTURE_1D, [8, 1, 1], 1);
     read("sampler1D", "texelFetch(one, 5, 0)");
     check(
-        &view_of(&gl, &line, (PIPE_TEXTURE_1D, format), [0, 0], [0, 0], PLAIN),
+        &view_of(gl, &line, (PIPE_TEXTURE_1D, format), [0, 0], [0, 0], PLAIN),
         texel(0, 0, 5, 0),
         "1D",
     );
@@ -599,7 +592,7 @@ void main() {{ colour = {fetch}; }}"
     read("sampler1DArray", "texelFetch(one, ivec2(5, 1), 0)");
     check(
         &view_of(
-            &gl,
+            gl,
             &lines,
             (PIPE_TEXTURE_1D_ARRAY, format),
             [0, 0],
@@ -613,7 +606,7 @@ void main() {{ colour = {fetch}; }}"
     read("sampler2DArray", "texelFetch(one, ivec3(1, 0, 1), 0)");
     check(
         &view_of(
-            &gl,
+            gl,
             &layers,
             (PIPE_TEXTURE_2D_ARRAY, format),
             [1, 1],
@@ -626,7 +619,7 @@ void main() {{ colour = {fetch}; }}"
     read("sampler2D", "texelFetch(one, ivec2(2, 3), 0)");
     check(
         &view_of(
-            &gl,
+            gl,
             &layers,
             (PIPE_TEXTURE_2D, format),
             [0, 1],
@@ -639,7 +632,7 @@ void main() {{ colour = {fetch}; }}"
     let deep = made(PIPE_TEXTURE_3D, [4, 4, 4], 2);
     read("sampler3D", "texelFetch(one, ivec3(2, 3, 1), 0)");
     check(
-        &view_of(&gl, &deep, (PIPE_TEXTURE_3D, format), [0, 1], [0, 3], PLAIN),
+        &view_of(gl, &deep, (PIPE_TEXTURE_3D, format), [0, 1], [0, 3], PLAIN),
         texel(0, 1, 2, 3),
         "3D",
     );
@@ -647,7 +640,7 @@ void main() {{ colour = {fetch}; }}"
     // Of the face -Y, towards +X and -Z: a quarter from its corner.
     read("samplerCube", "textureLod(one, vec3(0.7, -1.0, 0.2), 0.0)");
     let sampler_view = view_of(
-        &gl,
+        gl,
         &cube,
         (PIPE_TEXTURE_CUBE, format),
         [0, 0],
@@ -659,7 +652,7 @@ void main() {{ colour = {fetch}; }}"
     let bytes: Vec<u8> = (0..64).collect();
     let buffer = gl.buffer(&bytes);
     read("samplerBuffer", "texelFetch(one, 1)");
-    let view = view_of(&gl, &buffer, (PIPE_BUFFER, format), [0, 0], [1, 2], PLAIN);
+    let view = view_of(gl, &buffer, (PIPE_BUFFER, format), [0, 0], [1, 2], PLAIN);
     check(&view, [20, 21, 22, 23], "a buffer from byte 16");
     let depth = gl.texture(
         PIPE_TEXTURE_2D,
@@ -685,7 +678,7 @@ void main() {{ colour = {fetch}; }}"
     );
     check(
         &view_of(
-            &gl,
+            gl,
             &depth,
             (PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT),
             [0, 0],
@@ -701,7 +694,7 @@ void main() {{ colour = {fetch}; }}"
     );
     check(
         &view_of(
-            &gl,
+            gl,
             &depth,
             (PIPE_TEXTURE_2D, PIPE_FORMAT_X32_S8X24_UINT),
             [0, 0],
@@ -743,7 +736,7 @@ pub(super) fn plain_sampler() -> SamplerState {
 
 /// A program reads an image and writes another in each format, WebGPU's own or one held as another: the values in, their bytes
 /// out, of the layer and the level each names; and an image of a buffer.
-fn an_image_is_read_and_written_in_its_format<B: HostWindows>(gl: Gl<B>) {
+fn an_image_is_read_and_written_in_its_format<B: HostWindows>(gl: &Gl<B>) {
     let stage = values::MesaShaderStage::MESA_SHADER_COMPUTE;
     let shorts = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     // The format, GLSL's name of it, its image's kind, four texels, and what adding `more` to each leaves.
@@ -923,7 +916,7 @@ void main() {{
 
 /// What is drawn into a target of four samples is resolved by a blit into the average of each pixel's four, and copied whole
 /// sample by sample.
-fn samples_are_drawn_and_resolved<B: HostWindows>(gl: Gl<B>) {
+fn samples_are_drawn_and_resolved<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let samples = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
     gl.framebuffer(&[&samples], None);

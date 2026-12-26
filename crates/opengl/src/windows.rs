@@ -16,7 +16,9 @@ use wcontainers_gpu::{
 use wcontainers_shaders::stage::TRIANGLE_VERTICES;
 
 use crate::device::HostWindows;
+use crate::passing::Passing;
 use crate::resources::Resource;
+use crate::states::Retired;
 
 /// The host windows frames were shown in, by the handle the frontend names each with.
 pub struct Windows<B: Gpu> {
@@ -54,7 +56,12 @@ pub const VERTEX_ENTRY: &str = "vs";
 pub const FRAGMENT_ENTRY: &str = "fs";
 
 impl<B: Gpu> Copy<B> {
-    fn new(backend: &mut B) -> Result<Copy<B>, wcontainers_gpu::error::GpuError> {
+    /// What it makes for good is `passing`'s until all of it is made.
+    fn new(
+        backend: &mut B,
+        retired: &Retired<B>,
+    ) -> Result<Copy<B>, wcontainers_gpu::error::GpuError> {
+        let (mut passing, mut made) = (Passing::new(retired), Passing::new(retired));
         let picture = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
         let source = format!(
             "@group(0) @binding({picture}) var picture: texture_2d<f32>;
@@ -66,59 +73,63 @@ impl<B: Gpu> Copy<B> {
     return textureLoad(picture, vec2<i32>(at.xy), 0);
 }}"
         );
-        let vertex = backend.create_shader(&ShaderModule::from_wgsl(
-            &source,
-            VERTEX_ENTRY,
-            ShaderStage::Vertex,
-        )?)?;
-        let fragment = backend.create_shader(&ShaderModule::from_wgsl(
-            &source,
-            FRAGMENT_ENTRY,
-            ShaderStage::Fragment,
-        )?)?;
+        let mut shader = |entry, stage| {
+            let shader = backend.create_shader(&ShaderModule::from_wgsl(&source, entry, stage)?)?;
+            Ok::<_, wcontainers_gpu::error::GpuError>(passing.keep(shader, Object::Shader))
+        };
+        let vertex = shader(VERTEX_ENTRY, ShaderStage::Vertex)?;
+        let fragment = shader(FRAGMENT_ENTRY, ShaderStage::Fragment)?;
         let program = backend.create_program(&Program::Render {
             vertex: &vertex,
             fragment: Some(&fragment),
         })?;
-        backend.destroy(Object::Shader(vertex));
-        backend.destroy(Object::Shader(fragment));
+        passing.give_back(backend);
+        let program = made.keep(program, Object::Program);
+        let blend = backend.create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })?;
+        let blend = made.keep(blend, Object::Blend);
+        let depth_stencil = backend.create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: None,
+            stencil_read_mask: [u8::MAX; 2],
+            stencil_write_mask: [u8::MAX; 2],
+            depth_bounds: None,
+        })?;
+        let depth_stencil = made.keep(depth_stencil, Object::DepthStencil);
+        let raster = backend.create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking: ProvokingVertex::First,
+            depth_minus_one: false,
+            sample_mask: u32::MAX,
+        })?;
+        let raster = made.keep(raster, Object::Raster);
+        let vertex_layout = backend.create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        })?;
+        made.leave();
         Ok(Copy {
             program,
-            blend: backend.create_blend(&BlendDesc {
-                targets: [RenderTargetBlend {
-                    blend: None,
-                    writes: ColorWrites::all(),
-                }; MAX_COLOR_TARGETS],
-                same_for_all: true,
-                alpha_to_coverage: false,
-                logic_op: None,
-            })?,
-            depth_stencil: backend.create_depth_stencil(&DepthStencilDesc {
-                depth_compare: None,
-                depth_write: false,
-                stencil: None,
-                stencil_read_mask: [u8::MAX; 2],
-                stencil_write_mask: [u8::MAX; 2],
-                depth_bounds: None,
-            })?,
-            raster: backend.create_raster(&RasterDesc {
-                fill: FillMode::Solid,
-                cull: CullMode::None,
-                front: FrontFace::CounterClockwise,
-                depth_bias: 0,
-                depth_bias_slope: 0,
-                depth_bias_clamp: 0,
-                depth_clip: true,
-                scissor: false,
-                line_width: 1.0f32.to_bits(),
-                provoking: ProvokingVertex::First,
-                depth_minus_one: false,
-                sample_mask: u32::MAX,
-            })?,
-            vertex_layout: backend.create_vertex_layout(&VertexLayoutDesc {
-                streams: [None; MAX_VERTEX_STREAMS],
-                attributes: [None; MAX_VERTEX_STREAMS],
-            })?,
+            blend,
+            depth_stencil,
+            raster,
+            vertex_layout,
         })
     }
 
@@ -139,22 +150,31 @@ fn window_format<B: Gpu>(backend: &B, format: Format) -> Option<Format> {
         .find(|f| backend.caps().formats.uses[*f as usize].contains(FormatUse::PRESENT))
 }
 
-/// Shows one level and layer of `resource` in the window the frontend names `handle`, after the open
-/// pass; `copy` is the context's own copy, made at its first frame.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Gallium's flush_frontbuffer and the context's state"
-)]
+/// One level and layer of `resource` to be shown in the window the frontend names `handle`.
+pub struct Frame<'a, B: Gpu> {
+    pub resource: &'a Resource<B>,
+    pub level: u32,
+    pub layer: u32,
+    pub handle: u64,
+}
+
+/// Shows `frame` in its window, after the open pass; `copy` is the context's own copy, made at its
+/// first frame.
 pub fn show<B: HostWindows>(
     backend: &mut B,
     tracker: &mut PassTracker<B>,
     windows: &mut Windows<B>,
     copy: &mut Option<Copy<B>>,
-    resource: &Resource<B>,
-    level: u32,
-    layer: u32,
-    handle: u64,
+    frame: &Frame<'_, B>,
+    retired: &Retired<B>,
 ) -> Result<(), String> {
+    let &Frame {
+        resource,
+        level,
+        layer,
+        handle: key,
+    } = frame;
+    let mut passing = Passing::new(retired);
     tracker.close(backend).map_err(|e| format!("{e:?}"))?;
     let (texture, desc) = resource.texture().ok_or("a buffer shown as a frame")?;
     let format = resource
@@ -162,11 +182,10 @@ pub fn show<B: HostWindows>(
         .ok_or("a frame of a format the device lacks")?;
     let shown = window_format(backend, format).ok_or("no format the window shows")?;
     let (width, height) = ((desc.width >> level).max(1), (desc.height >> level).max(1));
-    let key = handle;
     if !windows.shown.contains_key(&key) {
         let id = windows.shown.len() as u32;
         // The handle is the host's name of the window, never dereferenced here.
-        if !backend.add_window_of(id, std::ptr::without_provenance_mut(handle as usize)) {
+        if !backend.add_window_of(id, std::ptr::without_provenance_mut(key as usize)) {
             return Err("a window the back end cannot present to".into());
         }
         let surface = backend.create_surface(id).map_err(|e| format!("{e:?}"))?;
@@ -186,7 +205,7 @@ pub fn show<B: HostWindows>(
         window.configured = Some((width, height, shown));
     }
     if copy.is_none() {
-        *copy = Some(Copy::new(backend).map_err(|e| format!("{e:?}"))?);
+        *copy = Some(Copy::new(backend, retired).map_err(|e| format!("{e:?}"))?);
     }
     let copy = copy.as_ref().ok_or("the copy")?;
     let target = backend
@@ -206,6 +225,7 @@ pub fn show<B: HostWindows>(
             },
         )
         .map_err(|e| format!("{e:?}"))?;
+    let picture = passing.keep(picture, Object::TextureView);
     let set = backend
         .create_binding_set(&[BindingEntry {
             binding: SLOT_KINDS[SlotKind::Texture as usize].first_binding,
@@ -213,6 +233,7 @@ pub fn show<B: HostWindows>(
             resource: BindingResource::Texture(&picture),
         }])
         .map_err(|e| format!("{e:?}"))?;
+    let set = passing.keep(set, Object::BindingSet);
     let mut colors = [const { None }; MAX_COLOR_TARGETS];
     colors[0] = Some(ColorAttachment {
         view: &target,
@@ -238,14 +259,7 @@ pub fn show<B: HostWindows>(
         index: None,
         topology: Topology::TriangleList,
         restart: false,
-        viewports: &[Viewport {
-            x: 0f32.to_bits(),
-            y: 0f32.to_bits(),
-            width: (width as f32).to_bits(),
-            height: (height as f32).to_bits(),
-            min_depth: 0f32.to_bits(),
-            max_depth: 1f32.to_bits(),
-        }],
+        viewports: &[Viewport::full(width, height)],
         scissors: &[ScissorRect {
             x: 0,
             y: 0,
@@ -263,11 +277,7 @@ pub fn show<B: HostWindows>(
         },
     });
     backend.end_pass();
-    backend.destroy(Object::BindingSet(set));
-    backend.destroy(Object::TextureView(picture));
-    let shown = backend
-        .present(&window.surface)
-        .map_err(|e| format!("{e:?}"));
-    backend.destroy(Object::TextureView(target));
-    shown
+    let shown = backend.present(&window.surface);
+    passing.give_back(backend);
+    shown.map_err(|e| format!("{e:?}"))
 }

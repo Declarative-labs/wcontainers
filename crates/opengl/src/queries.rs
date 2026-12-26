@@ -816,10 +816,11 @@ impl<B: Gpu> Queries<B> {
     }
 
     /// Gives every set back, with the context.
-    pub fn release(&mut self, retired: &Retired<B>) {
+    pub fn release(&mut self, backend: &mut B) {
         for set in self.sets.drain(..) {
-            retire(retired, Object::QuerySet(set));
+            backend.destroy(Object::QuerySet(set));
         }
+        self.counter.release(backend);
     }
 }
 

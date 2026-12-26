@@ -4659,6 +4659,7 @@ dependencies = [
  "wcontainers-gallium",
  "wcontainers-gpu",
  "wcontainers-gpu-recording",
+ "wcontainers-gpu-trace",
  "wcontainers-gpu-webgpu",
  "wcontainers-mesa-compiler",
  "wcontainers-mesa-compiler-direct",

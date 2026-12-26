@@ -57,7 +57,7 @@ fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
 /// Every primitive of OpenGL reaches a geometry program with its own vertices, in their order, and its own number, called by
 /// vertices from the first named, by indices of each width in a buffer or in the program's memory with a base, and cut in two
 /// at the index the call names, the largest or another; the second of two instances starts its numbers again.
-fn a_geometry_program_is_given_each_primitives_vertices<B: HostWindows>(gl: Gl<B>) {
+fn a_geometry_program_is_given_each_primitives_vertices<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1]], None);
     gl.vertices(&[], &[]);
@@ -263,7 +263,7 @@ pub(super) fn layers_of<B: HostWindows>(
 /// A geometry program's primitives go to the layers it names of the framebuffer's, counted from the first attached: each of
 /// two runs of two points goes to a layer of its own, through that layer's depth; the layers
 /// beside them get nothing, and where one layer alone is attached it takes them all.
-fn a_geometry_program_draws_into_the_layers_it_names<B: HostWindows>(gl: Gl<B>) {
+fn a_geometry_program_draws_into_the_layers_it_names<B: HostWindows>(gl: &Gl<B>) {
     let array = |format| gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 6], 1, 0);
     let picture_of = array(PIPE_FORMAT_R8G8B8A8_UNORM);
     let depth = array(PIPE_FORMAT_Z32_FLOAT);
@@ -314,7 +314,7 @@ void main() { colour = told; }",
             gl.write(&depth, 0, whole, &far.to_le_bytes().repeat(16), 4 * SIDE);
         }
         gl.depth_stencil(tested.then_some(PIPE_FUNC_LESS), None);
-        layers_of(&gl, &picture_of, tested.then_some(&depth), [1, 4]);
+        layers_of(gl, &picture_of, tested.then_some(&depth), [1, 4]);
         gl.draw(&points, &[(0, 2, 0)]);
         for layer in [0, 5] {
             assert_eq!(gl.texels(&picture_of, 0, layer, 4), [9; 64], "{layer}");
@@ -331,7 +331,7 @@ void main() { colour = told; }",
     }
     gl.depth_stencil(None, None);
     // Of one layer alone every point is drawn there, whatever layer it names.
-    layers_of(&gl, &picture_of, None, [0, 0]);
+    layers_of(gl, &picture_of, None, [0, 0]);
     gl.draw(&points, &[(0, 2, 0)]);
     let row = [[3, 2, 7, 255], [4, 2, 7, 255], [9; 4], [9; 4]].concat();
     assert_eq!(gl.texels(&picture_of, 0, 0, 4), row.repeat(4), "one layer");
@@ -340,7 +340,7 @@ void main() { colour = told; }",
 
 /// The slots of a stage's storage buffers hold the ranges a call gives them, each writable by its own bit, from the call's
 /// first slot on; those past what it gives, or all of a call that gives none, are emptied, the others kept.
-fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: Gl<B>) {
+fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
     let buffers = [(); 3].map(|()| gl.buffer(&[0; 64]));
     let range = |of: usize, buffer_offset, buffer_size| ShaderBuffer {
         buffer: Some(&buffers[of]),
@@ -390,7 +390,7 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: Gl<B>) {
 /// A program that fetches its target is given what each of its pixels holds before the draw, in its own format, after what an
 /// earlier draw left there, of the level and the layer drawn into; a target of integers, which the compiler reads as floats, is
 /// refused and keeps what it holds, and so does the device.
-fn a_program_reads_what_its_target_holds<B: HostWindows>(gl: Gl<B>) {
+fn a_program_reads_what_its_target_holds<B: HostWindows>(gl: &Gl<B>) {
     let places = gl.buffer(&corners());
     gl.vertices(&[(&places, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
     let floats_of = |v: &[u8]| -> Vec<u8> {

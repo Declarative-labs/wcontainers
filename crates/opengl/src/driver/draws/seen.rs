@@ -16,7 +16,7 @@ on_each_device! {
 }
 
 /// Draws into level and layer nought of `texture` in `format` from now on, and into nothing else.
-fn into<B: HostWindows>(gl: &Gl<B>, texture: &Held<B>, format: u32) {
+pub(super) fn into<B: HostWindows>(gl: &Gl<B>, texture: &Held<B>, format: u32) {
     let surface = |format: u32| Surface {
         reference: Reference { count: 0 },
         format: values::Format(format),
@@ -46,7 +46,7 @@ fn into<B: HostWindows>(gl: &Gl<B>, texture: &Held<B>, format: u32) {
 
 /// A surface of another format than its texture's writes its own values there: an sRGB one the encoded colour, and one of
 /// another kind the bits of its own, over what the texture held where nothing is drawn.
-fn a_target_seen_in_another_format_takes_its_values<B: HostWindows>(gl: Gl<B>) {
+fn a_target_seen_in_another_format_takes_its_values<B: HostWindows>(gl: &Gl<B>) {
     let own = PIPE_FORMAT_R8G8B8A8_UNORM;
     let made = gl.texture(PIPE_TEXTURE_2D, own, [SIDE, SIDE, 1], 1, 0);
     let float = "#version 330
@@ -76,12 +76,12 @@ void main() { colour = uvec4(1u, 6u, 7u, 8u); }";
         (PIPE_FORMAT_R8G8B8A8_UINT, bytes, [1, 6, 7, 8]),
         (PIPE_FORMAT_R32_UINT, whole, [1, 2, 3, 4]),
     ] {
-        filled(&gl, &made, [9, 8, 7, 6]);
-        into(&gl, &made, format);
-        over(&gl, "0.0", program);
-        square(&gl);
+        filled(gl, &made, [9, 8, 7, 6]);
+        into(gl, &made, format);
+        over(gl, "0.0", program);
+        square(gl);
         // Another draw over the same half: what the first left stays readable to it.
-        square(&gl);
+        square(gl);
         let got = gl.texels(&made, 0, 0, 4);
         let row = [[9, 8, 7, 6], want, want, [9, 8, 7, 6]].concat();
         near(&got, &row.repeat(4), &format!("format {format}"));
@@ -95,7 +95,7 @@ void main() { colour = uvec4(1u, 6u, 7u, 8u); }";
             [0x0d, 0x0c, 0x0b, 0x0a],
         ),
     ] {
-        into(&gl, &made, format);
+        into(gl, &made, format);
         gl.context
             .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
         assert_eq!(
@@ -109,7 +109,7 @@ void main() { colour = uvec4(1u, 6u, 7u, 8u); }";
 
 /// A view of another format than its texture's gives the bits held as that format's values, of the levels and the layers it
 /// names, those written after it was made too.
-fn a_texture_seen_in_another_format_gives_its_bits<B: HostWindows>(gl: Gl<B>) {
+fn a_texture_seen_in_another_format_gives_its_bits<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
@@ -169,11 +169,11 @@ fn a_texture_seen_in_another_format_gives_its_bits<B: HostWindows>(gl: Gl<B>) {
                 4 * side,
             );
         }
-        let view = view_of(&gl, &made, (array, seen), [1, 1], [1, 2], PLAIN);
+        let view = view_of(gl, &made, (array, seen), [1, 1], [1, 2], PLAIN);
         gl.context
             .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
         over(
-            &gl,
+            gl,
             "0.0",
             &format!(
                 "#version 330
@@ -186,7 +186,7 @@ void main() {{ vec4 v = vec4(texelFetch(one, ivec3(1, 0, 1), 0)); colour = vec4(
             // The one texel read, then other bits there.
             let bits = if turn == 0 { texel } else { [0; 4] };
             gl.write(&made, 1, [1, 0, 2, 1, 1, 1], &bits, 4);
-            square(&gl);
+            square(gl);
             let want = match turn {
                 0 => want,
                 _ => [0, 0, 0, if want[3] == 255 { 255 } else { 0 }],
@@ -257,7 +257,7 @@ pub(super) fn run<B: HostWindows>(gl: &Gl<B>, source: &str, image: ImageView<'_,
 
 /// An image of another format than its texture's of the same size loads the bits held as that format's values and stores its
 /// values' bits, of the level and layer named, the rest left as it was; and an image of a buffer the bytes of its range.
-fn an_image_of_another_format_keeps_the_textures_bits<B: HostWindows>(gl: Gl<B>) {
+fn an_image_of_another_format_keeps_the_textures_bits<B: HostWindows>(gl: &Gl<B>) {
     for (own, seen, name, kind, added, from, want) in [
         // A byte added to the lowest of a word; ten to each byte.
         (
@@ -295,7 +295,7 @@ fn an_image_of_another_format_keeps_the_textures_bits<B: HostWindows>(gl: Gl<B>)
             gl.write(&made, 1, [0, 0, layer, 2, 2, 1], &from.repeat(4), 8);
         }
         run(
-            &gl,
+            gl,
             &format!(
                 "#version 430
 layout(local_size_x = 1) in;
@@ -320,7 +320,7 @@ void main() {{
     let bytes: Vec<u8> = (0..64).collect();
     let buffer = gl.buffer(&bytes);
     run(
-        &gl,
+        gl,
         "#version 430
 layout(local_size_x = 1) in;
 layout(rgba8ui, binding = 0) uniform uimageBuffer held;
@@ -352,7 +352,7 @@ void main() {
 
 /// Each range of a draw starts at its own vertex or index, with its own base, once an instance; the numbers a
 /// program reads are OpenGL's.
-fn each_range_of_a_draw_starts_where_it_says<B: HostWindows>(gl: Gl<B>) {
+fn each_range_of_a_draw_starts_where_it_says<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let places = gl.buffer(&corners());
@@ -392,7 +392,7 @@ void main() { colour = told; }",
     let numbers = [wide(0, 0), wide(0, 2)].concat();
     for size in [1u16, 2, 4] {
         for restarts in [false, true] {
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             // Before the range, indices that would draw elsewhere; each range biased back by five.
             let mut indices = vec![v(4, 4); 3];
             indices.extend(numbers.iter().map(|n| n + 5));
@@ -431,7 +431,7 @@ void main() { colour = told; }",
         }
     }
     // Without indices, from a first vertex; a range of none draws nothing.
-    filled(&gl, &target, [0; 4]);
+    filled(gl, &target, [0; 4]);
     let few = gl.buffer(&floats(
         &[
             [9.0, 9.0],
@@ -461,7 +461,7 @@ void main() { colour = told; }",
 
 /// Where a program gives fewer outputs than there are targets, or of other widths, each target takes its own and the others
 /// stay.
-fn a_programs_outputs_meet_the_targets_there_are<B: HostWindows>(gl: Gl<B>) {
+fn a_programs_outputs_meet_the_targets_there_are<B: HostWindows>(gl: &Gl<B>) {
     let sized = |format| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
     let two = [gl.target(), sized(PIPE_FORMAT_R8G8_UNORM)];
     gl.framebuffer(&[&two[0], &two[1]], None);
@@ -490,15 +490,15 @@ fn a_programs_outputs_meet_the_targets_there_are<B: HostWindows>(gl: Gl<B>) {
             [153, 204],
         ),
     ] {
-        fill(&gl);
+        fill(gl);
         // Channels an output lacks are undefined: only those it has are looked at.
         let given = if outputs.contains("vec2 a") { 2 } else { 4 };
         over(
-            &gl,
+            gl,
             "0.0",
             &format!("#version 330\n{outputs}\nvoid main() {{ {body} }}"),
         );
-        square(&gl);
+        square(gl);
         let got = gl.texels(&two[0], 0, 0, 4);
         for texel in got.chunks(4) {
             near(&texel[..given], &first[..given], outputs);
@@ -510,7 +510,7 @@ fn a_programs_outputs_meet_the_targets_there_are<B: HostWindows>(gl: Gl<B>) {
 
 /// Two patches are cut by their levels, one apart from the other, from indices of two widths with a base, once an instance;
 /// a restart asked for cuts none. The evaluation reads what the control program gives each corner and the patch.
-fn patches_are_cut_as_their_levels_say<B: HostWindows>(gl: Gl<B>) {
+fn patches_are_cut_as_their_levels_say<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let places = gl.buffer(&corners());
@@ -563,21 +563,14 @@ void main() { colour = told; }";
     // Two patches that together make the two lower rows.
     let first = [v(0, 0), v(4, 0), v(0, 2)];
     let second = [v(4, 0), v(4, 2), v(0, 2)];
-    let query = |kind| {
-        let made = gl.context.create_query(kind, 0).expect("a query");
-        gl.context
-            .begin_query(made)
-            .unwrap_or_else(|_| panic!("a query not begun"))
-    };
     for size in [2u16, 4] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         let indices = [&[70, 70][..], &first.map(|i| i + 3), &second.map(|i| i + 3)].concat();
         let bytes: Vec<u8> = indices
             .iter()
             .flat_map(|i| i.to_le_bytes().into_iter().take(size.into()))
             .collect();
         let held = gl.buffer(&bytes);
-        let counted = query(values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER);
         let info = DrawInfo {
             index_size: size,
             primitive_restart: true,
@@ -590,18 +583,9 @@ void main() { colour = told; }";
             ..drawn(values::MesaPrim::MESA_PRIM_PATCHES)
         };
         // Mesa tells OpenGL that patches know no restart, so its index is an index as any other.
-        gl.draw(&info, &[(2, 6, -3)]);
-        let counted = gl
-            .context
-            .end_query(counted)
-            .unwrap_or_else(|_| panic!("a query not ended"));
-        let mut count = [0; 8];
-        assert!(gl.context.get_query_result(&counted, true, &mut count));
-        assert_eq!(
-            u64::from_le_bytes(count),
-            16,
-            "every pixel once, by {size} bytes"
-        );
+        let samples = values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER;
+        let count = gl.counted(samples, || gl.draw(&info, &[(2, 6, -3)]));
+        assert_eq!(count, 16, "every pixel once, by {size} bytes");
         let got = gl.texels(&target, 0, 0, 4);
         for (n, texel) in got.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (n % 4, n / 4 % 2);
@@ -617,7 +601,7 @@ void main() { colour = told; }";
 
 /// A blit between formats of integers keeps each number, one between formats of the same bits copies them, and a scaled one
 /// takes its own texels; each only inside its box.
-fn a_blit_keeps_integers_and_copies_bits_between_like_formats<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_keeps_integers_and_copies_bits_between_like_formats<B: HostWindows>(gl: &Gl<B>) {
     let sized = |format| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
     let row = |format| match format {
         PIPE_FORMAT_R8G8B8A8_UINT

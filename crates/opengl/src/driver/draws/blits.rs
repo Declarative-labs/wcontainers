@@ -33,7 +33,7 @@ fn texel(picture: &[u8], size: usize, x: usize, y: usize) -> &[u8] {
 /// A blit whose texels are integers, or whose textures are both seen as one format of the texels' size that does not change
 /// them, scales nothing and changes nothing else is a copy, whatever its boxes, and draws nothing; one that scales, turns
 /// over, picks channels, is cut by a scissor or changes its format is drawn. Either leaves what OpenGL says, and only in its box.
-fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
     let (uint, sint, float) = (
         PIPE_FORMAT_R32_UINT,
         PIPE_FORMAT_R32_SINT,
@@ -119,9 +119,9 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
                 "cut" => (info.scissor_enable, info.scissor) = (true, scissor),
                 _ => {}
             }
-            let before = draws(&gl);
+            let before = draws(gl);
             gl.context.blit(&info);
-            let drawn = draws(&gl) - before;
+            let drawn = draws(gl) - before;
             let case = format!("{what}: {held:?} as {seen:?}");
             // WebGPU's own copies between two formats go through a buffer, which counts as one.
             if held[0] == held[1] {
@@ -167,7 +167,7 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
 
 /// A copy between two textures of texels as large, of one format or of two, keeps every bit, from the box of one level, layers
 /// or slices on, into the place named of another, and nothing beside it changes.
-fn a_copy_between_two_formats_keeps_the_bits<B: HostWindows>(gl: Gl<B>) {
+fn a_copy_between_two_formats_keeps_the_bits<B: HostWindows>(gl: &Gl<B>) {
     let (unorm, srgb) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_SRGB);
     let (float, uint) = (PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R8G8B8A8_UINT);
     let (halves, words) = (PIPE_FORMAT_R16G16B16A16_FLOAT, PIPE_FORMAT_R32G32_UINT);
@@ -214,7 +214,7 @@ fn a_copy_between_two_formats_keeps_the_bits<B: HostWindows>(gl: Gl<B>) {
 
 /// A blit between volumes takes the slice under the middle of each of its own, or where it filters and scales, the two around
 /// it by how near each is, held to the first and the last; one of a slice alone takes that slice.
-fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     // Slice z of level 1 is red 60 z, of level 0 another colour.
     let from = gl.texture(PIPE_TEXTURE_3D, format, [8, 8, 8], 2, 0);
@@ -268,7 +268,7 @@ fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: Gl<B>) {
 
 /// A blit is held to the edges of its target, takes its texels from where the whole box lies, and leaves the framebuffer the
 /// next draw goes to.
-fn a_blit_leaves_the_framebuffer_as_it_was<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_leaves_the_framebuffer_as_it_was<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let [first, from] = [gl.target(), gl.target()];
     gl.write(&from, 0, [0, 0, 0, 4, 4, 1], &bytes(0, 64), 16);
@@ -370,10 +370,10 @@ fn diagonal() -> Vec<Option<u8>> {
 /// A resolve of a whole level into a whole one of its size, both in their own format, is the back end's own and draws nothing,
 /// into whichever level and layer; one of a part, turned over, into another format or of one sample of each pixel is drawn. The
 /// first sample of a pixel alone is all of it or none.
-fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
+fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let samples = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
-    half(&gl, &samples, 0);
+    half(gl, &samples, 0);
     let whole = area(0, 0, 0, 4, 4, 1);
     let (srgb, bgra) = (PIPE_FORMAT_R8G8B8A8_SRGB, PIPE_FORMAT_B8G8R8A8_UNORM);
     for (what, from_box, to_box, into, seen, own) in [
@@ -428,9 +428,9 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
                 PIPE_MASK_RGBA,
             );
             (info.src.format, info.dst.format) = (values::Format(seen[0]), values::Format(seen[1]));
-            let before = draws(&gl);
+            let before = draws(gl);
             gl.context.blit(&info);
-            let drawn = draws(&gl) - before;
+            let drawn = draws(gl) - before;
             assert_eq!(drawn == 0, own, "{what} into level {level}: {drawn} draws");
             let got = covered(&gl.texels(&to, level, layer as u32, 4));
             for (n, got) in got.into_iter().enumerate() {
@@ -473,18 +473,18 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
 
 /// A blit of several layers of samples resolves each into the layer it names, and copies each to another's; one that names a
 /// layer past the array's, or scales them, does nothing and is refused.
-fn a_blit_of_layers_of_samples_goes_layer_by_layer<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_of_layers_of_samples_goes_layer_by_layer<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let array = PIPE_TEXTURE_2D_ARRAY;
     let samples = gl.texture(array, format, [SIDE, SIDE, 3], 1, 4);
     let clear = |layer: u32, red: f32| {
-        half(&gl, &samples, layer);
+        half(gl, &samples, layer);
         let colour = [red.to_bits(), 0, 0, 1.0f32.to_bits()];
         gl.context
             .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     };
     clear(0, 0.2);
-    half(&gl, &samples, 1);
+    half(gl, &samples, 1);
     clear(2, 0.6);
     let boxed = |z, depth| area(0, 0, z, 4, 4, depth);
     let into = || {

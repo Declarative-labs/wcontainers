@@ -15,8 +15,10 @@ use wcontainers_gpu::{
 use crate::bound::Image;
 use crate::framebuffer::Attached;
 use crate::guest::refused;
+use crate::passing::Passing;
 use crate::pipe::*;
 use crate::resources::Resource;
+use crate::states::Retired;
 use crate::views::{SamplerView, corner};
 
 /// A texture of an image's own format and shape that the image is bound through, where the
@@ -178,6 +180,7 @@ pub fn image_texels<B: Gpu>(
             intent: MapIntent::Rarely,
         })
         .map_err(|e| format!("an image's texels: {e:?}"))?;
+    let buffer = images.passing.keep(buffer, Object::Buffer);
     backend.record_slow_path(SlowPath::AtomicsThroughBuffer);
     backend.copy_texture_to_buffer(
         &layout.region::<B>(texture),
@@ -194,9 +197,12 @@ pub fn image_texels<B: Gpu>(
     Ok((images.texels.len() - 1, bytes))
 }
 
-/// The views a binding of images made for one draw or dispatch, and the twins and buffers of
-/// texels they were bound through; given back by [`Images::finish`] after the work.
+/// What binding a draw's or dispatch's resources makes for it: the views of its images, and the
+/// twins and buffers of texels they are bound through; given back by [`Images::finish`] after the
+/// work, or as [`Passing`] is where the work is refused.
 pub struct Images<B: Gpu> {
+    /// Every object made for the work, those below among them.
+    pub passing: Passing<B>,
     pub views: Vec<B::TextureView>,
     twins: Vec<Twin<B>>,
     texels: Vec<Texels<B>>,
@@ -205,20 +211,21 @@ pub struct Images<B: Gpu> {
     /// Samplers bound beside texel buffers, which programs load and never sample: Gallium binds
     /// none there, the converted program declares one.
     pub samplers: Vec<B::Sampler>,
-    /// A copy of the first target and its view, which a fragment program that fetches its
-    /// target's texels reads at [`FETCHED_UNIT`].
-    pub fetched: Option<(B::Texture, B::TextureView)>,
+    /// The view of a copy of the first target, which a fragment program that fetches its target's
+    /// texels reads at [`FETCHED_UNIT`].
+    pub fetched: Option<B::TextureView>,
     /// Textures read in place of views of another kind of value than the program samples.
-    stand_ins: Vec<(B::Texture, B::TextureView)>,
+    stand_ins: Vec<B::TextureView>,
 }
 
 /// The texture unit a fragment program reads its first target's copy at: one Mesa never binds
 /// (its units are fewer than `PIPE_MAX_SAMPLERS`).
 pub const FETCHED_UNIT: u32 = PIPE_MAX_SHADER_SAMPLER_VIEWS - 1;
 
-impl<B: Gpu> Default for Images<B> {
-    fn default() -> Self {
+impl<B: Gpu> Images<B> {
+    pub fn new(retired: &Retired<B>) -> Self {
         Images {
+            passing: Passing::new(retired),
             views: Vec::new(),
             twins: Vec::new(),
             texels: Vec::new(),
@@ -228,9 +235,7 @@ impl<B: Gpu> Default for Images<B> {
             stand_ins: Vec::new(),
         }
     }
-}
 
-impl<B: Gpu> Images<B> {
     /// The buffer of texels `image_texels` made at `index`.
     pub fn texel_buffer(&self, index: usize) -> &B::Buffer {
         &self.texels[index].buffer
@@ -278,6 +283,7 @@ impl<B: Gpu> Images<B> {
                 reinterpret: false,
             })
             .map_err(|_| "a copy of a fetched target the device does not make")?;
+        let texture = self.passing.keep(texture, Object::Texture);
         let three_d = desc.dimension == TextureDimension::D3;
         backend.record_slow_path(SlowPath::BlendInShader);
         backend.copy_texture(
@@ -285,25 +291,21 @@ impl<B: Gpu> Images<B> {
             &corner::<B>(&texture, false, 0, 0),
             extent,
         );
-        let view = backend.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: false,
-            },
-        );
-        let Ok(view) = view else {
-            backend.destroy(Object::Texture(texture));
-            return refused(format_args!(
-                "a view of a fetched target the device does not make"
-            ));
-        };
-        self.fetched = Some((texture, view));
+        let view = backend
+            .create_view(
+                &texture,
+                &TextureViewDesc {
+                    format,
+                    dimension: ViewDimension::D2,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .map_err(|_| "a view of a fetched target the device does not make")?;
+        self.fetched = Some(self.passing.keep(view, Object::TextureView));
         Ok(())
     }
 
@@ -358,6 +360,7 @@ impl<B: Gpu> Images<B> {
                 reinterpret: false,
             })
             .map_err(|e| format!("a stand-in texture: {e:?}"))?;
+        let texture = self.passing.keep(texture, Object::Texture);
         if !multisampled {
             let texel = [0, 0, 0, one];
             for layer in 0..layers {
@@ -381,32 +384,28 @@ impl<B: Gpu> Images<B> {
                 );
             }
         }
-        let viewed = backend.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: layers,
-                stencil: false,
-            },
-        );
-        let viewed = match viewed {
-            Ok(viewed) => viewed,
-            Err(e) => {
-                backend.destroy(Object::Texture(texture));
-                return Err(format!("a stand-in texture's view: {e:?}"));
-            }
-        };
-        self.stand_ins.push((texture, viewed));
+        let viewed = backend
+            .create_view(
+                &texture,
+                &TextureViewDesc {
+                    format,
+                    dimension,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: layers,
+                    stencil: false,
+                },
+            )
+            .map_err(|e| format!("a stand-in texture's view: {e:?}"))?;
+        let viewed = self.passing.keep(viewed, Object::TextureView);
+        self.stand_ins.push(viewed);
         Ok(self.stand_ins.len() - 1)
     }
 
     /// The view of the stand-in [`Images::stand_in`] made at `index`.
     pub fn stand_in_view(&self, index: usize) -> &B::TextureView {
-        &self.stand_ins[index].1
+        &self.stand_ins[index]
     }
 
     /// Whether [`Images::finish`] copies anything back into a texture (outside a pass).
@@ -417,40 +416,17 @@ impl<B: Gpu> Images<B> {
     /// Copies each twin and buffer of texels the program wrote back into its texture, then
     /// destroys what was made.
     pub fn finish(self, backend: &mut B) {
-        if let Some((texture, view)) = self.fetched {
-            backend.destroy(Object::TextureView(view));
-            backend.destroy(Object::Texture(texture));
+        for t in self.texels.iter().filter(|t| t.writable) {
+            backend.copy_buffer_to_texture(
+                &t.layout.rows::<B>(&t.buffer),
+                &t.layout.region::<B>(&t.source),
+                t.layout.extent,
+            );
         }
-        for t in self.texels {
-            if t.writable {
-                backend.copy_buffer_to_texture(
-                    &t.layout.rows::<B>(&t.buffer),
-                    &t.layout.region::<B>(&t.source),
-                    t.layout.extent,
-                );
-            }
-            backend.destroy(Object::Buffer(t.buffer));
+        for twin in self.twins.iter().filter(|twin| twin.writable) {
+            twin.copy(backend, false);
         }
-        for buffer in self.buffers {
-            backend.destroy(Object::Buffer(buffer));
-        }
-        for view in self.views {
-            backend.destroy(Object::TextureView(view));
-        }
-        for sampler in self.samplers {
-            backend.destroy(Object::Sampler(sampler));
-        }
-        for (texture, view) in self.stand_ins {
-            backend.destroy(Object::TextureView(view));
-            backend.destroy(Object::Texture(texture));
-        }
-        for twin in self.twins {
-            if twin.writable {
-                twin.copy(backend, false);
-            }
-            backend.destroy(Object::Texture(twin.texture));
-            backend.destroy(Object::Buffer(twin.buffer));
-        }
+        self.passing.give_back(backend);
     }
 }
 
@@ -567,6 +543,7 @@ pub fn image_view<B: Gpu>(
                 reinterpret: false,
             })
             .map_err(|e| format!("an image's twin: {e:?}"))?;
+        let twin = images.passing.keep(twin, Object::Texture);
         let buffer = backend
             .create_buffer(&BufferDesc {
                 size: (u64::from(row_pitch)
@@ -577,6 +554,7 @@ pub fn image_view<B: Gpu>(
                 intent: MapIntent::Rarely,
             })
             .map_err(|e| format!("an image's copy: {e:?}"))?;
+        let buffer = images.passing.keep(buffer, Object::Buffer);
         let twin = Twin {
             texture: twin,
             buffer,
@@ -607,6 +585,7 @@ pub fn image_view<B: Gpu>(
             },
         )
         .map_err(|e| format!("an image's view: {e:?}"))?;
+    let view = images.passing.keep(view, Object::TextureView);
     images.views.push(view);
     Ok(images.views.len() - 1)
 }

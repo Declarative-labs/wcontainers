@@ -2,14 +2,17 @@
 //! Mesa's own GLSL compiler, state as st/mesa sets it, and each picture stated texel by texel from
 //! OpenGL's rules.
 
-use super::tests::context;
 use super::*;
-use crate::resources::tests::{Device, pipe_box, template_of};
+use crate::resources::tests::{pipe_box, template_of};
 use wcontainers_gallium::{
     BlitInfoDst, BlitInfoSrc, DrawInfoIndex, ImageViewU, ImageViewUBuf, ImageViewUTex, Reference,
     RtBlendState, StencilState, StreamOutput, StreamOutputInfo, Tex2dFromBuf, VertexBufferBuffer,
 };
+use wcontainers_gpu::StandaloneGpu;
 use wcontainers_gpu::resource::{Extent, ReadSource, TextureRegion};
+use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+use wcontainers_gpu_trace::{Traced, TracedConfig};
+use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 
 type Held<B> = Arc<Resource<B>>;
 
@@ -28,22 +31,58 @@ struct Gl<B: HostWindows> {
 macro_rules! on_each_device {
     ($($name:ident)*; $($alone:ident)*) => {
         mod recorder {
-            $(#[test] fn $name() {
-                super::$name(super::Gl::new(super::context(super::Device::new())));
-            })*
+            $(#[test] fn $name() { super::given_back(super::recorder(), super::$name); })*
         }
         mod webgpu {
-            $(#[test] fn $name() { super::$name(super::webgpu_device()); })*
-            $(#[test] fn $alone() { super::$alone(super::webgpu_device()); })*
+            $(#[test] fn $name() { super::given_back(super::webgpu(), super::$name); })*
+            $(#[test] fn $alone() { super::given_back(super::webgpu(), super::$alone); })*
         }
     };
 }
 
-fn webgpu_device() -> Gl<wcontainers_gpu_webgpu::WebGpu> {
-    let (backend, name) = crate::device::webgpu().expect("a WebGPU device");
-    let driver = Driver::new(backend, name);
+/// Runs `test` on a context of `device`, which holds again what it held before once that context
+/// and what the test made are gone.
+fn given_back<B: StandaloneGpu>(device: Traced<B>, test: fn(&Gl<Traced<B>>))
+where
+    Traced<B>: HostWindows,
+{
+    let driver = Driver::new(device, CString::new("a device").expect("a name"));
+    let before = driver.shared.backend().held();
     let context = driver.context_create(0, 0).expect("a context");
-    Gl::new((driver, context))
+    let gl = Gl::new((driver, context));
+    test(&gl);
+    gl.context.destroy();
+    let left = gl.driver.shared.backend().held();
+    assert_eq!(left, before, "objects held before and after");
+}
+
+/// The recording device, counting its objects.
+fn recorder() -> Traced<Recorder> {
+    traced(RecorderConfig { caps: None })
+}
+
+fn webgpu() -> Traced<WebGpu> {
+    traced(WebGpuConfig {
+        backends: wgpu::Backends::VULKAN,
+        lavapipe: true,
+        software: false,
+        required: wgpu::Features::empty(),
+        without: wgpu::Features::empty(),
+    })
+}
+
+fn traced<B: StandaloneGpu>(inner: B::Config) -> Traced<B>
+where
+    B::NewError: std::fmt::Debug,
+{
+    StandaloneGpu::new(TracedConfig { inner, file: None }).expect("a device")
+}
+
+/// Neither device shows a window here.
+impl<B: Gpu> HostWindows for Traced<B> {
+    fn add_window_of(&mut self, _: u32, _: *mut std::ffi::c_void) -> bool {
+        false
+    }
 }
 
 on_each_device! {
@@ -65,6 +104,7 @@ mod routes;
 mod seen;
 mod settings;
 mod shapes;
+mod short;
 mod staged;
 mod stages;
 
@@ -463,6 +503,35 @@ impl<B: HostWindows> Gl<B> {
         self.context.draw_vbo(info, 0, None, &ranges);
     }
 
+    /// A new query of `kind`, running.
+    fn begun(&self, kind: values::QueryType) -> ActiveQuery<B> {
+        let query = self.context.create_query(kind, 0).expect("a query");
+        let begun = self.context.begin_query(query);
+        begun.unwrap_or_else(|_| panic!("a query not begun"))
+    }
+
+    fn ended(&self, query: ActiveQuery<B>) -> Query<B> {
+        let ended = self.context.end_query(query);
+        ended.unwrap_or_else(|_| panic!("a query not ended"))
+    }
+
+    /// The result of an ended query, waited for.
+    fn result(&self, query: &Query<B>) -> u64 {
+        let mut bytes = [0; 8];
+        assert!(self.context.get_query_result(query, true, &mut bytes));
+        u64::from_le_bytes(bytes)
+    }
+
+    /// What a query of `kind` answers for `draw`.
+    fn counted(&self, kind: values::QueryType, draw: impl FnOnce()) -> u64 {
+        let query = self.begun(kind);
+        draw();
+        let query = self.ended(query);
+        let result = self.result(&query);
+        self.context.destroy_query(query);
+        result
+    }
+
     fn ok(&self) {
         let status = self.driver.shared.backend().status();
         assert_eq!(status, DeviceStatus::Ok);
@@ -525,7 +594,7 @@ void main() { colour = vec4(1.0); }";
 
 /// Every primitive OpenGL draws triangles as covers its squares from vertices, from indices of each width in a buffer or in
 /// the program's memory, restarting at the index the call names, and from arguments in a buffer.
-fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: Gl<B>) {
+fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &Gl<B>) {
     use values::MesaPrim as P;
     let (places, target) = (gl.buffer(&corners()), gl.target());
     gl.framebuffer(&[&target], None);
@@ -617,7 +686,7 @@ fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: Gl
 
 /// A draw reads two streams of two attributes, one of them by instance, constants of the program's memory and of a buffer,
 /// and two textures through their own levels; it writes two targets, within the scissor.
-fn a_draw_reads_its_streams_constants_and_textures<B: HostWindows>(gl: Gl<B>) {
+fn a_draw_reads_its_streams_constants_and_textures<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1]], None);
     gl.program(&Sources {
@@ -791,7 +860,7 @@ void main() {
 
 /// A geometry program makes a square of each point, which the stage helper runs; counts of primitives made and of samples passed
 /// take what the draws make, and a render condition on a count of none skips a draw.
-fn a_geometry_program_makes_what_is_drawn_and_counted<B: HostWindows>(gl: Gl<B>) {
+fn a_geometry_program_makes_what_is_drawn_and_counted<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.program(&Sources {
@@ -812,33 +881,22 @@ void main() {
     });
     let places = gl.buffer(&corners());
     gl.vertices(&[(&places, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
-    let begun = |kind| {
-        let query = gl.context.create_query(kind, 0).expect("a query");
-        gl.context
-            .begin_query(query)
-            .unwrap_or_else(|_| panic!("a query not begun"))
-    };
-    let ended = |query| {
-        let query = gl
-            .context
-            .end_query(query)
-            .unwrap_or_else(|_| panic!("a query not ended"));
-        let mut bytes = [0; 8];
-        assert!(gl.context.get_query_result(&query, true, &mut bytes));
-        (u64::from_le_bytes(bytes), query)
-    };
     use values::QueryType as Q;
-    let made = begun(Q::PIPE_QUERY_PRIMITIVES_GENERATED);
-    let passed = begun(Q::PIPE_QUERY_OCCLUSION_COUNTER);
+    let made = gl.begun(Q::PIPE_QUERY_PRIMITIVES_GENERATED);
+    let passed = gl.begun(Q::PIPE_QUERY_OCCLUSION_COUNTER);
     // The points at the corners (1, 0) and (2, 0) of the picture, and (0, 1) and (1, 1).
     let points = drawn(values::MesaPrim::MESA_PRIM_POINTS);
     gl.draw(&points, &[(1, 2, 0), (5, 2, 0)]);
-    assert_eq!(ended(passed).0, 4, "samples");
-    assert_eq!(ended(made).0, 8, "two triangles a point");
+    for (query, want) in [(passed, 4), (made, 8)] {
+        // A sample of each square, and two triangles a point.
+        let query = gl.ended(query);
+        assert_eq!(gl.result(&query), want);
+        gl.context.destroy_query(query);
+    }
     let rows = [".##.", "##..", "....", "...."];
     assert_eq!(gl.texels(&target, 0, 0, 4), picture(rows, [255; 4]));
-    let (none, query) = ended(begun(Q::PIPE_QUERY_OCCLUSION_COUNTER));
-    assert_eq!(none, 0);
+    let query = gl.ended(gl.begun(Q::PIPE_QUERY_OCCLUSION_COUNTER));
+    assert_eq!(gl.result(&query), 0);
     for (condition, drawn) in [(false, false), (true, true)] {
         let mode = values::RenderCondFlag(PIPE_RENDER_COND_WAIT);
         gl.context.render_condition(Some(&query), condition, mode);
@@ -851,12 +909,13 @@ void main() {
             "{condition}"
         );
     }
+    gl.context.destroy_query(query);
     gl.ok();
 }
 
 /// A dispatch of the counts it names, and one of counts in a buffer, reads its constants and writes an image, a texel an
 /// invocation.
-fn a_dispatch_reads_and_writes_what_is_bound<B: HostWindows>(gl: Gl<B>) {
+fn a_dispatch_reads_and_writes_what_is_bound<B: HostWindows>(gl: &Gl<B>) {
     gl.program(&Sources {
         compute: Some(
             "#version 430
@@ -991,7 +1050,7 @@ fn area(x: i32, y: i32, z: i16, width: i32, height: i32, depth: i16) -> PipeBox 
 /// A blit takes the texel under each pixel's centre of its boxes, from the level and layers it names into those it names: scaled,
 /// turned over by a box that runs backwards, within its scissor, in the channels of its mask, and rearranged; where it filters,
 /// the four texels around, held to the level's edge.
-fn a_blit_draws_its_box_from_the_texels_under_it<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_draws_its_box_from_the_texels_under_it<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let array = PIPE_TEXTURE_2D_ARRAY;
     // Level 1 of layers 1 and 2 holds two texels by two, of red 40 x + 100 y and green the layer.
@@ -1087,7 +1146,7 @@ fn a_blit_draws_its_box_from_the_texels_under_it<B: HostWindows>(gl: Gl<B>) {
 
 /// A blit of depth and stencil takes each to its own: the depth by its values and every bit of the stencil, each only where its
 /// mask names it.
-fn a_blit_takes_depth_and_stencil<B: HostWindows>(gl: Gl<B>) {
+fn a_blit_takes_depth_and_stencil<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
     let texels = |depths: [f32; 4], stencils: [u32; 4]| -> Vec<u8> {
         let pairs = depths.into_iter().zip(stencils);

@@ -25,6 +25,7 @@ use wcontainers_gpu::{
 
 use crate::framebuffer::{Attached, Framebuffer};
 use crate::guest::refused;
+use crate::passing::Passing;
 use crate::pipe::*;
 use crate::resources::{Resource, copy_bits};
 use crate::states::{Retired, retire};
@@ -233,15 +234,21 @@ fn module_of(source: &str, entry: &str, stage: ShaderStage) -> Result<ShaderModu
 }
 
 impl<B: Gpu> Blits<B> {
-    fn program(&mut self, backend: &mut B, shape: Shape) -> Result<B::Program, String> {
+    fn program(
+        &mut self,
+        backend: &mut B,
+        shape: Shape,
+        passing: &mut Passing<B>,
+    ) -> Result<B::Program, String> {
         if let Some(program) = self.programs.get(&shape) {
             return Ok(program.clone());
         }
         let source = shape.wgsl();
         let mut shader = |entry, stage| {
-            backend
+            let made = backend
                 .create_shader(&module_of(&source, entry, stage)?)
-                .map_err(|e| format!("a blit's program: {e:?}"))
+                .map_err(|e| format!("a blit's program: {e:?}"))?;
+            Ok::<_, String>(passing.keep(made, Object::Shader))
         };
         let vertex = shader(VERTEX_ENTRY, ShaderStage::Vertex)?;
         let fragment = shader(FRAGMENT_ENTRY, ShaderStage::Fragment)?;
@@ -251,8 +258,6 @@ impl<B: Gpu> Blits<B> {
                 fragment: Some(&fragment),
             })
             .map_err(|e| format!("a blit's program: {e:?}"))?;
-        backend.destroy(Object::Shader(vertex));
-        backend.destroy(Object::Shader(fragment));
         self.programs.insert(shape, program.clone());
         Ok(program)
     }
@@ -761,6 +766,13 @@ fn drawn<B: Gpu>(
     });
     let slices = i32::from(b.depth).unsigned_abs();
     let deep = f32::from(a.depth) / f32::from(b.depth);
+    let all = Drawing {
+        view: &view,
+        shape,
+        channels,
+        target,
+        area,
+    };
     let kept = with.tracker.targets().cloned();
     let mut done = Ok(());
     for i in 0..slices {
@@ -786,18 +798,11 @@ fn drawn<B: Gpu>(
             share,
         };
         let layer = (i32::from(b.z) + i as i32).unsigned_abs();
-        done = done.and_then(|()| {
-            slice(
-                with, backend, &view, shape, channels, target, layer, area, &block,
-            )
-        });
+        done = done.and_then(|()| slice(with, backend, &all, layer, &block));
     }
-    if let Some(kept) = kept {
-        with.tracker
-            .set_targets(backend, kept)
-            .map_err(|e| format!("the framebuffer's targets: {e:?}"))?;
-    }
-    done
+    let back = with.tracker.put_back(backend, kept);
+    done?;
+    back.map_err(|e| format!("the framebuffer's targets: {e:?}"))
 }
 
 /// What one slice of a blit reads of its source.
@@ -821,42 +826,48 @@ impl Block {
     }
 }
 
+/// What every slice of a blit is drawn with and into.
+struct Drawing<'a, B: Gpu> {
+    view: &'a SamplerView<B>,
+    shape: Shape,
+    channels: ColorWrites,
+    target: &'a Side<'a, B>,
+    /// The pixels of each layer drawn.
+    area: ScissorRect,
+}
+
 /// Draws one slice of a blit into layer `layer` of its target.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one draw of a blit: what it reads, what it writes and where"
-)]
 fn slice<B: Gpu>(
     with: &mut Blitter<'_, B>,
     backend: &mut B,
-    view: &SamplerView<B>,
-    shape: Shape,
-    channels: ColorWrites,
-    target: &Side<'_, B>,
+    all: &Drawing<'_, B>,
     layer: u32,
-    area: ScissorRect,
     block: &Block,
 ) -> Result<(), String> {
     let failed = |e| format!("a blit: {e:?}");
     let attached = Attached {
-        resource: Arc::clone(target.resource),
-        format: target.format,
-        level: target.level,
+        resource: Arc::clone(all.target.resource),
+        format: all.target.format,
+        level: all.target.level,
         first_layer: layer,
         last_layer: layer,
     };
     let mut framebuffer = Framebuffer::default();
-    match shape.writes {
+    match all.shape.writes {
         Writes::Colour => framebuffer.colors = vec![Some(attached)],
         Writes::Depth | Writes::StencilBit => framebuffer.depth = Some(attached),
     }
+    let mut passing = Passing::new(with.retired);
     let mut twins = Vec::new();
-    let (targets, made, _) = framebuffer.layer_targets(backend, 0, &mut twins);
-    (framebuffer.views, framebuffer.twins) = (made, twins);
+    let (targets, views, _) = framebuffer.layer_targets(backend, 0, &mut twins, with.retired)?;
+    (framebuffer.views, framebuffer.twins) = (views, twins);
+    for object in framebuffer.objects() {
+        passing.hold(object);
+    }
     if framebuffer.views.is_empty() {
         return refused(format_args!(
             "a blit into a texture seen in Gallium's format {}, which the device lacks",
-            target.format
+            all.target.format
         ));
     }
     let size = targets.colors[0].as_ref().map_or_else(
@@ -865,97 +876,89 @@ fn slice<B: Gpu>(
     );
     let (wide, high) = size.unwrap_or_default();
     let area = ScissorRect {
-        width: area.width.min(wide.saturating_sub(area.x)),
-        height: area.height.min(high.saturating_sub(area.y)),
-        ..area
+        width: all.area.width.min(wide.saturating_sub(all.area.x)),
+        height: all.area.height.min(high.saturating_sub(all.area.y)),
+        ..all.area
     };
+    if area.width == 0 || area.height == 0 {
+        passing.give_back(backend);
+        return Ok(());
+    }
     framebuffer.copy_into_twins(with.tracker, backend)?;
     with.tracker.set_targets(backend, targets).map_err(failed)?;
     // The stencil is cleared within the blit, then each bit of it set where the source has it.
-    let bits: Vec<u8> = match shape.writes {
+    let bits: Vec<u8> = match all.shape.writes {
         Writes::StencilBit => (0..u8::BITS).map(|bit| 1 << bit).collect(),
         Writes::Colour | Writes::Depth => vec![0],
     };
-    let draw = || -> Result<(), String> {
-        {
-            if shape.writes == Writes::StencilBit {
-                clear_stencil(backend, &framebuffer, area)?;
-            }
-            let program = with.made.program(backend, shape)?;
-            let blend = with.made.blend(backend, channels)?;
-            let raster = with.made.raster(backend)?;
-            let layout = with.made.layout(backend)?;
-            for bit in bits {
-                let depth = shape.writes == Writes::Depth;
-                let depth_stencil = with.made.depth_stencil(backend, depth, bit)?;
-                let align = backend.caps().limits.min_uniform_offset_alignment;
-                let bytes = block.bytes(bit.into());
-                let mut offset = [0];
-                let ring = backend
-                    .write_buffer_ring(RingKind::Data, &[&bytes], align, &mut offset)
-                    .map_err(failed)?;
-                let entry = |kind: SlotKind, resource| BindingEntry {
-                    binding: SLOT_KINDS[kind as usize].first_binding,
-                    stages: StageSet::FRAGMENT,
-                    resource,
-                };
-                let set = backend
-                    .create_binding_set(&[
-                        entry(
-                            SlotKind::Uniform,
-                            BindingResource::UniformBuffer(BufferRange {
-                                buffer: &ring,
-                                offset: offset[0],
-                                size: bytes.len() as u64,
-                            }),
-                        ),
-                        entry(SlotKind::Texture, BindingResource::Texture(view.view()?)),
-                    ])
-                    .map_err(failed)?;
-                with.tracker.before_draw(backend, &[]).map_err(failed)?;
-                backend.draw(&DrawCall {
-                    program: &program,
-                    blend: &blend,
-                    depth_stencil: &depth_stencil,
-                    raster: &raster,
-                    vertex_layout: &layout,
-                    bindings: [Some(&set), None, None, None],
-                    vertex_buffers: &[],
-                    index: None,
-                    topology: Topology::TriangleList,
-                    restart: false,
-                    viewports: &[Viewport {
-                        x: 0,
-                        y: 0,
-                        width: (wide as f32).to_bits(),
-                        height: (high as f32).to_bits(),
-                        min_depth: 0,
-                        max_depth: 1.0f32.to_bits(),
-                    }],
-                    scissors: &[area],
-                    blend_constant: [0; 4],
-                    stencil_reference: [u8::MAX; 2],
-                    immediates: &[],
-                    range: DrawRange::Vertices {
-                        first: 0,
-                        count: crate::windows::COPY_VERTICES,
-                        first_instance: 0,
-                        instances: 1,
-                    },
-                });
-                backend.destroy(Object::BindingSet(set));
-            }
-            Ok(())
-        }
-    };
-    let result = match area.width != 0 && area.height != 0 {
-        true => draw(),
-        false => Ok(()),
-    };
-    let back = framebuffer.copy_back_twins(with.tracker, backend);
+    if all.shape.writes == Writes::StencilBit {
+        clear_stencil(backend, &framebuffer, area)?;
+    }
+    let made = &mut *with.made;
+    let program = made.program(backend, all.shape, &mut passing)?;
+    let blend = made.blend(backend, all.channels)?;
+    let raster = made.raster(backend)?;
+    let layout = made.layout(backend)?;
+    let align = backend.caps().limits.min_uniform_offset_alignment;
+    for bit in bits {
+        let depth = all.shape.writes == Writes::Depth;
+        let depth_stencil = made.depth_stencil(backend, depth, bit)?;
+        let bytes = block.bytes(bit.into());
+        let mut offset = [0];
+        let ring = backend
+            .write_buffer_ring(RingKind::Data, &[&bytes], align, &mut offset)
+            .map_err(failed)?;
+        let entry = |kind: SlotKind, resource| BindingEntry {
+            binding: SLOT_KINDS[kind as usize].first_binding,
+            stages: StageSet::FRAGMENT,
+            resource,
+        };
+        let set = backend
+            .create_binding_set(&[
+                entry(
+                    SlotKind::Uniform,
+                    BindingResource::UniformBuffer(BufferRange {
+                        buffer: &ring,
+                        offset: offset[0],
+                        size: bytes.len() as u64,
+                    }),
+                ),
+                entry(
+                    SlotKind::Texture,
+                    BindingResource::Texture(all.view.view()?),
+                ),
+            ])
+            .map_err(failed)?;
+        let set = passing.keep(set, Object::BindingSet);
+        with.tracker.before_draw(backend, &[]).map_err(failed)?;
+        backend.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[Viewport::full(wide, high)],
+            scissors: &[area],
+            blend_constant: [0; 4],
+            stencil_reference: [u8::MAX; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: crate::windows::COPY_VERTICES,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+    }
+    framebuffer.copy_back_twins(with.tracker, backend)?;
     with.tracker.close(backend).map_err(failed)?;
-    framebuffer.release(|object| backend.destroy(object));
-    result.and(back)
+    passing.give_back(backend);
+    Ok(())
 }
 
 /// Clears the stencil of `framebuffer`'s depth and stencil target within `area` (outside a pass).
@@ -968,7 +971,7 @@ fn clear_stencil<B: Gpu>(
         .depth
         .as_ref()
         .ok_or("a stencil blit into no stencil")?;
-    let (view, format) = crate::framebuffer::surface_view(backend, surface, surface.first_layer)
+    let (view, format) = crate::framebuffer::surface_view(backend, surface, surface.first_layer)?
         .ok_or("a stencil blit into a format the device lacks")?;
     let value = wcontainers_gpu::ClearValue::DepthStencil {
         depth: None,

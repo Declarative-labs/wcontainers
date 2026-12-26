@@ -15,8 +15,10 @@ use wcontainers_gpu::{
     resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension, slow::SlowPath,
 };
 
-use crate::guest::refuse;
+use crate::guest::refused;
+use crate::passing::Passing;
 use crate::resources::Resource;
+use crate::states::{COLOR_CHANNELS, Retired};
 
 /// One surface of the framebuffer: the resource it names and what of it is drawn into.
 pub struct Attached<B: Gpu> {
@@ -147,13 +149,15 @@ impl<B: Gpu> Framebuffer<B> {
 
     /// The pass tracker's targets of layer `run` of each surface (its first layer and on), the
     /// views made for them and their samples; targets in another format than their textures'
-    /// draw into twins, added to `twins`.
+    /// draw into twins, added to `twins`. The caller gives views and twins back.
     pub fn layer_targets(
         &self,
         backend: &mut B,
         run: u32,
         twins: &mut Vec<Twin<B>>,
-    ) -> (PassTargets<B>, Vec<B::TextureView>, u32) {
+        retired: &Retired<B>,
+    ) -> Result<(PassTargets<B>, Vec<B::TextureView>, u32), String> {
+        let mut passing = Passing::new(retired);
         let mut targets = PassTargets {
             colors: [const { None }; MAX_COLOR_TARGETS],
             depth: None,
@@ -162,10 +166,10 @@ impl<B: Gpu> Framebuffer<B> {
         let mut views = Vec::new();
         let mut samples = self.samples.max(1);
         for (slot, surface) in targets.colors.iter_mut().zip(&self.colors) {
-            let Some(made) = surface
-                .as_ref()
-                .and_then(|s| target(backend, s, run, twins))
-            else {
+            let Some(made) = (match surface {
+                Some(surface) => target(backend, surface, run, twins, &mut passing)?,
+                None => None,
+            }) else {
                 continue;
             };
             views.push(made.view.clone());
@@ -175,10 +179,8 @@ impl<B: Gpu> Framebuffer<B> {
                 resolve: None,
             });
         }
-        if let Some(made) = self
-            .depth
-            .as_ref()
-            .and_then(|s| target(backend, s, run, twins))
+        if let Some(surface) = &self.depth
+            && let Some(made) = target(backend, surface, run, twins, &mut passing)?
         {
             views.push(made.view.clone());
             samples = made.samples;
@@ -191,17 +193,88 @@ impl<B: Gpu> Framebuffer<B> {
                 samples,
             });
         }
-        (targets, views, samples)
+        passing.leave();
+        Ok((targets, views, samples))
     }
 
-    /// Gives the views and twins it made to `release`.
-    pub fn release(&mut self, mut release: impl FnMut(Object<B>)) {
-        for view in std::mem::take(&mut self.views) {
-            release(Object::TextureView(view));
+    /// Clears what `asked` names of its targets, set in `tracker`, every layer of a layered one, a
+    /// layer at a time, and copies its twins back.
+    pub fn clear(
+        &self,
+        tracker: &mut PassTracker<B>,
+        backend: &mut B,
+        asked: &Clear,
+        retired: &Retired<B>,
+    ) -> Result<(), String> {
+        let layers = self.layer_count();
+        if layers > 1 && !self.twins.is_empty() {
+            return refused(format_args!(
+                "a clear of a layered target drawn through a twin (not built)"
+            ));
         }
-        for twin in std::mem::take(&mut self.twins) {
-            twin.release(&mut release);
+        asked.of_layer(self, tracker, backend)?;
+        if layers > 1 {
+            let kept = tracker.targets().cloned();
+            let mut passing = Passing::new(retired);
+            let mut each = 1..layers;
+            let done = each.try_for_each(|layer| {
+                let (targets, views, _) =
+                    self.layer_targets(backend, layer, &mut Vec::new(), retired)?;
+                for view in views {
+                    passing.hold(Object::TextureView(view));
+                }
+                tracker
+                    .set_targets(backend, targets)
+                    .map_err(|e| format!("a layer's targets: {e:?}"))?;
+                asked.of_layer(self, tracker, backend)
+            });
+            // Whatever became of the layers, the framebuffer's own targets are the next work's.
+            let back = tracker.put_back(backend, kept);
+            passing.give_back(backend);
+            done?;
+            back.map_err(|e| format!("a layer's clear: {e:?}"))?;
         }
+        self.copy_back_twins(tracker, backend)
+    }
+
+    /// The views and what the twins are made of, which its maker gives back.
+    pub fn objects(&self) -> impl Iterator<Item = Object<B>> {
+        let views = self.views.iter().cloned().map(Object::TextureView);
+        views.chain(self.twins.iter().flat_map(Twin::objects))
+    }
+}
+
+/// What a clear asks for: the colour targets it names, a bit each, their colour's bits, the bits of
+/// the depth and the stencil.
+pub struct Clear {
+    pub colors: u32,
+    pub color: [u32; COLOR_CHANNELS],
+    pub depth: Option<u32>,
+    pub stencil: Option<u8>,
+}
+
+impl Clear {
+    /// Clears the targets set in `tracker`, those of one layer of `framebuffer`.
+    fn of_layer<B: Gpu>(
+        &self,
+        framebuffer: &Framebuffer<B>,
+        tracker: &mut PassTracker<B>,
+        backend: &mut B,
+    ) -> Result<(), String> {
+        let failed = |e| format!("a clear: {e:?}");
+        for target in 0..framebuffer.colors.len() {
+            if self.colors & (1 << target) != 0 {
+                tracker
+                    .clear_color(backend, target, self.color)
+                    .map_err(failed)?;
+            }
+        }
+        if self.depth.is_some() || self.stencil.is_some() {
+            tracker
+                .clear_depth_stencil(backend, self.depth, self.stencil)
+                .map_err(failed)?;
+        }
+        Ok(())
     }
 }
 
@@ -226,12 +299,15 @@ pub fn surface_view<B: Gpu>(
     backend: &mut B,
     surface: &Attached<B>,
     layer: u32,
-) -> Option<(B::TextureView, Format)> {
+) -> Result<Option<(B::TextureView, Format)>, String> {
     let (resource, layer) = surface.resource.layer(layer);
-    let (texture, desc) = resource.texture()?;
-    let format = crate::format::format(surface.format)?;
+    let (Some((texture, desc)), Some(format)) =
+        (resource.texture(), crate::format::format(surface.format))
+    else {
+        return Ok(None);
+    };
     if through_twin(backend, format, desc) {
-        refuse(format_args!(
+        return refused(format_args!(
             "a target in {format:?} of a texture in {:?}, which the host views only in its own \
              format, cleared alone (not built)",
             desc.format
@@ -255,27 +331,31 @@ pub fn surface_view<B: Gpu>(
                 stencil: false,
             },
         )
-        .ok()?;
-    Some((view, format))
+        .map_err(|e| format!("a target's view: {e:?}"))?;
+    Ok(Some((view, format)))
 }
 
 /// The pass tracker's target of layer `run` of one surface (its first layer and on), with the view
 /// made for it; a target in another format than its texture's draws into a twin, added to
-/// `twins`.
+/// `twins`. What it makes is `passing`'s until the caller takes it.
 fn target<B: Gpu>(
     backend: &mut B,
     surface: &Attached<B>,
     run: u32,
     twins: &mut Vec<Twin<B>>,
-) -> Option<Target<B>> {
+    passing: &mut Passing<B>,
+) -> Result<Option<Target<B>>, String> {
     let first = surface.first_layer + run;
     let (resource, layer) = surface.resource.layer(first);
-    let (texture, desc) = resource.texture()?;
+    let (Some((texture, desc)), Some(format)) =
+        (resource.texture(), crate::format::format(surface.format))
+    else {
+        return Ok(None);
+    };
     let size = |n: u32| (n >> surface.level).max(1);
-    let format = crate::format::format(surface.format)?;
     if through_twin(backend, format, desc) {
-        let twin = Twin::of_target(backend, texture, desc, format, surface.level, layer)
-            .unwrap_or_else(|why| refuse(format_args!("{why} (not built)")));
+        let of = (texture, desc);
+        let twin = Twin::of_target(backend, of, format, surface.level, layer, passing)?;
         let view = backend
             .create_view(
                 &twin.texture,
@@ -289,9 +369,9 @@ fn target<B: Gpu>(
                     stencil: false,
                 },
             )
-            .ok()?;
+            .map_err(|e| format!("a target's twin's view: {e:?}"))?;
         let target = Target {
-            view,
+            view: passing.keep(view, Object::TextureView),
             texture: twin.texture.clone(),
             format,
             mip: 0,
@@ -302,12 +382,14 @@ fn target<B: Gpu>(
             samples: 1,
         };
         twins.push(twin);
-        return Some(target);
+        return Ok(Some(target));
     }
-    let (view, format) = surface_view(backend, surface, first)?;
+    let Some((view, format)) = surface_view(backend, surface, first)? else {
+        return Ok(None);
+    };
     let three_d = desc.dimension == TextureDimension::D3;
-    Some(Target {
-        view,
+    Ok(Some(Target {
+        view: passing.keep(view, Object::TextureView),
         texture: texture.clone(),
         format,
         mip: surface.level,
@@ -316,7 +398,7 @@ fn target<B: Gpu>(
         width: size(desc.width),
         height: size(desc.height),
         samples: desc.samples,
-    })
+    }))
 }
 
 /// A texture of a target's own format that the target draws into, where the texture it names is
@@ -340,23 +422,23 @@ impl<B: Gpu> Twin<B> {
     /// texture is multisampled (whose texels the host does not copy through buffers).
     fn of_target(
         backend: &mut B,
-        source: &B::Texture,
-        desc: &TextureDesc,
+        (source, desc): (&B::Texture, &TextureDesc),
         format: Format,
         mip: u32,
         layer: u32,
+        passing: &mut Passing<B>,
     ) -> Result<Self, String> {
         let (width, _, bytes) = FORMAT_FACTS[format as usize].block;
         let (their_width, _, theirs) = FORMAT_FACTS[desc.format as usize].block;
         if bytes != theirs || width != 1 || their_width != 1 {
             return Err(format!(
-                "a target in {format:?} of a texture in {:?}, of another texel size",
+                "a target in {format:?} of a texture in {:?}, of another texel size (not built)",
                 desc.format
             ));
         }
         if desc.samples > 1 {
             return Err(format!(
-                "a multisampled target in {format:?} of a texture in {:?}",
+                "a multisampled target in {format:?} of a texture in {:?} (not built)",
                 desc.format
             ));
         }
@@ -382,6 +464,7 @@ impl<B: Gpu> Twin<B> {
                 reinterpret: false,
             })
             .map_err(|e| format!("a target's twin: {e:?}"))?;
+        let texture = passing.keep(texture, Object::Texture);
         let buffer = backend
             .create_buffer(&BufferDesc {
                 size: (u64::from(row_pitch) * u64::from(extent.height))
@@ -390,6 +473,7 @@ impl<B: Gpu> Twin<B> {
                 intent: MapIntent::Rarely,
             })
             .map_err(|e| format!("a target's copy: {e:?}"))?;
+        let buffer = passing.keep(buffer, Object::Buffer);
         let three_d = desc.dimension == TextureDimension::D3;
         Ok(Twin {
             texture,
@@ -403,10 +487,11 @@ impl<B: Gpu> Twin<B> {
         })
     }
 
-    /// Gives what the twin made to `release`.
-    fn release(self, release: &mut impl FnMut(Object<B>)) {
-        release(Object::Texture(self.texture));
-        release(Object::Buffer(self.buffer));
+    fn objects(&self) -> [Object<B>; 2] {
+        [
+            Object::Texture(self.texture.clone()),
+            Object::Buffer(self.buffer.clone()),
+        ]
     }
 
     /// Moves the texels between the twin and its source (outside a pass): into the twin, or back

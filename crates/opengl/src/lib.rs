@@ -32,6 +32,8 @@ mod outputs;
 #[cfg(mesa)]
 mod packed;
 #[cfg(mesa)]
+mod passing;
+#[cfg(mesa)]
 mod pipe;
 #[cfg(mesa)]
 mod position;

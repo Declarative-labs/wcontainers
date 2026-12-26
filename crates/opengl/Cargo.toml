@@ -32,6 +32,8 @@ wcontainers-win32-windows = { path = "../win32/implementation/windows" }
 
 [dev-dependencies]
 wcontainers-gpu-recording = { path = "../gpu/implementation/recording" }
+# Counts the objects a context makes and gives back.
+wcontainers-gpu-trace = { path = "../gpu/implementation/trace" }
 # With Mesa's compiler linked, for the tests' programs.
 wcontainers-mesa-compiler-direct = { path = "../mesa-compiler/implementation/direct", features = ["standalone"] }
 

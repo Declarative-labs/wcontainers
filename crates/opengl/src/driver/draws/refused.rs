@@ -1,6 +1,7 @@
 //! A call that cannot be made is refused by itself: its context alone is told it was at fault, what it would have changed stays,
 //! and the device and every other context go on.
 
+use super::contexts::beside;
 use super::settings::{filled, over, square};
 use super::*;
 use values::MesaPrim as P;
@@ -11,9 +12,7 @@ on_each_device! {
 
 /// Each of these calls, one a context, leaves its target as it was and its context at fault; a draw by another context of the
 /// same device follows each.
-fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: Gl<B>) {
-    let mut others = Vec::new();
-    let mut gl = gl;
+fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
     let calls: [(&str, Call<B>); 22] = [
         ("a clear within a scissor", |gl, _, _| {
@@ -199,32 +198,22 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: Gl<B>) {
     };
     let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
     for (what, call) in calls {
-        let context = gl.driver.context_create(0, 0).expect("a context");
-        let own = Gl::new((gl.driver, context));
+        let own = beside(gl);
         let target = ready(&own);
         let buffer = own.buffer(&[3; 64]);
         own.ok();
         call(&own, &target, &buffer);
         assert_eq!(own.context.get_device_reset_status(), guilty, "{what}");
         assert_eq!(own.texels(&target, 0, 0, 4), [5; 64], "{what}");
-        let Gl { driver, context } = own;
-        others.push(context);
         // A context made after it draws as if nothing had been asked.
-        let next = driver.context_create(0, 0).expect("a context");
-        let next = Gl::new((driver, next));
+        let next = beside(gl);
         let target = ready(&next);
         square(&next);
         assert_eq!(next.texels(&target, 0, 0, 4), [255; 64], "after {what}");
         next.ok();
-        let Gl { driver, context } = next;
-        others.push(context);
-        gl = Gl {
-            driver,
-            context: gl.context,
-        };
+        for context in [own.context, next.context] {
+            context.destroy();
+        }
     }
     gl.ok();
-    for context in others {
-        context.destroy();
-    }
 }

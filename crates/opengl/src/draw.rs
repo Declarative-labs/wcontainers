@@ -43,6 +43,7 @@ use crate::framebuffer::{Attached, Framebuffer};
 use crate::guest::{refuse, refused};
 use crate::images::{FETCHED_UNIT, Images};
 use crate::packed::Packed;
+use crate::passing::Passing;
 use crate::pipe::*;
 use crate::queries::Queries;
 use crate::resources::Resource;
@@ -67,6 +68,7 @@ pub(crate) struct Context<'s, B: Gpu> {
     pub(crate) programs: &'s mut Programs<B>,
     pub(crate) queries: &'s mut Queries<B>,
     pub(crate) streams: &'s mut Streams<B>,
+    pub(crate) retired: &'s Retired<B>,
 }
 
 /// The states and values st/mesa set between draws.
@@ -382,6 +384,27 @@ struct Staged<B: Gpu> {
 }
 
 impl<B: Gpu> Staged<B> {
+    /// The helper `stages`, whose output is drawn with the vertices `desc` lays out.
+    fn new(
+        backend: &mut B,
+        stages: Stages<B>,
+        desc: Option<VertexLayoutDesc>,
+    ) -> Result<Self, String> {
+        let layout = match desc.map(|desc| backend.create_vertex_layout(&desc)) {
+            Some(Err(e)) => {
+                stages.destroy(backend);
+                return Err(format!("the stage helper's vertices: {e:?}"));
+            }
+            Some(Ok(layout)) => Some(layout),
+            None => None,
+        };
+        Ok(Staged {
+            stages,
+            layout,
+            indices: None,
+        })
+    }
+
     fn destroy(self, backend: &mut B) {
         self.stages.destroy(backend);
         if let Some(layout) = self.layout {
@@ -1667,6 +1690,7 @@ fn helper_set<B: Gpu>(
     backend: &mut B,
     blocks: &[(Stage, Vec<u8>)],
     vertex_visible: StageSet,
+    passing: &mut Passing<B>,
 ) -> Result<Option<B::BindingSet>, String> {
     if blocks.is_empty() {
         return Ok(None);
@@ -1692,10 +1716,10 @@ fn helper_set<B: Gpu>(
             }),
         })
         .collect();
-    backend
+    let set = backend
         .create_binding_set(&entries)
-        .map(Some)
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(Some(passing.keep(set, Object::BindingSet)))
 }
 
 /// Binds every resource the programs read, one set a stage, as the route's reflection numbers
@@ -1724,7 +1748,7 @@ pub(crate) fn binding_sets<B: Gpu>(
         let bytes = helper_block(b, &stages.get(stage), pulled, storage_align, first_instance)?;
         blocks.push((stage, bytes));
     }
-    sets[HELPER_SET as usize] = helper_set(backend, &blocks, vertex_visible)?;
+    sets[HELPER_SET as usize] = helper_set(backend, &blocks, vertex_visible, &mut made.passing)?;
     for &(stage, built) in built {
         let bound = &stages.get(stage);
         let visible = visibility(stage);
@@ -1744,7 +1768,8 @@ pub(crate) fn binding_sets<B: Gpu>(
             let sampler = backend
                 .create_sampler(&TEXEL_SAMPLER)
                 .map_err(|e| format!("a texel buffer's sampler: {e:?}"))?;
-            made.samplers.push(sampler);
+            made.samplers
+                .push(made.passing.keep(sampler, Object::Sampler));
         }
         // Uniform blocks the program reads that the frontend handed as bytes go through the
         // ring first, each grown to the block's declared size.
@@ -1790,7 +1815,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                 if whole != 0 {
                     backend.copy_buffer(buffer, offset, &grown, 0, whole);
                 }
-                made.buffers.push(grown);
+                made.buffers.push(made.passing.keep(grown, Object::Buffer));
                 uniforms.push((b.binding, Uniform::Grown(made.buffers.len() - 1, size)));
                 continue;
             }
@@ -1900,13 +1925,11 @@ pub(crate) fn binding_sets<B: Gpu>(
         for b in built.bindings.iter().filter(|b| b.added.is_none()) {
             let resource = match b.kind {
                 SlotKind::Uniform => continue,
-                SlotKind::Texture if b.register == FETCHED_UNIT => {
-                    let (_, view) = made
-                        .fetched
+                SlotKind::Texture if b.register == FETCHED_UNIT => BindingResource::Texture(
+                    made.fetched
                         .as_ref()
-                        .ok_or("a fetched target without its copy")?;
-                    BindingResource::Texture(view)
-                }
+                        .ok_or("a fetched target without its copy")?,
+                ),
                 SlotKind::Texture if stand_ins.iter().any(|&(at, _)| at == b.binding) => {
                     let &(_, index) = stand_ins
                         .iter()
@@ -1979,12 +2002,11 @@ pub(crate) fn binding_sets<B: Gpu>(
             });
         }
         if !entries.is_empty() {
-            let set = wcontainers_nir::bind::stage_set(stage.nir().shader_stage()) as usize;
-            sets[set] = Some(
-                backend
-                    .create_binding_set(&entries)
-                    .map_err(|e| format!("{e:?}"))?,
-            );
+            let at = wcontainers_nir::bind::stage_set(stage.nir().shader_stage()) as usize;
+            let set = backend
+                .create_binding_set(&entries)
+                .map_err(|e| format!("{e:?}"))?;
+            sets[at] = Some(made.passing.keep(set, Object::BindingSet));
         }
     }
     Ok(sets)
@@ -2388,9 +2410,6 @@ fn draw<B: Gpu>(
              report"
         ));
     }
-    if raster.cull_both && !staged_primitives && api_topology.is_some_and(triangles) {
-        return Ok(());
-    }
     let (Some(api_vs), Some(fs)) = (api_vs, fs) else {
         return refused(format_args!("a draw without a vertex or fragment program"));
     };
@@ -2791,7 +2810,7 @@ fn draw<B: Gpu>(
             &both[..],
         ),
     };
-    let mut images = Images::default();
+    let mut images = Images::new(context.retired);
     if fragment_shader.fetches_target() {
         context
             .tracker
@@ -2824,11 +2843,10 @@ fn draw<B: Gpu>(
             domain_read::<B>(DOMAIN_PATCHES_BINDING, &t.patches),
             domain_read::<B>(DOMAIN_POINTS_BINDING, &t.points),
         ];
-        sets[HELPER_SET as usize] = Some(
-            backend
-                .create_binding_set(&entries)
-                .map_err(|e| format!("the tessellated points' set: {e:?}"))?,
-        );
+        let set = backend
+            .create_binding_set(&entries)
+            .map_err(|e| format!("the tessellated points' set: {e:?}"))?;
+        sets[HELPER_SET as usize] = Some(images.passing.keep(set, Object::BindingSet));
     }
     // Behind a geometry program naming layers each run's helper set holds the fragment
     // program's helper constants beside the pass-through's.
@@ -2941,17 +2959,19 @@ fn draw<B: Gpu>(
             ));
         }
     }
-    let set = (runs > 1)
-        .then(|| context.tracker.targets().cloned())
-        .flatten();
-    let mut run_views = Vec::new();
-    for run in 0..runs {
+    let kept = (runs > 1).then(|| context.tracker.targets().cloned());
+    let mut each = 0..runs;
+    let drawn = each.try_for_each(|run| -> Result<(), String> {
         if run > 0 {
-            let (targets, views, _) =
-                context
-                    .framebuffer
-                    .layer_targets(backend, run, &mut Vec::new());
-            run_views.extend(views);
+            let (targets, views, _) = context.framebuffer.layer_targets(
+                backend,
+                run,
+                &mut Vec::new(),
+                context.retired,
+            )?;
+            for view in views {
+                images.passing.hold(Object::TextureView(view));
+            }
             context
                 .tracker
                 .set_targets(backend, targets)
@@ -2959,10 +2979,8 @@ fn draw<B: Gpu>(
         }
         if let Some(helpers) = &layered {
             let count = if runs > 1 { runs } else { 0 };
-            let made = helpers.set(backend, run, count)?;
-            if let Some(old) = sets[HELPER_SET as usize].replace(made) {
-                backend.destroy(Object::BindingSet(old));
-            }
+            sets[HELPER_SET as usize] =
+                Some(helpers.set(backend, run, count, &mut images.passing)?);
         }
         let mut scissors = Vec::new();
         let area = context
@@ -3064,21 +3082,16 @@ fn draw<B: Gpu>(
                 )?,
             }
         }
+        Ok(())
+    });
+    // Whatever became of the runs, the framebuffer's own targets are the next work's.
+    if let Some(kept) = kept {
+        context
+            .tracker
+            .put_back(backend, kept)
+            .map_err(|e| format!("the framebuffer's targets: {e:?}"))?;
     }
-    if runs > 1 {
-        if let Some(set) = set {
-            context
-                .tracker
-                .set_targets(backend, set)
-                .map_err(|e| format!("the framebuffer's targets: {e:?}"))?;
-        }
-        for view in run_views {
-            backend.destroy(Object::TextureView(view));
-        }
-    }
-    for set in sets.into_iter().flatten() {
-        backend.destroy(Object::BindingSet(set));
-    }
+    drawn?;
     if images.copies_back() {
         context
             .tracker
@@ -3120,7 +3133,13 @@ struct LayeredHelpers {
 impl LayeredHelpers {
     /// The helper set of run `run` of a framebuffer of `count` layers (zero where it is not
     /// layered: every primitive is then drawn in the one run, as OpenGL draws it).
-    fn set<B: Gpu>(&self, backend: &mut B, run: u32, count: u32) -> Result<B::BindingSet, String> {
+    fn set<B: Gpu>(
+        &self,
+        backend: &mut B,
+        run: u32,
+        count: u32,
+        passing: &mut Passing<B>,
+    ) -> Result<B::BindingSet, String> {
         let mut block = vec![0; self.size as usize];
         for slot in PASSTHROUGH_HELPERS.iter().chain([&PASSTHROUGH_LAYER_COUNT]) {
             let word: u32 = match slot.value {
@@ -3138,7 +3157,8 @@ impl LayeredHelpers {
         }
         let mut blocks = vec![(Stage::Vertex, block)];
         blocks.extend(self.fragment.clone().map(|b| (Stage::Fragment, b)));
-        Ok(helper_set(backend, &blocks, StageSet::VERTEX)?.ok_or("a run's helper set")?)
+        let set = helper_set(backend, &blocks, StageSet::VERTEX, passing)?;
+        Ok(set.ok_or("a run's helper set")?)
     }
 }
 
@@ -3640,7 +3660,7 @@ fn run_stages<B: Gpu>(
         ));
     }
     let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
-    let mut images = Images::default();
+    let mut images = Images::new(context.retired);
     let mut bound_stages = vec![(Stage::Vertex, built_vertex)];
     bound_stages.extend(built_geometry.map(|g| (Stage::Geometry, g)));
     close_for_copies(context.tracker, backend, &context.stages, &bound_stages)?;
@@ -3688,22 +3708,10 @@ fn run_stages<B: Gpu>(
         };
         let stages = Stages::new(backend, vertex_forms, geometry_forms, declared.as_ref())
             .map_err(|e| format!("the stage helper: {e:?}"))?;
-        let layout = match stages.vertex_layout() {
-            Some(desc) => Some(
-                backend
-                    .create_vertex_layout(&desc)
-                    .map_err(|e| format!("{e:?}"))?,
-            ),
-            None => None,
-        };
-        programs.staged.insert(
-            key.clone(),
-            Staged {
-                stages,
-                layout,
-                indices: None,
-            },
-        );
+        let desc = stages.vertex_layout();
+        programs
+            .staged
+            .insert(key.clone(), Staged::new(backend, stages, desc)?);
     }
     let staged = programs.staged.get_mut(&key).ok_or("the stage helper")?;
     context
@@ -3775,9 +3783,6 @@ fn run_stages<B: Gpu>(
             stream_output,
         },
     );
-    for set in vertex_sets.into_iter().chain(geometry_sets).flatten() {
-        backend.destroy(Object::BindingSet(set));
-    }
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streaming || counting {
@@ -3878,7 +3883,7 @@ fn run_tessellated<B: Gpu>(
         ));
     }
     let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
-    let mut images = Images::default();
+    let mut images = Images::new(context.retired);
     let mut bound_stages = vec![
         (Stage::Vertex, built_vertex),
         (Stage::TessControl, built_control),
@@ -3951,26 +3956,13 @@ fn run_tessellated<B: Gpu>(
         .map_err(|e| format!("the stage helper: {e:?}"))?;
         // The tessellated points are drawn without vertex streams, a geometry program's output
         // from its records.
-        let desc = match geometry {
-            Some(_) => stages
-                .vertex_layout()
-                .ok_or("a geometry stage without its records' layout")?,
-            None => VertexLayoutDesc {
-                streams: [None; MAX_VERTEX_STREAMS],
-                attributes: [None; MAX_VERTEX_STREAMS],
-            },
-        };
-        let layout = backend
-            .create_vertex_layout(&desc)
-            .map_err(|e| format!("{e:?}"))?;
-        programs.tessellated.insert(
-            key.clone(),
-            Staged {
-                stages,
-                layout: Some(layout),
-                indices: None,
-            },
-        );
+        let desc = stages.vertex_layout().unwrap_or(VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        });
+        programs
+            .tessellated
+            .insert(key.clone(), Staged::new(backend, stages, Some(desc))?);
     }
     let staged = programs
         .tessellated
@@ -4030,15 +4022,6 @@ fn run_tessellated<B: Gpu>(
     } else {
         staged.stages.run(backend, &draw)
     };
-    for set in vertex_sets
-        .into_iter()
-        .chain(control_sets)
-        .chain(evaluation_sets)
-        .chain(geometry_sets)
-        .flatten()
-    {
-        backend.destroy(Object::BindingSet(set));
-    }
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streaming || counting {

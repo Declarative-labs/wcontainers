@@ -51,7 +51,7 @@ fn taken<B: HostWindows>(gl: &Gl<B>, draw: impl FnOnce()) -> Vec<SlowPath> {
 /// backwards, channels rearranged, borders, biases, packed or unaligned attributes, instance rates, fans, OpenGL's provoking
 /// vertex, other restarts, bytes of indices, adjacency, a reference a face, wide points and the constant's alpha) the
 /// driver's, that one alone; what is drawn is the same.
-fn each_route_is_taken_where_it_is_needed<B: HostWindows>(gl: Gl<B>) {
+fn each_route_is_taken_where_it_is_needed<B: HostWindows>(gl: &Gl<B>) {
     use SlowPath as R;
     let target = gl.target();
     let depth = gl.texture(
@@ -102,7 +102,7 @@ void main() { colour = vec4(1.0); }";
             gl.context.bind_sampler_states(stage, 0, &[None]);
             gl.context.set_sampler_views(stage, 0, 0, 1, None);
         }
-        over(&gl, "0.5", white);
+        over(gl, "0.5", white);
     };
     // A texture sampled in the stage named, by a view of its channels and a sampler.
     let sampled = |vertex: bool, swizzle: [u32; 4], change: &dyn Fn(&mut SamplerState)| {
@@ -137,7 +137,7 @@ void main() {{ colour = {last}; }}"
         });
         let format = PIPE_FORMAT_R8G8B8A8_UNORM;
         let view = view_of(
-            &gl,
+            gl,
             &picture,
             (PIPE_TEXTURE_2D, format),
             [0, 1],
@@ -234,15 +234,15 @@ void main() {
         gl.context.set_blend_color(&BlendColor { color: held });
     };
     let (none, green) = (Vec::new(), [0u32, 1, 2, 3]);
-    let plain = || square(&gl);
+    let plain = || square(gl);
     let nothing = || {};
     let fan = || gl.draw(&drawn(P::MESA_PRIM_TRIANGLE_FAN), &[(0, 4, 0)]);
     let round = || by(P::MESA_PRIM_TRIANGLE_FAN, 4, &[0, 1, 3, 2], None);
     let check = |what: &str, set: &dyn Fn(), draw: &dyn Fn(), routes: Vec<SlowPath>| {
         reset();
         set();
-        filled(&gl, &target, [0; 4]);
-        assert_eq!(taken(&gl, draw), routes, "{what}");
+        filled(gl, &target, [0; 4]);
+        assert_eq!(taken(gl, draw), routes, "{what}");
         assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "{what}");
         gl.ok();
     };
@@ -513,25 +513,12 @@ void main() {{ gl_Position = vec4(-0.75, -0.75, 0.5, 1.0); gl_PointSize = {size}
 
 /// Draws without a geometry program count the primitives OpenGL makes of them (its 10.1), of every range and every instance,
 /// whether or not anything is drawn of them.
-fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: Gl<B>) {
+fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
-    over(&gl, "0.0", WHITE);
+    over(gl, "0.0", WHITE);
     let made = |draw: &dyn Fn()| -> u64 {
-        let kind = values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED;
-        let query = gl.context.create_query(kind, 0).expect("a query");
-        let query = gl
-            .context
-            .begin_query(query)
-            .unwrap_or_else(|_| panic!("not begun"));
-        draw();
-        let query = gl
-            .context
-            .end_query(query)
-            .unwrap_or_else(|_| panic!("not ended"));
-        let mut bytes = [0; 8];
-        assert!(gl.context.get_query_result(&query, true, &mut bytes));
-        u64::from_le_bytes(bytes)
+        gl.counted(values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED, draw)
     };
     let of = |mode: P, n: u32| -> u64 {
         let n = u64::from(n);
@@ -567,8 +554,15 @@ fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: Gl<B>) {
         P::MESA_PRIM_TRIANGLES_ADJACENCY,
         P::MESA_PRIM_TRIANGLE_STRIP_ADJACENCY,
     ] {
-        for discards in [0, 1] {
-            gl.raster_of(|state| state.rasterizer_discard = discards);
+        // Counted before the rasterizer, which discards or culls all of them.
+        for (discards, culls) in [
+            (0, PIPE_FACE_NONE),
+            (1, PIPE_FACE_NONE),
+            (0, PIPE_FACE_FRONT_AND_BACK),
+        ] {
+            gl.raster_of(|state| {
+                (state.rasterizer_discard, state.cull_face) = (discards, culls);
+            });
             for (counts, instances) in [(vec![13], 1), (vec![7, 0, 14], 3), (vec![1], 2)] {
                 let info = DrawInfo {
                     instance_count: instances,
@@ -589,7 +583,7 @@ fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: Gl<B>) {
 
 /// Without a geometry program a primitive with adjacency is drawn as its own vertices alone, by vertices or by indices, whole
 /// or restarted.
-fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) {
+fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.program(&Sources {
@@ -630,7 +624,7 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
                 .concat(),
             );
             gl.vertices(&[(&held, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             gl.draw(&drawn(mode), &[(2, vertices.len() as u32, 0)]);
             assert_eq!(gl.texels(&target, 0, 0, 4), two, "{mode:?} by vertices");
         }
@@ -652,7 +646,7 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
                 },
                 ..drawn(mode)
             };
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             gl.draw(&info, &[(0, vertices.len() as u32, 0)]);
             assert_eq!(gl.texels(&target, 0, 0, 4), two, "{mode:?}, {size} bytes");
         }
@@ -668,7 +662,7 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
             vec![(0, 4, 0), (4, 4, 0)],
         ),
     ] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         gl.draw(&drawn(mode), &ranges);
         let rows = picture(["....", "####", "....", "####"], [255; 4]);
         assert_eq!(gl.texels(&target, 0, 0, 4), rows, "{mode:?}");
@@ -678,7 +672,7 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
 
 /// A draw with rasterization off, and triangles where both faces are culled, leave the target as it is; points and lines have
 /// no face to cull; a scissor whose corners cross holds no pixel.
-fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
+fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.program(&Sources {
@@ -719,7 +713,7 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
             state.cull_face = cull;
         });
         for (mode, range) in [point, line, triangle] {
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             gl.draw(&drawn(mode), &[range]);
             let kept = if mode == P::MESA_PRIM_TRIANGLES {
                 keeps_triangles
@@ -737,7 +731,7 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
         (1, 3, 3, 1, ["....", "....", "....", "...."]),
         (2, 0, 9, 9, ["..##", "..##", "..##", "..##"]),
     ] {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         let scissor = ScissorState {
             minx,
             miny,
@@ -758,7 +752,7 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
 
 /// A draw into a target of four samples writes those its mask leaves in, in every pixel and by both faces where each has its own
 /// stencil reference; a mask of all of them, or of a target of one, leaves none out.
-fn a_sample_mask_keeps_the_samples_it_leaves_out<B: HostWindows>(gl: Gl<B>) {
+fn a_sample_mask_keeps_the_samples_it_leaves_out<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let of = |format, samples| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
     let stencil = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
@@ -823,8 +817,8 @@ void main() {
                 gl.context
                     .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
                 gl.depth_stencil_of(None, Some(PIPE_FUNC_EQUAL), |s| s.stencil[1].enabled = 0);
-                over(&gl, "0.0", WHITE);
-                square(&gl);
+                over(gl, "0.0", WHITE);
+                square(gl);
                 let single = gl.target();
                 gl.context.blit(&blit(
                     (&drawn_in, 0, whole),

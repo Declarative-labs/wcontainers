@@ -153,7 +153,11 @@ struct Set<B: Gpu> {
 
 impl<B: Gpu> Set<B> {
     /// What a draw or dispatch reads of it, and what it changes, with the context's passes.
-    fn context<'s>(&'s mut self, tracker: &'s mut PassTracker<B>) -> Context<'s, B> {
+    fn context<'s>(
+        &'s mut self,
+        tracker: &'s mut PassTracker<B>,
+        retired: &'s Retired<B>,
+    ) -> Context<'s, B> {
         Context {
             stages: Stages {
                 bound: &self.bound,
@@ -180,6 +184,7 @@ impl<B: Gpu> Set<B> {
             programs: &mut self.programs,
             queries: &mut self.queries,
             streams: &mut self.streams,
+            retired,
         }
     }
 }
@@ -316,12 +321,9 @@ impl<B: HostWindows> DriverContext<B> {
             return;
         };
         let mut backend = self.closed();
-        let Some((view, format)) =
-            framebuffer::surface_view(&mut *backend, &surface, surface.first_layer)
-        else {
-            refuse(format_args!(
-                "a clear of a surface of no texture or of a format the device lacks"
-            ));
+        let viewed = framebuffer::surface_view(&mut *backend, &surface, surface.first_layer);
+        let Some((view, format)) = viewed.unwrap_or_else(|why| refuse(why)) else {
+            refuse("a clear of a surface of no texture or of a format the device lacks");
         };
         let cleared = backend.clear_rects(&view, format, value, &[rect]);
         backend.destroy(Object::TextureView(view));
@@ -482,10 +484,13 @@ impl<B: HostWindows> Gallium for Driver<B> {
                 &mut tracker,
                 &mut windows,
                 &mut context.set.borrow_mut().present,
-                resource,
-                level,
-                layer,
-                winsys_drawable_handle,
+                &windows::Frame {
+                    resource,
+                    level,
+                    layer,
+                    handle: winsys_drawable_handle,
+                },
+                &self.shared.retired,
             );
             if let Err(why) = shown {
                 eprintln!(
@@ -738,50 +743,18 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             if !self.condition_holds(set, &mut tracker, &mut backend) {
                 return;
             }
-            let depth = (buffers & PIPE_CLEAR_DEPTH != 0).then(|| depth_bits(depth));
-            let stencil = (buffers & PIPE_CLEAR_STENCIL != 0).then(|| stencil_bits(stencil));
-            let layers = set.framebuffer.layer_count();
-            let kept = tracker.targets().cloned();
-            let mut made = Vec::new();
-            let mut done = Ok(());
-            for layer in 0..layers {
-                if layer > 0 {
-                    let mut twins = Vec::new();
-                    let (targets, views, _) =
-                        set.framebuffer
-                            .layer_targets(&mut *backend, layer, &mut twins);
-                    if !twins.is_empty() {
-                        refuse(format_args!(
-                            "a clear of a layered target drawn through a twin (not built)"
-                        ));
-                    }
-                    made.extend(views);
-                    done = done.and_then(|()| tracker.set_targets(&mut *backend, targets));
-                }
-                for target in 0..set.framebuffer.colors.len() {
-                    if buffers & (PIPE_CLEAR_COLOR0 << target) != 0 {
-                        done =
-                            done.and_then(|()| tracker.clear_color(&mut *backend, target, *color));
-                    }
-                }
-                if depth.is_some() || stencil.is_some() {
-                    done = done
-                        .and_then(|()| tracker.clear_depth_stencil(&mut *backend, depth, stencil));
-                }
-            }
-            if layers > 1 {
-                if let Some(kept) = kept {
-                    done = done.and_then(|()| tracker.set_targets(&mut *backend, kept));
-                }
-                for view in made {
-                    backend.destroy(Object::TextureView(view));
-                }
-            }
-            if let Err(error) = done {
-                refuse(format_args!("a clear: {error:?}"));
-            }
-            if let Err(error) = set.framebuffer.copy_back_twins(&mut tracker, &mut backend) {
-                refuse(format_args!("a clear: {error}"));
+            let asked = framebuffer::Clear {
+                colors: buffers / PIPE_CLEAR_COLOR0,
+                color: *color,
+                depth: (buffers & PIPE_CLEAR_DEPTH != 0).then(|| depth_bits(depth)),
+                stencil: (buffers & PIPE_CLEAR_STENCIL != 0).then(|| stencil_bits(stencil)),
+            };
+            let retired = &self.shared.retired;
+            let cleared = set
+                .framebuffer
+                .clear(&mut tracker, &mut *backend, &asked, retired);
+            if let Err(why) = cleared {
+                refuse(why);
             }
         });
     }
@@ -1059,13 +1032,14 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             }
         });
         let mut old = std::mem::take(&mut *self.set.borrow_mut());
-        old.framebuffer
-            .release(|object| retire(&self.shared.retired, object));
-        old.queries.release(&self.shared.retired);
+        for object in old.framebuffer.objects() {
+            retire(&self.shared.retired, object);
+        }
         old.streams.release(&self.shared.retired);
         old.blits.release(&self.shared.retired);
         guest_call(guest::SCREEN, (), || {
             let mut backend = self.shared.backend();
+            old.queries.release(&mut *backend);
             old.programs.release(&mut *backend, &self.shared.retired);
         });
         if let Some(copy) = old.present {
@@ -1112,7 +1086,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             if !self.condition_holds(set, &mut tracker, &mut backend) {
                 return;
             }
-            let mut context = set.context(&mut tracker);
+            let mut context = set.context(&mut tracker, &self.shared.retired);
             let drawn = crate::draw::draw_vbo(&mut context, &mut *backend, info, indirect, draws);
             if let Err(reason) = drawn {
                 refuse(format_args!("{reason}"));
@@ -1229,7 +1203,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.call((), || {
             let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
-            let mut context = set.context(&mut tracker);
+            let mut context = set.context(&mut tracker, &self.shared.retired);
             if let Err(reason) = crate::compute::dispatch(&mut context, &mut *backend, info) {
                 refuse(format_args!("{reason}"));
             }
@@ -1334,11 +1308,15 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            let mut old = std::mem::replace(&mut set.framebuffer, Framebuffer::of(state));
-            old.release(|object| retire(&self.shared.retired, object));
+            let old = std::mem::replace(&mut set.framebuffer, Framebuffer::of(state));
+            for object in old.objects() {
+                retire(&self.shared.retired, object);
+            }
             let mut twins = Vec::new();
-            let (targets, views, samples) =
-                set.framebuffer.layer_targets(&mut *backend, 0, &mut twins);
+            let (targets, views, samples) = set
+                .framebuffer
+                .layer_targets(&mut *backend, 0, &mut twins, &self.shared.retired)
+                .unwrap_or_else(|why| refuse(format_args!("framebuffer: {why}")));
             set.framebuffer.target_samples = samples;
             set.framebuffer.twins = twins;
             set.framebuffer.views = views;

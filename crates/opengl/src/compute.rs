@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use wcontainers_gallium::GridInfo;
 use wcontainers_gpu::{
-    Gpu, Object, draw::DispatchCall, draw::DispatchGroups, shader::Program, shader::StageSet,
+    Gpu, draw::DispatchCall, draw::DispatchGroups, shader::Program, shader::StageSet,
     slow::SlowPath,
 };
 
@@ -55,7 +55,7 @@ pub(crate) fn dispatch<B: Gpu>(
         .tracker
         .close(backend)
         .map_err(|e| format!("closing the pass for a dispatch: {e:?}"))?;
-    let mut images = Images::default();
+    let mut images = Images::new(context.retired);
     let sets = draw::binding_sets(
         backend,
         &context.stages,
@@ -80,9 +80,6 @@ pub(crate) fn dispatch<B: Gpu>(
         immediates: &[],
         groups,
     });
-    for set in sets.into_iter().flatten() {
-        backend.destroy(Object::BindingSet(set));
-    }
     images.finish(backend);
     result.map_err(|e| format!("a dispatch: {e:?}"))
 }

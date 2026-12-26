@@ -60,12 +60,12 @@ pub(super) fn near(got: &[u8], want: &[u8], what: &str) {
 
 /// Each blend factor weighs the source or what is held, its colour and its alpha apart, and each equation combines them
 /// (OpenGL 4.6, 17.3.6).
-fn each_factor_and_equation_blends_as_opengl_says<B: HostWindows>(gl: Gl<B>) {
+fn each_factor_and_equation_blends_as_opengl_says<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let source = [0.8f32, 0.4, 0.2, 0.6];
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 layout(location = 0) out vec4 colour;
@@ -97,14 +97,14 @@ void main() { colour = vec4(0.8, 0.4, 0.2, 0.6); }",
         }),
     ];
     let blended = |change: &dyn Fn(&mut RtBlendState), what: &str, want: [f32; 4]| {
-        filled(&gl, &target, held);
+        filled(gl, &target, held);
         gl.blend_of(|state| {
             for rt in &mut state.rt {
                 rt.blend_enable = 1;
                 change(rt);
             }
         });
-        square(&gl);
+        square(gl);
         let want = want.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
         near(&gl.texels(&target, 0, 0, 4), &want.repeat(16), what);
     };
@@ -162,11 +162,11 @@ void main() { colour = vec4(0.8, 0.4, 0.2, 0.6); }",
 }
 
 /// Each target has the blend and the channels of its own rule where the state says so, and the first's where it does not.
-fn each_target_blends_and_masks_by_its_own_rule<B: HostWindows>(gl: Gl<B>) {
+fn each_target_blends_and_masks_by_its_own_rule<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target(), gl.target()];
     gl.framebuffer(&[&targets[0], &targets[1], &targets[2]], None);
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 layout(location = 0) out vec4 a;
@@ -181,7 +181,7 @@ void main() { a = vec4(0.2); b = vec4(0.4); c = vec4(0.6); }",
     ];
     for independent in [false, true] {
         for target in &targets {
-            filled(&gl, target, [20; 4]);
+            filled(gl, target, [20; 4]);
         }
         gl.blend_of(|state| {
             state.independent_blend_enable = independent.into();
@@ -191,7 +191,7 @@ void main() { a = vec4(0.2); b = vec4(0.4); c = vec4(0.6); }",
                 rt.colormask = masks[n % 3];
             }
         });
-        square(&gl);
+        square(gl);
         for (n, target) in targets.iter().enumerate() {
             let drawn = 51 * (n as u8 + 1);
             let rule = if independent { n } else { 0 };
@@ -237,23 +237,23 @@ const FUNCS: [u32; 8] = [
 
 /// A square at window depth 0.5 is drawn over the depths each comparison lets it, and leaves its own there only where the state
 /// writes depth and tests it.
-fn each_comparison_passes_the_depths_it_names<B: HostWindows>(gl: Gl<B>) {
+fn each_comparison_passes_the_depths_it_names<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, size, 1, 0);
     gl.framebuffer(&[&target], Some(&depth));
-    over(&gl, "0.0", WHITE);
+    over(gl, "0.0", WHITE);
     let held = [0.25f32, 0.5, 0.75, 0.5];
     for func in FUNCS {
         for (tested, writes) in [(true, true), (true, false), (false, true)] {
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             let row = 4 * SIDE;
             let whole = [0, 0, 0, SIDE, SIDE, 1];
             gl.write(&depth, 0, whole, &floats(&held).repeat(4), row);
             gl.depth_stencil_of(tested.then_some(func), None, |state| {
                 state.depth_writemask = writes.into();
             });
-            square(&gl);
+            square(gl);
             let passed = held.map(|d| !tested || holds(func, 0.5, d));
             let want: Vec<u8> = passed
                 .iter()
@@ -277,7 +277,7 @@ fn each_comparison_passes_the_depths_it_names<B: HostWindows>(gl: Gl<B>) {
 
 /// Each face's stencil is compared, by the bits it reads, with its own reference, and changed by the operation of what became
 /// of the pixel, in the bits it writes.
-fn each_comparison_and_operation_treats_the_stencil_it_names<B: HostWindows>(gl: Gl<B>) {
+fn each_comparison_and_operation_treats_the_stencil_it_names<B: HostWindows>(gl: &Gl<B>) {
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(
         PIPE_TEXTURE_2D,
@@ -373,7 +373,7 @@ void main() {
 }
 
 /// A triangle is dropped by the face the state culls, its front being the way the state says it turns.
-fn faces_are_culled_by_the_way_they_turn<B: HostWindows>(gl: Gl<B>) {
+fn faces_are_culled_by_the_way_they_turn<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     // The left half of the picture turns counter-clockwise as the window has it, the right half clockwise.
@@ -395,7 +395,7 @@ void main() {
         .into_iter()
         .flat_map(|c| [(c, false), (c, true)])
     {
-        filled(&gl, &target, [0; 4]);
+        filled(gl, &target, [0; 4]);
         gl.raster_of(|state| (state.cull_face, state.front_ccw) = (culled, front_ccw.into()));
         gl.draw(&list, &[(0, 6, 0)]);
         let got = gl.texels(&target, 0, 0, 4);
@@ -420,14 +420,14 @@ void main() {
 
 /// A viewport places clip space in the picture and in its depth range, upside down where its scale is negative, its depths from
 /// the far end where the range runs backwards, from -1 to 1 or from 0 as the state clips.
-fn a_viewport_places_what_it_draws_and_its_depths<B: HostWindows>(gl: Gl<B>) {
+fn a_viewport_places_what_it_draws_and_its_depths<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, size, 1, 0);
     gl.framebuffer(&[&target], Some(&depth));
     // Red grows across clip space and green up it; its depth is 0.25.
     over(
-        &gl,
+        gl,
         "0.25",
         "#version 330
 in vec2 pixel;
@@ -437,7 +437,7 @@ void main() { colour = vec4(pixel / 4.0, gl_FragCoord.z, 1.0); }",
     gl.depth_stencil(Some(PIPE_FUNC_ALWAYS), None);
     for halved in [false, true] {
         for [least, most] in [[0.0f32, 1.0], [0.2, 0.6], [0.9, 0.1]] {
-            filled(&gl, &target, [0; 4]);
+            filled(gl, &target, [0; 4]);
             let zeros = floats(&[0.0; 16]);
             gl.write(&depth, 0, [0, 0, 0, SIDE, SIDE, 1], &zeros, 4 * SIDE);
             gl.raster_of(|state| state.clip_halfz = halved.into());
@@ -457,7 +457,7 @@ void main() { colour = vec4(pixel / 4.0, gl_FragCoord.z, 1.0); }",
                     swizzle_w: values::ViewportSwizzle(6),
                 }],
             );
-            square(&gl);
+            square(gl);
             let at = 0.25 * scale + translate;
             let what = format!("{least} to {most}, from nought {halved}");
             let depths: Vec<f32> = gl
@@ -493,13 +493,13 @@ void main() { colour = vec4(pixel / 4.0, gl_FragCoord.z, 1.0); }",
 
 /// A polygon offset adds its units, each twice the depth format's step at the triangle's depth, and its factor times the
 /// triangle's slope; one that is off, or a line's, adds nothing.
-fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: Gl<B>) {
+fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: &Gl<B>) {
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, size, 1, 0);
     gl.framebuffer(&[], Some(&depth));
     gl.depth_stencil(Some(PIPE_FUNC_ALWAYS), None);
     // From 0.5 to 0.75 of the window's depth over the four pixels of a row: a sixteenth a pixel.
-    over(&gl, "at.x * 0.25 + 0.25", "#version 330\nvoid main() {}");
+    over(gl, "at.x * 0.25 + 0.25", "#version 330\nvoid main() {}");
     let step = 2f32.powi(-24);
     for (on, units, scale) in [
         (true, 0.0, 0.0),
@@ -513,7 +513,7 @@ fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: G
             (state.offset_line, state.offset_point) = (1, 1);
             (state.offset_units, state.offset_scale) = (units, scale);
         });
-        square(&gl);
+        square(gl);
         let got = gl.texels(&depth, 0, 0, 4);
         let bias = if on {
             units * 2.0 * step + scale / 16.0
@@ -616,7 +616,7 @@ fn wrapped(wrap: u32, i: i32, n: i32) -> Option<i32> {
 
 /// Every wrap takes the texel it names on its own axis, inside the texture and on both sides of it, the nearest one or the four
 /// around the place, a border's colour where it names none.
-fn each_wrap_takes_the_texel_it_names<B: HostWindows>(gl: Gl<B>) {
+fn each_wrap_takes_the_texel_it_names<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let texture = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R8G8B8A8_UNORM, [4, 2, 1], 1, 0);
@@ -628,7 +628,7 @@ fn each_wrap_takes_the_texel_it_names<B: HostWindows>(gl: Gl<B>) {
     gl.write(&texture, 0, [0, 0, 0, 4, 2, 1], &texels, 16);
     // From -0.7 of the texture to 1.7 across, and as much up.
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 in vec2 pixel;
@@ -645,14 +645,14 @@ void main() { colour = textureLod(one, pixel * 0.8 - vec2(1.1), 0.0); }",
     let border = [0.2f32, 0.4, 0.6, 0.8].map(|v| v * 255.0);
     for (s, t) in wraps.into_iter().flat_map(|s| wraps.map(|t| (s, t))) {
         for linear in [false, true] {
-            filled(&gl, &target, [0; 4]);
-            sampled(&gl, &texture, 1, [s, t], |state| {
+            filled(gl, &target, [0; 4]);
+            sampled(gl, &texture, 1, [s, t], |state| {
                 if linear {
                     state.min_img_filter = values::TexFilter::PIPE_TEX_FILTER_LINEAR;
                     state.mag_img_filter = values::TexFilter::PIPE_TEX_FILTER_LINEAR;
                 }
             });
-            square(&gl);
+            square(gl);
             let texel = |i: i32, j: i32| match (wrapped(s, i, 4), wrapped(t, j, 2)) {
                 (Some(x), Some(y)) => [red(x, y), 10.0, 20.0, 255.0],
                 _ => border,
@@ -693,7 +693,7 @@ void main() { colour = textureLod(one, pixel * 0.8 - vec2(1.1), 0.0); }",
 
 /// A sampler takes the level its filter, bias and range make of the one asked for, and one that compares gives how many of the
 /// texels its comparison holds of.
-fn a_sampler_keeps_to_its_levels_and_compares<B: HostWindows>(gl: Gl<B>) {
+fn a_sampler_keeps_to_its_levels_and_compares<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let clamp = [PIPE_TEX_WRAP_CLAMP_TO_EDGE; 2];
@@ -705,7 +705,7 @@ fn a_sampler_keeps_to_its_levels_and_compares<B: HostWindows>(gl: Gl<B>) {
     }
     // Pixel (x, y) asks for level x, and half a level more in the upper rows.
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 in vec2 pixel;
@@ -731,11 +731,11 @@ void main() {
         (linear, -0.5, 0.0, 1000.0),
         (nearest, 2.0, 0.0, 2.0),
     ] {
-        sampled(&gl, &texture, 4, clamp, |state| {
+        sampled(gl, &texture, 4, clamp, |state| {
             state.min_mip_filter = values::TexMipfilter(mip);
             (state.lod_bias, state.min_lod, state.max_lod) = (bias, least, most);
         });
-        square(&gl);
+        square(gl);
         let mut want = Vec::new();
         for y in 0..4 {
             for x in 0..4 {
@@ -761,7 +761,7 @@ void main() {
     let held = [0.25f32, 0.5, 0.75, 0.5];
     gl.write(&depths, 0, [0, 0, 0, 4, 1, 1], &floats(&held), 16);
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 in vec2 pixel;
@@ -770,11 +770,11 @@ layout(location = 0) out vec4 colour;
 void main() { colour = vec4(textureLod(one, vec3(pixel.x / 4.0, 0.5, 0.5), 0.0)); }",
     );
     for func in FUNCS {
-        sampled(&gl, &depths, 1, clamp, |state| {
+        sampled(gl, &depths, 1, clamp, |state| {
             state.compare_mode = values::TexCompare::PIPE_TEX_COMPARE_R_TO_TEXTURE;
             state.compare_func = values::CompareFunc(func);
         });
-        square(&gl);
+        square(gl);
         let want: Vec<u8> = held
             .iter()
             .flat_map(|d| [if holds(func, 0.5, *d) { 255 } else { 0 }; 4])
@@ -789,7 +789,7 @@ void main() { colour = vec4(textureLod(one, vec3(pixel.x / 4.0, 0.5, 0.5), 0.0))
 }
 
 /// A clear reaches the targets and the aspects it names, whole, and one of a surface the box it names, of the layer named.
-fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
+fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target(), gl.target()];
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(
@@ -804,7 +804,7 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
     let held = [1.0f32.to_bits(), 9].map(u32::to_le_bytes).concat();
     for named in 0..32u32 {
         for target in &targets {
-            filled(&gl, target, [9; 4]);
+            filled(gl, target, [9; 4]);
         }
         gl.write(
             &depth,
@@ -911,7 +911,7 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
 
 /// A map of a box gives the bytes held there, and writes back what the caller leaves in them: all of it at the unmap, or the
 /// parts the caller flushes itself; of a buffer's range, a texture's level and layers, and depth beside its stencil.
-fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
+fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: &Gl<B>) {
     let flags = |f: u32| values::MapFlags(f);
     let numbers: Vec<u8> = (0..64).collect();
     let buffer = gl.buffer(&numbers);
@@ -925,7 +925,7 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
         gl.context.buffer_unmap(mapped.mapping, &held);
         held[..64].to_vec()
     };
-    assert_eq!(bytes(&gl, &buffer), numbers);
+    assert_eq!(bytes(gl, &buffer), numbers);
     let area = pipe_box([8, 0, 0, 16, 1, 1]);
     let both = PIPE_MAP_READ | PIPE_MAP_WRITE;
     let mut mapped = gl
@@ -937,7 +937,7 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
     gl.context.buffer_unmap(mapped.mapping, &mapped.bytes);
     let mut want = numbers.clone();
     want[8..24].fill(200);
-    assert_eq!(bytes(&gl, &buffer), want);
+    assert_eq!(bytes(gl, &buffer), want);
     // Of a map whose parts the caller flushes, those alone are written.
     let mut mapped = gl
         .context
@@ -954,7 +954,7 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
         .helper_transfer_flush_region(&mapped.mapping, &mapped.bytes, &part);
     gl.context.buffer_unmap(mapped.mapping, &mapped.bytes);
     want[12..20].fill(100);
-    assert_eq!(bytes(&gl, &buffer), want);
+    assert_eq!(bytes(gl, &buffer), want);
 
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [8, 8, 4], 2, 0);
@@ -1034,11 +1034,11 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
 }
 
 /// Texels of each format, given as their bytes, are sampled as the values the format says.
-fn texels_of_each_format_are_drawn_as_their_values<B: HostWindows>(gl: Gl<B>) {
+fn texels_of_each_format_are_drawn_as_their_values<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     over(
-        &gl,
+        gl,
         "0.0",
         "#version 330
 in vec2 pixel;
@@ -1103,8 +1103,8 @@ void main() { colour = texelFetch(one, ivec2(pixel.x, 0) % 2, 0); }",
         let texture = gl.texture(PIPE_TEXTURE_2D, format, [2, 1, 1], 1, 0);
         let row = texels.len() as u32;
         gl.write(&texture, 0, [0, 0, 0, 2, 1, 1], &texels, row);
-        sampled(&gl, &texture, 1, clamp, |_| {});
-        square(&gl);
+        sampled(gl, &texture, 1, clamp, |_| {});
+        square(gl);
         let want = [want.concat(), want.concat()].concat().repeat(4);
         near(
             &gl.texels(&target, 0, 0, 4),
