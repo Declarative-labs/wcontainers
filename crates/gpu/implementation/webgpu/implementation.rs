@@ -1728,16 +1728,8 @@ impl Gpu for WebGpu {
     }
 
     fn create_shader(&mut self, module: &ShaderModule) -> Result<Shader, GpuError> {
-        let stage = match module.stage {
-            ShaderStage::Vertex => naga::ShaderStage::Vertex,
-            ShaderStage::Fragment => naga::ShaderStage::Fragment,
-            ShaderStage::Compute => naga::ShaderStage::Compute,
-        };
         let entry_index = module
-            .module
-            .entry_points
-            .iter()
-            .position(|e| e.name == module.entry_point && e.stage == stage)
+            .entry()
             .ok_or(GpuError::Invalid("the module has no such entry point"))?;
         // Checked against what WebGPU's core language and this device's features allow,
         // so a program the browser would refuse is refused here too, natively as well.
@@ -1769,7 +1761,7 @@ impl Gpu for WebGpu {
             paired: layout::paired(&module.module, info.get_entry_point(entry_index)),
             info,
             entry_index,
-            stage,
+            stage: module.module.entry_points[entry_index].stage,
             raw,
             targets: module.color_targets(),
         }));
@@ -1895,17 +1887,7 @@ impl Gpu for WebGpu {
                 return Err(GpuError::Absent(Features::INSTANCE_STEP_RATE));
             }
         }
-        for a in desc.attributes.iter().flatten() {
-            if desc
-                .streams
-                .get(a.stream as usize)
-                .copied()
-                .flatten()
-                .is_none()
-            {
-                return Err(GpuError::Invalid("attribute of a stream the layout lacks"));
-            }
-        }
+        desc.check()?;
         let id = self.next_id + 1;
         let (block, made) = self.blocks.vertex_layouts.get(desc, id);
         if made {

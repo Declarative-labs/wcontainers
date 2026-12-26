@@ -138,6 +138,7 @@ mod released;
 mod resolve_places;
 mod route_choices;
 mod scenes;
+mod several;
 mod shadow_counts;
 mod staging;
 mod stream_elements;

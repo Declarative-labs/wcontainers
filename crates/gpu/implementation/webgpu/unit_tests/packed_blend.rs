@@ -1176,9 +1176,9 @@ fn a_target_drawn_into_across_a_submit_is_still_in_use() {
             origin: Origin::default(),
             stencil: false,
         };
-        for i in 0..3 {
+        for (i, (texture, _)) in made.iter().enumerate() {
             match destroyed {
-                true => b.destroy(Object::Texture(made[i].0.clone())),
+                true => b.destroy(Object::Texture(texture.clone())),
                 false => {
                     b.write_texture(&region(i), extent, &texel(i), 2, 1, WriteMode::Ordered);
                 }

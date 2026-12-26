@@ -153,13 +153,13 @@ pub(crate) struct SetObj {
     holders: Cell<u32>,
     pub(crate) key: BindingLayoutKey,
     entries: Vec<(u32, SetRes)>,
-    groups: RefCell<Vec<Rc<SetGroup>>>,
+    /// By the number of the group layout.
+    groups: RefCell<HashMap<u64, Rc<SetGroup>>>,
 }
 
 /// A set's bind group for one group layout, and where the set's dynamic offsets come from.
 #[derive(Debug)]
 pub(crate) struct SetGroup {
-    layout: u64,
     /// The bind epoch at which `group` was last known to be the set's.
     epoch: Cell<u64>,
     group: Rc<GroupObj>,
@@ -494,7 +494,10 @@ struct LastGroup {
 
 /// Whether a clear value would change these bits of a format of 32-bit float channels: a
 /// denormal (flushed) or a NaN (its payload quieted) among the channels it has.
-fn float_bits_changed(format: wcontainers_gpu::format::Format, bits: crate::fill::Words) -> bool {
+pub(crate) fn float_bits_changed(
+    format: wcontainers_gpu::format::Format,
+    bits: crate::fill::Words,
+) -> bool {
     let (_, _, bytes) = FORMAT_FACTS[format as usize].block;
     let channels = FORMAT_FACTS[format as usize].components.count_ones();
     FORMAT_FACTS[format as usize].kind == FormatKind::Float
@@ -630,6 +633,9 @@ pub(crate) fn binding_set(
             SetRes::View(v) => (1, v.0.id, 0, 0),
             SetRes::Sampler(s) => (2, s.0.id, 0, 0),
         };
+        if res.iter().any(|(b, _)| *b == e.binding) {
+            return Err(GpuError::Invalid("two entries at one binding"));
+        }
         key.push((e.binding, kind, id, offset, size));
         res.push((e.binding, r));
     }
@@ -647,7 +653,7 @@ pub(crate) fn binding_set(
         holders: Cell::new(ONE_CREATION),
         key: layout_key,
         entries: res,
-        groups: RefCell::new(Vec::new()),
+        groups: RefCell::default(),
     });
     gpu.caches.sets.insert(key, Rc::downgrade(&set));
     gpu.objects.sets.insert(number, crate::HeldSet(set));
@@ -724,12 +730,7 @@ fn set_group(
     set: &SetObj,
     gl: &GroupLayout,
 ) -> Result<Rc<SetGroup>, &'static str> {
-    let found = set
-        .groups
-        .borrow()
-        .iter()
-        .find(|g| g.layout == gl.id)
-        .cloned();
+    let found = set.groups.borrow().get(&gl.id).cloned();
     let now = gpu.caches.group_prunings;
     if let Some(g) = &found
         && g.epoch.get() == gpu.bind_epoch
@@ -754,14 +755,11 @@ fn set_group(
     };
     group.used.set(now);
     let g = Rc::new(SetGroup {
-        layout: gl.id,
         epoch: Cell::new(gpu.bind_epoch),
         group,
         dynamic: dynamic.into(),
     });
-    let mut groups = set.groups.borrow_mut();
-    groups.retain(|g| g.layout != gl.id);
-    groups.push(g.clone());
+    set.groups.borrow_mut().insert(gl.id, g.clone());
     Ok(g)
 }
 
@@ -1817,29 +1815,30 @@ fn draw_in(
         .resize(last.vertex.len().max(call.vertex_buffers.len()), None);
     for (slot, vb) in call.vertex_buffers.iter().enumerate() {
         let Some(vb) = vb else { continue };
-        if let Some((_, id, shadow)) = shadows.iter().find(|s| s.0 == slot) {
-            // Shadow numbers are object ids, which no buffer shares.
-            let now = Some((*id, 0, 0));
-            if last.vertex[slot] != now {
-                rp.set_vertex_buffer(slot as u32, shadow.slice(..));
-                last.vertex[slot] = now;
-            }
+        let shadow = shadows.iter().find(|s| s.0 == slot);
+        let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
+        // Shadow numbers are object ids, which no buffer shares.
+        let now = Some(match shadow {
+            Some((_, id, _)) => (*id, 0, 0),
+            None => (b.id, b.generation.get(), vb.offset),
+        });
+        if last.vertex[slot] == now {
             continue;
         }
-        let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
-        let now = Some((b.id, b.generation.get(), vb.offset));
-        if last.vertex[slot] != now {
-            // The arena holds uniform-only buffers alone (its usage has no VERTEX, INDEX or
-            // INDIRECT), so vertex, index and indirect buffers start at byte 0 of their storage.
-            let raw = b.raw.borrow();
+        // The arena holds uniform-only buffers alone (its usage has no VERTEX, INDEX or
+        // INDIRECT), so vertex, index and indirect buffers start at byte 0 of their storage.
+        let raw = b.raw.borrow();
+        if let Some((_, _, shadow)) = shadow {
+            rp.set_vertex_buffer(slot as u32, shadow.slice(..));
+        } else {
             if vb.offset == raw.size() {
                 rp.set_vertex_buffer(slot as u32, no_elements(&gpu.device).slice(..));
             } else {
                 rp.set_vertex_buffer(slot as u32, raw.slice(vb.offset..));
             }
             b.used_in.set(gpu.serial);
-            last.vertex[slot] = now;
         }
+        last.vertex[slot] = now;
     }
     if let (Some(i), Some(format)) = (call.indices(), index_format) {
         let b = buffer_of(gpu, i.buffer).ok_or(GpuError::GONE)?;
