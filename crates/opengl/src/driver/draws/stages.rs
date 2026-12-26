@@ -6,7 +6,6 @@ use super::*;
 
 on_each_device! {
     ;
-    a_target_seen_in_another_format_takes_its_values
     a_vertex_format_gives_its_values_wherever_it_lies
     a_point_covers_its_size_and_a_line_its_pixels
     a_patch_is_tessellated_by_its_levels
@@ -350,7 +349,7 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
 }
 
 /// A view of `texture` as `target`, of the levels and layers named, its channels picked by `swizzle`.
-fn view_of<B: HostWindows>(
+pub(super) fn view_of<B: HostWindows>(
     gl: &Gl<B>,
     texture: &Held<B>,
     (target, format): (u32, u32),
@@ -391,7 +390,7 @@ fn view_of<B: HostWindows>(
     Arc::new(gl.context.create_sampler_view(texture, &template).expect("a view"))
 }
 
-const PLAIN: [u32; 4] = [0, 1, 2, 3];
+pub(super) const PLAIN: [u32; 4] = [0, 1, 2, 3];
 
 /// A view of each kind of texture reads the levels and the layers it names, from its own first ones, its channels as it picks
 /// them.
@@ -478,7 +477,7 @@ void main() {{ colour = {fetch}; }}"
 }
 
 /// A sampler of the nearest texel that keeps to the edge.
-fn plain_sampler() -> SamplerState {
+pub(super) fn plain_sampler() -> SamplerState {
     let edge = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_EDGE);
     let nearest = values::TexFilter::PIPE_TEX_FILTER_NEAREST;
     SamplerState {
@@ -647,61 +646,6 @@ fn samples_are_drawn_and_resolved<B: HostWindows>(gl: Gl<B>) {
             assert!(expected.contains(&texel[0]), "pixel {n}: {texel:?}");
             assert_eq!(*texel, [texel[0]; 4], "pixel {n}");
         }
-    }
-    gl.ok();
-}
-
-/// A surface of another format than its texture's writes its own values there: an sRGB one the encoded colour, and one of
-/// changed channels each to its place.
-fn a_target_seen_in_another_format_takes_its_values<B: HostWindows>(gl: Gl<B>) {
-    let made = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R8G8B8A8_UNORM, [SIDE, SIDE, 1], 1, 0);
-    over(
-        &gl,
-        "0.0",
-        "#version 330
-layout(location = 0) out vec4 colour;
-void main() { colour = vec4(0.2, 0.5, 0.8, 0.4); }",
-    );
-    for (format, want) in [
-        (PIPE_FORMAT_R8G8B8A8_UNORM, [51u8, 128, 204, 102]),
-        // 0.2, 0.5 and 0.8 encoded: 1.055 c^(1/2.4) - 0.055.
-        (PIPE_FORMAT_R8G8B8A8_SRGB, [124, 188, 231, 102]),
-    ] {
-        let mut zsbuf = Surface {
-            reference: Reference { count: 0 },
-            format: values::Format(0),
-            nr_samples: 0,
-            first_layer: 0,
-            last_layer: 0,
-            level: 0,
-            texture: None,
-        };
-        zsbuf.texture = None;
-        let cbufs = std::array::from_fn(|n| Surface {
-            reference: Reference { count: 0 },
-            format: values::Format(if n == 0 { format } else { 0 }),
-            nr_samples: 0,
-            first_layer: 0,
-            last_layer: 0,
-            level: 0,
-            texture: (n == 0).then_some(&made),
-        });
-        gl.context.set_framebuffer_state(&FramebufferState {
-            width: SIDE,
-            height: SIDE,
-            layers: 0,
-            samples: 0,
-            nr_cbufs: 1,
-            pls_enabled: false,
-            downscale_cbufs: false,
-            _pad: 0,
-            viewmask: 0,
-            cbufs,
-            zsbuf,
-            resolve: None,
-        });
-        square(&gl);
-        near(&gl.texels(&made, 0, 0, 4), &want.repeat(16), &format!("format {format}"));
     }
     gl.ok();
 }
