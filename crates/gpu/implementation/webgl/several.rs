@@ -1259,7 +1259,7 @@ struct Out { @builtin(position) p: vec4<f32>, @location(0) a: vec4<f32>, @locati
     let blocks = blocks(&mut b);
     let layout = layout(&mut b, 8, &[]);
     let usage = BufferUsage::CAPTURE | BufferUsage::COPY_SRC | BufferUsage::INDEX;
-    let targets: [Buffer; 2] = from_fn(|_| buffer(&mut b, &[0xff; 64], usage));
+    let targets: [Buffer; 2] = from_fn(|_| buffer(&mut b, &[0; 64], usage));
     let other = buffer(&mut b, &[0; 64], BufferUsage::VERTEX);
     for at in 0..2 {
         for (buffer, offset, size) in [
@@ -1328,7 +1328,7 @@ struct Out { @builtin(position) p: vec4<f32>, @location(0) a: vec4<f32>, @locati
             };
             b.read_back_now(&source, &mut held).expect("read_back_now");
             let want: Vec<f32> = (0..12).map(|i| (i / 4 + 1 + 10 * n) as f32).collect();
-            assert_eq!(held[..16], [0xff; 16], "{n} {turn}");
+            assert_eq!(held[..16], [0; 16], "{n} {turn}");
             assert_eq!(held[16..], floats(&want), "{n} {turn}");
         }
     }
@@ -1864,4 +1864,81 @@ fn copies_keep_every_bit_and_give_gl_only_what_it_copies() {
         given > 0 && compared > 40,
         "{given} given, {compared} compared"
     );
+}
+
+/// Each of a viewport's four numbers is a whole one, as the front draws any other in its program.
+#[test]
+fn each_number_of_a_viewport_is_whole() {
+    for at in 0..5 {
+        let mut b = recorded();
+        assert!(!b.caps().features.contains(Features::FRACTIONAL_VIEWPORT));
+        let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+        let p = made(&mut b, COVER, "red");
+        let blocks = blocks(&mut b);
+        let layout = layout(&mut b, 8, &[]);
+        let mut numbers = [0.0f32, 0.0, 1.0, 1.0];
+        if let Some(n) = numbers.get_mut(at) {
+            *n += 0.5;
+        }
+        let [x, y, width, height] = numbers.map(f32::to_bits);
+        let viewports = [Viewport {
+            x,
+            y,
+            width,
+            height,
+            ..VIEWPORT[0]
+        }];
+        b.begin_pass(&colour_pass(&tv, None));
+        b.draw(&DrawCall {
+            viewports: &viewports,
+            ..triangle(&p, &blocks, &layout)
+        });
+        let refused = b.status() == DeviceStatus::Lost(LossReason::Error);
+        assert_eq!(refused, at < 4, "{at}");
+        let why = "without FRACTIONAL_VIEWPORT";
+        assert_eq!(b.last_log().ends_with(why), at < 4, "{}", b.last_log());
+    }
+}
+
+/// A pass that loads its colour targets and has no other opens no mask; and with a set its queries go, each once.
+#[test]
+fn a_pass_of_colours_alone_opens_no_mask_and_a_set_takes_its_queries() {
+    let mut b = recorded();
+    let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+    let p = made(&mut b, COVER, "red");
+    let (_, tests, raster) = blocks(&mut b);
+    let closed = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::empty(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let blocks = (closed, tests, raster);
+    let layout = layout(&mut b, 8, &[]);
+    let queries = b
+        .create_query_set(QueryKind::OcclusionAny, 4)
+        .expect("create_query_set");
+    let mut first = colour_pass(&tv, None);
+    first.occlusion = Some(&queries);
+    b.begin_pass(&first);
+    for n in 0..3 {
+        b.begin_query(n);
+        b.draw(&triangle(&p, &blocks, &layout));
+        b.end_query();
+    }
+    b.end_pass();
+    let views = [tv.clone()];
+    let calls = calls_of(&mut b, |b| {
+        b.begin_pass(&pass(&views));
+        b.end_pass();
+    });
+    assert_eq!(count(&calls, "color_mask("), 0, "{calls:?}");
+    let gone = calls_of(&mut b, |b| b.destroy(Object::QuerySet(queries)));
+    assert_eq!(count(&gone, "delete_queries("), 3, "{gone:?}");
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }

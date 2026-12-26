@@ -271,10 +271,23 @@ mod native {
         static LOADED: Mutex<Vec<(Option<PathBuf>, wcontainers_egl_direct::Library)>> =
             Mutex::new(Vec::new());
         let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+        once(
+            &mut loaded,
+            folder,
+            <wcontainers_egl_direct::Library as Egl>::load,
+        )
+    }
+
+    /// What `load` gives of `folder`, kept in `loaded`: given again for a folder it was loaded from before.
+    pub(super) fn once<L: Clone>(
+        loaded: &mut Vec<(Option<PathBuf>, L)>,
+        folder: Option<&Path>,
+        load: impl FnOnce(Option<&Path>) -> Option<L>,
+    ) -> Result<L, String> {
         if let Some((_, library)) = loaded.iter().find(|(named, _)| named.as_deref() == folder) {
             return Ok(library.clone());
         }
-        let library = <wcontainers_egl_direct::Library as Egl>::load(folder).ok_or_else(|| {
+        let library = load(folder).ok_or_else(|| {
             format!("no EGL library giving every entry point by name in {folder:?}")
         })?;
         loaded.push((folder.map(Path::to_path_buf), library.clone()));
@@ -381,6 +394,32 @@ mod tests {
         assert_eq!(format!("{:?}", b.held), "Some(Held)");
     }
 
+    /// A library is loaded once from each folder and from the system, however often and in whatever order they are asked for,
+    /// and one that is not there is asked for again.
+    #[test]
+    fn a_library_is_loaded_once_a_folder() {
+        let folders = ["a", "b", "c"].map(std::path::PathBuf::from);
+        let mut loaded = Vec::new();
+        let mut loads = 0;
+        for turn in 0..2 {
+            for (n, folder) in [None, Some(&folders[0]), Some(&folders[1])]
+                .into_iter()
+                .enumerate()
+            {
+                let given = once(&mut loaded, folder.map(|f| f.as_path()), |asked| {
+                    assert_eq!(asked, folder.map(|f| f.as_path()));
+                    loads += 1;
+                    Some(10 + n)
+                });
+                assert_eq!(given, Ok(10 + n), "turn {turn}");
+            }
+            let none = once(&mut loaded, Some(&folders[2]), |_| None);
+            let why = "no EGL library giving every entry point by name in Some(\"c\")";
+            assert_eq!(none, Err(why.into()), "turn {turn}");
+        }
+        assert_eq!((loads, loaded.len()), (3, 3));
+    }
+
     /// A read of no bytes succeeds and asks GL for nothing.
     #[test]
     fn an_empty_buffer_read_asks_gl_for_nothing() {
@@ -407,8 +446,9 @@ mod tests {
         assert_eq!(bits, [8, 8, 8, 8, 0]);
     }
 
-    /// An EGL library of three configurations that keeps what it is asked to make and destroy: the first of ten bits a
-    /// channel, the second of eight with four samples, the third of eight without.
+    /// An EGL library of nine configurations that keeps what it is asked to make and destroy: the first of ten bits a
+    /// channel, the second of eight with four samples, four each without one channel, then three of eight bits without
+    /// samples, which EGL lists the plainest first.
     #[derive(Clone, Default)]
     struct Told {
         calls: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
@@ -420,6 +460,11 @@ mod tests {
         fn told(&self, call: String) {
             self.calls.borrow_mut().push(call);
         }
+    }
+
+    /// Which of the four sizes, alpha first, configuration `config` of the third to the sixth lacks.
+    fn config_of(config: u32) -> i32 {
+        config as i32 - 3
     }
 
     impl wcontainers_egl::Egl for Told {
@@ -441,10 +486,10 @@ mod tests {
             configs: &mut [Option<u32>],
         ) -> Option<i32> {
             self.told(format!("choose_config {wanted:x?}"));
-            for (config, place) in (1..=3).zip(configs) {
+            for (config, place) in (1..=9).zip(configs) {
                 *place = Some(config);
             }
-            Some(3)
+            Some(9)
         }
         fn create_context(
             &self,
@@ -472,8 +517,10 @@ mod tests {
             // EGL's numbers of the alpha, blue, green and red sizes and of the samples.
             Some(match (attribute, config) {
                 (0x3021..=0x3024, 1) => 10,
-                (0x3021..=0x3024, _) => 8,
                 (0x3031, 2) => 4,
+                // One lacks a channel's size, each another's.
+                (0x3021..=0x3024, 3..=6) if attribute == 0x3021 + config_of(*config) => 0,
+                (0x3021..=0x3024, _) => 8,
                 _ => 0,
             })
         }
@@ -532,8 +579,8 @@ mod tests {
             "bind_api 0x30a0",
             // The surface type is a pixel buffer, the client OpenGL ES 3.
             "choose_config [3033, 1, 3040, 40, 3038]",
-            "create_context of 3 [3098, 3, 3038]",
-            "create_pbuffer_surface of 3 [3057, 1, 3056, 1, 3038]",
+            "create_context of 7 [3098, 3, 3038]",
+            "create_pbuffer_surface of 7 [3057, 1, 3056, 1, 3038]",
         ];
         let bound = ["bound 10 20 Some(30) Some(30)"];
         let gone = [

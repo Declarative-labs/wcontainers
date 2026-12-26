@@ -2863,13 +2863,13 @@ fn copy_host_kept<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, exte
     );
 }
 
-/// Before the levels of `levels` (by bit) of the host copy of `t` are read: where draws wrote
-/// their texels since (signed normalised formats with EXT_render_snorm, 16-bit floats), each is
-/// drawn into a texture of its integer twin, which reads back as stored, and written into the host
-/// copy ([`SlowPath::HostCopyReadBack`]). A draw reads the smallest value as the one above it,
-/// so in a level whose host copy may hold it, the texels are not recovered.
-fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Result<(), GpuError> {
-    let drawn = t.drawn.get() & levels;
+/// Before level `mip` of the host copy of `t` is read: where draws wrote its texels since (signed
+/// normalised formats with EXT_render_snorm, 16-bit floats), it is drawn into a texture of its
+/// integer twin, which reads back as stored, and written into the host copy
+/// ([`SlowPath::HostCopyReadBack`]). A draw reads the smallest value as the one above it, so where
+/// the level's host copy may hold it, the texels are not recovered.
+fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, mip: u32) -> Result<(), GpuError> {
+    let drawn = t.drawn.get() & 1 << mip;
     if drawn == 0 {
         return Ok(());
     }
@@ -2893,50 +2893,48 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
         // `rgba16snorm` and `rgba16float`: a draw writes the stored bits into either integer twin.
         _ => Format::Rgba16Uint,
     };
-    for mip in (0..d.mip_levels).filter(|m| drawn & (1 << m) != 0) {
-        let extent = d.level(mip);
-        let held = make_texture(
-            gpu,
-            &TextureDesc {
-                dimension: TextureDimension::D2,
-                format: twin,
-                width: extent.width,
-                height: extent.height,
-                depth_or_layers: extent.depth_or_layers,
-                mip_levels: 1,
-                samples: 1,
-                usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
-                cube: false,
-                reinterpret: false,
-            },
-        )?;
-        let region = |texture, mip| Region {
-            texture,
-            mip,
-            layer: 0,
-            origin: Origin::default(),
-            stencil: false,
-        };
-        let (texel, texels) = (
-            FORMAT_FACTS[twin as usize].block.2,
-            extent.width * extent.height,
-        );
-        let mut bytes = vec![0; (texels * extent.depth_or_layers * texel) as usize];
-        let read = match copy_by_draw(
-            gpu,
-            &region(t.clone(), mip),
-            &region(held.clone(), 0),
-            extent,
-        ) {
-            true => read_texture_now(gpu, &region(held.clone(), 0), extent, &mut bytes),
-            false => Err(unbuilt(gpu, "draws from this format kept on the host")),
-        };
-        destroy_held(gpu, Held::Texture(held));
-        read?;
-        let size = [extent.width, extent.height, extent.depth_or_layers];
-        let row = (extent.width * texel) as usize;
-        h.write(&d, mip, [0; 3], size, &bytes, row, extent.height as usize);
-    }
+    let extent = d.level(mip);
+    let held = make_texture(
+        gpu,
+        &TextureDesc {
+            dimension: TextureDimension::D2,
+            format: twin,
+            width: extent.width,
+            height: extent.height,
+            depth_or_layers: extent.depth_or_layers,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
+            cube: false,
+            reinterpret: false,
+        },
+    )?;
+    let region = |texture, mip| Region {
+        texture,
+        mip,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    let (texel, texels) = (
+        FORMAT_FACTS[twin as usize].block.2,
+        extent.width * extent.height,
+    );
+    let mut bytes = vec![0; (texels * extent.depth_or_layers * texel) as usize];
+    let read = match copy_by_draw(
+        gpu,
+        &region(t.clone(), mip),
+        &region(held.clone(), 0),
+        extent,
+    ) {
+        true => read_texture_now(gpu, &region(held.clone(), 0), extent, &mut bytes),
+        false => Err(unbuilt(gpu, "draws from this format kept on the host")),
+    };
+    destroy_held(gpu, Held::Texture(held));
+    read?;
+    let size = [extent.width, extent.height, extent.depth_or_layers];
+    let row = (extent.width * texel) as usize;
+    h.write(&d, mip, [0; 3], size, &bytes, row, extent.height as usize);
     t.drawn.set(t.drawn.get() & !drawn);
     Ok(())
 }
@@ -3187,7 +3185,7 @@ fn read_texture_now<O: OpenGlEs>(
     dst: &mut [u8],
 ) -> Result<(), GpuError> {
     if let Some(h) = &region.texture.host {
-        host_current(gpu, &region.texture, 1 << region.mip)?;
+        host_current(gpu, &region.texture, region.mip)?;
         let corner = corner(region);
         let size = [extent.width, extent.height, extent.depth_or_layers];
         h.read(&region.texture.desc, region.mip, corner, size, dst);
@@ -6199,7 +6197,7 @@ fn write_texture_held<O: OpenGlEs>(
         // Texels drawn since are read back while a draw still reads them exactly, before the bytes
         // written (which a draw may not read back exactly) join them; nothing where none were
         // drawn or the texture keeps no host copy.
-        let _ = host_current(gpu, t, level);
+        let _ = host_current(gpu, t, region.mip);
     }
     let wrote_minimum = snorm && host::write_holds_minimum(&t.desc, size, data, pitch, per_layer);
     if wrote_minimum {
@@ -6396,7 +6394,7 @@ fn copy_texture_to_buffer_held<O: OpenGlEs>(
         );
         let mut packed = vec![0; row * rows * extent.depth_or_layers as usize];
         if let Some(h) = &src.texture.host {
-            if host_current(gpu, &src.texture, 1 << src.mip).is_err() {
+            if host_current(gpu, &src.texture, src.mip).is_err() {
                 return;
             }
             let size = [extent.width, extent.height, extent.depth_or_layers];
@@ -6526,7 +6524,7 @@ fn read_back_held<O: OpenGlEs>(
     if let Source::Texture { region, extent } = src
         && let Some(h) = &region.texture.host
     {
-        host_current(gpu, &region.texture, 1 << region.mip)?;
+        host_current(gpu, &region.texture, region.mip)?;
         let (bw, bh, bytes) = FORMAT_FACTS[region.texture.desc.format as usize].block;
         let size = extent.width.div_ceil(bw) * extent.height.div_ceil(bh) * bytes;
         let mut kept = vec![0; (size * extent.depth_or_layers) as usize];

@@ -3546,7 +3546,7 @@ mod tests {
 uniform highp sampler2D a;
 uniform highp sampler2D b;
 void main() {
-    x = _wc_gather(b, textureSize(b, 0), p, 0) + _wc_gather(a, textureSize(a, 0), p, 1);
+    x = _wc_gather(a, textureSize(a, 0), p, 1) + _wc_gather(b, textureSize(b, 0), p, 0);
     y = _wc_gather_offset(a, textureSize(a, 0), p, o, 0) + _wc_gather_offset(c, textureSize(c, 0), p, o, 1);
     z = texture(a, p);
 }
@@ -3559,13 +3559,13 @@ uniform highp sampler2D a_wc_gathered;
 uniform highp sampler2D b;
 uniform highp sampler2D b_wc_gathered;
 void main() {
-    x = _wc_gather(b_wc_gathered, textureSize(b_wc_gathered, 0), p, 0) + _wc_gather(a_wc_gathered, textureSize(a_wc_gathered, 0), p, 1);
+    x = _wc_gather(a_wc_gathered, textureSize(a_wc_gathered, 0), p, 1) + _wc_gather(b_wc_gathered, textureSize(b_wc_gathered, 0), p, 0);
     y = _wc_gather_offset(a_wc_gathered, textureSize(a_wc_gathered, 0), p, o, 0) + _wc_gather_offset(c_wc_gathered, textureSize(c_wc_gathered, 0), p, o, 1);
     z = texture(a, p);
 }
 ";
         assert_eq!(out, want);
-        let named = ["b", "a", "c"].map(|n| (format!("{n}_wc_gathered"), n.to_string()));
+        let named = ["a", "b", "c"].map(|n| (format!("{n}_wc_gathered"), n.to_string()));
         assert_eq!(level_zero, named);
     }
 
