@@ -1,0 +1,390 @@
+//! What lasts beyond one draw: queries beside and inside each other, clears of every layer, conditions on both, programs deleted
+//! and made again, fences, and levels made from the one above.
+
+use super::primitives::layers_of;
+use super::settings::{filled, over, square};
+use super::*;
+use values::QueryType as Q;
+use wcontainers_gpu::slow::SlowPath;
+
+on_each_device! {
+    a_condition_skips_draws_and_clears_by_its_querys_answer
+    a_clear_reaches_every_layer_attached
+    a_fence_is_done_when_its_work_is
+    levels_are_made_from_the_one_above;
+    queries_run_beside_each_other_or_are_refused
+    a_count_of_primitives_adds_up_more_draws_than_it_has_places
+    a_deleted_program_is_kept_for_one_of_its_text
+}
+
+/// The result of an ended query, waited for.
+fn result<B: HostWindows>(gl: &Gl<B>, query: &Query<B>) -> u64 {
+    let mut bytes = [0; 8];
+    assert!(gl.context.get_query_result(query, true, &mut bytes));
+    u64::from_le_bytes(bytes)
+}
+
+/// A query of samples and one of primitives count the same draws; a second query of samples while one runs is refused and
+/// handed back, to run later; one destroyed while it runs makes room for the next; an answer asked for before the end, or into
+/// fewer bytes than it has, is none; and one asked for without waiting comes in time.
+fn queries_run_beside_each_other_or_are_refused<B: HostWindows>(gl: Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(&gl, "0.0", WHITE);
+    let made = |kind| gl.context.create_query(kind, 0).expect("a query");
+    let begun = |query| {
+        let begun = gl.context.begin_query(query);
+        begun.unwrap_or_else(|_| panic!("a query not begun"))
+    };
+    let ended = |query| {
+        let ended = gl.context.end_query(query);
+        ended.unwrap_or_else(|_| panic!("a query not ended"))
+    };
+    let predicate = begun(made(Q::PIPE_QUERY_OCCLUSION_PREDICATE));
+    let [generated, emitted] =
+        [Q::PIPE_QUERY_PRIMITIVES_GENERATED, Q::PIPE_QUERY_PRIMITIVES_EMITTED].map(|k| begun(made(k)));
+    let Err(second) = gl.context.begin_query(made(Q::PIPE_QUERY_OCCLUSION_COUNTER)) else {
+        panic!("a query of samples begun inside another");
+    };
+    square(&gl);
+    let generated = ended(generated);
+    square(&gl);
+    let (predicate, emitted) = (ended(predicate), ended(emitted));
+    assert_eq!(result(&gl, &generated), 2);
+    assert_eq!(result(&gl, &emitted), 0);
+    assert_eq!(result(&gl, &predicate), 1);
+    let mut short = [7; 7];
+    assert!(!gl.context.get_query_result(&generated, true, &mut short));
+    assert_eq!(short, [7; 7]);
+    // The one refused runs now, and what runs is destroyed.
+    let second = begun(second);
+    gl.context.destroy_query_active_query(second);
+    // Each kind asked for without waiting, though nothing sends its work, within a minute.
+    let mut bytes = [0; 8];
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut asked = |ask: &dyn Fn(&mut [u8]) -> bool| -> u64 {
+        while !ask(&mut bytes) {
+            assert!(std::time::Instant::now() < limit, "never known");
+            std::thread::yield_now();
+        }
+        u64::from_le_bytes(bytes)
+    };
+    let mut counted = Vec::new();
+    for (kind, want) in [
+        (Q::PIPE_QUERY_OCCLUSION_COUNTER, Some(16)),
+        (Q::PIPE_QUERY_OCCLUSION_PREDICATE, Some(1)),
+        (Q::PIPE_QUERY_TIME_ELAPSED, None),
+    ] {
+        let query = begun(made(kind));
+        square(&gl);
+        let query = ended(query);
+        let got = asked(&|bytes| gl.context.get_query_result(&query, false, bytes));
+        assert!(want.is_none_or(|want| want == got), "{kind:?}: {got}");
+        counted.push(query);
+    }
+    let stamp = gl.context.create_query_end_only_query(Q::PIPE_QUERY_TIMESTAMP, 0);
+    let stamp = stamp.expect("a timestamp");
+    assert!(gl.context.end_query_end_only_query(&stamp));
+    let known = |bytes: &mut [u8]| gl.context.get_query_result_end_only_query(&stamp, false, bytes);
+    assert!(asked(&known) > 0);
+    // Across two framebuffers, in the first of which nothing passes; and begun again, over nothing.
+    let other = gl.target();
+    let across = begun(predicate);
+    gl.framebuffer(&[&other], None);
+    square(&gl);
+    gl.framebuffer(&[&target], None);
+    let across = ended(across);
+    assert_eq!(result(&gl, &across), 1);
+    let nothing = ended(begun(across));
+    assert_eq!(result(&gl, &nothing), 0);
+    gl.ok();
+    let never = made(Q::PIPE_QUERY_OCCLUSION_PREDICATE);
+    assert!(!gl.context.get_query_result(&never, true, &mut bytes));
+    for query in [generated, emitted, nothing, never].into_iter().chain(counted) {
+        gl.context.destroy_query(query);
+    }
+}
+
+/// A count of the primitives a geometry program makes takes every draw's, though it has places for fewer of them than are drawn
+/// before it is asked for, and another begun while it runs its own part.
+fn a_count_of_primitives_adds_up_more_draws_than_it_has_places<B: HostWindows>(gl: Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    // Two points of each point.
+    gl.program(&Sources {
+        vertex: Some("#version 330\nvoid main() { gl_Position = vec4(0.1, 0.1, 0.0, 1.0); }"),
+        geometry: Some(
+            "#version 330
+layout(points) in;
+layout(points, max_vertices = 2) out;
+void main() {
+    for (int i = 0; i < 2; i++) { gl_Position = gl_in[0].gl_Position; EmitVertex(); EndPrimitive(); }
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.vertices(&[], &[]);
+    let begun = || {
+        let query = gl.context.create_query(Q::PIPE_QUERY_PRIMITIVES_GENERATED, 0);
+        let begun = gl.context.begin_query(query.expect("a query"));
+        begun.unwrap_or_else(|_| panic!("a query not begun"))
+    };
+    let points = drawn(values::MesaPrim::MESA_PRIM_POINTS);
+    let places = crate::queries::EMITTED_SLOTS;
+    let whole = begun();
+    for n in 0..places + 2 {
+        if n == places {
+            let part = begun();
+            gl.draw(&points, &[(0, 3, 0)]);
+            let part = gl.context.end_query(part).unwrap_or_else(|_| panic!("a query not ended"));
+            assert_eq!(result(&gl, &part), 6);
+        } else {
+            gl.draw(&points, &[(0, 1, 0)]);
+        }
+    }
+    let whole = gl.context.end_query(whole).unwrap_or_else(|_| panic!("a query not ended"));
+    assert_eq!(result(&gl, &whole), 2 * (places + 1) + 6);
+    gl.ok();
+}
+
+/// Draws and clears are skipped while the condition's query answers as the condition says, and only then, those that ask for
+/// it; a query of primitives conditions nothing and is refused; one destroyed lifts its condition.
+fn a_condition_skips_draws_and_clears_by_its_querys_answer<B: HostWindows>(gl: Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(&gl, "0.0", WHITE);
+    let ended = |kind, draws: bool| {
+        let query = gl.context.create_query(kind, 0).expect("a query");
+        let begun = gl.context.begin_query(query);
+        let begun = begun.unwrap_or_else(|_| panic!("a query not begun"));
+        if draws {
+            square(&gl);
+        }
+        let ended = gl.context.end_query(begun);
+        ended.unwrap_or_else(|_| panic!("a query not ended"))
+    };
+    let surface = Surface {
+        reference: Reference { count: 0 },
+        format: target.template.format,
+        nr_samples: 0,
+        first_layer: 0,
+        last_layer: 0,
+        level: 0,
+        texture: Some(&target),
+    };
+    let wait = values::RenderCondFlag(PIPE_RENDER_COND_WAIT);
+    let red = [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+    for passed in [false, true] {
+        let query = ended(Q::PIPE_QUERY_OCCLUSION_PREDICATE, passed);
+        for skips_when in [false, true] {
+            gl.context.render_condition(Some(&query), skips_when, wait);
+            let held = passed != skips_when;
+            let what = format!("passed {passed}, skipped where {skips_when}");
+            let shown = |want: [u8; 4]| {
+                let want = if held { want } else { [3; 4] };
+                assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(16), "{what}");
+                filled(&gl, &target, [3; 4]);
+            };
+            filled(&gl, &target, [3; 4]);
+            square(&gl);
+            shown([255; 4]);
+            gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &red, 0.0, 0);
+            shown([255, 0, 0, 255]);
+            gl.context.clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, true);
+            shown([255, 0, 0, 255]);
+            gl.context.clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, false);
+            assert_eq!(gl.texels(&target, 0, 0, 4), [255, 0, 0, 255].repeat(16), "{what}");
+        }
+        // Skipped until the query goes.
+        gl.context.render_condition(Some(&query), passed, wait);
+        filled(&gl, &target, [3; 4]);
+        square(&gl);
+        assert_eq!(gl.texels(&target, 0, 0, 4), [3; 64]);
+        gl.context.destroy_query(query);
+        square(&gl);
+        assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64]);
+    }
+    gl.ok();
+    let primitives = ended(Q::PIPE_QUERY_PRIMITIVES_GENERATED, true);
+    gl.context.render_condition(Some(&primitives), false, wait);
+    filled(&gl, &target, [3; 4]);
+    square(&gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [3; 64], "refused");
+    gl.context.render_condition(None, false, wait);
+    square(&gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "lifted");
+}
+
+/// A clear of a framebuffer of several layers reaches each of them in every target and aspect it names, and none beside them,
+/// and the draws after it go to the first as before.
+fn a_clear_reaches_every_layer_attached<B: HostWindows>(gl: Gl<B>) {
+    let array = |format| gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 5], 1, 0);
+    let (colour, both) = (
+        array(PIPE_FORMAT_R8G8B8A8_UNORM),
+        array(PIPE_FORMAT_Z32_FLOAT_S8X24_UINT),
+    );
+    let held = [0.5f32.to_bits(), 9].map(u32::to_le_bytes).concat();
+    let green = [0.0f32, 1.0, 0.0, 1.0].map(f32::to_bits);
+    for (buffers, colours, depths, stencils) in [
+        (PIPE_CLEAR_COLOR0, true, false, false),
+        (PIPE_CLEAR_DEPTH, false, true, false),
+        (PIPE_CLEAR_STENCIL, false, false, true),
+        (PIPE_CLEAR_COLOR0 | PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL, true, true, true),
+        (PIPE_CLEAR_COLOR0 << 1, false, false, false),
+    ] {
+        for layer in 0..5 {
+            let whole = [0, 0, layer, SIDE, SIDE, 1];
+            gl.write(&colour, 0, whole, &[9; 64], 4 * SIDE);
+            gl.write(&both, 0, whole, &held.repeat(16), 8 * SIDE);
+        }
+        layers_of(&gl, &colour, Some(&both), [1, 3]);
+        gl.context.clear(buffers, 0, 0, None, &green, 0.25, 0x1ab);
+        for layer in 0..5 {
+            let inside = (1..4).contains(&layer);
+            let what = format!("{buffers:#x}, layer {layer}");
+            let texel = if inside && colours { [0, 255, 0, 255] } else { [9; 4] };
+            assert_eq!(gl.texels(&colour, 0, layer, 4), texel.repeat(16), "{what}");
+            let depth = if inside && depths { 0.25f32 } else { 0.5 };
+            let depth = depth.to_le_bytes().repeat(16);
+            assert_eq!(gl.texels(&both, 0, layer, 4), depth, "{what}");
+            // Of the stencil its eight bits count.
+            let stencil = if inside && stencils { 0xab } else { 9 };
+            assert_eq!(gl.aspect(&both, 0, layer, 1, true), [stencil; 16], "{what}");
+        }
+        over(&gl, "-1.0", WHITE);
+        square(&gl);
+        assert_eq!(gl.texels(&colour, 0, 1, 4), [255; 64]);
+        let beside = if colours { [0, 255, 0, 255] } else { [9; 4] };
+        assert_eq!(gl.texels(&colour, 0, 2, 4), beside.repeat(16));
+    }
+    gl.ok();
+}
+
+/// A flush's fence is done once its work is, waited for without limit or as long as asked, and stays done.
+fn a_fence_is_done_when_its_work_is<B: HostWindows>(gl: Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(&gl, "0.0", WHITE);
+    square(&gl);
+    let first = gl.context.flush(values::FlushFlags(0)).expect("a fence");
+    square(&gl);
+    let second = gl.context.flush(values::FlushFlags(0)).expect("a fence");
+    let [first, second] = [first, second].map(Arc::new);
+    let minute = 60_000_000_000;
+    assert!(gl.driver.fence_finish(None, &second, minute));
+    for timeout in [0, 1, u64::MAX] {
+        assert!(gl.driver.fence_finish(Some(&gl.context), &first, timeout), "{timeout}");
+        assert!(gl.driver.fence_finish(None, &second, timeout), "{timeout}");
+    }
+    gl.ok();
+}
+
+/// Levels are made from the one above the first named, each half its size, in the layers named, seen in the format named, and no
+/// other; of a format the interface lacks none are.
+fn levels_are_made_from_the_one_above<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let texture = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [8, 8, 4], 4, 0);
+    let fill = || {
+        for (level, layer) in (0..4).flat_map(|level| (0..4).map(move |layer| (level, layer))) {
+            let side = 8 >> level;
+            let texel = [20 * layer as u8 + 5 * level as u8, 1, 2, 3];
+            let texels = texel.repeat((side * side) as usize);
+            gl.write(&texture, level, [0, 0, layer, side, side, 1], &texels, 4 * side);
+        }
+    };
+    let own = values::Format(format);
+    for (base, last, first_layer, last_layer) in [(0, 3, 0, 3), (1, 2, 1, 2), (1, 3, 3, 3)] {
+        fill();
+        let made = |format| {
+            gl.context
+                .generate_mipmap(&texture, format, base, last, first_layer, last_layer)
+        };
+        assert!(!made(values::Format(PIPE_FORMAT_R64_FLOAT)));
+        assert!(made(own));
+        for (level, layer) in (0..4).flat_map(|level| (0..4).map(move |layer| (level, layer))) {
+            let side = 8u32 >> level;
+            let taken = level > base && level <= last && (first_layer..=last_layer).contains(&layer);
+            let from = if taken { base } else { level };
+            let texel = [20 * layer as u8 + 5 * from as u8, 1, 2, 3];
+            assert_eq!(
+                gl.texels(&texture, level, layer, 4),
+                texel.repeat((side * side) as usize),
+                "levels after {base} to {last}, layers {first_layer} to {last_layer}: {level}, {layer}"
+            );
+        }
+    }
+    gl.ok();
+}
+
+/// What was made of a program is used again by one of the same text made after it is deleted, until many others were deleted
+/// after it; and as long as another of its text lives.
+fn a_deleted_program_is_kept_for_one_of_its_text<B: HostWindows>(gl: Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    let vertex = "#version 330
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0, 0.0, 1.0); }";
+    let state = plain_program();
+    let compiled = |red: u32| {
+        let fragment = format!(
+            "#version 330
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(float({red}) / 255.0, 0.0, 0.0, 1.0); }}"
+        );
+        let owned = [Some(vertex), Some(&fragment), None, None, None, None]
+            .map(|text| text.map(|t| CString::new(t).expect("a source")));
+        <Bridge as MesaCompiler>::new()
+            .glsl_to_nir(owned.each_ref().map(|s| s.as_deref()))
+            .unwrap_or_else(|log| panic!("{}", String::from_utf8_lossy(&log)))
+    };
+    let c = &gl.context;
+    let whole = compiled(0).vertex.and_then(|v| c.create_vs_state(v, &state));
+    c.bind_vs_state(whole.as_ref());
+    let made = |red| {
+        let fragment = compiled(red).fragment.expect("a fragment program");
+        c.create_fs_state(fragment, &state).expect("a program")
+    };
+    // Whether the device built anything for a draw by `program`.
+    let builds = |red: u8, program: &_| {
+        c.bind_fs_state(Some(program));
+        let counts = || gl.driver.shared.backend().slow_paths().counts;
+        let before = counts();
+        square(&gl);
+        let after = counts();
+        assert_eq!(gl.texels(&target, 0, 0, 4), [red, 0, 0, 255].repeat(16));
+        let built = SlowPath::PipelineMiss as usize;
+        after[built] > before[built]
+    };
+    let deleted = |program| {
+        c.bind_fs_state(None);
+        c.delete_fs_state(program);
+    };
+    let kept = crate::draw::KEPT_DELETED as u32;
+    let first = made(1);
+    assert!(builds(1, &first));
+    assert!(!builds(1, &first));
+    deleted(first);
+    let again = made(1);
+    assert!(!builds(1, &again), "made again");
+    // Another of its text lives while as many others go as are kept.
+    let other = made(1);
+    deleted(again);
+    let go = |from: u32| {
+        for red in from..from + kept {
+            let one = made(red);
+            assert!(builds(red as u8, &one), "{red}");
+            deleted(one);
+        }
+    };
+    go(2);
+    assert!(!builds(1, &other), "while another lives");
+    deleted(other);
+    go(2 + kept);
+    let long_after = made(1);
+    assert!(builds(1, &long_after), "after {kept} others");
+    // Those deleted last are kept still.
+    let last = made(1 + 2 * kept);
+    assert!(!builds((1 + 2 * kept) as u8, &last), "the last deleted");
+    gl.ok();
+}

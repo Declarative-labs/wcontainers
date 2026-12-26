@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use wcontainers_gallium::values::QueryType;
 use wcontainers_gpu::{
-    Gpu, Object, STORAGE_WORD, occlusion::OcclusionCounter, passes::PassTracker,
+    Gpu, Object, STORAGE_WORD, error::GpuError, occlusion::OcclusionCounter, passes::PassTracker,
     resource::BufferDesc, resource::BufferUsage, resource::MapIntent, resource::QueryKind,
     resource::ReadSource, resource::ReadState, slow::SlowPath,
 };
@@ -54,7 +54,7 @@ enum Kind<B: Gpu> {
 
 /// Streamed draws whose counts a count keeps on the device before it reads them back and sums
 /// them.
-const EMITTED_SLOTS: u64 = 1024;
+pub(crate) const EMITTED_SLOTS: u64 = 1024;
 /// The stage helper's statistics words of stream 0's primitives written and made.
 const WRITTEN_WORD: u64 = STREAM_BUFFERS as u64;
 const MADE_WORD: u64 = WRITTEN_WORD + 1;
@@ -544,13 +544,12 @@ fn value<B: Gpu>(
                 Some(pending) => pending,
                 None => {
                     tracker.close(backend).map_err(|e| format!("{e:?}"))?;
-                    backend
-                        .read_back(&ReadSource::Buffer {
-                            buffer: slot,
-                            offset: 0,
-                            size: COUNT_BYTES,
-                        })
-                        .map_err(|e| format!("{e:?}"))?
+                    let read = backend.read_back(&ReadSource::Buffer {
+                        buffer: slot,
+                        offset: 0,
+                        size: COUNT_BYTES,
+                    });
+                    asked(backend, read, wait)?
                 }
             };
             let Some(bytes) = finished(backend, pending, read, wait, COUNT_BYTES as usize) else {
@@ -566,6 +565,20 @@ fn value<B: Gpu>(
         }
         Kind::Predicate(answer) => Ok(passed(answer, tracker, backend, wait)?.map(u64::from)),
     }
+}
+
+/// A read back just begun. One that is not waited for goes to the GPU at once: asking for it again and again must find it
+/// there in time (OpenGL 4.6, 4.2.3), though nothing else is drawn or flushed.
+fn asked<B: Gpu>(
+    backend: &mut B,
+    read: Result<B::Readback, GpuError>,
+    wait: bool,
+) -> Result<B::Readback, String> {
+    let read = read.map_err(|e| format!("{e:?}"))?;
+    if !wait {
+        backend.submit();
+    }
+    Ok(read)
 }
 
 /// The bytes of `pending`, once ready (waited for if asked to); kept in `kept` while not.
@@ -604,9 +617,8 @@ fn timer_value<B: Gpu>(
         Some(pending) => pending,
         None => {
             tracker.close(backend).map_err(|e| format!("{e:?}"))?;
-            backend
-                .read_queries(&timer.set, TIMER_BEGIN, TIMER_STAMPS)
-                .map_err(|e| format!("{e:?}"))?
+            let read = backend.read_queries(&timer.set, TIMER_BEGIN, TIMER_STAMPS);
+            asked(backend, read, wait)?
         }
     };
     if backend.read_state(&pending) == ReadState::Pending {
@@ -649,9 +661,8 @@ fn passed<B: Gpu>(
         Some(pending) => pending,
         None => {
             tracker.close(backend).map_err(|e| format!("{e:?}"))?;
-            backend
-                .read_queries(set, queries.start, count as u32)
-                .map_err(|e| format!("{e:?}"))?
+            let read = backend.read_queries(set, queries.start, count as u32);
+            asked(backend, read, wait)?
         }
     };
     let Some(counts) = finished(backend, pending, read, wait, count * size_of::<u64>()) else {

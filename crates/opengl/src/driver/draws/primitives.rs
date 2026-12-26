@@ -214,7 +214,7 @@ void main() { a = one; b = two; }",
 }
 
 /// Draws into `texture`'s layers from `first` to `last`, and `depth`'s, from now on.
-fn layers_of<B: HostWindows>(
+pub(super) fn layers_of<B: HostWindows>(
     gl: &Gl<B>,
     texture: &Held<B>,
     depth: Option<&Held<B>>,

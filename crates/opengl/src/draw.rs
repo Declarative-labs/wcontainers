@@ -201,7 +201,7 @@ pub(crate) struct Built<B: Gpu> {
 /// made again: a program rebuilt in turn from a few shaders (as KHR's `vertex_ordering` does,
 /// thousands of times) converts each once, and one making ever new shaders holds a bounded
 /// number of the host's objects.
-const KEPT_DELETED: usize = 64;
+pub(crate) const KEPT_DELETED: usize = 64;
 
 /// A tessellated draw's stage helper by its vertex, control, evaluation and geometry programs and
 /// variants (no geometry program: zero), and whether it has a stream stage.
