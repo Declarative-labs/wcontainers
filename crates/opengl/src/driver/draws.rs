@@ -62,6 +62,7 @@ mod primitives;
 mod routes;
 mod seen;
 mod settings;
+mod shapes;
 mod staged;
 mod stages;
 
