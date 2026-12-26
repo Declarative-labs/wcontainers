@@ -630,6 +630,17 @@ struct Pass {
     size: (u32, u32),
     /// The colour targets it draws into, a bit a slot.
     targets: u8,
+    /// The depth-stencil texture it only reads, or of which it only reads one aspect.
+    read: Option<OnlyRead>,
+}
+
+/// A texture a pass has attached for its tests alone, which its programs may read too: WebGL draws nothing from a texture
+/// attached to what is drawn into (its specification's rendering feedback loops), so they read a copy.
+#[derive(Debug)]
+struct OnlyRead {
+    texture: TextureRef,
+    /// Made before the first draw that reads the texture, and let go with the pass.
+    copy: Option<TextureRef>,
 }
 
 /// Attachment points of one framebuffer: eight colours, depth and stencil.
@@ -2162,6 +2173,7 @@ fn begin_empty_pass<O: OpenGlEs>(
         resolves: Default::default(),
         size: (empty.width, empty.height),
         targets: 0,
+        read: None,
     });
 }
 
@@ -3326,24 +3338,73 @@ fn unit_levels(desc: &TextureViewDesc) -> (u32, u32) {
     (desc.base_mip, desc.base_mip + desc.mip_count - 1)
 }
 
-/// Binds what the program reads from the draw's sets. Err says why the draw cannot run; nothing of
-/// it may run then.
-fn apply_bindings<O: OpenGlEs>(
+/// What the draw's `sets` bind in slot `(set, binding)`.
+fn bound<'a>(
+    sets: &[Option<&'a SetRef>; MAX_BINDING_SETS],
+    (set, binding): Slot,
+) -> Option<&'a Bound> {
+    let set = sets.get(set as usize).copied().flatten()?;
+    let entry = set.entries.iter().find(|(b, _)| *b == binding);
+    entry.map(|(_, resource)| resource)
+}
+
+/// Makes the copy a draw needs that reads the texture its pass has attached to read alone ([`OnlyRead`]), once a pass. Err where
+/// it cannot be made.
+fn copy_only_read<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     linked: &shader::Linked,
     sets: &[Option<&SetRef>; MAX_BINDING_SETS],
+) -> Result<(), GpuError> {
+    let Some(OnlyRead {
+        texture,
+        copy: None,
+    }) = gpu.pass.as_ref().and_then(|p| p.read.as_ref())
+    else {
+        return Ok(());
+    };
+    let of =
+        |slot| matches!(bound(sets, slot), Some(Bound::Texture(v)) if v.texture.id == texture.id);
+    if !linked.units.iter().any(|(slot, _, _)| of(*slot)) {
+        return Ok(());
+    }
+    let texture = texture.clone();
+    gpu.record_slow_path(SlowPath::UsageScopeCopied);
+    let copy = make_texture(gpu, &texture.desc)?;
+    for mip in 0..texture.desc.mip_levels {
+        let level = |texture: &TextureRef| Region {
+            texture: texture.clone(),
+            mip,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let extent = texture.desc.level(mip);
+        blit_same(gpu, &level(&texture), &level(&copy), extent);
+    }
+    if let Some(read) = gpu.pass.as_mut().and_then(|p| p.read.as_mut()) {
+        read.copy = Some(copy);
+    }
+    Ok(())
+}
+
+/// Binds what the program reads from the draw's sets. Err says why the draw cannot run; nothing of
+/// it may run then.
+fn apply_bindings<'a, O: OpenGlEs>(
+    gpu: &mut Gl<O>,
+    linked: &shader::Linked,
+    sets: &[Option<&'a SetRef>; MAX_BINDING_SETS],
 ) -> Result<(), Unbindable> {
     // Walked at every draw: each unit and block binds only what differs from what it holds.
-    let find = |(set, binding): Slot| {
-        sets.get(set as usize).copied().flatten().and_then(|s| {
-            s.entries
-                .iter()
-                .find(|(b, _)| *b == binding)
-                .map(|(_, r)| r)
-        })
+    let find = |slot| bound(sets, slot);
+    let only_read = gpu.pass.as_ref().and_then(|p| p.read.as_ref());
+    let copied = only_read.and_then(|read| Some((read.texture.id, read.copy.clone()?)));
+    // A view's texture as the draw reads it, with the number of what is bound for it.
+    let seen = |v: &'a ViewRef| match &copied {
+        Some((of, copy)) if *of == v.texture.id => (copy, copy.id),
+        _ => (&v.texture, v.id),
     };
     let units = gpu.applied.units.len().max(linked.units.len());
-    gpu.applied.units.resize(units, (0, 0));
+    gpu.applied.units.resize_with(units, Default::default);
     // Textures read only by loads get the nearest sampler: GLES leaves integer and depth textures
     // incomplete under the texture's own default filters, and loads ignore filters.
     let point = if linked.units.iter().any(|(_, s, _)| s.is_none()) {
@@ -3371,8 +3432,8 @@ fn apply_bindings<O: OpenGlEs>(
             Some(twin) if *level_zero => twin,
             _ => (s.id, s.raw),
         });
-        let ids = (v.id, sampler.map_or(POINT_SAMPLER, |s| s.0));
-        let t = &v.texture;
+        let (t, id) = seen(v);
+        let ids = (id, sampler.map_or(POINT_SAMPLER, |s| s.0));
         let Some(raw) = t.tex() else {
             return Err(Unbindable::Multisampled(*texture));
         };
@@ -3415,19 +3476,20 @@ fn apply_bindings<O: OpenGlEs>(
     // one texture, or read it through two mip ranges.
     for (texture, _, _) in &linked.units {
         if let Some(Bound::Texture(v)) = find(*texture) {
-            if FORMAT_FACTS[v.texture.desc.format as usize].depth_stencil
-                && v.texture.stencil_mode.get() != v.desc.stencil
+            let (t, _) = seen(v);
+            if FORMAT_FACTS[t.desc.format as usize].depth_stencil
+                && t.stencil_mode.get() != v.desc.stencil
             {
                 return Err(Unbindable::BothAspects);
             }
             let levels = unit_levels(&v.desc);
-            if v.texture.levels.get() != levels {
+            if t.levels.get() != levels {
                 return Err(Unbindable::TwoMipRanges(*texture));
             }
         }
     }
     let blocks = gpu.applied.blocks.len().max(linked.blocks.len());
-    gpu.applied.blocks.resize(blocks, (0, 0, 0));
+    gpu.applied.blocks.resize_with(blocks, Default::default);
     for (point, slot) in linked.blocks.iter().enumerate() {
         let Some(Bound::Uniform(buffer, offset, size)) = find(*slot) else {
             return Err(Unbindable::Missing(*slot));
@@ -3693,14 +3755,18 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
                 }
             }
         }
-        // Filling a stencil copy draws into framebuffers of its own.
-        if let Some(pass) = &gpu.pass
-            && gpu.applied.draw_framebuffer != Some(pass.framebuffer)
-        {
-            gpu.gl
-                .bind_framebuffer(gles::DRAW_FRAMEBUFFER, pass.framebuffer);
-            gpu.applied.draw_framebuffer = Some(pass.framebuffer);
-        }
+    }
+    let sets = drawn.bindings.each_ref().map(Option::as_ref);
+    if copy_only_read(gpu, linked, &sets).is_err() {
+        return fail(gpu, LossReason::OutOfMemory);
+    }
+    // Filling a stencil copy, or the copy of an attached texture, draws into framebuffers of its own.
+    if let Some(pass) = &gpu.pass
+        && gpu.applied.draw_framebuffer != Some(pass.framebuffer)
+    {
+        gpu.gl
+            .bind_framebuffer(gles::DRAW_FRAMEBUFFER, pass.framebuffer);
+        gpu.applied.draw_framebuffer = Some(pass.framebuffer);
     }
     if gpu.applied.program != program.id {
         gpu.gl.use_program(program.raw);
@@ -3798,7 +3864,7 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
         gl.blend_color(color[0], color[1], color[2], color[3]);
         v.blend_color = color;
     }
-    match apply_bindings(gpu, linked, &drawn.bindings.each_ref().map(Option::as_ref)) {
+    match apply_bindings(gpu, linked, &sets) {
         Ok(()) => {}
         Err(Unbindable::Missing((set, binding))) => {
             invalid(
@@ -4606,6 +4672,14 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 .filter(|i| pass.colors[*i].is_some())
                 .map(|i| 1 << i)
                 .sum(),
+            read: pass.depth.as_ref().and_then(|d| {
+                let read =
+                    d.depth.is_some_and(|a| a.read_only) || d.stencil.is_some_and(|a| a.read_only);
+                read.then(|| OnlyRead {
+                    texture: d.view.texture.clone(),
+                    copy: None,
+                })
+            }),
         });
     }
 
@@ -4632,6 +4706,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if pass.discard.len > 0 {
             self.gl
                 .invalidate_framebuffer(gles::DRAW_FRAMEBUFFER, pass.discard.get())
+        }
+        if let Some(copy) = pass.read.and_then(|read| read.copy) {
+            destroy_held(self, Held::Texture(copy));
         }
     }
 

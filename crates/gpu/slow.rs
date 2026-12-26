@@ -249,8 +249,8 @@ pub enum SlowPath {
     /// A pass ended and resumed with `Load` because a draw used a resource another way than an earlier
     /// draw of the pass wrote it as storage (WebGPU makes one pass one usage scope).
     UsageScopeSplit,
-    /// A buffer one draw uses both as writable storage and another way: the other use reads a copy made
-    /// before the pass.
+    /// A buffer one draw uses both as writable storage and another way, or depth and stencil a pass has attached only to
+    /// read, where the API reads no attached texture (WebGL 2): the other use reads a copy.
     UsageScopeCopied,
     /// Clip distances applied by the program: interpolated as ordinary perspective-correct values, the
     /// fragment discarded or its samples masked where one is negative.
@@ -646,7 +646,7 @@ pub const SLOW_PATH_REASONS: [&str; SLOW_PATH_COUNT] = [
     // UsageScopeSplit
     "pass split between a storage write and another use",
     // UsageScopeCopied
-    "buffer used two ways in one draw read from a copy",
+    "resource used two ways at once read from a copy",
     // ClipDistanceInShader
     "clip distances applied in the shader",
     // DepthClampInShader

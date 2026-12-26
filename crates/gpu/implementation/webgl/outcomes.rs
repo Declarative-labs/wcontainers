@@ -6700,6 +6700,96 @@ fn a_clear_says_where_the_largest_index_may_lie() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A pass that only reads its depth has it copied once, before the first draw that reads it, whatever draws do after; one
+/// whose draws read another texture, or that writes its depth, has no copy made. No draw has the attached texture itself bound,
+/// which a browser would refuse, and the copy goes with the pass.
+#[test]
+fn depth_a_pass_only_reads_is_copied_once_where_a_draw_reads_it() {
+    use wcontainers_gpu::slow::SlowPath;
+    const LOADED: &str = "
+@group(0) @binding(32) var depth: texture_depth_2d;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(depth, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+}";
+    let mut b = recorded();
+    let vs = shader(&mut b, LOADED, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, LOADED, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+    let format = Format::Depth32Float;
+    let made = [0.25f32, 0.75].map(|depth| {
+        let t = texture(&mut b, format, 1, 1, 1, usage);
+        let v = view(&mut b, &t, format, (0, 1));
+        let cleared = Some(LoadOp::Clear(depth.to_bits()));
+        b.begin_pass(&depth_pass(&v, cleared, None));
+        b.end_pass();
+        let entry = BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&v),
+        };
+        let set = b.create_binding_set(&[entry]).expect("create_binding_set");
+        let held = crate::held(&b.objects.textures, t.0).expect("not destroyed");
+        (v, set, held.tex().expect("a texture"))
+    });
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
+    let [(attached, own, attached_name), (_, other, _)] = &made;
+    for (read_only, sets, copies, red) in [
+        (true, vec![own, own], 1, 64),
+        (true, vec![other, own], 1, 64),
+        (true, vec![own, other], 1, 191),
+        (true, vec![other], 0, 191),
+        (false, vec![other], 0, 191),
+    ] {
+        let before = b.slow_paths().counts[SlowPath::UsageScopeCopied as usize];
+        let mut pass = colour_pass(&tv, None);
+        pass.depth = Some(DepthAttachment {
+            view: attached,
+            depth: Some(AspectOps {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+                read_only,
+            }),
+            stencil: None,
+        });
+        b.begin_pass(&pass);
+        for set in &sets {
+            let drawn = crate::kept::Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: Some(set),
+                size: 1,
+            };
+            let calls = calls_of(&mut b, |b| crate::kept::draw(b, &drawn));
+            let bound = calls.iter().filter(|c| c.starts_with("bind_texture("));
+            let bound: Vec<f64> = bound.map(|c| numbers(c)[1]).collect();
+            assert!(!bound.contains(&f64::from(*attached_name)), "{calls:?}");
+        }
+        let ended = calls_of(&mut b, |b| b.end_pass());
+        let what = format!(
+            "read-only {read_only}, {} draws, {copies} copies",
+            sets.len()
+        );
+        assert_eq!(count(&ended, "delete_textures("), copies, "{what}");
+        let made = b.slow_paths().counts[SlowPath::UsageScopeCopied as usize] - before;
+        assert_eq!(made, copies as u64, "{what}");
+        assert_eq!(
+            texel(&mut b, &target, 0, false, 4),
+            [red, 0, 0, 255],
+            "{what}"
+        );
+        assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+    }
+}
+
 /// A stencil view is made of a texture that holds depth and stencil, and refused of one that holds no stencil.
 #[test]
 fn a_stencil_view_is_of_a_texture_with_stencil() {

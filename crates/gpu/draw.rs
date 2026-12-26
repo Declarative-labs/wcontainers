@@ -50,7 +50,8 @@ pub struct AspectOps<V> {
     pub load: LoadOp<V>,
     pub store: StoreOp,
     /// The pass only reads this aspect, so it may also be sampled during the pass (Direct3D's read-only
-    /// depth and stencil views). No draw of the pass writes it: depth writes off, or stencil operations
+    /// depth and stencil views), from a copy where the API reads no attached texture (slow path
+    /// [`crate::slow::SlowPath::UsageScopeCopied`]). No draw of the pass writes it: depth writes off, or stencil operations
     /// that keep or a write mask of zero, on each face.
     pub read_only: bool,
 }
