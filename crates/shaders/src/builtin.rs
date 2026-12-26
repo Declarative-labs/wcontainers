@@ -120,15 +120,7 @@ pub fn storage_clear(
          \x20   textureStore(view, {coordinates}, {value});\n\
          }}\n"
     );
-    let module = naga::front::wgsl::parse_str(&text)
-        .map_err(|e| ConvertError::Malformed(format!("the clear program: {e}")))?;
-    Ok(ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text("the clear program", &text, ShaderStage::Compute)
 }
 
 /// The clear program's parameters: the value as [`storage_clear_value`] gives it, and the texels from

@@ -1693,7 +1693,7 @@ fn a_vertex_program_is_exactly_one_vertex_entry_point() {
             what,
         );
         refused(
-            crate::stage::capture_program_for(c, &[], (0, 0), b"test").map(|_| ()),
+            crate::stage::capture_program_for(c, &[], (0, 0)).map(|_| ()),
             what,
         );
     }
@@ -2029,7 +2029,7 @@ fn a_vertex_program_of_a_lone_position_or_a_scalar_output_is_captured() {
          @vertex fn main() -> Out { return Out(vec4<f32>(1.0), 2.0); }",
     );
     for (vs, inputs, slots) in [(&lone, &[][..], 1u32), (&scalar, &[0][..], 2)] {
-        let made = crate::stage::capture_program_for(vs, inputs, (0, 0), b"test")
+        let made = crate::stage::capture_program_for(vs, inputs, (0, 0))
             .unwrap_or_else(|e| panic!("{slots} slots: {e}"));
         let bindings: Vec<_> = result_members(&made.module)
             .into_iter()
@@ -2096,7 +2096,7 @@ fn captured_distances_fill_their_slots_in_order() {
          struct Out { @builtin(position) p: vec4<f32>, @builtin(clip_distances) c: array<f32, 6> }
          @vertex fn main() -> Out { return Out(vec4<f32>(1.0), array<f32, 6>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)); }",
     );
-    let made = crate::stage::capture_program_for(&vs, &[], (6, 0), b"test").expect("captured");
+    let made = crate::stage::capture_program_for(&vs, &[], (6, 0)).expect("captured");
     assert_eq!(
         result_members(&made.module).len(),
         4,

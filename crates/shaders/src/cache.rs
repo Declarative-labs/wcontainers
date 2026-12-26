@@ -281,6 +281,11 @@ fn keyed(from: KeyedFrom, bytes: &[u8], variant: &VariantKey) -> [u8; KEY_BYTES]
     key_of(&(from as u8, bytes, CONVERTER_VERSION, variant))
 }
 
+/// The content key of a program this crate made itself.
+pub(crate) fn program_key(module: &naga::Module) -> [u8; KEY_BYTES] {
+    key_of(&(CONVERTER_VERSION, module))
+}
+
 /// The hash of `content`'s record, which says where each of its parts ends.
 fn key_of(content: &impl Serialize) -> [u8; KEY_BYTES] {
     let record = postcard::to_allocvec(content).expect("a key's content serialises");
@@ -352,6 +357,8 @@ pub fn convert_cached(
     variant: &VariantKey,
     root_signature: Option<&[u8]>,
 ) -> Result<(Converted, Vec<u8>), ConvertError> {
+    // What `convert` refuses has no record: a root signature is in no key.
+    crate::unbuilt(variant, root_signature)?;
     let key = shader_key(source, variant);
     if let Some(payload) = cache.get(Kind::Shader, &key) {
         return decode(key, payload).map(|c| (c, Vec::new()));

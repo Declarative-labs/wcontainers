@@ -25,7 +25,7 @@ use naga::{
 };
 use wcontainers_gpu::{
     reflect::Interpolation, reflect::Reflection, reflect::ScalarKind as ValueKind,
-    reflect::VariantFlags, reflect::VariantKey,
+    reflect::VariantFlags, reflect::VariantKey, shader::ShaderStage,
 };
 
 mod helper;
@@ -194,13 +194,7 @@ pub(crate) fn vertex_program_for(
     inputs: &[u32],
     distances: (u32, u32),
 ) -> Result<wcontainers_gpu::shader::ShaderModule> {
-    compute_form(
-        &vertex.modules[0],
-        &vertex.modules[0].module,
-        inputs,
-        distances,
-        VERTEX_RECORDS,
-    )
+    compute_form(&vertex.modules[0].module, inputs, distances)
 }
 
 /// The compute form of a domain program (converted), writing a record per tessellator point with a
@@ -212,14 +206,7 @@ pub(crate) fn domain_program_for(
     inputs: &[u32],
     distances: (u32, u32),
 ) -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let source = &domain.modules[0];
-    compute_form(
-        source,
-        &domain_module(source),
-        inputs,
-        distances,
-        DOMAIN_RECORDS,
-    )
+    compute_form(&domain_module(&domain.modules[0]), inputs, distances)
 }
 
 /// The module of a domain program (converted) reading the patches and points from the helper's own
@@ -252,7 +239,7 @@ pub fn writes_cull_distances(domain: &crate::Converted) -> bool {
 /// `i`), reading the patches and points as `domain_program_for`'s does, and the pass-through.
 pub fn domain_cull_programs(domain: &crate::Converted) -> Result<CullPrograms> {
     let source = &domain.modules[0];
-    let programs = record_programs_of(source, &domain_module(source), DOMAIN_CULL_RECORDS)?;
+    let programs = record_programs_of(source, &domain_module(source))?;
     if programs.cull_distances == 0 {
         return Err(ConvertError::Malformed(NO_CULL_DISTANCES.into()));
     }
@@ -260,56 +247,15 @@ pub fn domain_cull_programs(domain: &crate::Converted) -> Result<CullPrograms> {
 }
 
 fn compute_form(
-    source: &wcontainers_gpu::shader::ShaderModule,
     module: &Module,
     inputs: &[u32],
     distances: (u32, u32),
-    what: &[u8],
 ) -> Result<wcontainers_gpu::shader::ShaderModule> {
     let written = (distances != (0, 0)).then_some(distances);
-    compute_module(
-        source,
+    crate::own_program(
         vertex_as_compute(module, inputs, written)?,
-        inputs,
-        what,
+        ShaderStage::Compute,
     )
-}
-
-/// A compute program made of `source` with the key of what it is and the record locations it writes.
-fn compute_module(
-    source: &wcontainers_gpu::shader::ShaderModule,
-    module: Module,
-    inputs: &[u32],
-    what: &[u8],
-) -> Result<wcontainers_gpu::shader::ShaderModule> {
-    derived_module(
-        source,
-        module,
-        inputs,
-        what,
-        wcontainers_gpu::shader::ShaderStage::Compute,
-    )
-}
-
-fn derived_module(
-    source: &wcontainers_gpu::shader::ShaderModule,
-    module: Module,
-    inputs: &[u32],
-    what: &[u8],
-    stage: wcontainers_gpu::shader::ShaderStage,
-) -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key).update(what);
-    for l in inputs {
-        key.update(&l.to_le_bytes());
-    }
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage,
-        key: *key.finalize().as_bytes(),
-    })
 }
 
 /// The vertex program whose captured outputs a geometry shader's replay form reads
@@ -330,7 +276,7 @@ pub fn capture_program(
     {
         return Err(ConvertError::Unsupported(DISTANCES_READ));
     }
-    capture_program_for(vertex, &inputs, distances, CAPTURED_RECORDS)
+    capture_program_for(vertex, &inputs, distances)
 }
 
 /// A vertex program's stream output on the replay route ([`replay::GeometryReplay::streamed`]).
@@ -355,26 +301,23 @@ pub(crate) fn streamed_programs(vertex: &crate::Converted) -> Result<StreamedPro
     if drawn.cull != 0 {
         return Err(ConvertError::Unsupported(STREAMED_CULL_DISTANCE));
     }
-    let capture = capture_program_for(vertex, &drawn.locations, (drawn.clip, 0), STREAMED_RECORDS)?;
+    let capture = capture_program_for(vertex, &drawn.locations, (drawn.clip, 0))?;
     let passed = drawn.passthrough_values();
     let passthrough = passthrough_of(&passed, false, drawn.clip, None, None)?;
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key).update(STREAMED_PASSTHROUGH);
     Ok(StreamedPrograms {
         capture,
-        passthrough: vertex_module(passthrough, key)?,
+        passthrough: crate::own_program(passthrough, ShaderStage::Vertex)?,
         slots: 1 + drawn.locations.len() as u32 + distance_slots(drawn.clip),
         locations: drawn.locations,
     })
 }
 
 /// [`capture_program`] writing a slot for each of `inputs` (locations), then the slots of the
-/// program's `clip` clip distances and of its `cull` cull distances, keyed as `what`.
+/// program's `clip` clip distances and of its `cull` cull distances.
 fn capture_program_for(
     vertex: &crate::Converted,
     inputs: &[u32],
     (clip, cull): (u32, u32),
-    what: &[u8],
 ) -> Result<wcontainers_gpu::shader::ShaderModule> {
     let source = &vertex.modules[0];
     let mut module = source.module.clone();
@@ -500,13 +443,7 @@ fn capture_program_for(
     f.result = Some(FunctionResult { ty, binding: None });
     entry.function = f;
     module.entry_points.push(entry);
-    derived_module(
-        source,
-        module,
-        inputs,
-        what,
-        wcontainers_gpu::shader::ShaderStage::Vertex,
-    )
+    crate::own_program(module, ShaderStage::Vertex)
 }
 
 /// `v`, of `size` components of `kind`, as a record slot: its bits in the first components, the rest
@@ -534,16 +471,11 @@ fn as_slot(b: &mut Builder, uvec4: Handle<Type>, v: Expr, kind: ScalarKind, size
 
 /// The stream output program (`stream_out.wgsl`), which [`Stages`] runs after the last stage.
 pub fn stream_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let text = include_str!("stage/stream_out.wgsl");
-    let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("the stream output program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text(
+        "the stream output program",
+        include_str!("stage/stream_out.wgsl"),
+        ShaderStage::Compute,
+    )
 }
 
 const STRIP_PROGRAM: &str = include_str!("stage/strips.wgsl");
@@ -551,15 +483,7 @@ const STRIP_PROGRAM: &str = include_str!("stage/strips.wgsl");
 /// The program listing an indexed strip's primitives (`strips.wgsl`), which [`Stages`] runs before the
 /// vertex stage of an indexed strip.
 pub fn strip_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let module = naga::front::wgsl::parse_str(STRIP_PROGRAM)
-        .map_err(|e| ConvertError::Malformed(format!("the strip program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(STRIP_PROGRAM.as_bytes()).as_bytes(),
-    })
+    crate::own_text("the strip program", STRIP_PROGRAM, ShaderStage::Compute)
 }
 
 /// The cull program's source: one invocation per API primitive writes its vertices' record numbers
@@ -569,16 +493,7 @@ const CULL_PROGRAM: &str = include_str!("stage/cull.wgsl");
 /// The cull program (`CULL_PROGRAM`), which [`Stages`] runs after a vertex stage writing cull
 /// distances.
 pub fn cull_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let text = CULL_PROGRAM;
-    let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("the cull program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text("the cull program", CULL_PROGRAM, ShaderStage::Compute)
 }
 
 const GEOMETRY_CULL_PROGRAM: &str = include_str!("stage/geometry_cull.wgsl");
@@ -586,15 +501,11 @@ const GEOMETRY_CULL_PROGRAM: &str = include_str!("stage/geometry_cull.wgsl");
 /// The program listing a geometry stage's primitives its cull distances keep (`geometry_cull.wgsl`),
 /// which [`Stages`] runs after a geometry stage writing cull distances.
 pub fn geometry_cull_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let module = naga::front::wgsl::parse_str(GEOMETRY_CULL_PROGRAM)
-        .map_err(|e| ConvertError::Malformed(format!("the geometry cull program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(GEOMETRY_CULL_PROGRAM.as_bytes()).as_bytes(),
-    })
+    crate::own_text(
+        "the geometry cull program",
+        GEOMETRY_CULL_PROGRAM,
+        ShaderStage::Compute,
+    )
 }
 
 /// A vertex program writing cull distances, drawn through the stage helper
@@ -637,20 +548,12 @@ enum ExtraSlot {
 }
 const RUN_VARIABLE: &str = "draw_run";
 const OUTPUTS_TYPE: &str = "Outputs";
-/// What the vertex and domain stages' compute forms are, in their keys.
-const VERTEX_RECORDS: &[u8] = b"vertex records";
-/// The key part of [`capture_program`]'s module.
-const CAPTURED_RECORDS: &[u8] = b"captured records";
-/// What [`StreamedPrograms::capture`] and [`StreamedPrograms::passthrough`] are, in their keys.
-const STREAMED_RECORDS: &[u8] = b"streamed records";
-const STREAMED_PASSTHROUGH: &[u8] = b"streamed pass-through";
 /// A vertex program writing cull distances whose output is streamed on the replay route.
 const STREAMED_CULL_DISTANCE: &str = "StreamOutCullDistance";
 /// The function the vertex program's entry point becomes in [`capture_program`].
 const CAPTURED_FUNCTION: &str = "captured_vertex_shader";
 /// The position's member in [`capture_program`]'s outputs.
 pub(crate) const POSITION_MEMBER: &str = "position";
-const DOMAIN_RECORDS: &[u8] = b"domain records";
 /// Names in the helper's programs: its values block's type and variable, the vertex compute form's
 /// index and record variables, its invocation argument, and the output type of a vertex program
 /// given a position.
@@ -670,11 +573,6 @@ const NOT_A_VERTEX_PROGRAM: &str = "not a vertex program";
 const VERTEX_WITHOUT_OUTPUTS: &str = "a vertex program without outputs";
 const UNBOUND_OUTPUT: &str = "an unbound output";
 const VERTEX_OUTPUTS: &str = "vertex outputs";
-/// What [`CullPrograms::compute`] is, in its key: of a vertex program, and of a domain program.
-const CULL_RECORDS: &[u8] = b"cull records";
-const DOMAIN_CULL_RECORDS: &[u8] = b"domain cull records";
-/// What [`CullPrograms::passthrough`] is, in its key.
-const CULL_PASSTHROUGH: &[u8] = b"cull pass-through";
 const VERTEX_OUTPUT_SHAPE: &str = "VertexOutputShape";
 const VERTEX_OUTPUT_FOR_GEOMETRY: &str = "VertexOutputForGeometry";
 /// A geometry shader reading other counts of clip or cull distances than the stage before it writes.
@@ -702,7 +600,7 @@ pub fn cull_programs(vertex: &crate::Converted) -> Result<CullPrograms> {
 /// [`Stages::antialiased_lines`], [`Stages::primitive_numbered`], [`Stages::tessellated_with`]).
 pub fn writes_storage(converted: &crate::Converted) -> bool {
     let m = &converted.modules[0];
-    m.stage == wcontainers_gpu::shader::ShaderStage::Vertex && crate::writes_storage(&m.module)
+    m.stage == ShaderStage::Vertex && crate::writes_storage(&m.module)
 }
 
 /// The programs of `vertex` (converted with every input pulled), which writes storage
@@ -719,30 +617,21 @@ pub fn stored_programs(vertex: &crate::Converted) -> Result<CullPrograms> {
 /// records, and the pass-through drawing them.
 fn record_programs(vertex: &crate::Converted) -> Result<CullPrograms> {
     let source = &vertex.modules[0];
-    record_programs_of(source, &source.module, CULL_RECORDS)
+    record_programs_of(source, &source.module)
 }
 
-/// The cull route's programs of `source` as `module` (its bindings as the compute form reads them),
-/// its compute form keyed by `what`.
+/// The cull route's programs of `source` as `module` (its bindings as the compute form reads them).
 fn record_programs_of(
     source: &wcontainers_gpu::shader::ShaderModule,
     module: &Module,
-    what: &[u8],
 ) -> Result<CullPrograms> {
     let drawn = drawn_outputs(source)?;
-    let compute = compute_module(
-        source,
-        vertex_as_compute(module, &drawn.locations, Some((drawn.clip, drawn.cull)))?,
-        &drawn.locations,
-        what,
-    )?;
+    let compute = compute_form(module, &drawn.locations, (drawn.clip, drawn.cull))?;
     let slots = drawn.passthrough_values();
     let passthrough = passthrough_of(&slots, false, drawn.clip, None, None)?;
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key).update(CULL_PASSTHROUGH);
     Ok(CullPrograms {
         compute,
-        passthrough: vertex_module(passthrough, key)?,
+        passthrough: crate::own_program(passthrough, ShaderStage::Vertex)?,
         locations: drawn.locations,
         clip_distances: drawn.clip,
         cull_distances: drawn.cull,
@@ -762,9 +651,6 @@ pub(crate) struct ReplayedPrimitivePrograms {
     pub(crate) drawn_slots: u32,
     pub(crate) cull_distances: u32,
 }
-
-/// What [`ReplayedPrimitivePrograms::capture`] is, in its key.
-const REPLAYED_PRIMITIVE_RECORDS: &[u8] = b"replayed primitive records";
 
 /// The programs of `vertex` (converted, its inputs as drawn) on the cull route without compute. They
 /// take its outputs from its module, as [`cull_programs`] does.
@@ -798,42 +684,16 @@ fn replayed_primitive_programs(
     drawn: &DrawnOutputs,
     numbered: Option<u32>,
 ) -> Result<ReplayedPrimitivePrograms> {
-    let source = &vertex.modules[0];
-    let capture = capture_program_for(
-        vertex,
-        &drawn.locations,
-        (drawn.clip, drawn.cull),
-        REPLAYED_PRIMITIVE_RECORDS,
-    )?;
+    let capture = capture_program_for(vertex, &drawn.locations, (drawn.clip, drawn.cull))?;
     let passed = drawn.passthrough_values();
     let extra = numbered.map(ExtraSlot::PrimitiveId);
     let passthrough = passthrough_of(&passed, false, drawn.clip, None, extra)?;
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key);
-    match numbered {
-        Some(at) => key.update(PRIMITIVE_PASSTHROUGH).update(&at.to_le_bytes()),
-        None => key.update(CULL_PASSTHROUGH),
-    };
     let record_slots = 1 + drawn.locations.len() as u32 + distance_slots(drawn.clip);
     Ok(ReplayedPrimitivePrograms {
         capture,
-        passthrough: vertex_module(passthrough, key)?,
+        passthrough: crate::own_program(passthrough, ShaderStage::Vertex)?,
         drawn_slots: record_slots + u32::from(numbered.is_some()),
         cull_distances: drawn.cull,
-    })
-}
-
-/// A vertex program of the pass-through kind, keyed by `key`.
-fn vertex_module(
-    module: Module,
-    key: blake3::Hasher,
-) -> Result<wcontainers_gpu::shader::ShaderModule> {
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Vertex,
-        key: *key.finalize().as_bytes(),
     })
 }
 
@@ -942,10 +802,6 @@ pub(crate) mod coverage {
     pub const LENGTH: u32 = 2;
 }
 
-/// What [`LinePrograms`] are, in their keys.
-const LINE_RECORDS: &[u8] = b"line records";
-const LINE_CAPTURED: &[u8] = b"line captured records";
-const LINE_PASSTHROUGH: &[u8] = b"line pass-through";
 /// The refusals of the line route by name: cull distances, and more record slots than its masks hold.
 const LINE_CULL_DISTANCE: &str = "AntialiasedLinesCullDistance";
 const LINE_SLOTS: &str = "AntialiasedLinesSlots";
@@ -963,16 +819,7 @@ pub fn line_coverage_location(pixel: &VariantKey) -> u32 {
 pub fn line_programs(vertex: &crate::Converted, pixel: &VariantKey) -> Result<LinePrograms> {
     let source = &vertex.modules[0];
     line_drawing(source, pixel, |drawn| {
-        compute_module(
-            source,
-            vertex_as_compute(
-                &source.module,
-                &drawn.locations,
-                Some((drawn.clip, drawn.cull)),
-            )?,
-            &drawn.locations,
-            LINE_RECORDS,
-        )
+        compute_form(&source.module, &drawn.locations, (drawn.clip, drawn.cull))
     })
 }
 
@@ -984,7 +831,7 @@ pub fn line_capture_programs(
     pixel: &VariantKey,
 ) -> Result<LinePrograms> {
     line_drawing(&vertex.modules[0], pixel, |drawn| {
-        capture_program_for(vertex, &drawn.locations, (drawn.clip, 0), LINE_CAPTURED)
+        capture_program_for(vertex, &drawn.locations, (drawn.clip, 0))
     })
 }
 
@@ -1037,14 +884,9 @@ fn line_drawing(
             false => ExtraSlot::LineCoverage(coverage),
         }),
     )?;
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key)
-        .update(LINE_PASSTHROUGH)
-        .update(&coverage.to_le_bytes())
-        .update(&[u8::from(diamond)]);
     Ok(LinePrograms {
         records,
-        passthrough: vertex_module(passthrough, key)?,
+        passthrough: crate::own_program(passthrough, ShaderStage::Vertex)?,
         locations: drawn.locations,
         clip_distances: drawn.clip,
         interpolated,
@@ -1083,9 +925,6 @@ pub struct PrimitivePrograms {
     pub clip_distances: u32,
 }
 
-/// What [`PrimitivePrograms`] are, in their keys.
-const PRIMITIVE_RECORDS: &[u8] = b"primitive records";
-const PRIMITIVE_PASSTHROUGH: &[u8] = b"primitive pass-through";
 /// The refusal of the primitive route for a vertex program writing cull distances.
 const PRIMITIVE_CULL_DISTANCE: &str = "PrimitiveIdCullDistance";
 
@@ -1101,16 +940,7 @@ pub fn primitive_programs(
     if drawn.cull != 0 {
         return Err(ConvertError::Unsupported(PRIMITIVE_CULL_DISTANCE));
     }
-    let compute = compute_module(
-        source,
-        vertex_as_compute(
-            &source.module,
-            &drawn.locations,
-            Some((drawn.clip, drawn.cull)),
-        )?,
-        &drawn.locations,
-        PRIMITIVE_RECORDS,
-    )?;
+    let compute = compute_form(&source.module, &drawn.locations, (drawn.clip, drawn.cull))?;
     let at = primitive_id_location(pixel);
     let passed = drawn.passthrough_values();
     let passthrough = passthrough_of(
@@ -1120,13 +950,9 @@ pub fn primitive_programs(
         None,
         Some(ExtraSlot::PrimitiveId(at)),
     )?;
-    let mut key = blake3::Hasher::new();
-    key.update(&source.key)
-        .update(PRIMITIVE_PASSTHROUGH)
-        .update(&at.to_le_bytes());
     Ok(PrimitivePrograms {
         compute,
-        passthrough: vertex_module(passthrough, key)?,
+        passthrough: crate::own_program(passthrough, ShaderStage::Vertex)?,
         locations: drawn.locations,
         clip_distances: drawn.clip,
     })
@@ -1139,16 +965,11 @@ const PRIMITIVE_PROGRAM: &str = include_str!("stage/primitives.wgsl");
 /// The primitive program (`PRIMITIVE_PROGRAM`), which [`Stages`] runs after the vertex stage on the
 /// primitive route.
 pub fn primitive_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let text = PRIMITIVE_PROGRAM;
-    let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("the primitive program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text(
+        "the primitive program",
+        PRIMITIVE_PROGRAM,
+        ShaderStage::Compute,
+    )
 }
 
 /// The line program's source: one invocation per API line writes the four corners of a rectangle
@@ -1158,16 +979,7 @@ const LINE_PROGRAM: &str = include_str!("stage/lines.wgsl");
 /// The line program (`LINE_PROGRAM`), which [`Stages`] runs after the vertex stage on the line
 /// route.
 pub fn line_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let text = LINE_PROGRAM;
-    let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("the line program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text("the line program", LINE_PROGRAM, ShaderStage::Compute)
 }
 
 /// The line replay program's body: one invocation per corner of each line's two triangles, its
@@ -1235,29 +1047,16 @@ fn replay_program(
          out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);\n{written}    return out;\n}}\n",
         entry = crate::ENTRY_POINT,
     );
-    let module = naga::front::wgsl::parse_str(&text)
-        .map_err(|e| ConvertError::Malformed(format!("{what}: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Vertex,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text(what, &text, ShaderStage::Vertex)
 }
 
 /// The tessellator program (`tessellator.wgsl`), which [`Stages`] runs after the hull stage.
 pub fn tessellator_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    let text = include_str!("stage/tessellator.wgsl");
-    let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("the tessellator program: {e}")))?;
-    Ok(wcontainers_gpu::shader::ShaderModule {
-        info: crate::validate(&module)?,
-        module,
-        entry_point: crate::ENTRY_POINT.into(),
-        stage: wcontainers_gpu::shader::ShaderStage::Compute,
-        key: *blake3::hash(text.as_bytes()).as_bytes(),
-    })
+    crate::own_text(
+        "the tessellator program",
+        include_str!("stage/tessellator.wgsl"),
+        ShaderStage::Compute,
+    )
 }
 
 /// The hull stage's output, which the tessellator and the domain program read: a header of
@@ -1981,9 +1780,7 @@ fn passthrough_of(
             AddressSpace::Uniform,
             Some(ResourceBinding {
                 group: wcontainers_gpu::reflect::HELPER_SET,
-                binding: wcontainers_gpu::shader::ShaderStage::helper_binding(
-                    wcontainers_gpu::shader::ShaderStage::Vertex,
-                ),
+                binding: ShaderStage::helper_binding(ShaderStage::Vertex),
             }),
             helpers_ty,
         );

@@ -5,7 +5,7 @@ use super::routes::given_as;
 use super::*;
 use crate::evaluator::End;
 use naga::{Interpolation as I, Sampling as S};
-use wcontainers_gpu::reflect::LinkedValues;
+use wcontainers_gpu::{format::Format, reflect::LinkedValues, resource::ViewDimension};
 
 /// The outputs of `module`'s vertex program run with `arguments`, by their bindings, its run's layer, viewport and
 /// layer count `run` where it takes one.
@@ -200,7 +200,7 @@ fn both_forms_write_each_output_into_its_slot() {
     }
     assert_eq!(machine.global(VERTICES_VARIABLE).words(), want);
 
-    let made = capture_program_for(&vs, &drawn.locations, (5, 0), b"test").expect("made");
+    let made = capture_program_for(&vs, &drawn.locations, (5, 0)).expect("made");
     let got = outputs(&made.module, alloc::vec![u(7), u(9)], None);
     let mut want: Vec<(Binding, Vec<u32>)> = record(7, 9)
         .chunks(4)
@@ -288,12 +288,12 @@ fn a_lines_slots_are_interpolated_as_their_values_are() {
     assert_eq!((made.interpolated, made.linear), (0b11_1010, 0b00_0010));
 }
 
-/// The helper's programs are cached by their keys: two that differ in the vertex program they are made of, in what they
-/// are, or in where they write a value have two keys, and one made again has the same.
+/// What a back end builds is kept by the program's key, which is of the converters' version and of all the program holds:
+/// two programs that differ in the vertex program they are made of, in what they are, in the distances they write or in
+/// where they write a value have two keys, and the same program has one, made again or for another route.
 #[test]
-fn every_program_made_has_its_own_key() {
-    let mut other = given_as(&WIDTHS.replace("location(6)", "location(5)"));
-    other.modules[0].key = [7; 32];
+fn a_program_made_here_is_known_by_its_key() {
+    let other = given_as(&WIDTHS.replace("location(6)", "location(5)"));
     let pixel = |flags, location| VariantKey {
         flags,
         linked: LinkedValues {
@@ -302,50 +302,65 @@ fn every_program_made_has_its_own_key() {
         },
         ..Default::default()
     };
-    let keys = || {
-        let mut keys = Vec::new();
+    let made = || {
+        let mut made = Vec::new();
         for vs in [&given_as(WIDTHS), &other] {
-            let distances = (5, 0);
             for inputs in [&[][..], &[1], &[4], &[1, 4], &[4, 1]] {
-                let made = vertex_program_for(vs, inputs, distances).expect("made");
-                keys.push((alloc::format!("records {inputs:?}"), made.key));
-                let made = capture_program_for(vs, inputs, distances, b"test").expect("made");
-                keys.push((alloc::format!("captured {inputs:?}"), made.key));
+                for distances in [(0, 0), (5, 0)] {
+                    made.push(vertex_program_for(vs, inputs, distances).expect("made"));
+                    made.push(domain_program_for(vs, inputs, distances).expect("made"));
+                    made.push(capture_program_for(vs, inputs, distances).expect("made"));
+                }
             }
             let streamed = streamed_programs(vs).expect("made");
-            keys.push(("streamed".into(), streamed.capture.key));
-            keys.push(("streamed passed".into(), streamed.passthrough.key));
+            made.extend([streamed.capture, streamed.passthrough]);
             for location in [7, 8] {
                 for flags in [VariantFlags::LINE_COVERAGE, VariantFlags::LINE_DIAMOND] {
-                    let made = line_programs(vs, &pixel(flags, location)).expect("made");
-                    keys.push((
-                        alloc::format!("{flags:?} at {location}"),
-                        made.passthrough.key,
-                    ));
+                    let drawn = line_programs(vs, &pixel(flags, location)).expect("made");
+                    made.extend([drawn.records, drawn.passthrough]);
                 }
                 let numbered = pixel(VariantFlags::PRIMITIVE_ID_FROM_STAGE, location);
-                let made = primitive_programs(vs, &numbered).expect("made");
-                keys.push((
-                    alloc::format!("numbered at {location}"),
-                    made.passthrough.key,
-                ));
-                // The route without compute passes the same values on with the same program.
-                let again = primitive_capture_programs(vs, &numbered).expect("made");
-                assert_eq!(again.passthrough.key, made.passthrough.key);
+                let drawn = primitive_programs(vs, &numbered).expect("made");
+                made.extend([drawn.compute, drawn.passthrough]);
+                let drawn = primitive_capture_programs(vs, &numbered).expect("made");
+                made.extend([drawn.capture, drawn.passthrough]);
             }
-            let made = record_programs(vs).expect("made");
-            keys.push(("culled".into(), made.compute.key));
-            keys.push(("culled passed".into(), made.passthrough.key));
+            let drawn = record_programs(vs).expect("made");
+            made.extend([drawn.compute, drawn.passthrough]);
         }
-        keys
+        let clear = |d| crate::builtin::storage_clear(Format::Rgba8Unorm, d).expect("made");
+        made.extend([
+            stream_program().expect("made"),
+            strip_program().expect("made"),
+            cull_program().expect("made"),
+            geometry_cull_program().expect("made"),
+            primitive_program().expect("made"),
+            line_program().expect("made"),
+            tessellator_program().expect("made"),
+            line_replay_program(3).expect("made"),
+            line_replay_program(4).expect("made"),
+            primitive_replay_program(3, 2).expect("made"),
+            primitive_replay_program(3, 3).expect("made"),
+            clear(ViewDimension::D2),
+            clear(ViewDimension::D3),
+        ]);
+        made.into_iter()
+            .map(|m| {
+                let held = postcard::to_allocvec(&(crate::CONVERTER_VERSION, &m.module)).unwrap();
+                assert_eq!(m.key, *blake3::hash(&held).as_bytes());
+                m.key
+            })
+            .collect::<Vec<_>>()
     };
-    let all = keys();
-    assert_eq!(all, keys());
-    for (i, (name, key)) in all.iter().enumerate() {
-        for (same, other) in &all[..i] {
-            assert!(key != other, "{same} and {name} have one key");
-        }
-    }
+    let keys = made();
+    assert_eq!(keys, made());
+    // Each vertex program's records and captures of five lists of locations, with and without distances; those of all its
+    // outputs, and the program passing them on, which its routes share; and what passes on a line's or a number too.
+    let of_a_vertex_program = 5 * 2 * 2 + 2 + 1 + 2 * 2 + 2;
+    let mut distinct = keys.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), 2 * of_a_vertex_program + 13);
 }
 
 /// A domain program's patches and points, which its drawn form reads from its helper set, are read from the helper's own

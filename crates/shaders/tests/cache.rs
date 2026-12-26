@@ -10,8 +10,8 @@ use wcontainers_gpu::{
     format::Format, reflect::VariantKey, resource::CompareFn, state::DepthStencilDesc,
     state::Topology,
 };
-use wcontainers_shaders::Source;
 use wcontainers_shaders::cache::{self, Cache, Kind, LoadError};
+use wcontainers_shaders::{ConvertError, Converted, Source, refusal};
 
 fn number(name: &str, default: u64) -> u64 {
     std::env::var(name)
@@ -87,6 +87,12 @@ fn converted_shaders_round_trip_through_the_file() {
         assert!(added.is_empty(), "{name}");
         assert_eq!(cache::encode(&again), cache::encode(&converted), "{name}");
         assert_eq!(again.reflection, converted.reflection, "{name}");
+        let keys_of = |c: &Converted| c.modules.iter().map(|m| m.key).collect::<Vec<_>>();
+        assert_eq!(keys_of(&again), keys_of(&converted), "{name}");
+        // A root signature is refused although the program is in the cache.
+        let refused = cache::convert_cached(&mut c, source, &variant, Some(&[])).err();
+        let layout = ConvertError::Unsupported(refusal::ROOT_SIGNATURE_LAYOUT);
+        assert_eq!(refused, Some(layout), "{name}");
         keys.push((name, key, cache::encode(&converted)));
     }
     // What a host appended to its file is the file.

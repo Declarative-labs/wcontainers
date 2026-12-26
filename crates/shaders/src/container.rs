@@ -877,6 +877,12 @@ mod tests {
             dxbc_input_control_points(&program(control_point_declaration(3, 2))),
             None
         );
+        let declared = [0x0004_0050, 3, control_point_declaration(3, 1)];
+        let bytes: Vec<u8> = declared
+            .iter()
+            .flat_map(|w: &u32| w.to_le_bytes())
+            .collect();
+        assert_eq!(dxbc_input_control_points(&container(SHDR, &bytes)), Some(3));
         let one = program(control_point_declaration(3, 2));
         let code = chunks(&one, SHEX).next().unwrap();
         let walked: Vec<_> = instructions(code).map(|i| i.map(|_| ())).collect();
@@ -898,7 +904,7 @@ mod tests {
 
     #[test]
     fn a_module_s_views_are_read_once_through_the_cache() {
-        use crate::cache::{Cache, dxil_views_cached};
+        use crate::cache::{Cache, Kind, dxil_views_cached, views_key};
         // texels.hlsl's cs_texels: Buffer<float4> t0 to t3, RWBuffer<float4> u0, RWBuffer<uint>
         // u1 and a structured buffer at u2.
         let code = include_bytes!("../tests/own/cs_texels.dxil");
@@ -915,6 +921,7 @@ mod tests {
         assert_eq!(shapes(&read.storage), storage);
         let mut cache = Cache::default();
         let (first, appended) = dxil_views_cached(&mut cache, code).unwrap();
+        assert!(cache.get(Kind::Views, &views_key(code)).is_some());
         assert_eq!((first.as_ref(), appended.is_empty()), (Some(&read), false));
         assert_eq!(
             dxil_views_cached(&mut cache, code).unwrap(),
@@ -1102,12 +1109,15 @@ mod tests {
 
     /// A program's shader model is its version token's major number in bits 4 to 7 and minor in
     /// bits 0 to 3 (d3d11TokenizedProgramFormat.hpp), the program type above them read by neither:
-    /// 9.8, 5.0, 0.15 and 15.0, of words setting each field's top and bottom bit and the bits around it.
+    /// 9.8, 5.0, 0.15 and 15.0, of words setting each field's top and bottom bit and the bits around it. The program is in
+    /// either of its two chunks.
     #[test]
     fn a_programs_shader_model_is_its_version_tokens_low_two_nibbles() {
         let model = |version: u32| {
             let code: Vec<u8> = [version, 2].iter().flat_map(|w| w.to_le_bytes()).collect();
-            shader_model(&container(SHEX, &code))
+            let [five, four] = [SHEX, SHDR].map(|tag| shader_model(&container(tag, &code)));
+            assert_eq!(five, four);
+            five
         };
         assert_eq!(model(0x0001_0098), Some((9, 8)));
         assert_eq!(model(0x0005_0150), Some((5, 0)));

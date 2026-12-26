@@ -508,6 +508,25 @@ pub(crate) fn named_function(
         .map(|(h, _)| h)
 }
 
+/// `module`, a program of `stage` this crate made itself, validated. Its key is of the converters'
+/// version and all the program holds, so it is another program's only where the two are the same.
+fn own_program(module: naga::Module, stage: ShaderStage) -> Result<ShaderModule, ConvertError> {
+    Ok(ShaderModule {
+        info: validate(&module)?,
+        key: cache::program_key(&module),
+        module,
+        entry_point: ENTRY_POINT.into(),
+        stage,
+    })
+}
+
+/// [`own_program`] of a program's WGSL, `what` naming it where it does not parse.
+fn own_text(what: &str, text: &str, stage: ShaderStage) -> Result<ShaderModule, ConvertError> {
+    let module = naga::front::wgsl::parse_str(text)
+        .map_err(|e| ConvertError::Malformed(format!("{what}: {e}")))?;
+    own_program(module, stage)
+}
+
 /// Validates a module with the capabilities it needs ([`capabilities`]). Contained, since a module read
 /// from a cache file may hold handles nothing has checked yet.
 fn validate(module: &naga::Module) -> Result<naga::valid::ModuleInfo, ConvertError> {
