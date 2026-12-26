@@ -833,7 +833,7 @@ impl crate::SystemDirect3D12 {
     unsafe_code,
     reason = "ID3D12CommandAllocator::Reset, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn command_allocator_reset<V: direct3d_12::CommandAllocator>(
+pub unsafe extern "system" fn command_allocator_reset<V: direct3d_12::CommandAllocator>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -873,9 +873,7 @@ pub(crate) extern "system" fn command_list_get_type_refused(_this: Raw) -> i32 {
     unsafe_code,
     reason = "ID3D12CommandQueue::ExecuteCommandLists, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn command_queue_execute_command_lists<
-    V: direct3d_12::CommandQueue,
->(
+pub unsafe extern "system" fn command_queue_execute_command_lists<V: direct3d_12::CommandQueue>(
     this: Raw,
     num_command_lists: u32,
     command_lists: *const Raw,
@@ -946,7 +944,7 @@ pub(crate) unsafe extern "system" fn command_queue_execute_command_lists<
     unsafe_code,
     reason = "ID3D12CommandQueue::Signal, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn command_queue_signal<V: direct3d_12::CommandQueue>(
+pub unsafe extern "system" fn command_queue_signal<V: direct3d_12::CommandQueue>(
     this: Raw,
     fence: Raw,
     value: u64,
@@ -1128,7 +1126,7 @@ pub(crate) unsafe extern "system" fn command_queue_get_desc_refused(
     unsafe_code,
     reason = "ID3D12DescriptorHeap::GetDesc, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn descriptor_heap_get_desc<V: direct3d_12::DescriptorHeap>(
+pub unsafe extern "system" fn descriptor_heap_get_desc<V: direct3d_12::DescriptorHeap>(
     this: Raw,
     ret_val: *mut u8,
 ) -> *mut u8 {
@@ -1226,7 +1224,7 @@ pub(crate) unsafe extern "system" fn descriptor_heap_get_gpu_descriptor_handle_f
     unsafe_code,
     reason = "ID3D12Device::CreateCommandQueue, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_command_queue<V: direct3d_12::Device>(
     this: Raw,
     desc: *const u8,
     riid: *const u8,
@@ -1457,7 +1455,7 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
     unsafe_code,
     reason = "ID3D12Device::CreateCommandAllocator, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_command_allocator<V: direct3d_12::Device>(
     this: Raw,
     type_: i32,
     riid: *const u8,
@@ -1677,9 +1675,7 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
     unsafe_code,
     reason = "ID3D12Device::CreateGraphicsPipelineState, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
-    V: direct3d_12::Device,
->(
+pub unsafe extern "system" fn device_create_graphics_pipeline_state<V: direct3d_12::Device>(
     this: Raw,
     desc: *const u8,
     riid: *const u8,
@@ -2139,9 +2135,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
     unsafe_code,
     reason = "ID3D12Device::CreateComputePipelineState, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
-    V: direct3d_12::Device,
->(
+pub unsafe extern "system" fn device_create_compute_pipeline_state<V: direct3d_12::Device>(
     this: Raw,
     desc: *const u8,
     riid: *const u8,
@@ -2436,7 +2430,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
     unsafe_code,
     reason = "ID3D12Device::CreateCommandList, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_command_list<V: direct3d_12::Device>(
     this: Raw,
     node_mask: u32,
     type_: i32,
@@ -2692,7 +2686,7 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
     unsafe_code,
     reason = "ID3D12Device::CreateDescriptorHeap, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_12::Device>(
     this: Raw,
     descriptor_heap_desc: *const u8,
     riid: *const u8,
@@ -2941,7 +2935,7 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
     unsafe_code,
     reason = "ID3D12Device::CreateRootSignature, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_root_signature<V: direct3d_12::Device>(
     this: Raw,
     node_mask: u32,
     blob_with_root_signature: *const u8,
@@ -3193,7 +3187,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
     unsafe_code,
     reason = "ID3D12Device::CreateShaderResourceView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_12::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -3262,7 +3256,7 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
     unsafe_code,
     reason = "ID3D12Device::CreateRenderTargetView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_12::Device>(
     this: Raw,
     resource: Raw,
     desc: *const u8,
@@ -3331,7 +3325,7 @@ pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3
     unsafe_code,
     reason = "ID3D12Device::CreateCommittedResource, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_committed_resource<V: direct3d_12::Device>(
     this: Raw,
     heap_properties: *const u8,
     heap_flags: i32,
@@ -3616,7 +3610,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
     unsafe_code,
     reason = "ID3D12Device::CreateFence, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>(
     this: Raw,
     initial_value: u64,
     flags: i32,
@@ -3838,7 +3832,7 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
     unsafe_code,
     reason = "ID3D12Device::GetCopyableFootprints, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_12::Device>(
     this: Raw,
     resource_desc: *const u8,
     first_subresource: u32,
@@ -3986,7 +3980,7 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
     unsafe_code,
     reason = "ID3D12Device::CreateQueryHeap, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::Device>(
+pub unsafe extern "system" fn device_create_query_heap<V: direct3d_12::Device>(
     this: Raw,
     desc: *const u8,
     riid: *const u8,
@@ -4682,9 +4676,7 @@ pub(crate) unsafe extern "system" fn device_child_get_device_refused(
     unsafe_code,
     reason = "ID3D12Fence::GetCompletedValue, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn fence_get_completed_value<V: direct3d_12::Fence>(
-    this: Raw,
-) -> u64 {
+pub unsafe extern "system" fn fence_get_completed_value<V: direct3d_12::Fence>(this: Raw) -> u64 {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
@@ -4706,7 +4698,7 @@ pub(crate) unsafe extern "system" fn fence_get_completed_value<V: direct3d_12::F
     unsafe_code,
     reason = "ID3D12Fence::SetEventOnCompletion, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn fence_set_event_on_completion<V: direct3d_12::Fence>(
+pub unsafe extern "system" fn fence_set_event_on_completion<V: direct3d_12::Fence>(
     this: Raw,
     value: u64,
     h_event: usize,
@@ -4741,9 +4733,7 @@ pub(crate) extern "system" fn fence_signal_refused(_this: Raw, _p0: u64) -> i32 
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::Close, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_close<
-    V: direct3d_12::GraphicsCommandList,
->(
+pub unsafe extern "system" fn graphics_command_list_close<V: direct3d_12::GraphicsCommandList>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -4767,9 +4757,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_close<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::Reset, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_reset<
-    V: direct3d_12::GraphicsCommandList,
->(
+pub unsafe extern "system" fn graphics_command_list_reset<V: direct3d_12::GraphicsCommandList>(
     this: Raw,
     allocator: Raw,
     initial_state: Raw,
@@ -4831,7 +4819,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_reset<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::DrawInstanced, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_draw_instanced<
+pub unsafe extern "system" fn graphics_command_list_draw_instanced<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -4870,7 +4858,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_draw_instanced<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::DrawIndexedInstanced, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_draw_indexed_instanced<
+pub unsafe extern "system" fn graphics_command_list_draw_indexed_instanced<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -4912,7 +4900,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_draw_indexed_instance
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::Dispatch, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_dispatch<
+pub unsafe extern "system" fn graphics_command_list_dispatch<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -4948,7 +4936,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_dispatch<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::CopyBufferRegion, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_copy_buffer_region<
+pub unsafe extern "system" fn graphics_command_list_copy_buffer_region<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5010,7 +4998,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_buffer_region<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::CopyTextureRegion, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
+pub unsafe extern "system" fn graphics_command_list_copy_texture_region<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5130,7 +5118,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::IASetPrimitiveTopology, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_primitive_topology<
+pub unsafe extern "system" fn graphics_command_list_ia_set_primitive_topology<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5159,7 +5147,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_primitive_topo
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetPipelineState, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_pipeline_state<
+pub unsafe extern "system" fn graphics_command_list_set_pipeline_state<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5201,7 +5189,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_pipeline_state<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::ResourceBarrier, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
+pub unsafe extern "system" fn graphics_command_list_resource_barrier<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5290,7 +5278,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_resource_barrier<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetDescriptorHeaps, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
+pub unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5371,7 +5359,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetComputeRootSignature, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_signature<
+pub unsafe extern "system" fn graphics_command_list_set_compute_root_signature<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5418,7 +5406,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_sign
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetGraphicsRootSignature, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_signature<
+pub unsafe extern "system" fn graphics_command_list_set_graphics_root_signature<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5465,7 +5453,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_sig
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_descriptor_table<
+pub unsafe extern "system" fn graphics_command_list_set_graphics_root_descriptor_table<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5504,7 +5492,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_des
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_constant_buffer_view<
+pub unsafe extern "system" fn graphics_command_list_set_compute_root_constant_buffer_view<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5542,7 +5530,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_cons
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_constant_buffer_view<
+pub unsafe extern "system" fn graphics_command_list_set_graphics_root_constant_buffer_view<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5580,7 +5568,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_con
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_unordered_access_view<
+pub unsafe extern "system" fn graphics_command_list_set_compute_root_unordered_access_view<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5618,7 +5606,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_compute_root_unor
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::IASetIndexBuffer, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
+pub unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5678,7 +5666,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_index_buffer<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::IASetVertexBuffers, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers<
+pub unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5754,7 +5742,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::SOSetTargets, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
+pub unsafe extern "system" fn graphics_command_list_so_set_targets<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5859,7 +5847,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::OMSetRenderTargets, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets<
+pub unsafe extern "system" fn graphics_command_list_om_set_render_targets<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -5967,7 +5955,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::ClearRenderTargetView, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_view<
+pub unsafe extern "system" fn graphics_command_list_clear_render_target_view<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -6052,7 +6040,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::BeginQuery, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_begin_query<
+pub unsafe extern "system" fn graphics_command_list_begin_query<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -6096,7 +6084,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_begin_query<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::EndQuery, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_end_query<
+pub unsafe extern "system" fn graphics_command_list_end_query<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -6140,7 +6128,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_end_query<
     unsafe_code,
     reason = "ID3D12GraphicsCommandList::ResolveQueryData, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn graphics_command_list_resolve_query_data<
+pub unsafe extern "system" fn graphics_command_list_resolve_query_data<
     V: direct3d_12::GraphicsCommandList,
 >(
     this: Raw,
@@ -6550,7 +6538,7 @@ pub(crate) unsafe extern "system" fn pipeline_state_get_cached_blob_refused(
     unsafe_code,
     reason = "ID3D12Resource::GetDesc, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn resource_get_desc<V: direct3d_12::Resource>(
+pub unsafe extern "system" fn resource_get_desc<V: direct3d_12::Resource>(
     this: Raw,
     ret_val: *mut u8,
 ) -> *mut u8 {

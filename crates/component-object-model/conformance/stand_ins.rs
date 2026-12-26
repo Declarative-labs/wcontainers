@@ -172,6 +172,14 @@ const SESSION: Call<'static> = Call {
     more: "",
 };
 
+/// Returns what is told of the tables whose entries lie as `laid_out` has them, of a header whose one table has two.
+fn entries(laid_out: &[(&str, &str, usize)]) -> Vec<String> {
+    documented::entries_misplaced(
+        &[laid_out],
+        &["C entry I::A at 24", "C entry I::B at 32"].map(str::to_string),
+    )
+}
+
 /// Returns what is told of a call of one argument of which C notes `right`, and of one of which it notes `wrong`.
 fn by_notes(right: [&str; 2], wrong: &[&str]) -> Told {
     [&right[..], wrong].map(|notes| LATENCY.read_by_c("Ok(())", "max_latency=2", notes))
@@ -523,6 +531,8 @@ fn stand_ins(said: Said) -> Told {
             let lines = COPY.noted("nothing", "dst_buffer=\"#direct3d_12::Resource@0\", dst_offset=2, src_buffer=\"#direct3d_12::Resource@1\", src_offset=3, num_bytes=4", &notes);
             said::told(documented::misread(COPY.alias, &lines).0)
         }),
+        Said::LiesElsewhere => [32, 40].map(|at| entries(&[("I", "I::A", 24), ("I", "I::B", at)])),
+        Said::InNoTable => [&[("I", "I::A", 24), ("I", "I::B", 32)][..], &[("I", "I::A", 24)]].map(entries),
         Said::Panicked => [Wrong::Nothing, Wrong::Panics].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::CalledNothing => [Wrong::Nothing, Wrong::MakesNothing].map(|wrong| every_method_answers(&suite(), MadeUp::wrong(wrong))),
         Said::HoldsAZero => [Wrong::Nothing, Wrong::AnswersZero].map(|wrong| answers_not_known(&suite(), MadeUp::wrong(wrong))),

@@ -8,5 +8,6 @@
 #include "../../../../../direct3d-11/implementation/direct/tests/documented/calls.h"
 
 KNOWN(KNOWN_CALLS_DIRECT3D_COMMON KNOWN_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE KNOWN_CALLS_DIRECT3D_11)
+HEADER_TABLES(ENTRIES_CALLS_DIRECT3D_COMMON ENTRIES_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE ENTRIES_CALLS_DIRECT3D_11)
 
 void between_export(uint32_t at, const void *entry) { exports_direct3d_11[at] = entry; }

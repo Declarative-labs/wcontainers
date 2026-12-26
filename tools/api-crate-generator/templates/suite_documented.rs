@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::exceptions::{ANSWER, READ_BY_C_ALONE, named_of};
 use super::interfaces::{HELD_BYTES, IN_PART, Interfaces, Method, RESULT, Type, key_of, letters, part_of};
-use super::said::Said;
+use super::said::{Said, told};
 use super::whole::{Call, Found, Leaf, Listed, Shown, bare, calls, differences_from, methods_of, own_line, read_answer, read_arguments};
 use super::{is_of_c, logged_lines, of_c};
 
@@ -41,6 +41,29 @@ const OPENING: char = '[';
 const POINTERS: [&str; 2] = ["pp", "p"];
 /// What the Rust name of a member the header leaves unnamed starts with.
 const UNNAMED: &str = "anonymous";
+
+/// What a line that tells where the header puts an entry of a table starts with, and what stands between the method and the place.
+const ENTRY: &str = "C entry ";
+const AT: &str = " at ";
+
+/// Returns each entry of a table that lies elsewhere than where the header puts the method of its name, and each of the header's that no table has.
+///
+/// `laid_out` are the tables' entries as each API's glues lay them out: the table's interface, the method's documented path, and how many bytes
+/// into the table it is. `noted` is what C notes of the header's own (between.h's `HEADER_TABLES`).
+pub fn entries_misplaced(laid_out: &[&[(&str, &str, usize)]], noted: &[String]) -> Vec<String> {
+    let places = noted.iter().filter_map(|line| line.strip_prefix(ENTRY)?.split_once(AT));
+    let mut of_none: BTreeMap<&str, &str> = places.collect();
+    let header = of_none.clone();
+    let mut found = Vec::new();
+    for (table, method, at) in laid_out.iter().copied().flatten() {
+        of_none.remove(method);
+        if header.get(method) != Some(&at.to_string().as_str()) {
+            found.push(Said::LiesElsewhere.of(table, format!("{method} at {at}")));
+        }
+    }
+    found.extend(of_none.into_keys().map(|method| Said::InNoTable.of(method, "")));
+    told(found)
+}
 
 /// Returns C's notes, a line each.
 pub fn lines_of(notes: &[u8]) -> Vec<String> {

@@ -246,6 +246,20 @@ fn each_part_of_an_answer_is_a_value_handed_out() {
     assert_eq!(misread_of("start: u32) -> structures::Desc", &lines("start=2", "Desc { format: Format(5), first_2d: 2.5, anonymous: DescAnonymous { wide: 8, narrow: 8 } }", &["in Start=2", "out pDesc.Format=5", "out pDesc.First2D=float 1075838976", "out pDesc.|Wide=8", "out pDesc.|Narrow=8"])), []);
 }
 
+/// Every table is held, an entry a table has of the interface it extends too; one the header is not asked for lies nowhere.
+#[test]
+fn an_entry_lies_where_the_header_puts_its_method() {
+    let noted = ["C entry I::A at 24", "C entry I::B at 32", "C entry J::C at 40", "C I::A in This=@d0", "C entry I::D"].map(str::to_string);
+    let of = |laid_out: &[&[(&str, &str, usize)]]| entries_misplaced(laid_out, &noted);
+    let extended: &[(&str, &str, usize)] = &[("I", "I::A", 24), ("I", "I::B", 32)];
+    let extending: &[(&str, &str, usize)] = &[("J", "I::A", 24), ("J", "I::B", 32), ("J", "J::C", 40)];
+    assert_eq!(of(&[extended, extending]), Vec::<String>::new());
+    let elsewhere = |table: &str, entry: &str| format!("{table} {entry} is not where the header puts it in the table");
+    assert_eq!(of(&[extended, &[("J", "I::A", 32), ("J", "I::B", 24), ("J", "J::C", 40)]]), [elsewhere("J", "I::A at 32"), elsewhere("J", "I::B at 24")]);
+    assert_eq!(of(&[extended]), ["J::C is an entry of the header's, and of no table here"]);
+    assert_eq!(of(&[extending, &[("K", "K::E", 24)]]), [elsewhere("K", "K::E at 24")]);
+}
+
 /// What C reads that the trait has no part for is named with its reason, and what is named is so.
 #[test]
 fn what_is_named_is_told_where_it_is_not_so() {

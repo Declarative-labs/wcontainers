@@ -6,5 +6,6 @@
 #include "../../../../../directx-graphics-infrastructure/implementation/direct/tests/documented/calls.h"
 
 KNOWN(KNOWN_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE)
+HEADER_TABLES(ENTRIES_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE)
 
 void between_export(uint32_t at, const void *entry) { exports_directx_graphics_infrastructure[at] = entry; }

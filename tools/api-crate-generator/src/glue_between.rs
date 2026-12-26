@@ -18,7 +18,7 @@ use super::super::{GUID, HEADER, Key, UNKNOWN, enum_integer, integer_argument, n
 use super::Writer;
 use crate::api::Exception;
 use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
-use crate::names;
+use crate::names::{self, NAME_LIST_SEPARATOR};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, TESTS_FOLDER};
 use crate::{c_types, rust_types};
 
@@ -340,7 +340,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     let spec = g.apis[api];
     let alias = names::crate_name(spec.folder);
     let mut calls = Calls { writer, read: BTreeSet::new(), readers: String::new() };
-    let (mut entries, mut tables, mut rows) = (String::new(), String::new(), String::new());
+    let (mut entries, mut tables, mut rows, mut places) = (String::new(), String::new(), String::new(), String::new());
     let unknown = |place: &str| format!("C BETWEEN: {place} passes a value of a type no header has");
     // Each interface after those it extends.
     let extended = |name: &Key| std::iter::successors(Some(name), |name| g.read.interfaces.get(*name)?.base.as_ref()).count();
@@ -358,6 +358,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
             let entry = calls.entry(method, &place, &function, &format!("((const {of}Vtbl *)of_the_glue(This))->{}", method.name), true, carried);
             let _ = write!(entries, "static {}", entry.ok_or_else(|| unknown(&place))?);
             let _ = writeln!(tables, "    ENTRY(entries, {}, {function});", method.name);
+            let _ = writeln!(places, "    {{\"{place}\", offsetof({of}Vtbl, {})}}, \\", method.name);
         }
         tables.push_str("}\n\n");
         let _ = writeln!(rows, "    {{&IID_{of}, fill_{of}}}, \\");
@@ -370,7 +371,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     }
     let exports = if functions.is_empty() { String::new() } else { format!("static const void *exports_{alias}[{}];\n\n", functions.len()) };
     let guard = format!("CALLS_{}", alias.to_ascii_uppercase());
-    Ok(format!("/* {HEADER}\n *\n * What stands between the glues for each method of {}: every argument and every field by its documented name (src/glue_between.rs). */\n#ifndef {guard}\n#define {guard}\n\n{exports}{}{entries}{tables}#define KNOWN_{guard} \\\n{rows}\n#endif\n", spec.folder, calls.readers))
+    Ok(format!("/* {HEADER}\n *\n * What stands between the glues for each method of {}: every argument and every field by its documented name (src/glue_between.rs). */\n#ifndef {guard}\n#define {guard}\n\n{exports}{}{entries}{tables}#define KNOWN_{guard} \\\n{rows}\n#define ENTRIES_{guard} \\\n{places}\n#endif\n", spec.folder, calls.readers))
 }
 
 /// Returns `path` with its folder made.
@@ -402,8 +403,8 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         for folder in &within {
             let _ = writeln!(c, "#include \"../../../../../{folder}/{IMPLEMENTATIONS_FOLDER}/{DIRECT_FOLDER}/{TESTS_FOLDER}/{FOLDER}/{CALLS_FILE}\"");
         }
-        let rows: Vec<String> = within.iter().map(|folder| format!("KNOWN_CALLS_{}", names::crate_name(folder).to_ascii_uppercase())).collect();
-        let _ = write!(c, "\nKNOWN({})\n\nvoid between_export(uint32_t at, const void *entry) {{ exports_{alias}[at] = entry; }}\n", rows.join(" "));
+        let rows = |of: &str| within.iter().map(|folder| format!("{of}_CALLS_{}", names::crate_name(folder).to_ascii_uppercase())).collect::<Vec<_>>().join(" ");
+        let _ = write!(c, "\nKNOWN({})\nHEADER_TABLES({})\n\nvoid between_export(uint32_t at, const void *entry) {{ exports_{alias}[at] = entry; }}\n", rows("KNOWN"), rows("ENTRIES"));
         write(direct.join(TESTS_FOLDER).join(FOLDER).join(C_FILE), &c)?;
         // The test: C's function in place of each export.
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());
@@ -416,21 +417,23 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         }
         let crate_of = |form: &str| format!("{}_{form}", names::crate_name(&package(spec)));
         let (value, taken) = super::hostile::recorder_value(spec, &crate_of("recorder"));
-        let test = [("@FOLDER@", spec.folder.to_string()), ("@DECLARED@", declared), ("@EXPORTS@", exports), ("@FIELDS@", fields.join(", ")), ("@SYSTEM@", format!("System{top}")), ("@TAKEN@", taken), ("@VALUE@", value), ("@DIRECT@", crate_of("direct")), ("@RECORDER@", crate_of("recorder")), ("@SUITE@", crate_of("conformance"))]
+        let laid_out: Vec<String> = within.iter().map(|folder| format!("wcontainers_{}_direct::ENTRIES", names::crate_name(folder))).collect();
+        let test = [("@ENTRIES@", laid_out.join(NAME_LIST_SEPARATOR)), ("@FOLDER@", spec.folder.to_string()), ("@DECLARED@", declared), ("@EXPORTS@", exports), ("@FIELDS@", fields.join(", ")), ("@SYSTEM@", format!("System{top}")), ("@TAKEN@", taken), ("@VALUE@", value), ("@DIRECT@", crate_of("direct")), ("@RECORDER@", crate_of("recorder")), ("@SUITE@", crate_of("conformance"))]
             .iter()
             .fold(include_str!("../harness/documented/main.rs").to_string(), |text, (mark, with)| text.replace(mark, with));
         write(direct.join(TESTS_FOLDER).join(FOLDER).join(TEST_FILE), &format!("//! {HEADER}\n//!\n{test}"))?;
         write(direct.join(BUILD_FILE), include_str!("../harness/documented/build.rs"))?;
         let path = direct.join(crate::tree::MANIFEST_FILE);
         let manifest = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        write(path, &with_the_test(&manifest, spec.folder))?;
+        write(path, &with_the_test(&manifest, spec.folder, &within))?;
         let _ = writeln!(report, "C BETWEEN {}: {} exports, {} interfaces of {}", spec.folder, entries.len(), g.interface_api.iter().filter(|(_, of)| within.contains(&g.apis[**of].folder)).count(), within.join(" "));
     }
     Ok(report)
 }
 
-/// Returns the manifest of the direct crate of the API in `folder` with the test between the glues, and the feature and the compiler it needs.
-fn with_the_test(manifest: &str, folder: &str) -> String {
+/// Returns the manifest of the direct crate of the API in `folder` with the test between the glues, and the feature and the compiler it needs,
+/// and the direct crate of each API of `within`, whose tables the test holds to the header.
+fn with_the_test(manifest: &str, folder: &str, within: &[&str]) -> String {
     let mut section = String::new();
     if !manifest.contains(&format!("\n{FEATURE} = ")) {
         let _ = write!(section, "\n[features]\n# The C test (tests/{FOLDER}): build.rs compiles its C only with this feature, which the suite's job turns on.\n{FEATURE} = [\"dep:cc\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n");
@@ -439,12 +442,14 @@ fn with_the_test(manifest: &str, folder: &str) -> String {
     let at = manifest.find("\n[dev-dependencies]").or_else(|| manifest.find("\n# A C boundary")).unwrap_or(manifest.len());
     let mut whole = manifest.to_string();
     whole.insert_str(at, &section);
-    let dev = [
-        ("wcontainers-component-object-model-conformance".to_string(), "../../../component-object-model/conformance"),
-        (format!("wcontainers-{folder}-conformance"), "../../conformance"),
-        (format!("wcontainers-{folder}-recorder"), "../recorder"),
+    let own = [
+        ("wcontainers-component-object-model-conformance".to_string(), "../../../component-object-model/conformance".to_string()),
+        (format!("wcontainers-{folder}-conformance"), "../../conformance".to_string()),
+        (format!("wcontainers-{folder}-recorder"), "../recorder".to_string()),
     ];
-    crate::emit::with_dev_dependencies(&whole, &dev.map(|(name, path)| format!("{name} = {{ path = \"{path}\" }}")))
+    let others = within.iter().filter(|other| **other != folder).map(|other| (format!("wcontainers-{other}-direct"), format!("../../../{other}/{IMPLEMENTATIONS_FOLDER}/{DIRECT_FOLDER}")));
+    let dev: Vec<String> = own.into_iter().chain(others).map(|(name, path)| format!("{name} = {{ path = \"{path}\" }}")).collect();
+    crate::emit::with_dev_dependencies(&whole, &dev)
 }
 
 #[cfg(test)]
@@ -658,7 +663,7 @@ mod tests {
             assert!(at("static void fill_ID3D12Object(") < at("static void fill_ID3D12DeviceChild(") && at("static void fill_ID3D12DeviceChild(") < at("static void fill_ID3D12Pageable(") && at("static void fill_ID3D12Pageable(") < at("static void fill_ID3D12Fence("));
             assert_eq!(of_twelve.matches("static void read_DXGI_SAMPLE_DESC(").count(), 1);
             assert!(at("static void read_DXGI_SAMPLE_DESC(") < at("static void read_D3D12_RESOURCE_DESC("));
-            assert!(common.ends_with("#define KNOWN_CALLS_DIRECT3D_COMMON \\\n    {&IID_ID3DBlob, fill_ID3DBlob}, \\\n    {&IID_ID3DDestructionNotifier, fill_ID3DDestructionNotifier}, \\\n\n#endif\n"), "{common}");
+            assert!(common.contains("#define KNOWN_CALLS_DIRECT3D_COMMON \\\n    {&IID_ID3DBlob, fill_ID3DBlob}, \\\n    {&IID_ID3DDestructionNotifier, fill_ID3DDestructionNotifier}, \\\n\n#define ENTRIES_CALLS_DIRECT3D_COMMON \\\n    {\"ID3DBlob::GetBufferPointer\", offsetof(ID3DBlobVtbl, GetBufferPointer)}, \\\n"), "{common}");
             assert!(common.contains("\n#ifndef CALLS_DIRECT3D_COMMON\n#define CALLS_DIRECT3D_COMMON\n") && !common.contains("exports_") && !common.contains("static static"));
             assert!(of_twelve.contains("\nstatic const void *exports_direct3d_12[1];\n") && calls("directx-graphics-infrastructure").contains("\nstatic const void *exports_directx_graphics_infrastructure[6];\n"));
         });
@@ -723,14 +728,14 @@ mod tests {
     #[test]
     fn a_manifest_gains_the_test_once() {
         let boundary = "\n# A C boundary: its own table\n";
-        let bare = with_the_test(&format!("[package]\n{boundary}"), "a-b");
+        let bare = with_the_test(&format!("[package]\n{boundary}"), "a-b", &["c-d", "a-b"]);
         let test = "\n[[test]]\nname = \"documented\"\npath = \"tests/documented/main.rs\"\nrequired-features = [\"c-caller\"]\n";
-        let dev = "wcontainers-component-object-model-conformance = { path = \"../../../component-object-model/conformance\" }\nwcontainers-a-b-conformance = { path = \"../../conformance\" }\nwcontainers-a-b-recorder = { path = \"../recorder\" }\n";
+        let dev = "wcontainers-component-object-model-conformance = { path = \"../../../component-object-model/conformance\" }\nwcontainers-a-b-conformance = { path = \"../../conformance\" }\nwcontainers-a-b-recorder = { path = \"../recorder\" }\nwcontainers-c-d-direct = { path = \"../../../c-d/implementation/direct\" }\n";
         let feature = "\n[features]\n# The C test (tests/documented): build.rs compiles its C only with this feature, which the suite's job turns on.\nc-caller = [\"dep:cc\"]\n\n[build-dependencies]\ncc = { version = \"1\", optional = true }\n";
         assert_eq!(bare, format!("[package]\n{feature}{test}\n[dev-dependencies]\n{dev}{boundary}"));
         let held = format!("[package]\n\n[features]\nc-caller = [\"dep:cc\"]\n\n[dev-dependencies]\nwcontainers-a-b-recorder = {{ path = \"../recorder\" }}\n{boundary}");
-        let gained = with_the_test(&held, "a-b");
+        let gained = with_the_test(&held, "a-b", &["a-b"]);
         assert!(gained.contains(&format!("c-caller = [\"dep:cc\"]\n{test}\n[dev-dependencies]\n")) && gained.matches("[features]").count() == 1 && gained.matches("wcontainers-a-b-recorder").count() == 1, "{gained}");
-        assert!(with_the_test("[package]\n", "a-b").contains(test));
+        assert!(with_the_test("[package]\n", "a-b", &[]).contains(test));
     }
 }

@@ -1553,6 +1553,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let interfaces: Vec<Key> = g.interface_api.iter().filter(|(_, a)| **a == api).map(|(k, _)| k.clone()).collect();
     // The C tables and their serving entries.
     let mut entries_written: BTreeSet<String> = BTreeSet::new();
+    let mut entries_laid_out = String::new();
     for interface_key in &interfaces {
         let trait_name = &g.trait_names[interface_key];
         let table = format!("{trait_name}Table");
@@ -1561,6 +1562,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(abi, "#[repr(C)]\npub struct {table} {{\n    pub unknown: UnknownTable,");
         for slot in &slots {
             abi.push_str(&table_entry(writer, slot));
+            let _ = writeln!(entries_laid_out, "    (\"{}\", \"{}\", core::mem::offset_of!({table}, {})),", interface_key.1, names::path(&slot.interface.1, &slot.method.name), slot.name);
         }
         let _ = writeln!(abi, "}}\n");
         let _ = writeln!(abi, "// SAFETY: `{table}` lays out `{}` as the metadata orders its methods, after IUnknown's three; its objects", interface_key.1);
@@ -1658,6 +1660,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         let _ = writeln!(tables, "    }};\n}}\n");
     }
+    let _ = writeln!(abi, "/// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.\n/// The C between the glues (tests/documented) says where the header puts each.\npub const ENTRIES: &[(&str, &str, usize)] = &[\n{entries_laid_out}];\n");
     // Interfaces each kind answers.
     let mut kinds_text = String::new();
     for kind in g.kinds.iter().filter(|kind| kind.api == api) {

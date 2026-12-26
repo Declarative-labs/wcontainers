@@ -8,7 +8,7 @@
 //! structure, in each other's place in both glues are right between the glues, and wrong here.
 
 use wcontainers_component_object_model_conformance::answers::Logs;
-use wcontainers_component_object_model_conformance::documented::lines_of;
+use wcontainers_component_object_model_conformance::documented::{entries_misplaced, lines_of};
 use wcontainers_component_object_model_direct::Raw;
 use wcontainers_directx_graphics_infrastructure_direct::{
     Library, SystemDirectXGraphicsInfrastructure, exports,
@@ -43,6 +43,20 @@ unsafe extern "C" {
     safe fn between_character(at: usize) -> u8;
     safe fn between_full() -> i32;
     safe fn between_forget();
+    safe fn between_tables();
+}
+
+/// Held by each test while it reads C's notes, which are the whole process's.
+static NOTES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Returns C's notes since they were last forgotten, a line each.
+fn noted() -> Vec<String> {
+    assert_eq!(between_full(), 0, "C's notes hold no more");
+    lines_of(
+        &(0..between_noted())
+            .map(|at| between_character(at))
+            .collect::<Vec<u8>>(),
+    )
 }
 
 /// The recorder's logs, each call's followed by what C read of it.
@@ -60,18 +74,15 @@ fn forgetting_logged() -> usize {
 }
 
 fn since_with_notes(from: usize) -> Vec<String> {
-    assert_eq!(between_full(), 0, "C's notes hold no more");
-    let notes: Vec<u8> = (0..between_noted())
-        .map(|at| between_character(at))
-        .collect();
     wcontainers_directx_graphics_infrastructure_recorder::received_since(from)
         .into_iter()
-        .chain(lines_of(&notes))
+        .chain(noted())
         .collect()
 }
 
 #[test]
 fn every_value_that_crosses_is_what_its_documented_name_reads() {
+    let _alone = NOTES.lock();
     let library = exports(wcontainers_directx_graphics_infrastructure_recorder::Recorder);
     between_export(0, library.create_dxgi_factory as *const core::ffi::c_void);
     between_export(1, library.create_dxgi_factory1 as *const core::ffi::c_void);
@@ -108,6 +119,21 @@ fn every_value_that_crosses_is_what_its_documented_name_reads() {
             &wcontainers_directx_graphics_infrastructure_conformance::suite(),
             api,
             LOGS
+        ),
+        Vec::<String>::new()
+    );
+}
+
+/// Each entry of each table lies where the header puts the method of its name, whether a call reaches it or the glue refuses it.
+#[test]
+fn every_entry_of_every_table_lies_where_the_header_puts_it() {
+    let _alone = NOTES.lock();
+    between_forget();
+    between_tables();
+    assert_eq!(
+        entries_misplaced(
+            &[wcontainers_directx_graphics_infrastructure_direct::ENTRIES],
+            &noted()
         ),
         Vec::<String>::new()
     );

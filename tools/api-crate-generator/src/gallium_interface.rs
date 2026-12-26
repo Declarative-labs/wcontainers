@@ -512,6 +512,13 @@ impl Structures<'_> {
         Ok((format!("{} {{ {} }}", type_name(name), parts.join(", ")), format!("{} {{ {} }}", type_name(name), rust_parts.join(", "))))
     }
 
+    /// How many elements the array holds that the field `field` of `structure` counts (COUNTS); none for a field that counts none.
+    fn counted_length(&self, structure: &str, field: &str) -> Option<usize> {
+        let (_, _, array) = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field)?;
+        let array = self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?;
+        crate::gallium_glue::array_length(self.header, array.array.as_deref()?)
+    }
+
     /// One field (not a structure held by value) filled as the fuzzer draws it (`fuzz_filled`).
     #[expect(clippy::too_many_arguments, reason = "the field, where it is and its shape, as `filled_value` has them")]
     fn fuzzed(&self, structure: &str, field: &str, place: &str, element: &str, nested: Option<&str>, width: Option<u32>, assignments: &mut String) {
@@ -522,7 +529,7 @@ impl Structures<'_> {
             }
             return;
         }
-        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| crate::gallium_glue::array_length(self.header, length)));
+        let length = self.counted_length(structure, field);
         let numeric = element.trim();
         let value = match (length, numeric) {
             (Some(length), _) => format!("wc_fuzz_below(f, {})", length + 2),
@@ -573,7 +580,7 @@ impl Structures<'_> {
         }
         *counter += 1;
         // (A count of the structure's own array counts all of it: COUNTS refuses one past it.)
-        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| crate::gallium_glue::array_length(self.header, length)));
+        let length = self.counted_length(structure, field);
         let numeric = element.trim();
         // (A number wider than a byte takes a value past every narrower type, so that a copy through one loses it.)
         let value = match (length, width.or_else(|| number_bits(numeric))) {
@@ -613,7 +620,7 @@ impl Structures<'_> {
             // apart, take one each).
             "bool" if *counter % 4 < 2 => ("0".to_string(), "false".to_string(), "false".to_string()),
             "bool" => ("1".to_string(), "true".to_string(), "true".to_string()),
-            "u8" | "i8" if width.is_none() => {
+            "u8" | "i8" if width.is_none() && length.is_none() => {
                 let small = (1 + *counter % 100).to_string();
                 (small.clone(), small.clone(), small)
             }
@@ -1843,6 +1850,17 @@ mod filled_structures {
         let drawn = fuzz_filled(&header, "s", "x->").expect("filled");
         let expected = ["    x->a = wc_fuzz_bits(f, 3);", "    x->b = wc_fuzz_bits(f, 1);", "    x->c = wc_fuzz_float(f);", "    x->d = wc_fuzz_bits(f, 64);", "    x->inner.h = wc_fuzz_bits(f, 16);", "    x->color.ui[0] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[1] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[2] = (uint32_t)wc_fuzz_next(f);", "    x->color.ui[3] = (uint32_t)wc_fuzz_next(f);", "    x->e = wc_fuzz_bits(f, 8);"];
         assert_eq!(drawn.lines().collect::<Vec<_>>(), expected);
+    }
+
+    /// A count is filled with its array's length, and drawn from none to one past it; no other field of its structure is.
+    #[test]
+    fn a_count_is_filled_by_the_array_it_counts() {
+        let header = read(&["struct pipe_framebuffer_state { uint16_t width; uint8_t nr_cbufs; unsigned layers[3]; unsigned cbufs[8]; };\nstruct pipe_blit_info { uint8_t nr_cbufs; unsigned cbufs[4]; };".to_string()]);
+        let counted = |structure: &str| structures(&header).counted_length(structure, "nr_cbufs");
+        assert_eq!([counted("pipe_framebuffer_state"), counted("pipe_blit_info"), structures(&header).counted_length("pipe_framebuffer_state", "width")], [Some(8), None, None]);
+        let line = |text: &str| text.lines().nth(1).map(str::to_string);
+        assert_eq!(line(&filled(&header, "pipe_framebuffer_state", "x->", &mut 0).expect("filled").0).as_deref(), Some("    x->nr_cbufs = 8;"));
+        assert_eq!(line(&fuzz_filled(&header, "pipe_framebuffer_state", "x->").expect("filled")).as_deref(), Some("    x->nr_cbufs = wc_fuzz_below(f, 10);"));
     }
 
     /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one

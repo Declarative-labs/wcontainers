@@ -126,6 +126,8 @@ said! {
     ReadByCAlone: "is read by C, and is no part of what is received",
     NotHandedOut: "is no value C reads of those handed out, in their order",
     OneAddressForTwo: "are two objects at one address",
+    LiesElsewhere: "is not where the header puts it in the table",
+    InNoTable: "is an entry of the header's, and of no table here",
     // A drive as a whole.
     Panicked: "calls panicked",
     CalledNothing: "called no method",

@@ -290,6 +290,20 @@ static void fill_IUnknown(void *table) {
         return NULL;                                                                         \
     }
 
+/* `between_tables`, which notes where the header puts each entry `rows` names: a line `C entry`, its method, `at`, and how many bytes into the
+ * table of the interface that declares it. */
+#define HEADER_TABLES(rows)                                                                  \
+    void between_tables(void) {                                                              \
+        static const struct { const char *name; size_t at; } entries[] = {rows};             \
+        for (size_t entry = 0; entry < sizeof entries / sizeof *entries; entry++) {          \
+            put_text("C entry ");                                                            \
+            put_text(entries[entry].name);                                                   \
+            put_text(" at ");                                                                \
+            put_number(entries[entry].at, 10);                                               \
+            put('\n');                                                                       \
+        }                                                                                    \
+    }
+
 /* What the Rust test reads: how many characters are noted, each, and whether all fitted; and forgets. */
 size_t between_noted(void) { return noted; }
 uint8_t between_character(size_t at) { return at < noted ? (uint8_t)notes[at] : 0; }
