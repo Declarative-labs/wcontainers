@@ -827,7 +827,13 @@ fn snapshot_of(rec: &mut Recorder, src: &ReadSource<'_, Recorder>) -> Result<Vec
             offset,
             size,
         } => {
-            buffer_for(rec, **buffer, BufferUsage::COPY_SRC, "a read back")?;
+            // A copy's source is read as any other copy's.
+            if !buffer_obj(rec, **buffer)?
+                .usage
+                .contains(BufferUsage::COPY_SRC)
+            {
+                buffer_for(rec, **buffer, BufferUsage::READ_BACK, "a read back")?;
+            }
             let last = end(*offset, *size, "read back")?;
             touch_use(rec, **buffer, *offset, last);
             let b = buffer_obj(rec, **buffer)?;

@@ -1219,20 +1219,26 @@ fn each_use_needs_its_usage_flag() {
         rows_per_layer: 0,
     };
 
-    let mut r = full();
-    let b = buffer(&mut r, 64, all.difference(BufferUsage::COPY_SRC));
-    let _ = r.read_back(&ReadSource::Buffer {
-        buffer: &b,
-        offset: 0,
-        size: 4,
-    });
-    refused(
-        &r,
-        "a read back",
-        "buffer",
-        &b,
-        buffer_flag(BufferUsage::COPY_SRC),
-    );
+    // A read back takes a buffer made for it or for copies out of it.
+    for usage in [
+        BufferUsage::READ_BACK,
+        BufferUsage::COPY_SRC,
+        all.difference(BufferUsage::COPY_SRC),
+    ] {
+        let mut r = full();
+        let b = buffer(&mut r, 64, usage);
+        let read = r.read_back(&ReadSource::Buffer {
+            buffer: &b,
+            offset: 0,
+            size: 4,
+        });
+        if usage.contains(BufferUsage::VERTEX) {
+            let flag = buffer_flag(BufferUsage::READ_BACK);
+            refused(&r, "a read back", "buffer", &b, flag);
+        } else {
+            assert!(read.is_ok() && r.violations.is_empty(), "{usage:?}");
+        }
+    }
 
     let mut r = full();
     let b = buffer(&mut r, 64, all);

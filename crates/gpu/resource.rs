@@ -396,6 +396,7 @@ pub struct CopyBufferTexture<'a, B: Gpu> {
 /// What a read back reads.
 #[derive(Debug)]
 pub enum ReadSource<'a, B: Gpu> {
+    /// Of a buffer made with [`BufferUsage::READ_BACK`] or [`BufferUsage::COPY_SRC`].
     Buffer {
         buffer: &'a B::Buffer,
         offset: u64,
