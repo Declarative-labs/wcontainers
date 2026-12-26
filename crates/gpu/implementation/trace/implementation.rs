@@ -3,6 +3,8 @@
 //! front, are replayed in the browser on each back end to time them on the same calls.
 
 mod stream;
+#[cfg(test)]
+mod unit_tests;
 
 use std::io::Write;
 use stream::*;
@@ -792,8 +794,13 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn create_resource_table(&mut self, size: u32) -> Result<H, GpuError> {
-        self.inner.create_resource_table(size)?;
-        Err(NO_TABLES)
+        let _ = size;
+        Err(
+            match self.caps().features.contains(Features::RESOURCE_TABLES) {
+                true => NO_TABLES,
+                false => GpuError::Absent(Features::RESOURCE_TABLES),
+            },
+        )
     }
 
     fn write_resource_table(
