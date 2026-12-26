@@ -27,7 +27,11 @@ const LEVELS: u32 = 4;
 /// Level `level`'s size, its layers or slices last.
 fn level_of(target: u32, size: [u32; 3], level: u32) -> [u32; 3] {
     let less = |n: u32| (n >> level).max(1);
-    let deep = if target == PIPE_TEXTURE_3D { less(size[2]) } else { size[2] };
+    let deep = if target == PIPE_TEXTURE_3D {
+        less(size[2])
+    } else {
+        size[2]
+    };
     [less(size[0]), less(size[1]), deep]
 }
 
@@ -44,14 +48,22 @@ fn made<B: HostWindows>(gl: &Gl<B>, target: u32, size: [u32; 3]) -> Held<B> {
     for level in 0..LEVELS {
         let [w, h, deep] = level_of(target, size, level);
         for z in 0..deep {
-            gl.write(&made, level, [0, 0, z, w, h, 1], &part(level, z, w, h), 4 * w);
+            gl.write(
+                &made,
+                level,
+                [0, 0, z, w, h, 1],
+                &part(level, z, w, h),
+                4 * w,
+            );
         }
     }
     made
 }
 
 fn part(level: u32, z: u32, w: u32, h: u32) -> Vec<u8> {
-    (0..w * h).flat_map(|n| texel(level, z, n % w, n / w)).collect()
+    (0..w * h)
+        .flat_map(|n| texel(level, z, n % w, n / w))
+        .collect()
 }
 
 /// Every part of the texture holds what it held first, but where `changed` says.
@@ -76,8 +88,12 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
     let picture = gl.texture(PIPE_TEXTURE_2D, SEEN, [SIDE, SIDE, 1], 1, 0);
     gl.framebuffer(&[&picture], None);
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
-    let sampler = gl.context.create_sampler_state(&plain_sampler()).expect("a sampler");
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    let sampler = gl
+        .context
+        .create_sampler_state(&plain_sampler())
+        .expect("a sampler");
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     for (target, size) in SHAPES {
         let texture = made(&gl, target, size);
         for format in [HELD, SEEN] {
@@ -88,12 +104,28 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: Gl<B>) {
             };
             for first in [0, 1] {
                 // The layers from the second on, or every slice.
-                let layers = if target == PIPE_TEXTURE_2D_ARRAY { [1, 2] } else { [0, 0] };
-                let view = view_of(&gl, &texture, (target, format), [first, LEVELS - 1], layers, PLAIN);
-                gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+                let layers = if target == PIPE_TEXTURE_2D_ARRAY {
+                    [1, 2]
+                } else {
+                    [0, 0]
+                };
+                let view = view_of(
+                    &gl,
+                    &texture,
+                    (target, format),
+                    [first, LEVELS - 1],
+                    layers,
+                    PLAIN,
+                );
+                gl.context
+                    .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
                 for level in first..LEVELS {
                     let [w, h, deep] = level_of(target, size, level);
-                    let deep = if target == PIPE_TEXTURE_2D_ARRAY { 2 } else { deep };
+                    let deep = if target == PIPE_TEXTURE_2D_ARRAY {
+                        2
+                    } else {
+                        deep
+                    };
                     for z in 0..deep {
                         // Each pixel of the picture a texel of the part, the later ones again.
                         let source = format!(
@@ -111,7 +143,11 @@ void main() {{
                             place.replace('Z', &z.to_string()),
                             level - first,
                             // Of a word, its bytes, lowest first.
-                            if format == SEEN { "v" } else { "(v.xxxx >> uvec4(0, 8, 16, 24)) & 255u" },
+                            if format == SEEN {
+                                "v"
+                            } else {
+                                "(v.xxxx >> uvec4(0, 8, 16, 24)) & 255u"
+                            },
                         );
                         over(&gl, "0.0", &source);
                         super::settings::square(&gl);
@@ -122,7 +158,10 @@ void main() {{
                             })
                             .collect();
                         let got = gl.texels(&picture, 0, 0, 4);
-                        assert_eq!(got, want, "{format} of {target} {size:?}, level {level}, {z}");
+                        assert_eq!(
+                            got, want,
+                            "{format} of {target} {size:?}, level {level}, {z}"
+                        );
                     }
                 }
             }
@@ -164,7 +203,8 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
                     level,
                     texture: None,
                 };
-                let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None));
+                let mut cbufs: [Surface<'_, Resource<B>>; 8] =
+                    std::array::from_fn(|_| surface(None));
                 cbufs[0] = Surface {
                     texture: Some(&texture),
                     ..surface(Some(&texture))
@@ -184,8 +224,12 @@ fn every_part_of_a_texture_is_drawn_into_as_it_is_seen<B: HostWindows>(gl: Gl<B>
                     resolve: None,
                 });
                 let source = match format == SEEN {
-                    true => "#version 330\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(7, 8, 9, 10); }",
-                    false => "#version 330\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(0x0a090807u, 0, 0, 0); }",
+                    true => {
+                        "#version 330\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(7, 8, 9, 10); }"
+                    }
+                    false => {
+                        "#version 330\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(0x0a090807u, 0, 0, 0); }"
+                    }
                 };
                 over(&gl, "0.0", source);
                 // The first row of all but the last column, where there is more than one.

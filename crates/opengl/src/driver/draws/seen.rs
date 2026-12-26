@@ -89,11 +89,20 @@ void main() { colour = uvec4(1u, 6u, 7u, 8u); }";
     gl.raster(false);
     for (format, colour, want) in [
         (PIPE_FORMAT_R8G8B8A8_UINT, [1u32, 2, 3, 4], [1u8, 2, 3, 4]),
-        (PIPE_FORMAT_R32_UINT, [0x0a0b_0c0d, 0, 0, 0], [0x0d, 0x0c, 0x0b, 0x0a]),
+        (
+            PIPE_FORMAT_R32_UINT,
+            [0x0a0b_0c0d, 0, 0, 0],
+            [0x0d, 0x0c, 0x0b, 0x0a],
+        ),
     ] {
         into(&gl, &made, format);
-        gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
-        assert_eq!(gl.texels(&made, 0, 0, 4), want.repeat(16), "a clear in {format}");
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+        assert_eq!(
+            gl.texels(&made, 0, 0, 4),
+            want.repeat(16),
+            "a clear in {format}"
+        );
     }
     gl.ok();
 }
@@ -104,26 +113,65 @@ fn a_texture_seen_in_another_format_gives_its_bits<B: HostWindows>(gl: Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
-    let sampler = gl.context.create_sampler_state(&plain_sampler()).expect("a sampler");
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    let sampler = gl
+        .context
+        .create_sampler_state(&plain_sampler())
+        .expect("a sampler");
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     let array = PIPE_TEXTURE_2D_ARRAY;
     for (own, seen, sampler, scale, texel, want) in [
         // 0x4433_2211 read as bytes, and four bytes as one number.
-        (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R8G8B8A8_UNORM, "sampler2DArray", "1.0", [0x11u8, 0x22, 0x33, 0x44], [0x11u8, 0x22, 0x33, 0x44]),
-        (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_UINT, "usampler2DArray", "1.0 / 255.0", [200, 0, 0, 0], [200, 0, 0, 255]),
-        (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT, "usampler2DArray", "1.0 / 255.0", [10, 20, 30, 40], [10, 20, 30, 40]),
+        (
+            PIPE_FORMAT_R32_UINT,
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            "sampler2DArray",
+            "1.0",
+            [0x11u8, 0x22, 0x33, 0x44],
+            [0x11u8, 0x22, 0x33, 0x44],
+        ),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            PIPE_FORMAT_R32_UINT,
+            "usampler2DArray",
+            "1.0 / 255.0",
+            [200, 0, 0, 0],
+            [200, 0, 0, 255],
+        ),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            PIPE_FORMAT_R8G8B8A8_UINT,
+            "usampler2DArray",
+            "1.0 / 255.0",
+            [10, 20, 30, 40],
+            [10, 20, 30, 40],
+        ),
         // 0.5 as a float, whose bits are 0x3f00_0000.
-        (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_FLOAT, "sampler2DArray", "1.0", [0, 0, 0, 0x3f], [128, 0, 0, 255]),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            PIPE_FORMAT_R32_FLOAT,
+            "sampler2DArray",
+            "1.0",
+            [0, 0, 0, 0x3f],
+            [128, 0, 0, 255],
+        ),
     ] {
         let mut template = template_of(array, [4, 4, 3], 2, own);
         template.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
         let made = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
         for (level, layer) in (0..2).flat_map(|level| (0..3).map(move |layer| (level, layer))) {
             let side = 4 >> level;
-            gl.write(&made, level, [0, 0, layer, side, side, 1], &vec![0x7e; (4 * side * side) as usize], 4 * side);
+            gl.write(
+                &made,
+                level,
+                [0, 0, layer, side, side, 1],
+                &vec![0x7e; (4 * side * side) as usize],
+                4 * side,
+            );
         }
         let view = view_of(&gl, &made, (array, seen), [1, 1], [1, 2], PLAIN);
-        gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+        gl.context
+            .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
         over(
             &gl,
             "0.0",
@@ -212,9 +260,33 @@ pub(super) fn run<B: HostWindows>(gl: &Gl<B>, source: &str, image: ImageView<'_,
 fn an_image_of_another_format_keeps_the_textures_bits<B: HostWindows>(gl: Gl<B>) {
     for (own, seen, name, kind, added, from, want) in [
         // A byte added to the lowest of a word; ten to each byte.
-        (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_UINT, "r32ui", "u", "uvec4(0x01000005u)", [1u8, 2, 3, 4], [6u8, 2, 3, 5]),
-        (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R8G8B8A8_UINT, "rgba8ui", "u", "uvec4(10u)", [1, 2, 3, 4], [11, 12, 13, 14]),
-        (PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R8G8B8A8_UNORM, "rgba8", "", "vec4(20.0 / 255.0)", [1, 2, 3, 4], [21, 22, 23, 24]),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            PIPE_FORMAT_R32_UINT,
+            "r32ui",
+            "u",
+            "uvec4(0x01000005u)",
+            [1u8, 2, 3, 4],
+            [6u8, 2, 3, 5],
+        ),
+        (
+            PIPE_FORMAT_R32_UINT,
+            PIPE_FORMAT_R8G8B8A8_UINT,
+            "rgba8ui",
+            "u",
+            "uvec4(10u)",
+            [1, 2, 3, 4],
+            [11, 12, 13, 14],
+        ),
+        (
+            PIPE_FORMAT_R32_FLOAT,
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            "rgba8",
+            "",
+            "vec4(20.0 / 255.0)",
+            [1, 2, 3, 4],
+            [21, 22, 23, 24],
+        ),
     ] {
         let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, [4, 4, 3], 2, own);
         template.bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW;
@@ -238,7 +310,11 @@ void main() {{
         for layer in 0..3 {
             let second = if layer == 2 { want } else { from };
             let rows = [from.repeat(2), second.repeat(2)].concat();
-            assert_eq!(gl.texels(&made, 1, layer, 4), rows, "{own} seen as {seen}, layer {layer}");
+            assert_eq!(
+                gl.texels(&made, 1, layer, 4),
+                rows,
+                "{own} seen as {seen}, layer {layer}"
+            );
         }
     }
     let bytes: Vec<u8> = (0..64).collect();
@@ -255,12 +331,22 @@ void main() {
         image(&buffer, PIPE_FORMAT_R8G8B8A8_UINT, (0, 0), [16, 16]),
     );
     let area = pipe_box([0, 0, 0, 64, 1, 1]);
-    let mapped = gl.context.buffer_map(&buffer, 0, values::MapFlags(PIPE_MAP_READ), &area);
+    let mapped = gl
+        .context
+        .buffer_map(&buffer, 0, values::MapFlags(PIPE_MAP_READ), &area);
     let mapped = mapped.expect("a map");
     let held = mapped.bytes.clone();
     gl.context.buffer_unmap(mapped.mapping, &held);
-    assert_eq!((&held[..20], &held[28..64]), (&bytes[..20], &bytes[28..]), "around what was stored");
-    assert_eq!(held[20..24], [116, 117, 118, 119], "the first texel's successor");
+    assert_eq!(
+        (&held[..20], &held[28..64]),
+        (&bytes[..20], &bytes[28..]),
+        "around what was stored"
+    );
+    assert_eq!(
+        held[20..24],
+        [116, 117, 118, 119],
+        "the first texel's successor"
+    );
     gl.ok();
 }
 
@@ -294,7 +380,10 @@ void main() { colour = told; }",
     let steps = gl.buffer(&floats(&[0.0, 1.0, 5.0, 5.0]));
     gl.vertices(
         &[(&places, 0, 8), (&steps, 0, 4)],
-        &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0), (1, 0, PIPE_FORMAT_R32_FLOAT, 1)],
+        &[
+            (0, 0, PIPE_FORMAT_R32G32_FLOAT, 0),
+            (1, 0, PIPE_FORMAT_R32_FLOAT, 1),
+        ],
     );
     let v = |x: u32, y: u32| x + 5 * y;
     let mode = values::MesaPrim::MESA_PRIM_TRIANGLES;
@@ -333,7 +422,9 @@ void main() { colour = told; }",
                     let at = 4 * (4 * y + x);
                     let vertex = numbers[3 * usize::from(range) + 2] as u8;
                     let want = [vertex, 0, instance, 1];
-                    let what = format!("{size} bytes, restarts {restarts}, range {range}, instance {instance}");
+                    let what = format!(
+                        "{size} bytes, restarts {restarts}, range {range}, instance {instance}"
+                    );
                     assert_eq!(got[at..at + 4], want, "{what}");
                 }
             }
@@ -341,12 +432,25 @@ void main() { colour = told; }",
     }
     // Without indices, from a first vertex; a range of none draws nothing.
     filled(&gl, &target, [0; 4]);
-    let few = gl.buffer(&floats(&[
-        [9.0, 9.0], [9.0, 9.0], [-1.0, 0.0], [1.0, 0.0], [-1.0, 1.0], [-1.0, -1.0], [0.0, -1.0], [-1.0, 0.0],
-    ].concat()));
+    let few = gl.buffer(&floats(
+        &[
+            [9.0, 9.0],
+            [9.0, 9.0],
+            [-1.0, 0.0],
+            [1.0, 0.0],
+            [-1.0, 1.0],
+            [-1.0, -1.0],
+            [0.0, -1.0],
+            [-1.0, 0.0],
+        ]
+        .concat(),
+    ));
     gl.vertices(
         &[(&few, 0, 8), (&steps, 0, 4)],
-        &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0), (1, 0, PIPE_FORMAT_R32_FLOAT, 1)],
+        &[
+            (0, 0, PIPE_FORMAT_R32G32_FLOAT, 0),
+            (1, 0, PIPE_FORMAT_R32_FLOAT, 1),
+        ],
     );
     gl.draw(&drawn(mode), &[(2, 0, 0), (5, 3, 0)]);
     let got = gl.texels(&target, 0, 0, 4);
@@ -367,14 +471,33 @@ fn a_programs_outputs_meet_the_targets_there_are<B: HostWindows>(gl: Gl<B>) {
     };
     for (outputs, body, first, second) in [
         // One output, for either target, and one to spare.
-        ("layout(location = 0) out vec4 a;", "a = vec4(0.2, 0.4, 0.6, 0.8);", [51u8, 102, 153, 204], [9u8, 9]),
-        ("layout(location = 1) out vec4 b;", "b = vec4(0.2, 0.4, 0.6, 0.8);", [9; 4], [51, 102]),
-        ("layout(location = 0) out vec2 a; layout(location = 1) out vec2 b; layout(location = 2) out vec4 c;", "a = vec2(0.2, 0.4); b = vec2(0.6, 0.8); c = vec4(1.0);", [51, 102, 0, 0], [153, 204]),
+        (
+            "layout(location = 0) out vec4 a;",
+            "a = vec4(0.2, 0.4, 0.6, 0.8);",
+            [51u8, 102, 153, 204],
+            [9u8, 9],
+        ),
+        (
+            "layout(location = 1) out vec4 b;",
+            "b = vec4(0.2, 0.4, 0.6, 0.8);",
+            [9; 4],
+            [51, 102],
+        ),
+        (
+            "layout(location = 0) out vec2 a; layout(location = 1) out vec2 b; layout(location = 2) out vec4 c;",
+            "a = vec2(0.2, 0.4); b = vec2(0.6, 0.8); c = vec4(1.0);",
+            [51, 102, 0, 0],
+            [153, 204],
+        ),
     ] {
         fill(&gl);
         // Channels an output lacks are undefined: only those it has are looked at.
         let given = if outputs.contains("vec2 a") { 2 } else { 4 };
-        over(&gl, "0.0", &format!("#version 330\n{outputs}\nvoid main() {{ {body} }}"));
+        over(
+            &gl,
+            "0.0",
+            &format!("#version 330\n{outputs}\nvoid main() {{ {body} }}"),
+        );
         square(&gl);
         let got = gl.texels(&two[0], 0, 0, 4);
         for texel in got.chunks(4) {
@@ -442,7 +565,9 @@ void main() { colour = told; }";
     let second = [v(4, 0), v(4, 2), v(0, 2)];
     let query = |kind| {
         let made = gl.context.create_query(kind, 0).expect("a query");
-        gl.context.begin_query(made).unwrap_or_else(|_| panic!("a query not begun"))
+        gl.context
+            .begin_query(made)
+            .unwrap_or_else(|_| panic!("a query not begun"))
     };
     for size in [2u16, 4] {
         filled(&gl, &target, [0; 4]);
@@ -466,10 +591,17 @@ void main() { colour = told; }";
         };
         // Mesa tells OpenGL that patches know no restart, so its index is an index as any other.
         gl.draw(&info, &[(2, 6, -3)]);
-        let counted = gl.context.end_query(counted).unwrap_or_else(|_| panic!("a query not ended"));
+        let counted = gl
+            .context
+            .end_query(counted)
+            .unwrap_or_else(|_| panic!("a query not ended"));
         let mut count = [0; 8];
         assert!(gl.context.get_query_result(&counted, true, &mut count));
-        assert_eq!(u64::from_le_bytes(count), 16, "every pixel once, by {size} bytes");
+        assert_eq!(
+            u64::from_le_bytes(count),
+            16,
+            "every pixel once, by {size} bytes"
+        );
         let got = gl.texels(&target, 0, 0, 4);
         for (n, texel) in got.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (n % 4, n / 4 % 2);
@@ -488,22 +620,55 @@ void main() { colour = told; }";
 fn a_blit_keeps_integers_and_copies_bits_between_like_formats<B: HostWindows>(gl: Gl<B>) {
     let sized = |format| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
     let row = |format| match format {
-        PIPE_FORMAT_R8G8B8A8_UINT | PIPE_FORMAT_R32_UINT | PIPE_FORMAT_R8G8B8A8_UNORM | PIPE_FORMAT_R8G8B8A8_SRGB | PIPE_FORMAT_R32_FLOAT => 4,
+        PIPE_FORMAT_R8G8B8A8_UINT
+        | PIPE_FORMAT_R32_UINT
+        | PIPE_FORMAT_R8G8B8A8_UNORM
+        | PIPE_FORMAT_R8G8B8A8_SRGB
+        | PIPE_FORMAT_R32_FLOAT => 4,
         PIPE_FORMAT_R16_UINT => 2,
         _ => 8,
     };
     let words = |v: &[u32]| v.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
     let ramp: Vec<u32> = (0..16).map(|n| 3 * n + 1).collect();
-    let halves: Vec<u8> = ramp.iter().flat_map(|n| (*n as u16).to_le_bytes()).collect();
+    let halves: Vec<u8> = ramp
+        .iter()
+        .flat_map(|n| (*n as u16).to_le_bytes())
+        .collect();
     for (from, into, texels, want) in [
-        (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R16_UINT, words(&ramp), halves.clone()),
-        (PIPE_FORMAT_R16_UINT, PIPE_FORMAT_R32_UINT, halves, words(&ramp)),
+        (
+            PIPE_FORMAT_R32_UINT,
+            PIPE_FORMAT_R16_UINT,
+            words(&ramp),
+            halves.clone(),
+        ),
+        (
+            PIPE_FORMAT_R16_UINT,
+            PIPE_FORMAT_R32_UINT,
+            halves,
+            words(&ramp),
+        ),
         // A NaN with a payload and a denormal keep their bits.
-        (PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R32_FLOAT, words(&[0x7f80_1234, 1, 0x3f80_0000, 0x8000_0001].repeat(4)), words(&[0x7f80_1234, 1, 0x3f80_0000, 0x8000_0001].repeat(4))),
-        (PIPE_FORMAT_R8G8B8A8_SRGB, PIPE_FORMAT_R8G8B8A8_SRGB, (0..64).collect(), (0..64).collect()),
+        (
+            PIPE_FORMAT_R32_FLOAT,
+            PIPE_FORMAT_R32_FLOAT,
+            words(&[0x7f80_1234, 1, 0x3f80_0000, 0x8000_0001].repeat(4)),
+            words(&[0x7f80_1234, 1, 0x3f80_0000, 0x8000_0001].repeat(4)),
+        ),
+        (
+            PIPE_FORMAT_R8G8B8A8_SRGB,
+            PIPE_FORMAT_R8G8B8A8_SRGB,
+            (0..64).collect(),
+            (0..64).collect(),
+        ),
     ] {
         let (source, dest) = (sized(from), sized(into));
-        gl.write(&source, 0, [0, 0, 0, SIDE, SIDE, 1], &texels, row(from) * SIDE);
+        gl.write(
+            &source,
+            0,
+            [0, 0, 0, SIDE, SIDE, 1],
+            &texels,
+            row(from) * SIDE,
+        );
         let blank = vec![0x33; (row(into) * SIDE * SIDE) as usize];
         gl.write(&dest, 0, [0, 0, 0, SIDE, SIDE, 1], &blank, row(into) * SIDE);
         // Columns 1 and 2 of rows 1 to 3 into columns 2 and 3 of rows 0 to 2.
@@ -518,7 +683,11 @@ fn a_blit_keeps_integers_and_copies_bits_between_like_formats<B: HostWindows>(gl
             let (at, of) = (size * (4 * y + x + 2), size * (4 * (y + 1) + x + 1));
             expected[at..at + size].copy_from_slice(&want[of..of + size]);
         }
-        assert_eq!(gl.texels(&dest, 0, 0, row(into)), expected, "{from} into {into}");
+        assert_eq!(
+            gl.texels(&dest, 0, 0, row(into)),
+            expected,
+            "{from} into {into}"
+        );
     }
     gl.ok();
 }

@@ -34,7 +34,11 @@ fn texel(picture: &[u8], size: usize, x: usize, y: usize) -> &[u8] {
 /// them, scales nothing and changes nothing else is a copy, whatever its boxes, and draws nothing; one that scales, turns
 /// over, picks channels, is cut by a scissor or changes its format is drawn. Either leaves what OpenGL says, and only in its box.
 fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
-    let (uint, sint, float) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32_SINT, PIPE_FORMAT_R32_FLOAT);
+    let (uint, sint, float) = (
+        PIPE_FORMAT_R32_UINT,
+        PIPE_FORMAT_R32_SINT,
+        PIPE_FORMAT_R32_FLOAT,
+    );
     let (unorm, srgb) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_SRGB);
     let rgba = PIPE_FORMAT_R8G8B8A8_UINT;
     // The formats of the two textures and what they are seen as, and whether a plain blit of them is a copy.
@@ -65,7 +69,13 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
             let t = gl.texture(PIPE_TEXTURE_2D_ARRAY, held[of], size, 2, 0);
             for layer in 0..3 {
                 let given = bytes(40 * layer + 100 * of as u32, 64);
-                gl.write(&t, level(of), [0, 0, layer, SIDE, SIDE, 1], &given, 4 * SIDE);
+                gl.write(
+                    &t,
+                    level(of),
+                    [0, 0, layer, SIDE, SIDE, 1],
+                    &given,
+                    4 * SIDE,
+                );
             }
             t
         };
@@ -92,7 +102,11 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
             ("cut", false),
         ] {
             let (from, to) = (made(0), made(1));
-            let mut info = blit((&from, level(0), from_box), (&to, level(1), to_box), PIPE_MASK_RGBA);
+            let mut info = blit(
+                (&from, level(0), from_box),
+                (&to, level(1), to_box),
+                PIPE_MASK_RGBA,
+            );
             (info.src.format, info.dst.format) = (values::Format(seen[0]), values::Format(seen[1]));
             match what {
                 "wider" => info.src.box_.width = 1,
@@ -298,7 +312,11 @@ fn a_blit_leaves_the_framebuffer_as_it_was<B: HostWindows>(gl: Gl<B>) {
 fn half<B: HostWindows>(gl: &Gl<B>, target: &Held<B>, layer: u32) {
     let surface = |texture: bool| Surface {
         reference: Reference { count: 0 },
-        format: if texture { target.template.format } else { values::Format(0) },
+        format: if texture {
+            target.template.format
+        } else {
+            values::Format(0)
+        },
         nr_samples: 0,
         first_layer: layer,
         last_layer: layer,
@@ -360,10 +378,38 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
     let (srgb, bgra) = (PIPE_FORMAT_R8G8B8A8_SRGB, PIPE_FORMAT_B8G8R8A8_UNORM);
     for (what, from_box, to_box, into, seen, own) in [
         ("whole", whole, whole, format, [format; 2], true),
-        ("columns", area(0, 0, 0, 3, 4, 1), area(0, 0, 0, 3, 4, 1), format, [format; 2], false),
-        ("rows", area(0, 0, 0, 4, 3, 1), area(0, 0, 0, 4, 3, 1), format, [format; 2], false),
-        ("from a corner", area(0, 0, 0, 3, 3, 1), area(1, 1, 0, 3, 3, 1), format, [format; 2], false),
-        ("turned", area(0, 4, 0, 4, -4, 1), whole, format, [format; 2], false),
+        (
+            "columns",
+            area(0, 0, 0, 3, 4, 1),
+            area(0, 0, 0, 3, 4, 1),
+            format,
+            [format; 2],
+            false,
+        ),
+        (
+            "rows",
+            area(0, 0, 0, 4, 3, 1),
+            area(0, 0, 0, 4, 3, 1),
+            format,
+            [format; 2],
+            false,
+        ),
+        (
+            "from a corner",
+            area(0, 0, 0, 3, 3, 1),
+            area(1, 1, 0, 3, 3, 1),
+            format,
+            [format; 2],
+            false,
+        ),
+        (
+            "turned",
+            area(0, 4, 0, 4, -4, 1),
+            whole,
+            format,
+            [format; 2],
+            false,
+        ),
         ("another format", whole, whole, bgra, [format, bgra], false),
         ("seen as another", whole, whole, format, [srgb; 2], false),
     ] {
@@ -376,7 +422,11 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
                 gl.write(&to, level, [0, 0, layer, side, side, 1], &beside, 4 * side);
             }
             let to_box = PipeBox { z: layer, ..to_box };
-            let mut info = blit((&samples, 0, from_box), (&to, level, to_box), PIPE_MASK_RGBA);
+            let mut info = blit(
+                (&samples, 0, from_box),
+                (&to, level, to_box),
+                PIPE_MASK_RGBA,
+            );
             (info.src.format, info.dst.format) = (values::Format(seen[0]), values::Format(seen[1]));
             let before = draws(&gl);
             gl.context.blit(&info);
@@ -397,7 +447,11 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
             }
             // The other layers of that level are as they were.
             for beside in (0..3).filter(|z| *z != layer as u32) {
-                assert_eq!(gl.texels(&to, level, beside, 4), [9; 64], "{what}, {beside}");
+                assert_eq!(
+                    gl.texels(&to, level, beside, 4),
+                    [9; 64],
+                    "{what}, {beside}"
+                );
             }
         }
     }
@@ -409,7 +463,10 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
     gl.context.blit(&info);
     let got = covered(&gl.texels(&single, 0, 0, 4));
     for (n, (got, all)) in got.iter().zip(diagonal()).enumerate() {
-        assert!(got.is_some() && (all.is_none() || *got == all), "pixel {n}: {got:?}");
+        assert!(
+            got.is_some() && (all.is_none() || *got == all),
+            "pixel {n}: {got:?}"
+        );
     }
     gl.ok();
 }
@@ -438,17 +495,26 @@ fn a_blit_of_layers_of_samples_goes_layer_by_layer<B: HostWindows>(gl: Gl<B>) {
         to
     };
     let to = into();
-    gl.context
-        .blit(&blit((&samples, 0, boxed(1, 2)), (&to, 0, boxed(0, 2)), PIPE_MASK_RGBA));
+    gl.context.blit(&blit(
+        (&samples, 0, boxed(1, 2)),
+        (&to, 0, boxed(0, 2)),
+        PIPE_MASK_RGBA,
+    ));
     assert_eq!(covered(&gl.texels(&to, 0, 0, 4)), diagonal());
     assert_eq!(gl.texels(&to, 0, 1, 4), [153, 0, 0, 255].repeat(16));
     assert_eq!(gl.texels(&to, 0, 2, 4), [9; 64]);
     // Among the samples themselves, layer 1 over layer 2.
-    gl.context
-        .blit(&blit((&samples, 0, boxed(1, 1)), (&samples, 0, boxed(2, 1)), PIPE_MASK_RGBA));
+    gl.context.blit(&blit(
+        (&samples, 0, boxed(1, 1)),
+        (&samples, 0, boxed(2, 1)),
+        PIPE_MASK_RGBA,
+    ));
     let to = into();
-    gl.context
-        .blit(&blit((&samples, 0, boxed(0, 3)), (&to, 0, boxed(1, 3)), PIPE_MASK_RGBA));
+    gl.context.blit(&blit(
+        (&samples, 0, boxed(0, 3)),
+        (&to, 0, boxed(1, 3)),
+        PIPE_MASK_RGBA,
+    ));
     assert_eq!(gl.texels(&to, 0, 0, 4), [9; 64]);
     assert_eq!(gl.texels(&to, 0, 1, 4), [51, 0, 0, 255].repeat(16));
     for layer in [2, 3] {

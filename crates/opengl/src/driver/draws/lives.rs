@@ -41,9 +41,15 @@ fn queries_run_beside_each_other_or_are_refused<B: HostWindows>(gl: Gl<B>) {
         ended.unwrap_or_else(|_| panic!("a query not ended"))
     };
     let predicate = begun(made(Q::PIPE_QUERY_OCCLUSION_PREDICATE));
-    let [generated, emitted] =
-        [Q::PIPE_QUERY_PRIMITIVES_GENERATED, Q::PIPE_QUERY_PRIMITIVES_EMITTED].map(|k| begun(made(k)));
-    let Err(second) = gl.context.begin_query(made(Q::PIPE_QUERY_OCCLUSION_COUNTER)) else {
+    let [generated, emitted] = [
+        Q::PIPE_QUERY_PRIMITIVES_GENERATED,
+        Q::PIPE_QUERY_PRIMITIVES_EMITTED,
+    ]
+    .map(|k| begun(made(k)));
+    let Err(second) = gl
+        .context
+        .begin_query(made(Q::PIPE_QUERY_OCCLUSION_COUNTER))
+    else {
         panic!("a query of samples begun inside another");
     };
     square(&gl);
@@ -82,10 +88,15 @@ fn queries_run_beside_each_other_or_are_refused<B: HostWindows>(gl: Gl<B>) {
         assert!(want.is_none_or(|want| want == got), "{kind:?}: {got}");
         counted.push(query);
     }
-    let stamp = gl.context.create_query_end_only_query(Q::PIPE_QUERY_TIMESTAMP, 0);
+    let stamp = gl
+        .context
+        .create_query_end_only_query(Q::PIPE_QUERY_TIMESTAMP, 0);
     let stamp = stamp.expect("a timestamp");
     assert!(gl.context.end_query_end_only_query(&stamp));
-    let known = |bytes: &mut [u8]| gl.context.get_query_result_end_only_query(&stamp, false, bytes);
+    let known = |bytes: &mut [u8]| {
+        gl.context
+            .get_query_result_end_only_query(&stamp, false, bytes)
+    };
     assert!(asked(&known) > 0);
     // Across two framebuffers, in the first of which nothing passes; and begun again, over nothing.
     let other = gl.target();
@@ -100,7 +111,10 @@ fn queries_run_beside_each_other_or_are_refused<B: HostWindows>(gl: Gl<B>) {
     gl.ok();
     let never = made(Q::PIPE_QUERY_OCCLUSION_PREDICATE);
     assert!(!gl.context.get_query_result(&never, true, &mut bytes));
-    for query in [generated, emitted, nothing, never].into_iter().chain(counted) {
+    for query in [generated, emitted, nothing, never]
+        .into_iter()
+        .chain(counted)
+    {
         gl.context.destroy_query(query);
     }
 }
@@ -126,7 +140,9 @@ void main() {
     });
     gl.vertices(&[], &[]);
     let begun = || {
-        let query = gl.context.create_query(Q::PIPE_QUERY_PRIMITIVES_GENERATED, 0);
+        let query = gl
+            .context
+            .create_query(Q::PIPE_QUERY_PRIMITIVES_GENERATED, 0);
         let begun = gl.context.begin_query(query.expect("a query"));
         begun.unwrap_or_else(|_| panic!("a query not begun"))
     };
@@ -137,13 +153,19 @@ void main() {
         if n == places {
             let part = begun();
             gl.draw(&points, &[(0, 3, 0)]);
-            let part = gl.context.end_query(part).unwrap_or_else(|_| panic!("a query not ended"));
+            let part = gl
+                .context
+                .end_query(part)
+                .unwrap_or_else(|_| panic!("a query not ended"));
             assert_eq!(result(&gl, &part), 6);
         } else {
             gl.draw(&points, &[(0, 1, 0)]);
         }
     }
-    let whole = gl.context.end_query(whole).unwrap_or_else(|_| panic!("a query not ended"));
+    let whole = gl
+        .context
+        .end_query(whole)
+        .unwrap_or_else(|_| panic!("a query not ended"));
     assert_eq!(result(&gl, &whole), 2 * (places + 1) + 6);
     gl.ok();
 }
@@ -189,12 +211,19 @@ fn a_condition_skips_draws_and_clears_by_its_querys_answer<B: HostWindows>(gl: G
             filled(&gl, &target, [3; 4]);
             square(&gl);
             shown([255; 4]);
-            gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &red, 0.0, 0);
+            gl.context
+                .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &red, 0.0, 0);
             shown([255, 0, 0, 255]);
-            gl.context.clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, true);
+            gl.context
+                .clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, true);
             shown([255, 0, 0, 255]);
-            gl.context.clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, false);
-            assert_eq!(gl.texels(&target, 0, 0, 4), [255, 0, 0, 255].repeat(16), "{what}");
+            gl.context
+                .clear_render_target(&surface, &red, 0, 0, SIDE, SIDE, false);
+            assert_eq!(
+                gl.texels(&target, 0, 0, 4),
+                [255, 0, 0, 255].repeat(16),
+                "{what}"
+            );
         }
         // Skipped until the query goes.
         gl.context.render_condition(Some(&query), passed, wait);
@@ -230,7 +259,12 @@ fn a_clear_reaches_every_layer_attached<B: HostWindows>(gl: Gl<B>) {
         (PIPE_CLEAR_COLOR0, true, false, false),
         (PIPE_CLEAR_DEPTH, false, true, false),
         (PIPE_CLEAR_STENCIL, false, false, true),
-        (PIPE_CLEAR_COLOR0 | PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL, true, true, true),
+        (
+            PIPE_CLEAR_COLOR0 | PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL,
+            true,
+            true,
+            true,
+        ),
         (PIPE_CLEAR_COLOR0 << 1, false, false, false),
     ] {
         for layer in 0..5 {
@@ -243,7 +277,11 @@ fn a_clear_reaches_every_layer_attached<B: HostWindows>(gl: Gl<B>) {
         for layer in 0..5 {
             let inside = (1..4).contains(&layer);
             let what = format!("{buffers:#x}, layer {layer}");
-            let texel = if inside && colours { [0, 255, 0, 255] } else { [9; 4] };
+            let texel = if inside && colours {
+                [0, 255, 0, 255]
+            } else {
+                [9; 4]
+            };
             assert_eq!(gl.texels(&colour, 0, layer, 4), texel.repeat(16), "{what}");
             let depth = if inside && depths { 0.25f32 } else { 0.5 };
             let depth = depth.to_le_bytes().repeat(16);
@@ -274,7 +312,10 @@ fn a_fence_is_done_when_its_work_is<B: HostWindows>(gl: Gl<B>) {
     let minute = 60_000_000_000;
     assert!(gl.driver.fence_finish(None, &second, minute));
     for timeout in [0, 1, u64::MAX] {
-        assert!(gl.driver.fence_finish(Some(&gl.context), &first, timeout), "{timeout}");
+        assert!(
+            gl.driver.fence_finish(Some(&gl.context), &first, timeout),
+            "{timeout}"
+        );
         assert!(gl.driver.fence_finish(None, &second, timeout), "{timeout}");
     }
     gl.ok();
@@ -290,7 +331,13 @@ fn levels_are_made_from_the_one_above<B: HostWindows>(gl: Gl<B>) {
             let side = 8 >> level;
             let texel = [20 * layer as u8 + 5 * level as u8, 1, 2, 3];
             let texels = texel.repeat((side * side) as usize);
-            gl.write(&texture, level, [0, 0, layer, side, side, 1], &texels, 4 * side);
+            gl.write(
+                &texture,
+                level,
+                [0, 0, layer, side, side, 1],
+                &texels,
+                4 * side,
+            );
         }
     };
     let own = values::Format(format);
@@ -304,7 +351,8 @@ fn levels_are_made_from_the_one_above<B: HostWindows>(gl: Gl<B>) {
         assert!(made(own));
         for (level, layer) in (0..4).flat_map(|level| (0..4).map(move |layer| (level, layer))) {
             let side = 8u32 >> level;
-            let taken = level > base && level <= last && (first_layer..=last_layer).contains(&layer);
+            let taken =
+                level > base && level <= last && (first_layer..=last_layer).contains(&layer);
             let from = if taken { base } else { level };
             let texel = [20 * layer as u8 + 5 * from as u8, 1, 2, 3];
             assert_eq!(
@@ -339,7 +387,9 @@ void main() {{ colour = vec4(float({red}) / 255.0, 0.0, 0.0, 1.0); }}"
             .unwrap_or_else(|log| panic!("{}", String::from_utf8_lossy(&log)))
     };
     let c = &gl.context;
-    let whole = compiled(0).vertex.and_then(|v| c.create_vs_state(v, &state));
+    let whole = compiled(0)
+        .vertex
+        .and_then(|v| c.create_vs_state(v, &state));
     c.bind_vs_state(whole.as_ref());
     let made = |red| {
         let fragment = compiled(red).fragment.expect("a fragment program");

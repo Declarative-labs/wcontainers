@@ -54,7 +54,13 @@ fn taken<B: HostWindows>(gl: &Gl<B>, draw: impl FnOnce()) -> Vec<SlowPath> {
 fn each_route_is_taken_where_it_is_needed<B: HostWindows>(gl: Gl<B>) {
     use SlowPath as R;
     let target = gl.target();
-    let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, [SIDE, SIDE, 1], 1, 0);
+    let depth = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_Z32_FLOAT_S8X24_UINT,
+        [SIDE, SIDE, 1],
+        1,
+        0,
+    );
     let white = "#version 330
 layout(location = 0) out vec4 colour;
 void main() { colour = vec4(1.0); }";
@@ -88,8 +94,7 @@ void main() { colour = vec4(1.0); }";
         gl.blend(0xf, false);
         gl.depth_stencil(None, None);
         gl.framebuffer(&[&target], Some(&depth));
-        gl.context
-            .set_stencil_ref(StencilRef { ref_value: [1, 1] });
+        gl.context.set_stencil_ref(StencilRef { ref_value: [1, 1] });
         for stage in [
             values::MesaShaderStage::MESA_SHADER_VERTEX,
             values::MesaShaderStage::MESA_SHADER_FRAGMENT,
@@ -102,7 +107,11 @@ void main() { colour = vec4(1.0); }";
     // A texture sampled in the stage named, by a view of its channels and a sampler.
     let sampled = |vertex: bool, swizzle: [u32; 4], change: &dyn Fn(&mut SamplerState)| {
         let reads = "textureLod(picture, vec2(0.5), 0.0)";
-        let [first, last] = if vertex { [reads, "read"] } else { ["vec4(1.0)", reads] };
+        let [first, last] = if vertex {
+            [reads, "read"]
+        } else {
+            ["vec4(1.0)", reads]
+        };
         let sources = [
             format!(
                 "#version 330
@@ -127,7 +136,14 @@ void main() {{ colour = {last}; }}"
             ..Sources::default()
         });
         let format = PIPE_FORMAT_R8G8B8A8_UNORM;
-        let view = view_of(&gl, &picture, (PIPE_TEXTURE_2D, format), [0, 1], [0, 0], swizzle);
+        let view = view_of(
+            &gl,
+            &picture,
+            (PIPE_TEXTURE_2D, format),
+            [0, 1],
+            [0, 0],
+            swizzle,
+        );
         let mut state = plain_sampler();
         change(&mut state);
         let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
@@ -136,7 +152,8 @@ void main() {{ colour = {last}; }}"
             false => values::MesaShaderStage::MESA_SHADER_FRAGMENT,
         };
         gl.context.bind_sampler_states(stage, 0, &[Some(&sampler)]);
-        gl.context.set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
+        gl.context
+            .set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
     };
     // The square's corners as an attribute of `format` in elements of `stride` bytes, a divisor and a scale from its values.
     let attribute = |format: u32, stride: u32, divisor: u32, bytes: Vec<u8>, place: &str| {
@@ -231,97 +248,134 @@ void main() {
     };
     check("plain", &nothing, &plain, none.clone());
     check(
-            "clip depths of OpenGL",
-            &|| {
-                gl.raster(false);
-                viewport(0.5, 0.5);
-            },
-            &plain,
-            vec![R::ClipDepthRewrite],
-        );
+        "clip depths of OpenGL",
+        &|| {
+            gl.raster(false);
+            viewport(0.5, 0.5);
+        },
+        &plain,
+        vec![R::ClipDepthRewrite],
+    );
     check(
-            "a depth range backwards",
-            &|| viewport(1.0, -1.0),
-            &plain,
-            vec![R::ViewportDepthFlip],
-        );
-    check("plain channels", &|| sampled(false, green, &|_| {}), &plain, none.clone());
+        "a depth range backwards",
+        &|| viewport(1.0, -1.0),
+        &plain,
+        vec![R::ViewportDepthFlip],
+    );
     check(
-            "channels in the fragment",
-            &|| sampled(false, [2, 1, 0, 3], &|_| {}),
-            &plain,
-            vec![R::SwizzleInShader],
-        );
+        "plain channels",
+        &|| sampled(false, green, &|_| {}),
+        &plain,
+        none.clone(),
+    );
     check(
-            "channels in the vertex",
-            &|| sampled(true, [2, 1, 0, 3], &|_| {}),
-            &plain,
-            vec![R::SwizzleInShader],
-        );
+        "channels in the fragment",
+        &|| sampled(false, [2, 1, 0, 3], &|_| {}),
+        &plain,
+        vec![R::SwizzleInShader],
+    );
     check(
-            "a border in the fragment",
-            &|| {
-                sampled(false, green, &|s| {
-                    s.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
-                    s.border_color = [0.5f32; 4].map(f32::to_bits);
-                });
-            },
-            &plain,
-            vec![R::BorderInShader],
-        );
+        "channels in the vertex",
+        &|| sampled(true, [2, 1, 0, 3], &|_| {}),
+        &plain,
+        vec![R::SwizzleInShader],
+    );
     check(
-            "a border in the vertex",
-            &|| {
-                sampled(true, green, &|s| {
-                    s.wrap_t = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
-                    s.border_color = [0.5f32; 4].map(f32::to_bits);
-                });
-            },
-            &plain,
-            vec![R::BorderInShader],
-        );
+        "a border in the fragment",
+        &|| {
+            sampled(false, green, &|s| {
+                s.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                s.border_color = [0.5f32; 4].map(f32::to_bits);
+            });
+        },
+        &plain,
+        vec![R::BorderInShader],
+    );
     check(
-            "a bias",
-            &|| sampled(false, green, &|s| s.lod_bias = 0.5),
-            &plain,
-            vec![R::LodBiasInShader],
-        );
+        "a border in the vertex",
+        &|| {
+            sampled(true, green, &|s| {
+                s.wrap_t = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                s.border_color = [0.5f32; 4].map(f32::to_bits);
+            });
+        },
+        &plain,
+        vec![R::BorderInShader],
+    );
     check(
-            "attributes of its own",
-            &|| attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, halves(4), "given.xy"),
-            &plain,
-            none.clone(),
-        );
+        "a bias",
+        &|| sampled(false, green, &|s| s.lod_bias = 0.5),
+        &plain,
+        vec![R::LodBiasInShader],
+    );
     check(
-            "a packed attribute",
-            &|| attribute(PIPE_FORMAT_B10G10R10A2_UNORM, 4, 0, packed.clone(), "given.zy * 2.0 - 1.0"),
-            &plain,
-            vec![R::VertexFormatConverted],
-        );
+        "attributes of its own",
+        &|| attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, halves(4), "given.xy"),
+        &plain,
+        none.clone(),
+    );
     check(
-            "an unaligned stride",
-            &|| attribute(PIPE_FORMAT_R16G16_SNORM, 6, 0, halves(6), "given.xy"),
-            &plain,
-            vec![R::VertexPulledInShader],
-        );
+        "a packed attribute",
+        &|| {
+            attribute(
+                PIPE_FORMAT_B10G10R10A2_UNORM,
+                4,
+                0,
+                packed.clone(),
+                "given.zy * 2.0 - 1.0",
+            )
+        },
+        &plain,
+        vec![R::VertexFormatConverted],
+    );
     check(
-            "an element past its stride",
-            &|| attribute(PIPE_FORMAT_R16G16_SNORM, 0, 0, halves(4), "corner + given.zz"),
-            &plain,
-            none.clone(),
-        );
+        "an unaligned stride",
+        &|| attribute(PIPE_FORMAT_R16G16_SNORM, 6, 0, halves(6), "given.xy"),
+        &plain,
+        vec![R::VertexPulledInShader],
+    );
     check(
-            "every instance",
-            &|| attribute(PIPE_FORMAT_R16G16_SNORM, 4, 1, halves(4), "corner + given.zz"),
-            &plain,
-            none.clone(),
-        );
+        "an element past its stride",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                0,
+                0,
+                halves(4),
+                "corner + given.zz",
+            )
+        },
+        &plain,
+        none.clone(),
+    );
     check(
-            "every second instance",
-            &|| attribute(PIPE_FORMAT_R16G16_SNORM, 4, 2, halves(4), "corner + given.zz"),
-            &plain,
-            vec![R::InstanceRateInShader],
-        );
+        "every instance",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                4,
+                1,
+                halves(4),
+                "corner + given.zz",
+            )
+        },
+        &plain,
+        none.clone(),
+    );
+    check(
+        "every second instance",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                4,
+                2,
+                halves(4),
+                "corner + given.zz",
+            )
+        },
+        &plain,
+        vec![R::InstanceRateInShader],
+    );
     check("a fan", &nothing, &round, vec![R::FanConverted]);
     let round_corners = || {
         gl.program(&Sources {
@@ -344,76 +398,87 @@ void main() {
     );
     check("flat values", &numbered, &plain, vec![R::ProvokingRewrite]);
     check(
-            "flat values of the first",
-            &|| {
-                numbered();
-                raster(|state| state.flatshade_first = 1);
-            },
-            &plain,
-            none.clone(),
-        );
+        "flat values of the first",
+        &|| {
+            numbered();
+            raster(|state| state.flatshade_first = 1);
+        },
+        &plain,
+        none.clone(),
+    );
     check(
-            "a restart at the largest",
-            &nothing,
-            &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 4, &[0, 1, 2, 3, u32::MAX], Some(u32::MAX)),
-            none.clone(),
-        );
+        "a restart at the largest",
+        &nothing,
+        &|| {
+            by(
+                P::MESA_PRIM_TRIANGLE_STRIP,
+                4,
+                &[0, 1, 2, 3, u32::MAX],
+                Some(u32::MAX),
+            )
+        },
+        none.clone(),
+    );
     check(
-            "a restart at another",
-            &nothing,
-            &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 4, &[0, 1, 2, 3, 77], Some(77)),
-            vec![R::RestartRewrite],
-        );
+        "a restart at another",
+        &nothing,
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 4, &[0, 1, 2, 3, 77], Some(77)),
+        vec![R::RestartRewrite],
+    );
     check(
-            "a restart in a list",
-            &nothing,
-            &|| by(P::MESA_PRIM_TRIANGLES, 2, &[0, 1, 2, 65535, 2, 1, 3], Some(65535)),
-            vec![R::RestartRewrite],
-        );
+        "a restart in a list",
+        &nothing,
+        &|| {
+            by(
+                P::MESA_PRIM_TRIANGLES,
+                2,
+                &[0, 1, 2, 65535, 2, 1, 3],
+                Some(65535),
+            )
+        },
+        vec![R::RestartRewrite],
+    );
     check(
-            "bytes of indices",
-            &nothing,
-            &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3], None),
-            vec![R::IndexWidened],
-        );
+        "bytes of indices",
+        &nothing,
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3], None),
+        vec![R::IndexWidened],
+    );
     check(
-            "adjacency",
-            &nothing,
-            &|| {
-                let six = [0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0];
-                by(P::MESA_PRIM_TRIANGLES_ADJACENCY, 4, &six, None);
-            },
-            vec![R::AdjacencyDropped],
-        );
+        "adjacency",
+        &nothing,
+        &|| {
+            let six = [0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0];
+            by(P::MESA_PRIM_TRIANGLES_ADJACENCY, 4, &six, None);
+        },
+        vec![R::AdjacencyDropped],
+    );
     check(
-            "two references",
-            &|| {
-                gl.depth_stencil_of(None, Some(PIPE_FUNC_ALWAYS), |_| {});
-                gl.context
-                    .set_stencil_ref(StencilRef { ref_value: [1, 2] });
-            },
-            &plain,
-            vec![R::StencilFacesSplit],
-        );
+        "two references",
+        &|| {
+            gl.depth_stencil_of(None, Some(PIPE_FUNC_ALWAYS), |_| {});
+            gl.context.set_stencil_ref(StencilRef { ref_value: [1, 2] });
+        },
+        &plain,
+        vec![R::StencilFacesSplit],
+    );
     check(
-            "two references of the front alone",
-            &|| {
-                gl.depth_stencil_of(None, Some(PIPE_FUNC_ALWAYS), |s| s.stencil[1].enabled = 0);
-                gl.context
-                    .set_stencil_ref(StencilRef { ref_value: [1, 2] });
-            },
-            &plain,
-            none.clone(),
-        );
+        "two references of the front alone",
+        &|| {
+            gl.depth_stencil_of(None, Some(PIPE_FUNC_ALWAYS), |s| s.stencil[1].enabled = 0);
+            gl.context.set_stencil_ref(StencilRef { ref_value: [1, 2] });
+        },
+        &plain,
+        none.clone(),
+    );
     check(
-            "two references and no stencil",
-            &|| {
-                gl.context
-                    .set_stencil_ref(StencilRef { ref_value: [1, 2] });
-            },
-            &plain,
-            none.clone(),
-        );
+        "two references and no stencil",
+        &|| {
+            gl.context.set_stencil_ref(StencilRef { ref_value: [1, 2] });
+        },
+        &plain,
+        none.clone(),
+    );
     let point = |size: &str| {
         let vertex = format!(
             "#version 330
@@ -433,17 +498,17 @@ void main() {{ gl_Position = vec4(-0.75, -0.75, 0.5, 1.0); gl_PointSize = {size}
         vec![R::PointsAsQuads],
     );
     check(
-            "the constant's alpha",
-            &|| constant(PIPE_BLENDFACTOR_CONST_ALPHA, [0.1, 0.2, 0.3, 1.0]),
-            &plain,
-            none.clone(),
-        );
+        "the constant's alpha",
+        &|| constant(PIPE_BLENDFACTOR_CONST_ALPHA, [0.1, 0.2, 0.3, 1.0]),
+        &plain,
+        none.clone(),
+    );
     check(
-            "the constant's colour and alpha, alike",
-            &|| constant(PIPE_BLENDFACTOR_CONST_COLOR, [1.0; 4]),
-            &plain,
-            none.clone(),
-        );
+        "the constant's colour and alpha, alike",
+        &|| constant(PIPE_BLENDFACTOR_CONST_COLOR, [1.0; 4]),
+        &plain,
+        none.clone(),
+    );
 }
 
 /// Draws without a geometry program count the primitives OpenGL makes of them (its 10.1), of every range and every instance,
@@ -455,9 +520,15 @@ fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: Gl<B>) {
     let made = |draw: &dyn Fn()| -> u64 {
         let kind = values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED;
         let query = gl.context.create_query(kind, 0).expect("a query");
-        let query = gl.context.begin_query(query).unwrap_or_else(|_| panic!("not begun"));
+        let query = gl
+            .context
+            .begin_query(query)
+            .unwrap_or_else(|_| panic!("not begun"));
         draw();
-        let query = gl.context.end_query(query).unwrap_or_else(|_| panic!("not ended"));
+        let query = gl
+            .context
+            .end_query(query)
+            .unwrap_or_else(|_| panic!("not ended"));
         let mut bytes = [0; 8];
         assert!(gl.context.get_query_result(&query, true, &mut bytes));
         u64::from_le_bytes(bytes)
@@ -467,7 +538,13 @@ fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: Gl<B>) {
         match mode {
             P::MESA_PRIM_POINTS => n,
             P::MESA_PRIM_LINES => n / 2,
-            P::MESA_PRIM_LINE_LOOP => if n < 2 { 0 } else { n },
+            P::MESA_PRIM_LINE_LOOP => {
+                if n < 2 {
+                    0
+                } else {
+                    n
+                }
+            }
             P::MESA_PRIM_LINE_STRIP => n.saturating_sub(1),
             P::MESA_PRIM_TRIANGLES => n / 3,
             P::MESA_PRIM_TRIANGLE_STRIP | P::MESA_PRIM_TRIANGLE_FAN => n.saturating_sub(2),
@@ -530,7 +607,11 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
     let two = picture(["#...", "..#.", "....", "...."], [255; 4]);
     let cut = 200;
     for (mode, vertices, restarts) in [
-        (P::MESA_PRIM_TRIANGLES_ADJACENCY, [list(square(0, 0)), list(square(2, 1))].concat(), false),
+        (
+            P::MESA_PRIM_TRIANGLES_ADJACENCY,
+            [list(square(0, 0)), list(square(2, 1))].concat(),
+            false,
+        ),
         (
             P::MESA_PRIM_TRIANGLE_STRIP_ADJACENCY,
             [&strip(square(0, 0))[..], &[cut], &strip(square(2, 1))].concat(),
@@ -541,7 +622,13 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
         let place = |n: &u32| places[8 * *n as usize..][..8].to_vec();
         if !restarts {
             // The vertices themselves, in the order the primitive takes them, after two that no draw names.
-            let held = gl.buffer(&[&[0; 16][..], &vertices.iter().flat_map(place).collect::<Vec<_>>()].concat());
+            let held = gl.buffer(
+                &[
+                    &[0; 16][..],
+                    &vertices.iter().flat_map(place).collect::<Vec<_>>(),
+                ]
+                .concat(),
+            );
             gl.vertices(&[(&held, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
             filled(&gl, &target, [0; 4]);
             gl.draw(&drawn(mode), &[(2, vertices.len() as u32, 0)]);
@@ -576,7 +663,10 @@ fn primitives_with_adjacency_draw_their_own_vertices<B: HostWindows>(gl: Gl<B>) 
     gl.vertices(&[(&held, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
     for (mode, ranges) in [
         (P::MESA_PRIM_LINES_ADJACENCY, vec![(0, 8, 0)]),
-        (P::MESA_PRIM_LINE_STRIP_ADJACENCY, vec![(0, 4, 0), (4, 4, 0)]),
+        (
+            P::MESA_PRIM_LINE_STRIP_ADJACENCY,
+            vec![(0, 4, 0), (4, 4, 0)],
+        ),
     ] {
         filled(&gl, &target, [0; 4]);
         gl.draw(&drawn(mode), &ranges);
@@ -597,7 +687,9 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
         ..Sources::default()
     });
     // A triangle over the whole target, whose first two corners make a line through its first row and whose first is a pixel's.
-    let places = [-0.75f32, -0.75, 9.0, -0.75, -0.75, 20.0, -40.0, -40.0, 40.0, -40.0, 0.0, 40.0];
+    let places = [
+        -0.75f32, -0.75, 9.0, -0.75, -0.75, 20.0, -40.0, -40.0, 40.0, -40.0, 0.0, 40.0,
+    ];
     let held = gl.buffer(&floats(&places));
     gl.vertices(&[(&held, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
     let (point, line, triangle) = (
@@ -614,7 +706,13 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
     for (what, discards, cull, keeps_triangles, keeps_rest) in [
         ("plain", 0, PIPE_FACE_NONE, true, true),
         ("no rasterization", 1, PIPE_FACE_NONE, false, false),
-        ("both faces culled", 0, PIPE_FACE_FRONT_AND_BACK, false, true),
+        (
+            "both faces culled",
+            0,
+            PIPE_FACE_FRONT_AND_BACK,
+            false,
+            true,
+        ),
     ] {
         gl.raster_of(|state| {
             state.rasterizer_discard = discards;
@@ -623,7 +721,11 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
         for (mode, range) in [point, line, triangle] {
             filled(&gl, &target, [0; 4]);
             gl.draw(&drawn(mode), &[range]);
-            let kept = if mode == P::MESA_PRIM_TRIANGLES { keeps_triangles } else { keeps_rest };
+            let kept = if mode == P::MESA_PRIM_TRIANGLES {
+                keeps_triangles
+            } else {
+                keeps_rest
+            };
             let want = if kept { shown(mode) } else { vec![0; 64] };
             assert_eq!(gl.texels(&target, 0, 0, 4), want, "{what}, {mode:?}");
         }
@@ -645,7 +747,11 @@ fn what_draws_nothing_leaves_the_target<B: HostWindows>(gl: Gl<B>) {
         gl.context.set_scissor_states(0, &[scissor]);
         gl.draw(&drawn(triangle.0), &[triangle.1]);
         let want = picture(rows, [255; 4]);
-        assert_eq!(gl.texels(&target, 0, 0, 4), want, "({minx}, {miny}) to ({maxx}, {maxy})");
+        assert_eq!(
+            gl.texels(&target, 0, 0, 4),
+            want,
+            "({minx}, {miny}) to ({maxx}, {maxy})"
+        );
     }
     gl.ok();
 }
@@ -668,12 +774,18 @@ fn a_sample_mask_keeps_the_samples_it_leaves_out<B: HostWindows>(gl: Gl<B>) {
         for faces in [false, true] {
             let (drawn_in, depth) = (of(format, samples), of(stencil, samples));
             gl.framebuffer(&[&drawn_in], Some(&depth));
-            gl.context
-                .clear(PIPE_CLEAR_COLOR0 | PIPE_CLEAR_STENCIL, 0, 0, None, &[0; 4], 0.0, 0);
+            gl.context.clear(
+                PIPE_CLEAR_COLOR0 | PIPE_CLEAR_STENCIL,
+                0,
+                0,
+                None,
+                &[0; 4],
+                0.0,
+                0,
+            );
             gl.raster_of(|state| state.multisample = 1);
             gl.depth_stencil(None, faces.then_some(PIPE_FUNC_ALWAYS));
-            gl.context
-                .set_stencil_ref(StencilRef { ref_value: [1, 2] });
+            gl.context.set_stencil_ref(StencilRef { ref_value: [1, 2] });
             gl.context.set_sample_mask(mask);
             // The left half by a triangle pair turned one way, its back as rows go down, the right half by one turned the other.
             gl.program(&Sources {
@@ -700,7 +812,11 @@ void main() {
                 PIPE_MASK_RGBA,
             ));
             let got = gl.texels(&single, 0, 0, 4);
-            super::settings::near(&got, &[red; 64], &format!("{samples} by {mask:#b}, faces {faces}"));
+            super::settings::near(
+                &got,
+                &[red; 64],
+                &format!("{samples} by {mask:#b}, faces {faces}"),
+            );
             // The stencil each face left is what a test for it lets through.
             if faces {
                 gl.framebuffer(&[&drawn_in], Some(&depth));

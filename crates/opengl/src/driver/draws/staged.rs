@@ -2,182 +2,320 @@
 //! primitives as its levels name, one after another patch, instance and range, before a geometry program too.
 
 use super::primitives::layers_of;
-use super::settings::{filled, near};
+use super::settings::filled;
 use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 use values::MesaPrim as P;
 
 on_each_device! {
     ;
-    each_stage_samples_as_its_view_and_sampler_say
+    each_stage_samples_as_its_views_and_samplers_say
     patches_make_the_primitives_their_levels_name
     primitives_of_patches_reach_a_geometry_program
 }
 
-/// How a stage's texture is seen: its channels turned about, past its edge, by a bias to its next level, a layer of samples, or
-/// as it is.
+/// How a stage's texture is seen: as it is, its channels turned about, a layer of samples, past its edge, or by a bias to its
+/// next level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
     Plain,
     Turned,
+    Samples,
     Border,
     Bias,
-    Samples,
 }
 
-/// Each stage of a program, alone among those that sample nothing, is given the texel its own view and sampler name: the
-/// channels rearranged, the border's colour, the level its bias moves it to, and the layer of an array of samples.
-fn each_stage_samples_as_its_view_and_sampler_say<B: HostWindows>(gl: Gl<B>) {
-    use values::MesaShaderStage as S;
-    let target = gl.target();
-    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
-    let flat = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 2, 0);
-    gl.write(&flat, 0, [0, 0, 0, 2, 2, 1], &[10, 20, 30, 40].repeat(4), 8);
-    gl.write(&flat, 1, [0, 0, 0, 1, 1, 1], &[50, 60, 70, 80], 4);
-    let samples = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 4);
-    for layer in 0..3 {
-        layers_of(&gl, &samples, None, [layer; 2]);
-        let colour = [0.2 * f32::from(layer + 1), 0.4, 0.0, 1.0].map(f32::to_bits);
-        gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+const WAYS: [Way; 5] = [
+    Way::Plain,
+    Way::Turned,
+    Way::Samples,
+    Way::Border,
+    Way::Bias,
+];
+
+/// The stages, each reading textures of its own.
+const STAGES: [values::MesaShaderStage; 5] = [
+    values::MesaShaderStage::MESA_SHADER_VERTEX,
+    values::MesaShaderStage::MESA_SHADER_TESS_CTRL,
+    values::MesaShaderStage::MESA_SHADER_TESS_EVAL,
+    values::MesaShaderStage::MESA_SHADER_GEOMETRY,
+    values::MesaShaderStage::MESA_SHADER_FRAGMENT,
+];
+
+impl Way {
+    /// The texel stage `at` reads this way.
+    fn texel(self, at: usize) -> [u8; 4] {
+        let k = at as u8;
+        match self {
+            Way::Plain => [10 + k, 20, 30, 40],
+            Way::Turned => [30, 20, 10 + k, 255],
+            Way::Samples => [90 + k, 102, 0, 255],
+            Way::Border => [150 + k, 102, 153, 204],
+            Way::Bias => [50 + k, 60, 70, 80],
+        }
     }
-    gl.framebuffer(&[&target], None);
-    gl.vertices(&[], &[]);
-    let stages = [
-        S::MESA_SHADER_VERTEX,
-        S::MESA_SHADER_TESS_CTRL,
-        S::MESA_SHADER_TESS_EVAL,
-        S::MESA_SHADER_GEOMETRY,
-        S::MESA_SHADER_FRAGMENT,
-    ];
-    let border = [0.2f32, 0.4, 0.6, 0.8].map(f32::to_bits);
-    for (at, stage) in stages.into_iter().enumerate() {
-        for (way, read, want) in [
-            (Way::Plain, "textureLod(s, vec2(0.25), 0.0)", [10, 20, 30, 40]),
-            (Way::Turned, "textureLod(s, vec2(0.25), 0.0)", [30, 20, 10, 255]),
-            (Way::Border, "textureLod(s, vec2(-1.0), 0.0)", [51, 102, 153, 204]),
-            (Way::Bias, "textureLod(s, vec2(0.25), 0.0)", [50, 60, 70, 80]),
-            (Way::Samples, "texelFetch(s, ivec3(1, 2, 2), 1)", [153, 102, 0, 255]),
-        ] {
-            let kind = if way == Way::Samples { "sampler2DMSArray" } else { "sampler2D" };
-            let declared = |of: usize| if of == at { format!("uniform {kind} s;") } else { String::new() };
-            let read_in = |of: usize| if of == at { read } else { "vec4(0.0)" };
-            let vertex = format!(
-                "#version 400
-{}
-out vec4 v;
-void main() {{
-    v = {};
-    gl_Position = vec4(float(gl_VertexID & 1) * 4.0 - 1.0, float(gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+/// The words the stages read, five a stage, four a vector; each is passed on from stage to stage.
+const VECTORS: usize = 7;
+
+/// A program of the stages `present`, each reading its textures in the ways `reads` gives it, as whole numbers of bytes, and
+/// passing on what the ones before it read; the fragment program writes vector `x` of them into column `x`, four a target.
+fn reading(present: [bool; 5], reads: &[Vec<Way>; 5]) -> [String; 5] {
+    let mut before = None;
+    std::array::from_fn(|at| {
+        if !present[at] {
+            return String::new();
+        }
+        let own = ["v", "c", "e", "g", "f"][at];
+        let from = before.replace(own);
+        let all = |line: &dyn Fn(usize) -> String| (0..VECTORS).map(line).collect::<String>();
+        let declared: String = reads[at]
+            .iter()
+            .enumerate()
+            .map(|(n, way)| match way {
+                Way::Samples => format!("uniform sampler2DMSArray s{at}_{n};\n"),
+                _ => format!("uniform sampler2D s{at}_{n};\n"),
+            })
+            .collect();
+        // Component `way` of the stage's five is what it reads that way.
+        let read: String = reads[at]
+            .iter()
+            .enumerate()
+            .map(|(n, way)| {
+                let word = 5 * at + *way as usize;
+                let (vector, component) = (word / 4, word % 4);
+                let texel = match way {
+                    Way::Samples => format!("texelFetch(s{at}_{n}, ivec3(1, 2, {at}), 1)"),
+                    Way::Border => format!("textureLod(s{at}_{n}, vec2(-1.0), 0.0)"),
+                    _ => format!("textureLod(s{at}_{n}, vec2(0.25), 0.0)"),
+                };
+                format!("    told[{vector}][{component}] = word({texel});\n")
+            })
+            .collect();
+        let head = format!(
+            "#version 400
+{declared}uint word(vec4 texel) {{
+    uvec4 b = uvec4(round(texel * 255.0));
+    return b.x | b.y << 8 | b.z << 16 | b.w << 24;
+}}
+"
+        );
+        let given = |of: &str| {
+            let from = from.unwrap_or("none");
+            all(&|n| format!("    told[{n}] = {from}{n}{of};\n"))
+        };
+        let told = format!("    uvec4 told[{VECTORS}];\n");
+        let flat = |way: &str| {
+            all(&|n| {
+                format!(
+                    "flat {way} uvec4 {}{n};\n",
+                    if way == "in" {
+                        from.unwrap_or("none")
+                    } else {
+                        own
+                    }
+                )
+            })
+        };
+        let array = |way: &str| {
+            all(&|n| {
+                format!(
+                    "flat {way} uvec4 {}{n}[];\n",
+                    if way == "in" {
+                        from.unwrap_or("none")
+                    } else {
+                        own
+                    }
+                )
+            })
+        };
+        match at {
+            0 => format!(
+                "{head}{}void main() {{
+{told}{}{read}{}    gl_Position = vec4(float(gl_VertexID & 1) * 4.0 - 1.0, float(gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
 }}",
-                declared(0),
-                read_in(0)
-            );
-            let control = format!(
-                "#version 400
-layout(vertices = 3) out;
-{}
-in vec4 v[];
-out vec4 c[];
-void main() {{
-    c[gl_InvocationID] = v[gl_InvocationID] + {};
-    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+                flat("out"),
+                all(&|n| format!("    told[{n}] = uvec4(0u);\n")),
+                all(&|n| format!("    {own}{n} = told[{n}];\n")),
+            ),
+            1 => format!(
+                "{head}layout(vertices = 3) out;
+{}{}void main() {{
+{told}{}{read}{}    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
     gl_TessLevelOuter[0] = gl_TessLevelOuter[1] = gl_TessLevelOuter[2] = gl_TessLevelInner[0] = 1.0;
 }}",
-                declared(1),
-                read_in(1)
-            );
-            let evaluation = format!(
-                "#version 400
-layout(triangles, equal_spacing, ccw) in;
-{}
-in vec4 c[];
-out vec4 v;
-void main() {{
-    v = c[0] + {};
-    gl_Position = gl_TessCoord.x * gl_in[0].gl_Position + gl_TessCoord.y * gl_in[1].gl_Position + gl_TessCoord.z * gl_in[2].gl_Position;
+                array("in"),
+                array("out"),
+                given("[gl_InvocationID]"),
+                all(&|n| format!("    {own}{n}[gl_InvocationID] = told[{n}];\n")),
+            ),
+            2 => format!(
+                "{head}layout(triangles, equal_spacing, ccw) in;
+{}{}void main() {{
+{told}{}{read}{}    gl_Position = gl_TessCoord.x * gl_in[0].gl_Position + gl_TessCoord.y * gl_in[1].gl_Position + gl_TessCoord.z * gl_in[2].gl_Position;
 }}",
-                declared(2),
-                read_in(2)
-            );
-            let geometry = format!(
-                "#version 400
-layout(triangles) in;
+                array("in"),
+                flat("out"),
+                given("[0]"),
+                all(&|n| format!("    {own}{n} = told[{n}];\n")),
+            ),
+            3 => format!(
+                "{head}layout(triangles) in;
 layout(triangle_strip, max_vertices = 3) out;
-{}
-in vec4 v[];
-out vec4 g;
-void main() {{
+{}{}void main() {{
     for (int i = 0; i < 3; i++) {{
-        g = v[i] + {};
-        gl_Position = gl_in[i].gl_Position;
-        EmitVertex();
+{told}{}{read}{}    gl_Position = gl_in[i].gl_Position;
+    EmitVertex();
     }}
 }}",
-                declared(3),
-                read_in(3)
-            );
-            // With and without the stages this one does not need.
-            for (tessellated, geometric) in [(false, false), (true, false), (false, true), (true, true)] {
-                if (at == 1 || at == 2) && !tessellated || at == 3 && !geometric {
-                    continue;
+                array("in"),
+                flat("out"),
+                given("[i]"),
+                all(&|n| format!("    {own}{n} = told[{n}];\n")),
+            ),
+            _ => format!(
+                "{head}{}layout(location = 0) out uvec4 first;
+layout(location = 1) out uvec4 second;
+void main() {{
+{told}{}{read}    int x = int(gl_FragCoord.x);
+    first = told[x];
+    second = x < 3 ? told[4 + min(x, 2)] : uvec4(0u);
+}}",
+                flat("in"),
+                given(""),
+            ),
+        }
+    })
+}
+
+/// Each stage of a program, whichever others it has, is given the texels its own views and samplers name, among stages that
+/// read textures of their own at the same slots: as they are, the channels rearranged, a layer of an array of samples, the
+/// border's colour, and the level its bias moves it to.
+fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let samples = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 5], 1, 4);
+    for layer in 0..5 {
+        layers_of(&gl, &samples, None, [layer; 2]);
+        let texel = Way::Samples.texel(layer.into());
+        let colour = texel.map(|v| (f32::from(v) / 255.0).to_bits());
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+    }
+    let bound: [Vec<_>; 5] = std::array::from_fn(|at| {
+        let flat = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 2, 0);
+        gl.write(
+            &flat,
+            0,
+            [0, 0, 0, 2, 2, 1],
+            &Way::Plain.texel(at).repeat(4),
+            8,
+        );
+        gl.write(&flat, 1, [0, 0, 0, 1, 1, 1], &Way::Bias.texel(at), 4);
+        let made = WAYS.map(|way| {
+            let (texture, of, levels, last) = match way {
+                Way::Samples => (&samples, PIPE_TEXTURE_2D_ARRAY, [0, 0], 4),
+                _ => (&flat, PIPE_TEXTURE_2D, [0, 1], 0),
+            };
+            let channels = if way == Way::Turned {
+                [2, 1, 0, PIPE_SWIZZLE_1]
+            } else {
+                PLAIN
+            };
+            let mut state = plain_sampler();
+            match way {
+                Way::Border => {
+                    state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                    state.border_color = way.texel(at).map(|v| (f32::from(v) / 255.0).to_bits());
                 }
-                let fragment = format!(
-                    "#version 400
-{}
-in vec4 {given};
-layout(location = 0) out vec4 colour;
-void main() {{ colour = {given} + {}; }}",
-                    declared(4),
-                    read_in(4),
-                    given = if geometric { "g" } else { "v" },
-                );
-                gl.program(&Sources {
-                    vertex: Some(&vertex),
-                    control: tessellated.then_some(control.as_str()),
-                    evaluation: tessellated.then_some(evaluation.as_str()),
-                    geometry: geometric.then_some(geometry.as_str()),
-                    fragment: Some(&fragment),
-                    ..Sources::default()
-                });
-                for other in stages {
-                    gl.context.bind_sampler_states(other, 0, &[None]);
-                    gl.context.set_sampler_views(other, 0, 0, 1, None);
-                }
-                let (texture, of, last) = match way {
-                    Way::Samples => (&samples, PIPE_TEXTURE_2D_ARRAY, 2),
-                    _ => (&flat, PIPE_TEXTURE_2D, 0),
-                };
-                let channels = if way == Way::Turned { [2, 1, 0, PIPE_SWIZZLE_1] } else { PLAIN };
-                let levels = if way == Way::Samples { [0, 0] } else { [0, 1] };
-                let view = view_of(&gl, texture, (of, format), levels, [0, last], channels);
-                let mut state = plain_sampler();
-                match way {
-                    Way::Border => {
-                        state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
-                        state.border_color = border;
-                    }
-                    Way::Bias => state.lod_bias = 1.0,
-                    _ => {}
-                }
-                let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
-                gl.context.bind_sampler_states(stage, 0, &[Some(&sampler)]);
-                gl.context.set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
-                filled(&gl, &target, [0; 4]);
-                gl.context.set_patch_vertices(3);
-                let mode = if tessellated { P::MESA_PRIM_PATCHES } else { P::MESA_PRIM_TRIANGLES };
-                gl.draw(&drawn(mode), &[(0, 3, 0)]);
-                let got = gl.texels(&target, 0, 0, 4);
-                let what = format!("{stage:?}, {way:?}, tessellated {tessellated}, geometry {geometric}");
-                // Not built, and refused by name: the constants a border or a bias needs, in a control or a geometry program, and in
-                // what draws a tessellated patch without one.
-                let refused = matches!(way, Way::Border | Way::Bias)
-                    && (at == 1 || at == 3 || at != 0 && tessellated && !geometric);
-                let want = if refused { [0; 4] } else { want };
-                near(&got, &want.repeat(16), &what);
-                let status = gl.driver.shared.backend().status();
-                assert_eq!(status, DeviceStatus::Ok, "{what}");
+                Way::Bias => state.lod_bias = 1.0,
+                _ => {}
+            }
+            let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
+            (
+                view_of(&gl, texture, (of, format), levels, [0, last], channels),
+                sampler,
+            )
+        });
+        made.into_iter().collect()
+    });
+    let targets = [(); 2].map(|()| {
+        gl.texture(
+            PIPE_TEXTURE_2D,
+            PIPE_FORMAT_R32G32B32A32_UINT,
+            [SIDE, SIDE, 1],
+            1,
+            0,
+        )
+    });
+    gl.framebuffer(&[&targets[0], &targets[1]], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(3);
+    let drawn_with = |tessellated: bool, geometric: bool, reads: &[Vec<Way>; 5]| {
+        let present = [true, tessellated, tessellated, geometric, true];
+        let [vertex, control, evaluation, geometry, fragment] = reading(present, reads);
+        gl.program(&Sources {
+            vertex: Some(&vertex),
+            control: tessellated.then_some(control.as_str()),
+            evaluation: tessellated.then_some(evaluation.as_str()),
+            geometry: geometric.then_some(geometry.as_str()),
+            fragment: Some(&fragment),
+            ..Sources::default()
+        });
+        for (at, stage) in STAGES.into_iter().enumerate() {
+            let of = |way: &Way| &bound[at][*way as usize];
+            let samplers: Vec<_> = reads[at].iter().map(|way| Some(&of(way).1)).collect();
+            let views: Vec<_> = reads[at].iter().map(|way| Some(&of(way).0)).collect();
+            let count = views.len() as u32;
+            gl.context.bind_sampler_states(stage, 0, &samplers);
+            gl.context
+                .set_sampler_views(stage, 0, count, 5 - count, Some(&views));
+        }
+        for target in &targets {
+            gl.write(target, 0, [0, 0, 0, SIDE, SIDE, 1], &[7; 256], 64);
+        }
+        let mode = if tessellated {
+            P::MESA_PRIM_PATCHES
+        } else {
+            P::MESA_PRIM_TRIANGLES
+        };
+        gl.draw(&drawn(mode), &[(0, 3, 0)]);
+        targets.each_ref().map(|target| gl.texels(target, 0, 0, 16))
+    };
+    for (tessellated, geometric) in [(false, false), (true, false), (false, true), (true, true)] {
+        let present = [true, tessellated, tessellated, geometric, true];
+        // Not built, and refused by name: the constants a border or a bias needs, in a control or a geometry program, and in what
+        // draws a tessellated patch without one.
+        let refuses = |at: usize| at == 1 || at == 3 || at != 0 && tessellated && !geometric;
+        let reads = std::array::from_fn(|at| {
+            let ways = WAYS.iter().copied();
+            ways.filter(|way| present[at] && (*way as usize) < if refuses(at) { 3 } else { 5 })
+                .collect()
+        });
+        let [first, second] = drawn_with(tessellated, geometric, &reads);
+        let mut words = vec![0; 4 * 2 * SIDE as usize];
+        for (at, ways) in reads.iter().enumerate() {
+            for way in ways {
+                words[5 * at + *way as usize] = u32::from_le_bytes(way.texel(at));
             }
         }
+        let row = |half: &[u32]| {
+            let row: Vec<u8> = half.iter().flat_map(|w| w.to_le_bytes()).collect();
+            row.repeat(SIDE as usize)
+        };
+        let what = format!("tessellated {tessellated}, geometry {geometric}");
+        assert_eq!(first, row(&words[..16]), "{what}");
+        assert_eq!(second, row(&words[16..]), "{what}, later");
+        for at in (0..5).filter(|&at| present[at] && refuses(at)) {
+            for way in [Way::Border, Way::Bias] {
+                let mut reads: [Vec<Way>; 5] = Default::default();
+                reads[at] = vec![Way::Plain, way];
+                let kept = drawn_with(tessellated, geometric, &reads);
+                assert_eq!(kept, [[7; 256]; 2], "{what}: {way:?} in {at}");
+            }
+        }
+        let status = gl.driver.shared.backend().status();
+        assert_eq!(status, DeviceStatus::Ok, "{what}");
     }
 }
 
@@ -185,30 +323,32 @@ void main() {{ colour = {given} + {}; }}",
 fn made<B: HostWindows>(gl: &Gl<B>, draw: impl FnOnce()) -> u64 {
     let kind = values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED;
     let query = gl.context.create_query(kind, 0).expect("a query");
-    let query = gl.context.begin_query(query).unwrap_or_else(|_| panic!("not begun"));
+    let query = gl
+        .context
+        .begin_query(query)
+        .unwrap_or_else(|_| panic!("not begun"));
     draw();
-    let query = gl.context.end_query(query).unwrap_or_else(|_| panic!("not ended"));
+    let query = gl
+        .context
+        .end_query(query)
+        .unwrap_or_else(|_| panic!("not ended"));
     let mut bytes = [0; 8];
     assert!(gl.context.get_query_result(&query, true, &mut bytes));
     u64::from_le_bytes(bytes)
 }
 
-/// The programs that cut a patch of one vertex as `domain` says by its levels, with more after the vertex program `after`.
-fn cut(domain: &str, inner: u32, outer: [u32; 4]) -> [String; 2] {
-    let [a, b, c, d] = outer;
+/// The programs that cut a patch of one vertex as `domain` says, by the levels [`levels`] sets.
+fn cut(domain: &str) -> [String; 2] {
     [
-        format!(
-            "#version 400
+        "#version 400
 layout(vertices = 1) out;
-void main() {{
+layout(std140) uniform Levels { vec4 outer; vec4 inner; };
+void main() {
     gl_out[gl_InvocationID].gl_Position = gl_in[0].gl_Position;
-    gl_TessLevelInner[0] = gl_TessLevelInner[1] = float({inner});
-    gl_TessLevelOuter[0] = float({a});
-    gl_TessLevelOuter[1] = float({b});
-    gl_TessLevelOuter[2] = float({c});
-    gl_TessLevelOuter[3] = float({d});
-}}"
-        ),
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = inner.x;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = outer[i];
+}"
+        .into(),
         format!(
             "#version 400
 layout({domain}) in;
@@ -217,27 +357,46 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0); }}"
     ]
 }
 
+/// Sets the levels a patch is cut by.
+fn levels<B: HostWindows>(gl: &Gl<B>, inner: u32, outer: [u32; 4]) {
+    let [a, b, c, d] = outer.map(|level| level as f32);
+    let bytes = floats(&[a, b, c, d, inner as f32, 0.0, 0.0, 0.0]);
+    // Slot 0 is what Mesa keeps loose uniforms in, where a program has any.
+    for slot in [0, 1] {
+        let held = ConstantBuffer {
+            buffer: None,
+            buffer_offset: 0,
+            buffer_size: bytes.len() as u32,
+            user_buffer: Some(&bytes),
+        };
+        gl.context.set_constant_buffer(STAGES[1], slot, Some(&held));
+    }
+}
+
 /// A patch makes the primitives its levels name (OpenGL 4.6, 11.2.2): two triangles a square of a grid, one triangle where every
 /// level is one, a line a segment of each row, and in point mode a point where the grid has a corner; as many again for each
 /// other patch, instance and range, and none where a level is nought.
 fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
+    type Cut = (u32, [u32; 4], u64);
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
     gl.context.set_patch_vertices(2);
-    for (domain, inner, outer, each) in [
-        ("quads", 3, [3; 4], 18),
-        ("quads, point_mode", 3, [3; 4], 16),
-        ("quads", 1, [1; 4], 2),
-        ("quads", 3, [3, 0, 3, 3], 0),
-        ("triangles", 1, [1; 4], 1),
-        ("triangles", 1, [0, 1, 1, 1], 0),
-        ("triangles", 1, [1, 1, 1, 0], 1),
-        ("triangles, point_mode", 1, [1; 4], 3),
-        ("isolines", 9, [2, 5, 0, 0], 10),
-        ("isolines", 9, [0, 5, 1, 1], 0),
-    ] {
-        let [control, evaluation] = cut(domain, inner, outer);
+    let domains: [(&str, &[Cut]); 5] = [
+        (
+            "quads",
+            &[(3, [3; 4], 18), (1, [1; 4], 2), (3, [3, 0, 3, 3], 0)],
+        ),
+        ("quads, point_mode", &[(3, [3; 4], 16)]),
+        (
+            "triangles",
+            &[(1, [1; 4], 1), (1, [0, 1, 1, 1], 0), (1, [1, 1, 1, 0], 1)],
+        ),
+        ("triangles, point_mode", &[(1, [1; 4], 3)]),
+        ("isolines", &[(9, [2, 5, 0, 0], 10), (9, [0, 5, 1, 1], 0)]),
+    ];
+    for (domain, cuts) in domains {
+        let [control, evaluation] = cut(domain);
         gl.program(&Sources {
             vertex: Some("#version 400\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }"),
             control: Some(&control),
@@ -245,23 +404,30 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: Gl<B>) {
             fragment: Some(WHITE),
             ..Sources::default()
         });
-        for (ranges, instances, patches) in [
-            (vec![(0, 2, 0)], 1, 1),
-            (vec![(1, 7, 0)], 1, 3),
-            (vec![(0, 2, 0), (3, 1, 0), (0, 4, 0)], 2, 6),
-        ] {
-            let info = DrawInfo {
-                instance_count: instances,
-                ..drawn(P::MESA_PRIM_PATCHES)
-            };
-            assert_eq!(
-                made(&gl, || gl.draw(&info, &ranges)),
-                each * patches,
-                "{domain}, {inner} and {outer:?}, {ranges:?} {instances} times"
-            );
+        for &(inner, outer, each) in cuts {
+            levels(&gl, inner, outer);
+            for (ranges, instances, patches) in [
+                (vec![(0, 2, 0)], 1, 1),
+                (vec![(1, 7, 0)], 1, 3),
+                (vec![(0, 2, 0), (3, 1, 0), (0, 4, 0)], 2, 6),
+            ] {
+                let info = DrawInfo {
+                    instance_count: instances,
+                    ..drawn(P::MESA_PRIM_PATCHES)
+                };
+                assert_eq!(
+                    made(&gl, || gl.draw(&info, &ranges)),
+                    each * patches,
+                    "{domain}, {inner} and {outer:?}, {ranges:?} {instances} times"
+                );
+            }
         }
         // No other primitive is drawn through these programs.
-        assert_eq!(made(&gl, || gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 6, 0)])), 0);
+        assert_eq!(
+            made(&gl, || gl
+                .draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 6, 0)])),
+            0
+        );
     }
     gl.ok();
 }
@@ -274,7 +440,8 @@ fn primitives_of_patches_reach_a_geometry_program<B: HostWindows>(gl: Gl<B>) {
     gl.vertices(&[], &[]);
     gl.context.set_patch_vertices(1);
     // A square of a grid of four by four, made twice over by two triangles, has its middle's pixel white in the patch's channel.
-    let [control, evaluation] = cut("quads", 4, [4; 4]);
+    let [control, evaluation] = cut("quads");
+    levels(&gl, 4, [4; 4]);
     let geometry = "#version 400
 layout(triangles) in;
 layout(points, max_vertices = 1) out;
@@ -301,7 +468,9 @@ void main() { colour = told; }",
     gl.blend(0xf, true);
     for (patches, texel) in [(1, [255, 0, 0, 255]), (3, [255, 255, 255, 255])] {
         filled(&gl, &target, [0; 4]);
-        let count = made(&gl, || gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, patches, 0)]));
+        let count = made(&gl, || {
+            gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, patches, 0)])
+        });
         assert_eq!(count, 32 * u64::from(patches));
         assert_eq!(gl.texels(&target, 0, 0, 4), texel.repeat(16), "{patches}");
     }

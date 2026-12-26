@@ -15,7 +15,11 @@ on_each_device! {
 /// The vertices of each primitive `mode` makes of `n`, by their places, in the order a geometry program is given them
 /// (OpenGL 4.6, 10.1, and its table 10.2 for a strip of triangles with adjacency).
 fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
-    let lists = |of: usize| (0..n / of).map(|i| (of * i..of * (i + 1)).collect()).collect();
+    let lists = |of: usize| {
+        (0..n / of)
+            .map(|i| (of * i..of * (i + 1)).collect())
+            .collect()
+    };
     match mode {
         P::MESA_PRIM_POINTS => lists(1),
         P::MESA_PRIM_LINES => lists(2),
@@ -43,7 +47,9 @@ fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
                     _ => [2 * i + 1, first, 2 * i - 1, 2 * i + 2, 2 * i + 3, end],
                 }
             };
-            (1..=last).map(|i| triangle(i).map(|v| v - 1).to_vec()).collect()
+            (1..=last)
+                .map(|i| triangle(i).map(|v| v - 1).to_vec())
+                .collect()
         }
     }
 }
@@ -364,7 +370,11 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: Gl<B>) {
     };
     let three = [range(0, 0, 64), range(1, 16, 32), range(2, 4, 8)];
     set(fragment, 2, 3, Some(&three), 0b101);
-    let held = [(2, 0, 0, 64, true), (3, 1, 16, 32, false), (4, 2, 4, 8, true)];
+    let held = [
+        (2, 0, 0, 64, true),
+        (3, 1, 16, 32, false),
+        (4, 2, 4, 8, true),
+    ];
     assert_eq!(of(fragment), held);
     assert_eq!(of(vertex), []);
     // Two slots given one buffer: the second is emptied.

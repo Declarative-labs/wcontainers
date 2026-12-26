@@ -52,7 +52,10 @@ pub(super) fn filled<B: HostWindows>(gl: &Gl<B>, target: &Held<B>, texel: [u8; 4
 /// Every byte of `got` is within one of `want`, which one rounding of 8-bit channels may take it from.
 pub(super) fn near(got: &[u8], want: &[u8], what: &str) {
     let close = got.iter().zip(want).all(|(g, w)| g.abs_diff(*w) < 2);
-    assert!(close && got.len() == want.len(), "{what}: {got:?}, not {want:?}");
+    assert!(
+        close && got.len() == want.len(),
+        "{what}: {got:?}, not {want:?}"
+    );
 }
 
 /// Each blend factor weighs the source or what is held, its colour and its alpha apart, and each equation combines them
@@ -109,7 +112,13 @@ void main() { colour = vec4(0.8, 0.4, 0.2, 0.6); }",
         // The alpha's factor is the one after the colour's.
         let (colour, weigh) = factors[n];
         let (alpha, weigh_alpha) = factors[(n + 1) % factors.len()];
-        let of = |c| if c < 3 { weigh(source, dest, constant, c) } else { weigh_alpha(source, dest, constant, c) };
+        let of = |c| {
+            if c < 3 {
+                weigh(source, dest, constant, c)
+            } else {
+                weigh_alpha(source, dest, constant, c)
+            }
+        };
         let [one, none] = [PIPE_BLENDFACTOR_ONE, PIPE_BLENDFACTOR_ZERO].map(values::Blendfactor);
         blended(
             &|rt| {
@@ -165,7 +174,11 @@ layout(location = 1) out vec4 b;
 layout(location = 2) out vec4 c;
 void main() { a = vec4(0.2); b = vec4(0.4); c = vec4(0.6); }",
     );
-    let masks = [PIPE_MASK_RGBA, PIPE_MASK_R | PIPE_MASK_B, PIPE_MASK_G | PIPE_MASK_A];
+    let masks = [
+        PIPE_MASK_RGBA,
+        PIPE_MASK_R | PIPE_MASK_B,
+        PIPE_MASK_G | PIPE_MASK_A,
+    ];
     for independent in [false, true] {
         for target in &targets {
             filled(&gl, target, [20; 4]);
@@ -186,7 +199,11 @@ void main() { a = vec4(0.2); b = vec4(0.4); c = vec4(0.6); }",
             let channels = [PIPE_MASK_R, PIPE_MASK_G, PIPE_MASK_B, PIPE_MASK_A];
             let want = channels.map(|m| if masks[rule] & m != 0 { written } else { 20 });
             let got = gl.texels(target, 0, 0, 4);
-            near(&got, &want.repeat(16), &format!("target {n}, apart {independent}"));
+            near(
+                &got,
+                &want.repeat(16),
+                &format!("target {n}, apart {independent}"),
+            );
         }
     }
     gl.ok();
@@ -238,14 +255,21 @@ fn each_comparison_passes_the_depths_it_names<B: HostWindows>(gl: Gl<B>) {
             });
             square(&gl);
             let passed = held.map(|d| !tested || holds(func, 0.5, d));
-            let want: Vec<u8> = passed.iter().flat_map(|p| [if *p { 255 } else { 0 }; 4]).collect();
+            let want: Vec<u8> = passed
+                .iter()
+                .flat_map(|p| [if *p { 255 } else { 0 }; 4])
+                .collect();
             let what = format!("{func}, tested {tested}, written {writes}");
             assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(4), "{what}");
             let left: [f32; 4] = std::array::from_fn(|n| match passed[n] && tested && writes {
                 true => 0.5,
                 false => held[n],
             });
-            assert_eq!(gl.texels(&depth, 0, 0, 4), floats(&left).repeat(4), "{what}");
+            assert_eq!(
+                gl.texels(&depth, 0, 0, 4),
+                floats(&left).repeat(4),
+                "{what}"
+            );
         }
     }
     gl.ok();
@@ -255,7 +279,13 @@ fn each_comparison_passes_the_depths_it_names<B: HostWindows>(gl: Gl<B>) {
 /// of the pixel, in the bits it writes.
 fn each_comparison_and_operation_treats_the_stencil_it_names<B: HostWindows>(gl: Gl<B>) {
     let size = [SIDE, SIDE, 1];
-    let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, size, 1, 0);
+    let depth = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_Z32_FLOAT_S8X24_UINT,
+        size,
+        1,
+        0,
+    );
     gl.framebuffer(&[], Some(&depth));
     // The right half shows its front, the left half its back.
     gl.program(&Sources {
@@ -307,7 +337,8 @@ void main() {
             let back = (FUNCS[(n + 3) % 8], 0xff, 0x3f, [pick(3), pick(4), pick(5)]);
             gl.depth_stencil_of(Some(PIPE_FUNC_LESS), Some(func), |state| {
                 state.depth_writemask = 0;
-                for (face, (func, read, write, ops)) in state.stencil.iter_mut().zip([front, back]) {
+                for (face, (func, read, write, ops)) in state.stencil.iter_mut().zip([front, back])
+                {
                     face.func = values::CompareFunc(func);
                     (face.valuemask, face.writemask) = (read, write);
                     let [fail, depth_fail, pass] = ops.map(|(op, _)| values::StencilOp(op));
@@ -371,11 +402,18 @@ void main() {
         // Gallium looks at a picture from its first row down, and rows grow with y of clip space: what turns
         // counter-clockwise there turns clockwise here.
         let kept = [!front_ccw, front_ccw].map(|front| {
-            let face = if front { PIPE_FACE_FRONT } else { PIPE_FACE_BACK };
+            let face = if front {
+                PIPE_FACE_FRONT
+            } else {
+                PIPE_FACE_BACK
+            };
             culled & face == 0
         });
         let seen = [got[0] == 255, got[4 * SIDE as usize - 1] == 255];
-        assert_eq!(seen, kept, "culled {culled}, front counter-clockwise {front_ccw}");
+        assert_eq!(
+            seen, kept,
+            "culled {culled}, front counter-clockwise {front_ccw}"
+        );
     }
     gl.ok();
 }
@@ -432,10 +470,14 @@ void main() { colour = vec4(pixel / 4.0, gl_FragCoord.z, 1.0); }",
             for (n, d) in depths.iter().enumerate() {
                 let inside = n % 4 > 1 && (1..3).contains(&(n / 4));
                 let want = if inside { at } else { 0.0 };
-                assert!((d - want).abs() < 1e-5, "{what}, texel {n}: {d}, not {want}");
+                assert!(
+                    (d - want).abs() < 1e-5,
+                    "{what}, texel {n}: {d}, not {want}"
+                );
             }
             let got = gl.texels(&target, 0, 0, 4);
-            let texel = |x: f32, y: f32| [x / 4.0, y / 4.0, at, 1.0].map(|v| (v * 255.0).round() as u8);
+            let texel =
+                |x: f32, y: f32| [x / 4.0, y / 4.0, at, 1.0].map(|v| (v * 255.0).round() as u8);
             let mut want = vec![0; 64];
             for (x, y) in [(2, 1), (3, 1), (2, 2), (3, 2)] {
                 let place = 4 * (4 * y + x);
@@ -473,11 +515,18 @@ fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: G
         });
         square(&gl);
         let got = gl.texels(&depth, 0, 0, 4);
-        let bias = if on { units * 2.0 * step + scale / 16.0 } else { 0.0 };
+        let bias = if on {
+            units * 2.0 * step + scale / 16.0
+        } else {
+            0.0
+        };
         for (x, texel) in got.as_chunks::<4>().0.iter().enumerate() {
             let want = 0.5 + (x % 4) as f32 / 16.0 + 1.0 / 32.0 + bias;
             let got = f32::from_le_bytes(*texel);
-            assert!((got - want).abs() < 1e-5, "{on} {units} {scale}: {got}, not {want}");
+            assert!(
+                (got - want).abs() < 1e-5,
+                "{on} {units} {scale}: {got}, not {want}"
+            );
         }
     }
     gl.ok();
@@ -545,7 +594,8 @@ fn sampled<B: HostWindows>(
     change(&mut state);
     let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     gl.context
         .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
 }
@@ -632,7 +682,10 @@ void main() { colour = textureLod(one, pixel * 0.8 - vec2(1.1), 0.0); }",
             // A filter's weights are of 8 bits or more.
             let most = if linear { 3 } else { 1 };
             let close = got.iter().zip(&want).all(|(g, w)| g.abs_diff(*w) <= most);
-            assert!(close, "wraps {s} and {t}, linear {linear}: {got:?}, not {want:?}");
+            assert!(
+                close,
+                "wraps {s} and {t}, linear {linear}: {got:?}, not {want:?}"
+            );
         }
     }
     gl.ok();
@@ -697,7 +750,11 @@ void main() {
             }
         }
         let got = gl.texels(&target, 0, 0, 4);
-        near(&got, &want, &format!("filter {mip}, bias {bias}, {least} to {most}"));
+        near(
+            &got,
+            &want,
+            &format!("filter {mip}, bias {bias}, {least} to {most}"),
+        );
     }
     // Compared with 0.5: texels of 0.25, 0.5 and 0.75.
     let depths = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, [4, 1, 1], 1, 0);
@@ -722,7 +779,11 @@ void main() { colour = vec4(textureLod(one, vec3(pixel.x / 4.0, 0.5, 0.5), 0.0))
             .iter()
             .flat_map(|d| [if holds(func, 0.5, *d) { 255 } else { 0 }; 4])
             .collect();
-        assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(4), "comparison {func}");
+        assert_eq!(
+            gl.texels(&target, 0, 0, 4),
+            want.repeat(4),
+            "comparison {func}"
+        );
     }
     gl.ok();
 }
@@ -731,7 +792,13 @@ void main() { colour = vec4(textureLod(one, vec3(pixel.x / 4.0, 0.5, 0.5), 0.0))
 fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
     let targets = [gl.target(), gl.target(), gl.target()];
     let size = [SIDE, SIDE, 1];
-    let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, size, 1, 0);
+    let depth = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_Z32_FLOAT_S8X24_UINT,
+        size,
+        1,
+        0,
+    );
     gl.framebuffer(&[&targets[0], &targets[1], &targets[2]], Some(&depth));
     let colour = [0.2f32, 0.4, 0.6, 0.8].map(f32::to_bits);
     let held = [1.0f32.to_bits(), 9].map(u32::to_le_bytes).concat();
@@ -739,7 +806,13 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
         for target in &targets {
             filled(&gl, target, [9; 4]);
         }
-        gl.write(&depth, 0, [0, 0, 0, SIDE, SIDE, 1], &held.repeat(16), 8 * SIDE);
+        gl.write(
+            &depth,
+            0,
+            [0, 0, 0, SIDE, SIDE, 1],
+            &held.repeat(16),
+            8 * SIDE,
+        );
         let mut buffers = 0;
         for n in 0..3 {
             if named & 1 << n != 0 {
@@ -755,16 +828,34 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
         }
         gl.context.clear(buffers, 0, 0, None, &colour, 0.25, 0x1a5);
         for (n, target) in targets.iter().enumerate() {
-            let want = if named & 1 << n != 0 { [51, 102, 153, 204] } else { [9; 4] };
-            assert_eq!(gl.texels(target, 0, 0, 4), want.repeat(16), "{named:#b}, target {n}");
+            let want = if named & 1 << n != 0 {
+                [51, 102, 153, 204]
+            } else {
+                [9; 4]
+            };
+            assert_eq!(
+                gl.texels(target, 0, 0, 4),
+                want.repeat(16),
+                "{named:#b}, target {n}"
+            );
         }
         let want = floats(&[if of_depth { 0.25 } else { 1.0 }]).repeat(16);
         assert_eq!(gl.texels(&depth, 0, 0, 4), want, "{named:#b}, depth");
         let want = [if of_stencil { 0xa5 } else { 9 }; 16];
-        assert_eq!(gl.aspect(&depth, 0, 0, 1, true), want, "{named:#b}, stencil");
+        assert_eq!(
+            gl.aspect(&depth, 0, 0, 1, true),
+            want,
+            "{named:#b}, stencil"
+        );
     }
     // A box of a layer of a level.
-    let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, PIPE_FORMAT_R8G8B8A8_UNORM, [8, 8, 3], 2, 0);
+    let array = gl.texture(
+        PIPE_TEXTURE_2D_ARRAY,
+        PIPE_FORMAT_R8G8B8A8_UNORM,
+        [8, 8, 3],
+        2,
+        0,
+    );
     for layer in 0..3 {
         gl.write(&array, 1, [0, 0, layer, 4, 4, 1], &[9; 64], 16);
     }
@@ -779,7 +870,8 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
     };
     let mut named = surface(&array, 1, 1);
     named.texture = Some(&array);
-    gl.context.clear_render_target(&named, &colour, 1, 2, 3, 1, false);
+    gl.context
+        .clear_render_target(&named, &colour, 1, 2, 3, 1, false);
     for layer in 0..3 {
         let rows = match layer {
             1 => picture(["....", "....", ".###", "...."], [51, 102, 153, 204]),
@@ -793,7 +885,13 @@ fn clears_reach_the_targets_and_the_box_they_name<B: HostWindows>(gl: Gl<B>) {
         (PIPE_CLEAR_STENCIL, false, true),
         (PIPE_CLEAR_DEPTHSTENCIL, true, true),
     ] {
-        gl.write(&depth, 0, [0, 0, 0, SIDE, SIDE, 1], &held.repeat(16), 8 * SIDE);
+        gl.write(
+            &depth,
+            0,
+            [0, 0, 0, SIDE, SIDE, 1],
+            &held.repeat(16),
+            8 * SIDE,
+        );
         let mut named = surface(&depth, 0, 0);
         named.texture = Some(&depth);
         gl.context
@@ -819,7 +917,9 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
     let buffer = gl.buffer(&numbers);
     let bytes = |gl: &Gl<B>, buffer: &Held<B>| {
         let area = pipe_box([0, 0, 0, 64, 1, 1]);
-        let mapped = gl.context.buffer_map(buffer, 0, flags(PIPE_MAP_READ), &area);
+        let mapped = gl
+            .context
+            .buffer_map(buffer, 0, flags(PIPE_MAP_READ), &area);
         let mapped = mapped.expect("a map");
         let held = mapped.bytes.clone();
         gl.context.buffer_unmap(mapped.mapping, &held);
@@ -841,7 +941,12 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
     // Of a map whose parts the caller flushes, those alone are written.
     let mut mapped = gl
         .context
-        .buffer_map(&buffer, 0, flags(PIPE_MAP_WRITE | PIPE_MAP_FLUSH_EXPLICIT), &area)
+        .buffer_map(
+            &buffer,
+            0,
+            flags(PIPE_MAP_WRITE | PIPE_MAP_FLUSH_EXPLICIT),
+            &area,
+        )
         .expect("a map");
     mapped.bytes.fill(100);
     let part = pipe_box([4, 0, 0, 8, 1, 1]);
@@ -874,7 +979,8 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
     }
     let last = place(1, 2, 1);
     mapped.bytes[last..last + 4].copy_from_slice(&[9; 4]);
-    gl.context.helper_transfer_unmap(mapped.mapping, &mapped.bytes);
+    gl.context
+        .helper_transfer_unmap(mapped.mapping, &mapped.bytes);
     for layer in 0..4 {
         let want: Vec<u8> = (0..16)
             .flat_map(|n| match (n, layer) {
@@ -896,7 +1002,9 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
                     .map(u32::to_le_bytes)
                     .concat(),
                 // Its depth in the low 24 bits.
-                _ => (u32::from(n) << 22 | u32::from(n + 60) << 24).to_le_bytes().to_vec(),
+                _ => (u32::from(n) << 22 | u32::from(n + 60) << 24)
+                    .to_le_bytes()
+                    .to_vec(),
             }
         };
         let texels: Vec<u8> = (0..4).flat_map(word).collect();
@@ -908,10 +1016,19 @@ fn a_map_gives_and_takes_the_bytes_of_its_box<B: HostWindows>(gl: Gl<B>) {
             .expect("a map");
         for row in 0..2 {
             let (at, n) = (row * mapped.stride as usize, 2 * bytes as usize);
-            assert_eq!(mapped.bytes[at..at + n], texels[row * n..row * n + n], "{format}");
+            assert_eq!(
+                mapped.bytes[at..at + n],
+                texels[row * n..row * n + n],
+                "{format}"
+            );
         }
-        gl.context.helper_transfer_unmap(mapped.mapping, &mapped.bytes);
-        assert_eq!(gl.aspect(&depth, 0, 0, 1, true), [60, 61, 62, 63], "{format}");
+        gl.context
+            .helper_transfer_unmap(mapped.mapping, &mapped.bytes);
+        assert_eq!(
+            gl.aspect(&depth, 0, 0, 1, true),
+            [60, 61, 62, 63],
+            "{format}"
+        );
     }
     gl.ok();
 }
@@ -976,7 +1093,10 @@ void main() { colour = texelFetch(one, ivec2(pixel.x, 0) % 2, 0); }",
     let mut seen = 0;
     for (format, texels, want) in cases {
         let of = values::Format(format);
-        if !gl.driver.is_format_supported(of, target_of, 0, 0, PIPE_BIND_SAMPLER_VIEW) {
+        if !gl
+            .driver
+            .is_format_supported(of, target_of, 0, 0, PIPE_BIND_SAMPLER_VIEW)
+        {
             continue;
         }
         seen += 1;
@@ -986,7 +1106,11 @@ void main() { colour = texelFetch(one, ivec2(pixel.x, 0) % 2, 0); }",
         sampled(&gl, &texture, 1, clamp, |_| {});
         square(&gl);
         let want = [want.concat(), want.concat()].concat().repeat(4);
-        near(&gl.texels(&target, 0, 0, 4), &want, &format!("format {format}"));
+        near(
+            &gl.texels(&target, 0, 0, 4),
+            &want,
+            &format!("format {format}"),
+        );
     }
     assert!(seen > 4, "{seen} formats");
     gl.ok();

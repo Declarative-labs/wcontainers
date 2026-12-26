@@ -21,18 +21,42 @@ fn a_texture_of_another_kind_reads_as_none<B: HostWindows>(gl: Gl<B>) {
     let (flat, array, volume) = (PIPE_TEXTURE_2D, PIPE_TEXTURE_2D_ARRAY, PIPE_TEXTURE_3D);
     let (cube, cubes) = (PIPE_TEXTURE_CUBE, PIPE_TEXTURE_CUBE_ARRAY);
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
-    let sampler = gl.context.create_sampler_state(&plain_sampler()).expect("a sampler");
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    let sampler = gl
+        .context
+        .create_sampler_state(&plain_sampler())
+        .expect("a sampler");
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     let formats = [
         (PIPE_FORMAT_R8G8B8A8_UNORM, "", 255.0),
         (PIPE_FORMAT_R8G8B8A8_UINT, "u", 1.0),
         (PIPE_FORMAT_R8G8B8A8_SINT, "i", 1.0),
     ];
     for (texture, size, name, place) in [
-        (flat, [2, 2, 1], "sampler2D", "textureLod(s, vec2(0.75, 0.25), 0.0)"),
-        (array, [2, 2, 3], "sampler2DArray", "textureLod(s, vec3(0.75, 0.25, 2.0), 0.0)"),
-        (volume, [2, 2, 2], "sampler3D", "textureLod(s, vec3(0.75), 0.0)"),
-        (cube, [2, 2, 6], "samplerCube", "textureLod(s, vec3(-1.0, 0.1, 0.1), 0.0)"),
+        (
+            flat,
+            [2, 2, 1],
+            "sampler2D",
+            "textureLod(s, vec2(0.75, 0.25), 0.0)",
+        ),
+        (
+            array,
+            [2, 2, 3],
+            "sampler2DArray",
+            "textureLod(s, vec3(0.75, 0.25, 2.0), 0.0)",
+        ),
+        (
+            volume,
+            [2, 2, 2],
+            "sampler3D",
+            "textureLod(s, vec3(0.75), 0.0)",
+        ),
+        (
+            cube,
+            [2, 2, 6],
+            "samplerCube",
+            "textureLod(s, vec3(-1.0, 0.1, 0.1), 0.0)",
+        ),
         (
             cubes,
             [2, 2, 12],
@@ -43,11 +67,18 @@ fn a_texture_of_another_kind_reads_as_none<B: HostWindows>(gl: Gl<B>) {
         for (held, _, whole) in formats {
             let t = gl.texture(texture, held, size, 1, 0);
             for layer in 0..size[2] {
-                gl.write(&t, 0, [0, 0, layer, 2, 2, 1], &[10, 20, 30, 40].repeat(4), 8);
+                gl.write(
+                    &t,
+                    0,
+                    [0, 0, layer, 2, 2, 1],
+                    &[10, 20, 30, 40].repeat(4),
+                    8,
+                );
             }
             let layers = if texture == volume { 0 } else { size[2] - 1 };
             let view = view_of(&gl, &t, (texture, held), [0, 0], [0, layers], PLAIN);
-            gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+            gl.context
+                .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
             for (read, prefix, _) in formats {
                 over(
                     &gl,
@@ -61,7 +92,11 @@ void main() {{ colour = vec4({place}) * {} / 255.0; }}",
                     ),
                 );
                 square(&gl);
-                let want = if read == held { [10, 20, 30, 40] } else { [0, 0, 0, 255] };
+                let want = if read == held {
+                    [10, 20, 30, 40]
+                } else {
+                    [0, 0, 0, 255]
+                };
                 let what = format!("{prefix}{name} of format {held}");
                 near(&gl.texels(&target, 0, 0, 4), &want.repeat(16), &what);
             }
@@ -70,10 +105,19 @@ void main() {{ colour = vec4({place}) * {} / 255.0; }}",
     let samples = gl.texture(flat, PIPE_FORMAT_R8G8B8A8_UNORM, [SIDE, SIDE, 1], 1, 4);
     gl.framebuffer(&[&samples], None);
     let colour = [0.2f32, 0.4, 0.6, 0.8].map(f32::to_bits);
-    gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+    gl.context
+        .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     gl.framebuffer(&[&target], None);
-    let view = view_of(&gl, &samples, (flat, samples.template.format.0), [0, 0], [0, 0], PLAIN);
-    gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+    let view = view_of(
+        &gl,
+        &samples,
+        (flat, samples.template.format.0),
+        [0, 0],
+        [0, 0],
+        PLAIN,
+    );
+    gl.context
+        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
     for (prefix, want) in [("", [51, 102, 153, 204]), ("u", [0; 4]), ("i", [0; 4])] {
         over(
             &gl,
@@ -97,20 +141,26 @@ void main() {{ colour = vec4(texelFetch(s, ivec2(1, 2), 3)); }}"
 fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: Gl<B>) {
     let target = gl.target();
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
-    let sampler = gl.context.create_sampler_state(&plain_sampler()).expect("a sampler");
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    let sampler = gl
+        .context
+        .create_sampler_state(&plain_sampler())
+        .expect("a sampler");
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     let array = PIPE_TEXTURE_2D_ARRAY;
     let samples = gl.texture(array, PIPE_FORMAT_R8G8B8A8_UNORM, [SIDE, SIDE, 4], 1, 4);
     for layer in 0..4 {
         super::primitives::layers_of(&gl, &samples, None, [layer; 2]);
         let colour = [0.2 * f32::from(layer + 1), 0.0, 0.0, 1.0].map(f32::to_bits);
-        gl.context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     }
     gl.framebuffer(&[&target], None);
     for [first, last] in [[0, 3], [1, 2], [3, 3]] {
         let of = (array, samples.template.format.0);
         let view = view_of(&gl, &samples, of, [0, 0], [first, last], PLAIN);
-        gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+        gl.context
+            .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
         // Each column of the picture reads the layer of its number, those there are.
         let source = format!(
             "#version 400
@@ -127,7 +177,11 @@ void main() {{
         square(&gl);
         let row = (0..4u32).map(|x| [51 * (first + x.min(last - first) + 1) as u8, 0, 0, 255]);
         let row: Vec<u8> = row.collect::<Vec<_>>().concat();
-        near(&gl.texels(&target, 0, 0, 4), &row.repeat(4), &format!("layers {first} to {last}"));
+        near(
+            &gl.texels(&target, 0, 0, 4),
+            &row.repeat(4),
+            &format!("layers {first} to {last}"),
+        );
     }
     gl.ok();
 }
@@ -139,20 +193,67 @@ fn an_image_changed_at_once_keeps_every_change<B: HostWindows>(gl: Gl<B>) {
     let word = |v: u32| v.to_le_bytes();
     // Eight invocations, four a texel of two: 1 + n of each n is added, or its bit set, or the largest kept.
     for (operation, first, second) in [
-        ("imageAtomicAdd(p, AT, 1u + n)", 100 + 1 + 3 + 5 + 7, 100 + 2 + 4 + 6 + 8),
-        ("imageAtomicOr(p, AT, 256u << n)", 100 + 256 * (1 + 4 + 16 + 64), 100 + 256 * (2 + 8 + 32 + 128)),
+        (
+            "imageAtomicAdd(p, AT, 1u + n)",
+            100 + 1 + 3 + 5 + 7,
+            100 + 2 + 4 + 6 + 8,
+        ),
+        (
+            "imageAtomicOr(p, AT, 256u << n)",
+            100 + 256 * (1 + 4 + 16 + 64),
+            100 + 256 * (2 + 8 + 32 + 128),
+        ),
         ("imageAtomicMax(p, AT, 200u + n)", 206, 207),
         ("imageAtomicExchange(p, AT, 9u)", 9, 9),
     ] {
         for (kind, target, size, at, layers, changed) in [
-            ("uimage2D", PIPE_TEXTURE_2D, [8, 8, 1], "ivec2(n % 2u, 1)", [0, 0], 0),
-            ("uimage2D", PIPE_TEXTURE_2D_ARRAY, [8, 8, 5], "ivec2(n % 2u, 1)", [3, 3], 3),
-            ("uimage2D", PIPE_TEXTURE_3D, [8, 8, 8], "ivec2(n % 2u, 1)", [2, 2], 2),
-            ("uimage2DArray", PIPE_TEXTURE_2D_ARRAY, [8, 8, 5], "ivec3(n % 2u, 1, 1)", [2, 4], 3),
-            ("uimage3D", PIPE_TEXTURE_3D, [8, 8, 8], "ivec3(n % 2u, 1, 2)", [0, 3], 2),
+            (
+                "uimage2D",
+                PIPE_TEXTURE_2D,
+                [8, 8, 1],
+                "ivec2(n % 2u, 1)",
+                [0, 0],
+                0,
+            ),
+            (
+                "uimage2D",
+                PIPE_TEXTURE_2D_ARRAY,
+                [8, 8, 5],
+                "ivec2(n % 2u, 1)",
+                [3, 3],
+                3,
+            ),
+            (
+                "uimage2D",
+                PIPE_TEXTURE_3D,
+                [8, 8, 8],
+                "ivec2(n % 2u, 1)",
+                [2, 2],
+                2,
+            ),
+            (
+                "uimage2DArray",
+                PIPE_TEXTURE_2D_ARRAY,
+                [8, 8, 5],
+                "ivec3(n % 2u, 1, 1)",
+                [2, 4],
+                3,
+            ),
+            (
+                "uimage3D",
+                PIPE_TEXTURE_3D,
+                [8, 8, 8],
+                "ivec3(n % 2u, 1, 2)",
+                [0, 3],
+                2,
+            ),
         ] {
             let t = gl.texture(target, format, size, 2, 0);
-            let depth = if target == PIPE_TEXTURE_3D { 4 } else { size[2] };
+            let depth = if target == PIPE_TEXTURE_3D {
+                4
+            } else {
+                size[2]
+            };
             for z in 0..depth {
                 gl.write(&t, 1, [0, 0, z, 4, 4, 1], &word(100).repeat(16), 16);
             }
@@ -198,7 +299,8 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
     );
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
     let texel = |n: u32| [n as f32 / 255.0, 0.0, 0.0, 1.0];
-    let floats_from = |n: u32, count: u32| floats(&(n..n + count).map(texel).collect::<Vec<_>>().concat());
+    let floats_from =
+        |n: u32, count: u32| floats(&(n..n + count).map(texel).collect::<Vec<_>>().concat());
     // Eighteen of them, the first of the last two at the alignment every device takes.
     let held = gl.buffer(&floats_from(100, 18));
     let memory = floats_from(50, 3);
@@ -216,13 +318,31 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
     };
     let none = || [0u8; 4];
     let row = |from: u8, count: usize| -> Vec<u8> {
-        let of = |n: usize| if n < count { [from + n as u8, 0, 0, 255] } else { none() };
+        let of = |n: usize| {
+            if n < count {
+                [from + n as u8, 0, 0, 255]
+            } else {
+                none()
+            }
+        };
         (0..4).map(of).collect::<Vec<_>>().concat()
     };
     for (first, second, rows) in [
-        (Some(range(0, 64)), Some(bytes(3)), [row(100, 4), row(50, 3)]),
-        (Some(range(256, 32)), Some(range(0, 64)), [row(116, 2), row(100, 4)]),
-        (Some(range(256, 16)), Some(bytes(1)), [row(116, 1), row(50, 1)]),
+        (
+            Some(range(0, 64)),
+            Some(bytes(3)),
+            [row(100, 4), row(50, 3)],
+        ),
+        (
+            Some(range(256, 32)),
+            Some(range(0, 64)),
+            [row(116, 2), row(100, 4)],
+        ),
+        (
+            Some(range(256, 16)),
+            Some(bytes(1)),
+            [row(116, 1), row(50, 1)],
+        ),
         (None, Some(range(256, 64)), [row(0, 0), row(116, 2)]),
         (Some(bytes(2)), None, [row(50, 2), row(0, 0)]),
     ] {
@@ -234,7 +354,8 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
                 gl.context.set_constant_buffer(fragment, slot, None);
             }
             for (slot, block) in slots.into_iter().zip([&first, &second]) {
-                gl.context.set_constant_buffer(fragment, slot, block.as_ref());
+                gl.context
+                    .set_constant_buffer(fragment, slot, block.as_ref());
             }
             square(&gl);
             seen.push(gl.texels(&target, 0, 0, 4));

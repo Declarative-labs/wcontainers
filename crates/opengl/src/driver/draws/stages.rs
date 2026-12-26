@@ -22,40 +22,115 @@ const TRIANGLES: values::MesaPrim = values::MesaPrim::MESA_PRIM_TRIANGLES;
 fn a_vertex_format_gives_its_values_wherever_it_lies<B: HostWindows>(gl: Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
-    let ten = |r: u32, g: u32, b: u32, a: u32| (r | g << 10 | b << 20 | a << 30).to_le_bytes().to_vec();
+    let ten =
+        |r: u32, g: u32, b: u32, a: u32| (r | g << 10 | b << 20 | a << 30).to_le_bytes().to_vec();
     let shorts = |v: &[i16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     // The format, the bytes of one, and its values.
     let cases: Vec<(u32, Vec<u8>, [f32; 4])> = vec![
-        (PIPE_FORMAT_R8G8B8A8_UNORM, vec![51, 102, 153, 204], [0.2, 0.4, 0.6, 0.8]),
-        (PIPE_FORMAT_B8G8R8A8_UNORM, vec![51, 102, 153, 204], [0.6, 0.4, 0.2, 0.8]),
-        (PIPE_FORMAT_R8G8B8_UNORM, vec![51, 102, 153], [0.2, 0.4, 0.6, 1.0]),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            vec![51, 102, 153, 204],
+            [0.2, 0.4, 0.6, 0.8],
+        ),
+        (
+            PIPE_FORMAT_B8G8R8A8_UNORM,
+            vec![51, 102, 153, 204],
+            [0.6, 0.4, 0.2, 0.8],
+        ),
+        (
+            PIPE_FORMAT_R8G8B8_UNORM,
+            vec![51, 102, 153],
+            [0.2, 0.4, 0.6, 1.0],
+        ),
         (PIPE_FORMAT_R8G8_UNORM, vec![51, 102], [0.2, 0.4, 0.0, 1.0]),
         (PIPE_FORMAT_R8_UNORM, vec![51], [0.2, 0.0, 0.0, 1.0]),
-        (PIPE_FORMAT_R8G8B8A8_SNORM, vec![127, 0, 0x81, 0x80], [1.0, 0.0, -1.0, -1.0]),
-        (PIPE_FORMAT_R16G16_UNORM, shorts(&[0x3333, -1]), [0.2, 1.0, 0.0, 1.0]),
-        (PIPE_FORMAT_R16G16B16_SNORM, shorts(&[32767, 0, -32767]), [1.0, 0.0, -1.0, 1.0]),
-        (PIPE_FORMAT_R16G16B16A16_SNORM, shorts(&[0, 32767, 0, -32767]), [0.0, 1.0, 0.0, -1.0]),
-        (PIPE_FORMAT_R32_FLOAT, floats(&[0.25]), [0.25, 0.0, 0.0, 1.0]),
-        (PIPE_FORMAT_R32G32B32_FLOAT, floats(&[0.25, 0.5, -0.75]), [0.25, 0.5, -0.75, 1.0]),
-        (PIPE_FORMAT_R32G32B32A32_FLOAT, floats(&[0.25, 0.5, -0.75, 0.0]), [0.25, 0.5, -0.75, 0.0]),
-        (PIPE_FORMAT_R10G10B10A2_UNORM, ten(1023, 0, 341, 2), [1.0, 0.0, 0.333_33, 0.666_67]),
-        (PIPE_FORMAT_B10G10R10A2_UNORM, ten(1023, 0, 341, 1), [0.333_33, 0.0, 1.0, 0.333_33]),
-        (PIPE_FORMAT_R10G10B10A2_SNORM, ten(511, 0x200, 0, 3), [1.0, -1.0, 0.0, -1.0]),
-        (PIPE_FORMAT_B10G10R10A2_SNORM, ten(511, 0, 0x201, 1), [-1.0, 0.0, 1.0, 1.0]),
-        (PIPE_FORMAT_R10G10B10A2_USCALED, ten(1, 0, 1, 1), [1.0, 0.0, 1.0, 1.0]),
-        (PIPE_FORMAT_R10G10B10A2_SSCALED, ten(1, 1023, 0, 3), [1.0, -1.0, 0.0, -1.0]),
+        (
+            PIPE_FORMAT_R8G8B8A8_SNORM,
+            vec![127, 0, 0x81, 0x80],
+            [1.0, 0.0, -1.0, -1.0],
+        ),
+        (
+            PIPE_FORMAT_R16G16_UNORM,
+            shorts(&[0x3333, -1]),
+            [0.2, 1.0, 0.0, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R16G16B16_SNORM,
+            shorts(&[32767, 0, -32767]),
+            [1.0, 0.0, -1.0, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R16G16B16A16_SNORM,
+            shorts(&[0, 32767, 0, -32767]),
+            [0.0, 1.0, 0.0, -1.0],
+        ),
+        (
+            PIPE_FORMAT_R32_FLOAT,
+            floats(&[0.25]),
+            [0.25, 0.0, 0.0, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R32G32B32_FLOAT,
+            floats(&[0.25, 0.5, -0.75]),
+            [0.25, 0.5, -0.75, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R32G32B32A32_FLOAT,
+            floats(&[0.25, 0.5, -0.75, 0.0]),
+            [0.25, 0.5, -0.75, 0.0],
+        ),
+        (
+            PIPE_FORMAT_R10G10B10A2_UNORM,
+            ten(1023, 0, 341, 2),
+            [1.0, 0.0, 0.333_33, 0.666_67],
+        ),
+        (
+            PIPE_FORMAT_B10G10R10A2_UNORM,
+            ten(1023, 0, 341, 1),
+            [0.333_33, 0.0, 1.0, 0.333_33],
+        ),
+        (
+            PIPE_FORMAT_R10G10B10A2_SNORM,
+            ten(511, 0x200, 0, 3),
+            [1.0, -1.0, 0.0, -1.0],
+        ),
+        (
+            PIPE_FORMAT_B10G10R10A2_SNORM,
+            ten(511, 0, 0x201, 1),
+            [-1.0, 0.0, 1.0, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R10G10B10A2_USCALED,
+            ten(1, 0, 1, 1),
+            [1.0, 0.0, 1.0, 1.0],
+        ),
+        (
+            PIPE_FORMAT_R10G10B10A2_SSCALED,
+            ten(1, 1023, 0, 3),
+            [1.0, -1.0, 0.0, -1.0],
+        ),
     ];
     let buffer_of = values::TextureTarget(PIPE_BUFFER);
     let mut seen = 0;
     for (format, bytes, value) in cases {
         let of = values::Format(format);
-        if !gl.driver.is_format_supported(of, buffer_of, 0, 0, PIPE_BIND_VERTEX_BUFFER) {
+        if !gl
+            .driver
+            .is_format_supported(of, buffer_of, 0, 0, PIPE_BIND_VERTEX_BUFFER)
+        {
             continue;
         }
         seen += 1;
         let size = bytes.len() as u32;
         let aligned = size.next_multiple_of(4);
-        for (lead, stride, divisor) in [(0, aligned, 0), (4, aligned + 4, 0), (1, size, 0), (3, size + 1, 0), (0, aligned, 2), (1, size, 2)] {
+        for (lead, stride, divisor) in [
+            (0, aligned, 0),
+            (4, aligned + 4, 0),
+            (1, size, 0),
+            (3, size + 1, 0),
+            (0, aligned, 2),
+            (1, size, 2),
+        ] {
             // Element 0 is another value where instances 2 and 3 are to read element 1.
             let mut held = vec![0x11; lead as usize];
             for n in 0..4 {
@@ -129,7 +204,10 @@ void main() {{
             fragment: Some(fragment),
             ..Sources::default()
         });
-        gl.vertices(&[(&places, 0, 12)], &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)]);
+        gl.vertices(
+            &[(&places, 0, 12)],
+            &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)],
+        );
     };
     let points = drawn(values::MesaPrim::MESA_PRIM_POINTS);
     for (sized, size, rows) in [
@@ -166,7 +244,10 @@ void main() { colour = vec4(gl_PointCoord, 0.0, 1.0); }",
         });
         // Around the corner of four pixels.
         let corner = gl.buffer(&floats(&[2.0, 2.0, 2.0]));
-        gl.vertices(&[(&corner, 0, 12)], &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)]);
+        gl.vertices(
+            &[(&corner, 0, 12)],
+            &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)],
+        );
         gl.draw(&points, &[(0, 1, 0)]);
         let got = gl.texels(&target, 0, 0, 4);
         for (n, texel) in got.as_chunks::<4>().0.iter().enumerate() {
@@ -174,8 +255,16 @@ void main() { colour = vec4(gl_PointCoord, 0.0, 1.0); }",
             let inside = (1..3).contains(&x) && (1..3).contains(&y);
             let down = if upper { y } else { 3 - y };
             let part = |v: usize| if v == 1 { 64 } else { 191 };
-            let want = if inside { [part(x), part(down), 0, 255] } else { [0; 4] };
-            near(texel, &want, &format!("coordinate at {x} {y}, upper {upper}"));
+            let want = if inside {
+                [part(x), part(down), 0, 255]
+            } else {
+                [0; 4]
+            };
+            near(
+                texel,
+                &want,
+                &format!("coordinate at {x} {y}, upper {upper}"),
+            );
         }
     }
     gl.raster(false);
@@ -196,7 +285,10 @@ void main() { colour = vec4(gl_PointCoord, 0.0, 1.0); }",
     ] {
         filled(&gl, &target, [0; 4]);
         placed(false, WHITE);
-        gl.vertices(&[(&places, 0, 12)], &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)]);
+        gl.vertices(
+            &[(&places, 0, 12)],
+            &[(0, 0, PIPE_FORMAT_R32G32B32_FLOAT, 0)],
+        );
         gl.draw(&drawn(mode), &[(0, count, 0)]);
         let got = gl.texels(&target, 0, 0, 4);
         assert_eq!(got, picture(rows, [255; 4]), "{mode:?}");
@@ -245,7 +337,11 @@ void main() { colour = vec4(place, 0.0, 1.0); }";
         [v(0, 0), v(2, 0), v(0, 2), v(2, 2)],
         [v(2, 2), v(4, 2), v(2, 4), v(4, 4)],
     ];
-    let indices: Vec<u8> = patches.concat().iter().flat_map(|i| i.to_le_bytes()).collect();
+    let indices: Vec<u8> = patches
+        .concat()
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
     let indices = gl.buffer(&indices);
     for (level, drawn_at_all) in [("1.0", true), ("2.0", true), ("3.0", true), ("0.0", false)] {
         filled(&gl, &target, [0; 4]);
@@ -275,7 +371,11 @@ void main() { colour = vec4(place, 0.0, 1.0); }";
                 false => [0; 4],
             });
         }
-        near(&gl.texels(&target, 0, 0, 4), &want, &format!("level {level}"));
+        near(
+            &gl.texels(&target, 0, 0, 4),
+            &want,
+            &format!("level {level}"),
+        );
     }
     gl.ok();
 }
@@ -287,8 +387,16 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
     over(&gl, "0.0", WHITE);
     use values::QueryType as Q;
     let made = |kind| gl.context.create_query(kind, 0).expect("a query");
-    let begin = |query| gl.context.begin_query(query).unwrap_or_else(|_| panic!("a query not begun"));
-    let end = |query| gl.context.end_query(query).unwrap_or_else(|_| panic!("a query not ended"));
+    let begin = |query| {
+        gl.context
+            .begin_query(query)
+            .unwrap_or_else(|_| panic!("a query not begun"))
+    };
+    let end = |query| {
+        gl.context
+            .end_query(query)
+            .unwrap_or_else(|_| panic!("a query not ended"))
+    };
     let result = |query: &_| {
         let mut bytes = [0; 8];
         assert!(gl.context.get_query_result(query, true, &mut bytes));
@@ -299,7 +407,11 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
         Q::PIPE_QUERY_OCCLUSION_PREDICATE_CONSERVATIVE,
         Q::PIPE_QUERY_OCCLUSION_COUNTER,
     ] {
-        let each = if kind == Q::PIPE_QUERY_OCCLUSION_COUNTER { 16 } else { 1 };
+        let each = if kind == Q::PIPE_QUERY_OCCLUSION_COUNTER {
+            16
+        } else {
+            1
+        };
         // One query, begun again each time; what is drawn between is not its own.
         let mut query = made(kind);
         for draws in [0u64, 2, 0, 1] {
@@ -337,13 +449,23 @@ fn queries_answer_for_what_ran_while_they_did<B: HostWindows>(gl: Gl<B>) {
     square(&gl);
     assert!(gl.context.end_query_end_only_query(&stamp));
     let mut bytes = [0; 8];
-    assert!(gl.context.get_query_result_end_only_query(&stamp, true, &mut bytes));
+    assert!(
+        gl.context
+            .get_query_result_end_only_query(&stamp, true, &mut bytes)
+    );
     let stamped = u64::from_le_bytes(bytes);
     let after = gl.context.get_timestamp();
     let took = result(&elapsed);
-    assert!(before <= stamped && stamped <= after, "{before} {stamped} {after}");
+    assert!(
+        before <= stamped && stamped <= after,
+        "{before} {stamped} {after}"
+    );
     assert!(took <= stamped - before, "{took} of {}", stamped - before);
-    assert!(gl.context.create_query(Q::PIPE_QUERY_TIMESTAMP, 0).is_none());
+    assert!(
+        gl.context
+            .create_query(Q::PIPE_QUERY_TIMESTAMP, 0)
+            .is_none()
+    );
     gl.context.destroy_query_end_only_query(stamp);
     gl.ok();
 }
@@ -387,7 +509,11 @@ pub(super) fn view_of<B: HostWindows>(
             },
         },
     };
-    Arc::new(gl.context.create_sampler_view(texture, &template).expect("a view"))
+    Arc::new(
+        gl.context
+            .create_sampler_view(texture, &template)
+            .expect("a view"),
+    )
 }
 
 pub(super) const PLAIN: [u32; 4] = [0, 1, 2, 3];
@@ -399,16 +525,24 @@ fn a_view_reads_its_own_part_of_each_kind_of_texture<B: HostWindows>(gl: Gl<B>) 
     gl.framebuffer(&[&target], None);
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     // Texel (x, y) of a layer of a level is told by its four channels.
-    let texel = |level: u32, layer: u32, x: u32, y: u32| [10 * level + 1, 20 * layer + 2, 30 * x + 3, 40 * y + 4].map(|v| v as u8);
+    let texel = |level: u32, layer: u32, x: u32, y: u32| {
+        [10 * level + 1, 20 * layer + 2, 30 * x + 3, 40 * y + 4].map(|v| v as u8)
+    };
     let made = |target: u32, size: [u32; 3], levels: u8| {
         let mut template = template_of(target, size, levels, format);
         template.bind = PIPE_BIND_SAMPLER_VIEW;
         let made = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
         for level in 0..u32::from(levels) {
             let [w, h] = [size[0], size[1]].map(|n| (n >> level).max(1));
-            let layers = if target == PIPE_TEXTURE_3D { (size[2] >> level).max(1) } else { size[2] };
+            let layers = if target == PIPE_TEXTURE_3D {
+                (size[2] >> level).max(1)
+            } else {
+                size[2]
+            };
             for layer in 0..layers {
-                let texels: Vec<u8> = (0..w * h).flat_map(|n| texel(level, layer, n % w, n / w)).collect();
+                let texels: Vec<u8> = (0..w * h)
+                    .flat_map(|n| texel(level, layer, n % w, n / w))
+                    .collect();
                 gl.write(&made, level, [0, 0, layer, w, h, 1], &texels, 4 * w);
             }
         }
@@ -428,37 +562,98 @@ void main() {{ colour = {fetch}; }}"
     };
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
     let check = |view: &Arc<_>, want: [u8; 4], what: &str| {
-        gl.context.set_sampler_views(fragment, 0, 1, 0, Some(&[Some(view)]));
+        gl.context
+            .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(view)]));
         square(&gl);
         assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(16), "{what}");
     };
     let sampler = gl.context.create_sampler_state(&plain_sampler());
     let sampler = sampler.expect("a sampler");
-    gl.context.bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
     let flat = made(PIPE_TEXTURE_2D, [8, 8, 1], 4);
     read("sampler2D", "texelFetch(one, ivec2(1, 0), 1)");
-    check(&view_of(&gl, &flat, (PIPE_TEXTURE_2D, format), [1, 3], [0, 0], PLAIN), texel(2, 0, 1, 0), "2D from level 1");
-    let picked = view_of(&gl, &flat, (PIPE_TEXTURE_2D, format), [0, 3], [0, 0], [2, 3, PIPE_SWIZZLE_1, PIPE_SWIZZLE_0]);
+    check(
+        &view_of(&gl, &flat, (PIPE_TEXTURE_2D, format), [1, 3], [0, 0], PLAIN),
+        texel(2, 0, 1, 0),
+        "2D from level 1",
+    );
+    let picked = view_of(
+        &gl,
+        &flat,
+        (PIPE_TEXTURE_2D, format),
+        [0, 3],
+        [0, 0],
+        [2, 3, PIPE_SWIZZLE_1, PIPE_SWIZZLE_0],
+    );
     let [_, _, b, a] = texel(1, 0, 1, 0);
     check(&picked, [b, a, 255, 0], "2D, its channels picked");
     let line = made(PIPE_TEXTURE_1D, [8, 1, 1], 1);
     read("sampler1D", "texelFetch(one, 5, 0)");
-    check(&view_of(&gl, &line, (PIPE_TEXTURE_1D, format), [0, 0], [0, 0], PLAIN), texel(0, 0, 5, 0), "1D");
+    check(
+        &view_of(&gl, &line, (PIPE_TEXTURE_1D, format), [0, 0], [0, 0], PLAIN),
+        texel(0, 0, 5, 0),
+        "1D",
+    );
     let lines = made(PIPE_TEXTURE_1D_ARRAY, [8, 1, 4], 1);
     read("sampler1DArray", "texelFetch(one, ivec2(5, 1), 0)");
-    check(&view_of(&gl, &lines, (PIPE_TEXTURE_1D_ARRAY, format), [0, 0], [1, 3], PLAIN), texel(0, 2, 5, 0), "1D array from layer 1");
+    check(
+        &view_of(
+            &gl,
+            &lines,
+            (PIPE_TEXTURE_1D_ARRAY, format),
+            [0, 0],
+            [1, 3],
+            PLAIN,
+        ),
+        texel(0, 2, 5, 0),
+        "1D array from layer 1",
+    );
     let layers = made(PIPE_TEXTURE_2D_ARRAY, [4, 4, 4], 2);
     read("sampler2DArray", "texelFetch(one, ivec3(1, 0, 1), 0)");
-    check(&view_of(&gl, &layers, (PIPE_TEXTURE_2D_ARRAY, format), [1, 1], [2, 3], PLAIN), texel(1, 3, 1, 0), "2D array from layer 2");
+    check(
+        &view_of(
+            &gl,
+            &layers,
+            (PIPE_TEXTURE_2D_ARRAY, format),
+            [1, 1],
+            [2, 3],
+            PLAIN,
+        ),
+        texel(1, 3, 1, 0),
+        "2D array from layer 2",
+    );
     read("sampler2D", "texelFetch(one, ivec2(2, 3), 0)");
-    check(&view_of(&gl, &layers, (PIPE_TEXTURE_2D, format), [0, 1], [2, 2], PLAIN), texel(0, 2, 2, 3), "one layer of an array");
+    check(
+        &view_of(
+            &gl,
+            &layers,
+            (PIPE_TEXTURE_2D, format),
+            [0, 1],
+            [2, 2],
+            PLAIN,
+        ),
+        texel(0, 2, 2, 3),
+        "one layer of an array",
+    );
     let deep = made(PIPE_TEXTURE_3D, [4, 4, 4], 2);
     read("sampler3D", "texelFetch(one, ivec3(2, 3, 1), 0)");
-    check(&view_of(&gl, &deep, (PIPE_TEXTURE_3D, format), [0, 1], [0, 3], PLAIN), texel(0, 1, 2, 3), "3D");
+    check(
+        &view_of(&gl, &deep, (PIPE_TEXTURE_3D, format), [0, 1], [0, 3], PLAIN),
+        texel(0, 1, 2, 3),
+        "3D",
+    );
     let cube = made(PIPE_TEXTURE_CUBE, [4, 4, 6], 1);
     // Of the face -Y, towards +X and -Z: a quarter from its corner.
     read("samplerCube", "textureLod(one, vec3(0.7, -1.0, 0.2), 0.0)");
-    let sampler_view = view_of(&gl, &cube, (PIPE_TEXTURE_CUBE, format), [0, 0], [0, 5], PLAIN);
+    let sampler_view = view_of(
+        &gl,
+        &cube,
+        (PIPE_TEXTURE_CUBE, format),
+        [0, 0],
+        [0, 5],
+        PLAIN,
+    );
     // On -Y s is x and t is -z (OpenGL 4.6, table 8.19).
     check(&sampler_view, texel(0, 3, 3, 1), "a cube's face");
     let bytes: Vec<u8> = (0..64).collect();
@@ -466,13 +661,56 @@ void main() {{ colour = {fetch}; }}"
     read("samplerBuffer", "texelFetch(one, 1)");
     let view = view_of(&gl, &buffer, (PIPE_BUFFER, format), [0, 0], [1, 2], PLAIN);
     check(&view, [20, 21, 22, 23], "a buffer from byte 16");
-    let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, [2, 1, 1], 1, 0);
+    let depth = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_Z32_FLOAT_S8X24_UINT,
+        [2, 1, 1],
+        1,
+        0,
+    );
     let texels = [[0.2f32.to_bits(), 51], [0.4f32.to_bits(), 102]].concat();
-    gl.write(&depth, 0, [0, 0, 0, 2, 1, 1], &texels.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>(), 16);
-    read("sampler2D", "vec4(texelFetch(one, ivec2(1, 0), 0).x, 0.0, 0.0, 1.0)");
-    check(&view_of(&gl, &depth, (PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT), [0, 0], [0, 0], PLAIN), [102, 0, 0, 255], "depth");
-    read("usampler2D", "vec4(float(texelFetch(one, ivec2(1, 0), 0).x) / 255.0, 0.0, 0.0, 1.0)");
-    check(&view_of(&gl, &depth, (PIPE_TEXTURE_2D, PIPE_FORMAT_X32_S8X24_UINT), [0, 0], [0, 0], PLAIN), [102, 0, 0, 255], "stencil");
+    gl.write(
+        &depth,
+        0,
+        [0, 0, 0, 2, 1, 1],
+        &texels
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<u8>>(),
+        16,
+    );
+    read(
+        "sampler2D",
+        "vec4(texelFetch(one, ivec2(1, 0), 0).x, 0.0, 0.0, 1.0)",
+    );
+    check(
+        &view_of(
+            &gl,
+            &depth,
+            (PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT_S8X24_UINT),
+            [0, 0],
+            [0, 0],
+            PLAIN,
+        ),
+        [102, 0, 0, 255],
+        "depth",
+    );
+    read(
+        "usampler2D",
+        "vec4(float(texelFetch(one, ivec2(1, 0), 0).x) / 255.0, 0.0, 0.0, 1.0)",
+    );
+    check(
+        &view_of(
+            &gl,
+            &depth,
+            (PIPE_TEXTURE_2D, PIPE_FORMAT_X32_S8X24_UINT),
+            [0, 0],
+            [0, 0],
+            PLAIN,
+        ),
+        [102, 0, 0, 255],
+        "stencil",
+    );
     gl.ok();
 }
 
@@ -510,22 +748,97 @@ fn an_image_is_read_and_written_in_its_format<B: HostWindows>(gl: Gl<B>) {
     let shorts = |v: &[u16]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     // The format, GLSL's name of it, its image's kind, four texels, and what adding `more` to each leaves.
     let cases: Vec<(u32, &str, &str, Vec<u8>, &str, Vec<u8>)> = vec![
-        (PIPE_FORMAT_R32_UINT, "r32ui", "u", [1u32, 2, 3, 4].map(u32::to_le_bytes).concat(), "uvec4(10u)", [11u32, 12, 13, 14].map(u32::to_le_bytes).concat()),
-        (PIPE_FORMAT_R32_SINT, "r32i", "i", [1i32, -2, 3, -4].map(i32::to_le_bytes).concat(), "ivec4(-1)", [0i32, -3, 2, -5].map(i32::to_le_bytes).concat()),
-        (PIPE_FORMAT_R32_FLOAT, "r32f", "", floats(&[0.5, 1.5, 2.5, 3.5]), "vec4(0.25)", floats(&[0.75, 1.75, 2.75, 3.75])),
-        (PIPE_FORMAT_R8G8B8A8_UNORM, "rgba8", "", (0..16).collect(), "vec4(10.0 / 255.0)", (10..26).collect()),
-        (PIPE_FORMAT_R8G8B8A8_UINT, "rgba8ui", "u", (0..16).collect(), "uvec4(3u)", (3..19).collect()),
-        (PIPE_FORMAT_R16_UINT, "r16ui", "u", shorts(&[1, 2, 3, 400]), "uvec4(7u)", shorts(&[8, 9, 10, 407])),
-        (PIPE_FORMAT_R16G16_UINT, "rg16ui", "u", shorts(&[1, 2, 3, 4, 5, 6, 7, 800]), "uvec4(7u)", shorts(&[8, 9, 10, 11, 12, 13, 14, 807])),
-        (PIPE_FORMAT_R8_UINT, "r8ui", "u", vec![1, 2, 3, 4], "uvec4(5u)", vec![6, 7, 8, 9]),
-        (PIPE_FORMAT_R32G32B32A32_FLOAT, "rgba32f", "", floats(&(0..16).map(|n| n as f32).collect::<Vec<_>>()), "vec4(1.0)", floats(&(1..17).map(|n| n as f32).collect::<Vec<_>>())),
-        (PIPE_FORMAT_R10G10B10A2_UINT, "rgb10_a2ui", "u", [1u32, 2, 3, 4].map(u32::to_le_bytes).concat(), "uvec4(5u, 1u, 0u, 2u)", [6u32, 7, 8, 9].map(|v| (v | 1 << 10 | 2 << 30).to_le_bytes()).concat()),
+        (
+            PIPE_FORMAT_R32_UINT,
+            "r32ui",
+            "u",
+            [1u32, 2, 3, 4].map(u32::to_le_bytes).concat(),
+            "uvec4(10u)",
+            [11u32, 12, 13, 14].map(u32::to_le_bytes).concat(),
+        ),
+        (
+            PIPE_FORMAT_R32_SINT,
+            "r32i",
+            "i",
+            [1i32, -2, 3, -4].map(i32::to_le_bytes).concat(),
+            "ivec4(-1)",
+            [0i32, -3, 2, -5].map(i32::to_le_bytes).concat(),
+        ),
+        (
+            PIPE_FORMAT_R32_FLOAT,
+            "r32f",
+            "",
+            floats(&[0.5, 1.5, 2.5, 3.5]),
+            "vec4(0.25)",
+            floats(&[0.75, 1.75, 2.75, 3.75]),
+        ),
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            "rgba8",
+            "",
+            (0..16).collect(),
+            "vec4(10.0 / 255.0)",
+            (10..26).collect(),
+        ),
+        (
+            PIPE_FORMAT_R8G8B8A8_UINT,
+            "rgba8ui",
+            "u",
+            (0..16).collect(),
+            "uvec4(3u)",
+            (3..19).collect(),
+        ),
+        (
+            PIPE_FORMAT_R16_UINT,
+            "r16ui",
+            "u",
+            shorts(&[1, 2, 3, 400]),
+            "uvec4(7u)",
+            shorts(&[8, 9, 10, 407]),
+        ),
+        (
+            PIPE_FORMAT_R16G16_UINT,
+            "rg16ui",
+            "u",
+            shorts(&[1, 2, 3, 4, 5, 6, 7, 800]),
+            "uvec4(7u)",
+            shorts(&[8, 9, 10, 11, 12, 13, 14, 807]),
+        ),
+        (
+            PIPE_FORMAT_R8_UINT,
+            "r8ui",
+            "u",
+            vec![1, 2, 3, 4],
+            "uvec4(5u)",
+            vec![6, 7, 8, 9],
+        ),
+        (
+            PIPE_FORMAT_R32G32B32A32_FLOAT,
+            "rgba32f",
+            "",
+            floats(&(0..16).map(|n| n as f32).collect::<Vec<_>>()),
+            "vec4(1.0)",
+            floats(&(1..17).map(|n| n as f32).collect::<Vec<_>>()),
+        ),
+        (
+            PIPE_FORMAT_R10G10B10A2_UINT,
+            "rgb10_a2ui",
+            "u",
+            [1u32, 2, 3, 4].map(u32::to_le_bytes).concat(),
+            "uvec4(5u, 1u, 0u, 2u)",
+            [6u32, 7, 8, 9]
+                .map(|v| (v | 1 << 10 | 2 << 30).to_le_bytes())
+                .concat(),
+        ),
     ];
     let target_of = values::TextureTarget(PIPE_TEXTURE_2D);
     let mut seen = 0;
     for (format, name, kind, texels, more, want) in cases {
         let of = values::Format(format);
-        if !gl.driver.is_format_supported(of, target_of, 0, 0, PIPE_BIND_SHADER_IMAGE) {
+        if !gl
+            .driver
+            .is_format_supported(of, target_of, 0, 0, PIPE_BIND_SHADER_IMAGE)
+        {
             continue;
         }
         seen += 1;
@@ -628,8 +941,11 @@ fn samples_are_drawn_and_resolved<B: HostWindows>(gl: Gl<B>) {
     gl.draw(&drawn(TRIANGLES), &[(0, 3, 0)]);
     let again = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
     let whole = area(0, 0, 0, SIDE as i32, SIDE as i32, 1);
-    gl.context
-        .blit(&blit((&samples, 0, whole), (&again, 0, whole), PIPE_MASK_RGBA));
+    gl.context.blit(&blit(
+        (&samples, 0, whole),
+        (&again, 0, whole),
+        PIPE_MASK_RGBA,
+    ));
     for from in [&samples, &again] {
         let single = gl.target();
         gl.context
