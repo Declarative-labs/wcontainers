@@ -456,6 +456,8 @@ fn each_colliding_word_of_depth_is_told_apart() {
 #[test]
 fn a_sampler_filters_only_where_every_texture_it_samples_does() {
     let mut b = device();
+    // As a device without `float32-filterable` has it.
+    b.caps.formats.uses[Format::Rgba32Float as usize].remove(FormatUse::FILTER);
     for at in 0..4 {
         let source = format!(
             "{COVER}
