@@ -359,20 +359,351 @@ pub fn fill_shader(caps: &mut ShaderCaps, stage: MesaShaderStage, ours: &Caps) {
 }
 
 #[cfg(test)]
+mod given;
+
+#[cfg(test)]
 mod tests {
+    use wcontainers_gallium::Gallium;
     use wcontainers_gpu::{Gpu, StandaloneGpu};
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
     use super::*;
+    use crate::driver::Driver;
+
+    fn recorder(caps: Option<Caps>) -> Recorder {
+        let Ok(recorder) = StandaloneGpu::new(RecorderConfig { caps });
+        recorder
+    }
 
     /// The limits of a device passing `inter_stage_slots` values between stages and taking
     /// `vertex_attributes` inputs.
     fn limits(inter_stage_slots: u32, vertex_attributes: u32) -> wcontainers_gpu::caps::Limits {
-        let Ok(recorder) = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None });
-        let mut limits = recorder.caps().limits;
+        let mut limits = recorder(None).caps().limits;
         limits.inter_stage_slots = inter_stage_slots;
         limits.vertex_attributes = vertex_attributes;
         limits
+    }
+
+    /// A device whose every limit is a number of its own, without any feature, which filters no floats.
+    fn device() -> Caps {
+        let mut caps = recorder(None).caps().clone();
+        caps.features = Features::empty();
+        for float in [Format::Rgba16Float, Format::Rgba32Float] {
+            caps.formats.uses[float as usize].remove(FormatUse::FILTER);
+        }
+        let limits = &mut caps.limits;
+        (limits.max_texture_2d, limits.max_texture_cube) = (8192, 4096);
+        (limits.max_texture_3d, limits.max_texture_layers) = (1024, 300);
+        (limits.color_targets, limits.vertex_streams) = (6, 11);
+        (limits.max_vertex_stride, limits.max_anisotropy) = (1000, 8);
+        (limits.max_point_size, limits.max_line_width) = (64.0, 5.0);
+        limits.min_uniform_offset_alignment = 128;
+        limits.min_storage_offset_alignment = 32;
+        limits.max_uniform_buffer_size = 70_000;
+        limits.max_storage_buffer_size = 90_000;
+        (limits.inter_stage_slots, limits.vertex_attributes) = (31, 20);
+        limits.uniform_buffers_per_stage = 9;
+        (limits.samplers_per_stage, limits.textures_per_stage) = (10, 12);
+        limits.storage_buffers_per_stage = 5;
+        limits.storage_textures_per_stage = 7;
+        limits.compute_size = [101, 102, 103];
+        (limits.max_dispatch, limits.compute_invocations) = (104, 105);
+        limits.compute_workgroup_storage = 106;
+        caps
+    }
+
+    /// What the screen reports of [`device`]: its limits, OpenGL's versions, and what the driver does whatever the device;
+    /// the rest as given.
+    fn reported(flag: bool, number: u8) -> GalliumCaps {
+        GalliumCaps {
+            // Eight thousand texels a side have 14 levels, four thousand 13, a thousand 11.
+            max_texture_2d_size: 8192,
+            max_texture_cube_levels: 13,
+            max_texture_3d_levels: 11,
+            max_texture_array_layers: 300,
+            max_render_targets: 6,
+            max_vertex_buffers: 11,
+            max_vertex_attrib_stride: 1000,
+            // Points of one size are drawn as squares of any.
+            max_point_size: 8192.0,
+            max_texture_lod_bias: 15.99,
+            max_line_width: 5.0,
+            max_line_width_aa: 5.0,
+            min_line_width: 5.0,
+            min_line_width_aa: 5.0,
+            max_texture_anisotropy: 8.0,
+            anisotropic_filter: true,
+            constant_buffer_offset_alignment: 128,
+            max_constant_buffer_size: 70_000,
+            // Of twenty inputs a pass-through program keeps two.
+            max_varyings: 18,
+            glsl_feature_level: 140,
+            glsl_feature_level_compatibility: 130,
+            essl_feature_level: 320,
+            texture_half_float_linear: false,
+            texture_float_linear: false,
+            texture_shadow_map: true,
+            primitive_restart_fixed_index: true,
+            primitive_restart: true,
+            texture_swizzle: true,
+            depth_clip_disable: false,
+            polygon_offset_clamp: false,
+            max_dual_source_render_targets: 0,
+            query_timestamp: false,
+            query_time_elapsed: false,
+            texture_buffer_objects: true,
+            max_texel_buffer_elements: 2048 * 8192,
+            max_stream_output_buffers: 0,
+            max_stream_output_interleaved_components: 0,
+            compute: false,
+            shader_buffer_offset_alignment: 32,
+            max_shader_buffer_size: 90_000,
+            draw_indirect: true,
+            image_store_formatted: true,
+            texture_multisample: false,
+            sample_shading: false,
+            fbfetch: 0,
+            max_texture_gather_components: 4,
+            framebuffer_no_attachment: true,
+            npot_textures: true,
+            blend_equation_separate: true,
+            indep_blend_enable: false,
+            indep_blend_func: false,
+            mixed_framebuffer_sizes: true,
+            seamless_cube_map: true,
+            cube_map_array: true,
+            copy_between_compressed_and_plain_formats: true,
+            robust_buffer_access_behavior: true,
+            device_reset_status_query: true,
+            fragment_shader_texture_lod: true,
+            vs_instanceid: true,
+            occlusion_query: true,
+            conditional_render: true,
+            vertex_element_instance_divisor: true,
+            buffer_map_persistent_coherent: false,
+            allow_mapped_buffers_during_execution: false,
+            texture_transfer_modes: 0,
+            fs_coord_origin_upper_left: true,
+            fs_coord_pixel_center_half_integer: true,
+            fs_face_is_integer_sysval: true,
+            clip_halfz: true,
+            packed_uniforms: true,
+            nir_samplers_as_deref: true,
+            flatshade: false,
+            alpha_test: false,
+            two_sided_color: false,
+            point_size_fixed: PointSizeLowerMode::PIPE_POINT_SIZE_LOWER_ALWAYS,
+            clip_planes: 0,
+            texrect: false,
+            gl_clamp: false,
+            ..given::caps(flag, number)
+        }
+    }
+
+    /// The screen reports the device's own limits and what the driver does, and leaves the rest as Mesa gave it; each feature
+    /// and each filtered float changes its own caps alone.
+    #[test]
+    fn the_screen_reports_the_device_and_what_the_driver_does() {
+        let filled = |ours: &Caps, flag, number| {
+            let mut caps = given::caps(flag, number);
+            fill(&mut caps, ours);
+            caps
+        };
+        for (flag, number) in [(false, 3), (true, 77)] {
+            assert_eq!(filled(&device(), flag, number), reported(flag, number));
+        }
+        type Change = fn(&mut GalliumCaps);
+        let changes: [(Features, Change); 11] = [
+            (Features::COMPUTE, |caps| {
+                caps.compute = true;
+                (
+                    caps.max_stream_output_buffers,
+                    caps.max_stream_output_interleaved_components,
+                ) = (4, 4 * 31);
+                // `OES_geometry_shader`'s and `OES_tessellation_shader`'s least.
+                caps.max_geometry_output_vertices = 256;
+                caps.max_geometry_total_output_components = 1024;
+                caps.max_gs_invocations = 32;
+                caps.max_shader_patch_varyings = 30;
+                caps.glsl_tess_levels_as_inputs = true;
+            }),
+            (Features::POINT_SIZE, |caps| caps.max_point_size = 64.0),
+            (Features::WIDE_LINES, |caps| {
+                (caps.min_line_width, caps.min_line_width_aa) = (3.0, 3.0);
+            }),
+            (Features::DEPTH_CLAMP, |caps| caps.depth_clip_disable = true),
+            (Features::DEPTH_BIAS_CLAMP, |caps| {
+                caps.polygon_offset_clamp = true;
+            }),
+            (Features::DUAL_SOURCE_BLEND, |caps| {
+                caps.max_dual_source_render_targets = 1;
+            }),
+            (Features::TIMESTAMPS, |caps| {
+                (caps.query_timestamp, caps.query_time_elapsed) = (true, true);
+            }),
+            (Features::MULTISAMPLE_READ, |caps| caps.fbfetch = 1),
+            (Features::SAMPLE_MASK, |_| {}),
+            (Features::SAMPLE_SHADING, |caps| caps.sample_shading = true),
+            (Features::INDEPENDENT_BLEND, |caps| {
+                (caps.indep_blend_enable, caps.indep_blend_func) = (true, true);
+            }),
+        ];
+        for (feature, change) in changes {
+            let (mut ours, mut want) = (device(), reported(false, 3));
+            ours.features = feature;
+            change(&mut want);
+            assert_eq!(filled(&ours, false, 3), want, "{feature:?}");
+        }
+        let mut ours = device();
+        ours.features = Features::MULTISAMPLE_READ | Features::SAMPLE_MASK;
+        let caps = filled(&ours, false, 3);
+        assert!(caps.texture_multisample && caps.fbfetch == 1);
+        for (float, want) in [
+            (Format::Rgba16Float, (true, false)),
+            (Format::Rgba32Float, (false, true)),
+        ] {
+            let mut ours = device();
+            ours.formats.uses[float as usize] |= FormatUse::FILTER;
+            let caps = filled(&ours, false, 3);
+            let filters = (caps.texture_half_float_linear, caps.texture_float_linear);
+            assert_eq!(filters, want, "{float:?}");
+        }
+        // Past what Gallium counts in, and without anisotropy.
+        let mut ours = device();
+        ours.limits.max_storage_buffer_size = 1 << 33;
+        ours.limits.max_anisotropy = 1;
+        let caps = filled(&ours, true, 3);
+        assert_eq!(caps.max_shader_buffer_size, u32::MAX);
+        assert!(!caps.anisotropic_filter && caps.max_texture_anisotropy == 1.0);
+    }
+
+    /// Each stage is reported what its programs take in and give, the buffers, images and samplers it may bind, and storage only
+    /// where the back end lets it be used: in vertex programs beside compute work, in fragment programs images where those
+    /// write storage.
+    #[test]
+    fn each_stage_is_reported_what_its_programs_may_hold() {
+        use MesaShaderStage as S;
+        let all = Features::COMPUTE | Features::FRAGMENT_STORAGE_WRITE;
+        let staged = (18, 18, 5, 7);
+        for (stage, features, (inputs, outputs, buffers, images)) in [
+            (S::MESA_SHADER_VERTEX, Features::empty(), (20, 18, 3, 3)),
+            (S::MESA_SHADER_VERTEX, Features::COMPUTE, (20, 18, 5, 7)),
+            (S::MESA_SHADER_FRAGMENT, Features::COMPUTE, (18, 6, 5, 3)),
+            (S::MESA_SHADER_FRAGMENT, all, (18, 6, 5, 7)),
+            (S::MESA_SHADER_GEOMETRY, Features::COMPUTE, staged),
+            (S::MESA_SHADER_TESS_CTRL, Features::COMPUTE, staged),
+            (S::MESA_SHADER_TESS_EVAL, Features::COMPUTE, staged),
+            (S::MESA_SHADER_COMPUTE, Features::COMPUTE, (0, 0, 5, 7)),
+        ] {
+            let mut ours = device();
+            ours.features = features;
+            let mut caps = given::shader(false, 3);
+            fill_shader(&mut caps, stage, &ours);
+            let unbounded = 0x7fff_ffff;
+            let want = ShaderCaps {
+                max_instructions: unbounded,
+                max_alu_instructions: unbounded,
+                max_tex_instructions: unbounded,
+                max_tex_indirections: unbounded,
+                max_control_flow_depth: unbounded,
+                max_temps: unbounded,
+                max_inputs: inputs,
+                max_outputs: outputs,
+                max_shader_buffers: buffers,
+                max_shader_images: images,
+                max_const_buffer0_size: 70_000,
+                // One of nine is the converted program's own.
+                max_const_buffers: 8,
+                max_texture_samplers: 10,
+                max_sampler_views: 10,
+                supported_irs: 1 << 1,
+                integers: true,
+                cont_supported: true,
+                indirect_temp_addr: true,
+                indirect_const_addr: true,
+                ..given::shader(false, 3)
+            };
+            assert_eq!(caps, want, "{stage:?}, {features:?}");
+        }
+        // Of more than the bindings hold, as many as they do: sixteen samplers, sixty-four of storage together, and a uniform
+        // buffer less than Gallium's thirty-two.
+        let mut ours = device();
+        ours.features = Features::COMPUTE;
+        let limits = &mut ours.limits;
+        (limits.samplers_per_stage, limits.textures_per_stage) = (1000, 1000);
+        limits.uniform_buffers_per_stage = 1000;
+        limits.storage_buffers_per_stage = 1000;
+        limits.storage_textures_per_stage = 1000;
+        let mut caps = given::shader(false, 3);
+        fill_shader(&mut caps, S::MESA_SHADER_COMPUTE, &ours);
+        assert_eq!(
+            (caps.max_texture_samplers, caps.max_sampler_views),
+            (16, 16)
+        );
+        assert_eq!((caps.max_shader_buffers, caps.max_shader_images), (32, 32));
+        assert_eq!(caps.max_const_buffers, 31);
+        ours.limits.textures_per_stage = 4;
+        fill_shader(&mut caps, S::MESA_SHADER_COMPUTE, &ours);
+        assert_eq!((caps.max_texture_samplers, caps.max_sampler_views), (4, 4));
+    }
+
+    /// The screen's own calls report the same, of compute work and of the stages it runs only where the back end computes, and of
+    /// no stage it does not take.
+    #[test]
+    fn the_screen_reports_stages_and_compute_work_where_it_has_them() {
+        use MesaShaderStage as S;
+        for features in [Features::empty(), Features::COMPUTE] {
+            let mut ours = device();
+            ours.features = features;
+            let computes = features.contains(Features::COMPUTE);
+            let screen = Driver::new(recorder(Some(ours.clone())), c"a device".into());
+            let mut caps = given::caps(false, 3);
+            screen.caps(&mut caps);
+            assert_eq!(caps.compute, computes);
+            assert_eq!(caps.max_texture_2d_size, 8192);
+            let mut compute = given::compute(3);
+            screen.compute_caps(&mut compute);
+            let want = ComputeCaps {
+                address_bits: 32,
+                grid_dimension: 3,
+                max_grid_size: [104; 3],
+                max_block_size: [101, 102, 103],
+                max_threads_per_block: 105,
+                max_local_size: 106,
+                ..given::compute(3)
+            };
+            assert_eq!(compute, if computes { want } else { given::compute(3) });
+            for (stage, has) in [
+                (S::MESA_SHADER_VERTEX, true),
+                (S::MESA_SHADER_FRAGMENT, true),
+                (S::MESA_SHADER_COMPUTE, true),
+                (S::MESA_SHADER_GEOMETRY, computes),
+                (S::MESA_SHADER_TESS_CTRL, computes),
+                (S::MESA_SHADER_TESS_EVAL, computes),
+                (S::MESA_SHADER_TASK, false),
+                (S::MESA_SHADER_MESH, false),
+            ] {
+                let mut caps = given::shader(false, 3);
+                screen.shader_caps(stage, &mut caps);
+                assert_eq!(caps != given::shader(false, 3), has, "{stage:?}");
+            }
+        }
+    }
+
+    /// The deepest level is the longest side's, whichever kind of texture has it.
+    #[test]
+    fn the_deepest_level_is_of_the_largest_texture() {
+        for (sides, want) in [
+            ([8192, 4096, 1024], 13),
+            ([1024, 4096, 2048], 12),
+            ([1024, 512, 2048], 11),
+        ] {
+            let mut ours = device();
+            let limits = &mut ours.limits;
+            (limits.max_texture_2d, limits.max_texture_cube) = (sides[0], sides[1]);
+            limits.max_texture_3d = sides[2];
+            assert_eq!(deepest_level(&ours), want, "{sides:?}");
+        }
     }
 
     /// Direct3D 12 through wgpu passes 31 values beside the position (`D3D12_VS_OUTPUT_REGISTER_COUNT` less one) and takes 30
