@@ -6,13 +6,16 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Runs the generator's `command` on `inputs`, and returns the text of each of `files` it writes.
 fn written<const FILES: usize>(command: &str, inputs: &[String], files: [&str; FILES]) -> [String; FILES] {
-    let out = std::env::temp_dir().join(format!("gac-order-{command}-{}", std::process::id()));
+    // (Two tests that run the same command each write in a folder of their own.)
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    let out = std::env::temp_dir().join(format!("gac-order-{}-{}", std::process::id(), RUNS.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&out);
     let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg(command).args(inputs).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
-    let texts = files.map(|file| std::fs::read_to_string(out.join("crates").join(file)).unwrap_or_default());
+    let texts = files.map(|file| std::fs::read_to_string(out.join("crates").join(file)).unwrap_or_else(|error| panic!("{file}: {error}")));
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     texts
@@ -67,12 +70,10 @@ fn between<'t>(text: &'t str, before: &str, after: &str) -> Option<&'t str> {
     text.split_once(before)?.1.split_once(after).map(|(inside, _)| inside)
 }
 
-#[test]
-#[ignore = "needs GAC_KHRONOS"]
-fn each_command_is_passed_its_own_arguments_in_order() {
-    let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
+/// Returns the parameters of each command the `registries` declare, by its name.
+fn commands(registries: &[String]) -> BTreeMap<String, Vec<String>> {
     let mut declared: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for registry in &registries {
+    for registry in registries {
         let text = std::fs::read_to_string(registry).expect("a registry");
         for command in text.split("<command").skip(1).filter_map(|rest| rest.split("</command>").next()) {
             let Some(name) = between(command, "<proto", "</proto>").and_then(|proto| between(proto, "<name>", "</name>")) else { continue };
@@ -80,6 +81,14 @@ fn each_command_is_passed_its_own_arguments_in_order() {
             declared.insert(name.to_string(), parameters);
         }
     }
+    declared
+}
+
+#[test]
+#[ignore = "needs GAC_KHRONOS"]
+fn each_command_is_passed_its_own_arguments_in_order() {
+    let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
+    let declared = commands(&registries);
     let (mut calls, mut otherwise) = (0, Vec::new());
     for text in written("khronos", &registries, ["opengl-es/implementation/direct/calls.rs", "egl/implementation/direct/calls.rs"]) {
         for call in text.split("#[expect(unsafe_code, reason = \"").skip(1) {
@@ -102,6 +111,31 @@ fn each_command_is_passed_its_own_arguments_in_order() {
     let mut named: Vec<(String, String, String)> = NAMED_OTHERWISE.iter().map(|(command, parameter, argument, _)| ((*command).to_string(), (*parameter).to_string(), (*argument).to_string())).collect();
     named.sort();
     assert_eq!(otherwise, named, "an argument that is not its parameter's");
+}
+
+/// Checks the parameters of each method of the interfaces themselves: each is one of its command's, after the one before it.
+///
+/// A method's command is the one its page is of. What a method leaves out (how many a list holds) its call names above.
+#[test]
+#[ignore = "needs GAC_KHRONOS"]
+fn each_method_takes_its_commands_parameters_in_order() {
+    let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
+    let declared = commands(&registries);
+    let mut methods = 0;
+    for text in written("khronos", &registries, ["opengl-es/interface.rs", "egl/interface.rs"]) {
+        for (command, rest) in text.split("/// Calls [`").skip(1).filter_map(|rest| rest.split_once("`]")) {
+            let parameters = rest.split_once("(&self").map(|(_, rest)| arguments(rest)).unwrap_or_else(|| panic!("{command} is called by no method"));
+            let own: Vec<String> = declared.get(command).unwrap_or_else(|| panic!("no registry declares {command}")).iter().map(|name| snake(name)).collect();
+            let mut from = 0;
+            for parameter in parameters.iter().filter_map(|parameter| parameter.split_once(": ")).map(|(name, _)| name.trim_end_matches('_')) {
+                let at = own[from..].iter().position(|name| name == parameter);
+                assert!(at.is_some(), "{command}: {parameter} is none of {:?}", &own[from..]);
+                from += at.unwrap_or_default() + 1;
+            }
+            methods += 1;
+        }
+    }
+    assert!(methods > 150, "the methods are read: {methods}");
 }
 
 /// Returns each function `header` declares with its parameters' names, by the function's name.

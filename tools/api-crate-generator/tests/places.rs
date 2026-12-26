@@ -349,6 +349,53 @@ fn implemented(text: &str) -> Vec<(String, String, String)> {
     found
 }
 
+/// Returns the names of the parameters of a method, from after the bracket that opens them, but `self`: each before its type.
+fn parameters_named(rest: &str) -> Vec<String> {
+    let (mut depth, mut named, mut parameter) = (0_i32, Vec::new(), String::new());
+    for character in rest.chars() {
+        let closes = ")]}>".contains(character);
+        if depth == 0 && (closes || character == ',') {
+            named.extend(parameter.split_once(": ").map(|(name, _)| name.trim().to_string()));
+            parameter.clear();
+            if closes {
+                break;
+            }
+            continue;
+        }
+        depth += i32::from("([{<".contains(character)) - i32::from(closes);
+        parameter.push(character);
+    }
+    named
+}
+
+/// Holds the parameters of each method of an interface to the metadata's, in their order: each is one of its method's, after the one before it.
+///
+/// (A method leaves out those that say how many a list holds, and those it answers.)
+fn hold_interface(metadata: &Metadata, alias: &str, file: &Path, found: &mut Found) {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    // (An export is named by its library's own prefix: `create_device` is D3D11CreateDevice in one, and D3D12CreateDevice in the other.)
+    let library = prefix_of(alias).unwrap_or_default().trim_start_matches('I');
+    for block in text.split("\npub trait ").skip(1) {
+        let trait_name: String = block.chars().take_while(|character| character.is_ascii_alphanumeric()).collect();
+        let interface = metadata.interface_of(alias, &trait_name);
+        for method in block.split("\n}\n").next().unwrap_or_default().split("\n    fn ").skip(1) {
+            let Some((rust, rest)) = method.split_once('(') else { continue };
+            let of_the_interface = metadata.interfaces.get(&interface).and_then(|(_, methods)| methods.iter().find(|(name, _)| same_name(rust, name)));
+            let Some((name, parameters)) = of_the_interface.or_else(|| metadata.exports.iter().find(|(name, _)| same_name(rust, name) || name.strip_prefix(library).is_some_and(|name| same_name(rust, name)))) else {
+                found.hold("interfaces: a method", false, || format!("{interface}::{rust} is no method"));
+                continue;
+            };
+            let mut left = parameters.iter();
+            for parameter in parameters_named(rest) {
+                let plain = parameter.trim_end_matches('_');
+                let is_it = |name: &&String| [name.as_str(), name.trim_start_matches('p')].iter().any(|name| same_name(plain, name));
+                let right = left.by_ref().any(|name| is_it(&name));
+                found.hold("interfaces: a parameter in its order", right, || format!("{interface}::{name}: {parameter} is none of the parameters after the one before it, of {parameters:?}"));
+            }
+        }
+    }
+}
+
 /// Holds each method a recorder or hostile implementation implements to naming only its own place in its body.
 ///
 /// Its place is its own interface's method of its own name, or, for an export of an API's top-level trait, that export.
@@ -757,6 +804,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     hold_names(&metadata, &names, tree, &mut found);
     for (folder, alias, _) in APIS {
         let root = tree.join("crates").join(folder);
+        hold_interface(&metadata, alias, &root.join("interface.rs"), &mut found);
         hold_adoptions(&metadata, tree, alias, &root.join("implementation/direct/call.rs"), &mut found);
         hold_promises(&metadata, &root.join("implementation/direct/serve.rs"), &mut found);
         hold_implementation(&metadata, &names, &root.join("implementation/recorder/recorder.rs"), &mut found);
@@ -772,7 +820,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "caller: a call's text", "caller: the outs of a failed call", "caller: the bytes compared of an out", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
+    for what in ["interfaces: a parameter in its order", "names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "caller: an interface asked for", "caller: a method's case", "caller: a mask of outs for each call", "caller: a call's outs", "caller: a call's text", "caller: the outs of a failed call", "caller: the bytes compared of an out", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");
