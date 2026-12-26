@@ -3634,6 +3634,197 @@ pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Each aspect a pass only reads is loaded by its draws, whatever they do to the other: over depth 0.75 and stencil 7 a pass
+/// reads both, reads the depth and writes the stencil, or reads the stencil and writes the depth. Its first draw loads what
+/// was there before the pass, and its second what was written over it since, depth 0.625 or stencil 3; after it the other
+/// aspect holds what the draws wrote.
+pub fn each_aspect_a_pass_only_reads_is_loaded_in_it<B: Gpu>(mut b: B) {
+    const ASPECTS: &str = "
+@group(0) @binding(32) var d: texture_depth_2d;
+@group(0) @binding(33) var s: texture_2d<u32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+@fragment fn depth(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(d, vec2<i32>(at.xy), 0) * 0.25, 0.0, 0.0, 1.0);
+}
+@fragment fn stencil(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, f32(textureLoad(s, vec2<i32>(at.xy), 0).r) / 255.0, 0.0, 1.0);
+}";
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let programs = ["depth", "stencil"].map(|entry| program(&mut b, ASPECTS, "vs", entry));
+    let part = |dst| BlendComponent {
+        src: BlendFactor::One,
+        dst,
+        op: BlendOp::Add,
+    };
+    let added = RenderTargetBlend {
+        blend: Some((part(BlendFactor::One), part(BlendFactor::Zero))),
+        writes: ColorWrites::all(),
+    };
+    let bl = blend(&mut b, added);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(2, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    for format in [Format::Depth24PlusStencil8, Format::Depth32FloatStencil8] {
+        let uses = b.caps().formats.uses[format as usize];
+        if !uses.contains(FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE | FormatUse::COPY_OUT) {
+            continue;
+        }
+        for (writes_depth, writes_stencil) in [(false, false), (false, true), (true, false)] {
+            let what =
+                format!("{format:?}, depth written {writes_depth}, stencil {writes_stencil}");
+            let copies = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | copies;
+            let both = texture(&mut b, format, (2, 1), 1, 1, usage);
+            let whole = view(&mut b, &both, format);
+            let views = [false, true].map(|stencil| {
+                let desc = TextureViewDesc {
+                    format,
+                    dimension: ViewDimension::D2,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil,
+                };
+                b.create_view(&both, &desc).expect("create_view")
+            });
+            let sets = [0, 1].map(|i| {
+                b.create_binding_set(&[BindingEntry {
+                    binding: 32 + i as u32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&views[i]),
+                }])
+                .expect("create_binding_set")
+            });
+            let attached = |clears: bool| DepthAttachment::<B> {
+                view: &whole,
+                depth: Some(AspectOps {
+                    load: match clears {
+                        true => LoadOp::Clear(0.75f32.to_bits()),
+                        false => LoadOp::Load,
+                    },
+                    store: StoreOp::Store,
+                    read_only: !clears && !writes_depth,
+                }),
+                stencil: Some(AspectOps {
+                    load: if clears {
+                        LoadOp::Clear(7)
+                    } else {
+                        LoadOp::Load
+                    },
+                    store: StoreOp::Store,
+                    read_only: !clears && !writes_stencil,
+                }),
+            };
+            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+            let t = texture(&mut b, Format::Rgba8Unorm, (2, 1), 1, 1, usage);
+            let v = view(&mut b, &t, Format::Rgba8Unorm);
+            let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+            pass.depth = Some(attached(true));
+            pass_of(&mut b, &pass, &[]);
+            let face = StencilFace {
+                compare: CompareFn::Always,
+                fail: StencilOp::Keep,
+                depth_fail: StencilOp::Keep,
+                pass: if writes_stencil {
+                    StencilOp::Replace
+                } else {
+                    StencilOp::Keep
+                },
+            };
+            let ds = b
+                .create_depth_stencil(&DepthStencilDesc {
+                    depth_compare: Some(CompareFn::LessEqual),
+                    depth_write: writes_depth,
+                    stencil: Some((face, face)),
+                    stencil_read_mask: [0xff; 2],
+                    stencil_write_mask: [0xff; 2],
+                    depth_bounds: None,
+                })
+                .expect("create_depth_stencil");
+            let draw = |aspect: usize| DrawCall {
+                bindings: [Some(&sets[aspect]), None, None, None],
+                stencil_reference: [9; 2],
+                ..call(
+                    &programs[aspect],
+                    &bl,
+                    &ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )
+            };
+            let aspect = |stencil| TextureRegion {
+                stencil,
+                ..region(&both, 0, 0, 0, 0)
+            };
+            let later = match format {
+                Format::Depth32FloatStencil8 => 0.625f32.to_le_bytes(),
+                _ => 0x9f_ffffu32.to_le_bytes(),
+            };
+            pass.depth = Some(attached(false));
+            b.begin_pass(&pass);
+            for written in [false, true] {
+                if written && !writes_depth {
+                    let bytes = later.repeat(2);
+                    b.write_texture(
+                        &aspect(false),
+                        extent(2, 1, 1),
+                        &bytes,
+                        8,
+                        1,
+                        WriteMode::Ordered,
+                    );
+                }
+                if written && !writes_stencil {
+                    b.write_texture(
+                        &aspect(true),
+                        extent(2, 1, 1),
+                        &[3; 2],
+                        2,
+                        1,
+                        WriteMode::Ordered,
+                    );
+                }
+                if !writes_depth {
+                    b.draw(&draw(0));
+                }
+                if !writes_stencil {
+                    b.draw(&draw(1));
+                }
+            }
+            b.end_pass();
+            // A quarter of 0.75 and of 0.625, and 7 and 3, each added to the target.
+            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 1, 1), 4);
+            let red = if writes_depth { 0 } else { 88 };
+            let green = if writes_stencil { 0 } else { 10 };
+            let near = got.iter().zip([red, green, 0, 255].repeat(2));
+            assert!(
+                near.clone().all(|(g, w)| g.abs_diff(w) < 2),
+                "{what}: {got:?}"
+            );
+            let stencil = read_texture(&mut b, aspect(true), extent(2, 1, 1), 1);
+            assert_eq!(stencil, [if writes_stencil { 9 } else { 3 }; 2], "{what}");
+            let depth = read_texture(&mut b, aspect(false), extent(2, 1, 1), 4);
+            let depth = u32::from_le_bytes(depth[..4].try_into().expect("four bytes"));
+            let depth = match format {
+                Format::Depth32FloatStencil8 => f64::from(f32::from_bits(depth)),
+                _ => f64::from(depth & 0xff_ffff) / f64::from(0xff_ffff),
+            };
+            let want = if writes_depth { 0.5 } else { 0.625 };
+            assert!((depth - want).abs() < 1e-6, "{what}: {depth}");
+            ok(&mut b);
+        }
+    }
+}
+
 /// A block that writes depth draws over a target of stencil alone too, which has none to write: the stencil test decides.
 pub fn a_target_of_stencil_alone_takes_a_block_that_writes_depth<B: Gpu>(mut b: B) {
     let format = Format::Stencil8;
@@ -20918,6 +21109,11 @@ macro_rules! tests {
         #[test]
         fn a_pass_that_only_reads_depth_lets_a_program_load_it() {
             $crate::a_pass_that_only_reads_depth_lets_a_program_load_it($value);
+        }
+
+        #[test]
+        fn each_aspect_a_pass_only_reads_is_loaded_in_it() {
+            $crate::each_aspect_a_pass_only_reads_is_loaded_in_it($value);
         }
 
         #[test]
