@@ -3509,6 +3509,349 @@ pub fn comparison_samplers_compare_with_the_stored_depth<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A linear value goes evenly across the screen, a perspective one by depth: over a quad whose w is 1 at its left and 3 at its
+/// right, x being how far across a pixel's centre is, the first is x and the second x / 3 over 1 - x + x / 3.
+pub fn a_linear_value_crosses_the_screen_evenly<B: Gpu>(mut b: B) {
+    const CROSSING: &str = "
+struct V {
+    @builtin(position) at: vec4<f32>,
+    @location(0) @interpolate(linear) even: f32,
+    @location(1) deep: f32,
+}
+@vertex fn vs(@location(0) p: vec2<f32>) -> V {
+    let x = p.x * 0.5 + 0.5;
+    let w = 1.0 + 2.0 * x;
+    return V(vec4<f32>(p * w, 0.5 * w, w), x, x);
+}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.even, v.deep, 0.0, 1.0); }";
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (4, 1), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, CROSSING, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(4, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let topology = Topology::TriangleStrip;
+    let drawn = call(
+        &p,
+        &bl,
+        &ds,
+        &rs,
+        &vl,
+        &streams,
+        &vp,
+        topology,
+        vertices(0, 4),
+    );
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&v, LoadOp::Clear([0; 4])),
+        &[drawn],
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 1, 1), 4);
+    let want = [
+        [32, 12, 0, 255],
+        [96, 42, 0, 255],
+        [159, 91, 0, 255],
+        [223, 179, 0, 255],
+    ];
+    assert_close(&got, want.as_flattened(), 1, 4, 4);
+    ok(&mut b);
+}
+
+/// A pass that only reads its depth tests its draws against it and lets their program load it too: over depths of 0.25 and 0.75 a
+/// quad at 0.5 passes the second alone, where it draws the depth it loads.
+pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
+    const LOADED: &str = "
+@group(0) @binding(32) var depth: texture_depth_2d;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(depth, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+}";
+    let format = Format::Depth32Float;
+    needs(&b, format, FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE);
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let d = texture(&mut b, format, (2, 1), 1, 1, usage);
+    let whole = region(&d, 0, 0, 0, 0);
+    let depths = floats(&[0.25, 0.75]);
+    b.write_texture(&whole, extent(2, 1, 1), &depths, 8, 1, WriteMode::Ordered);
+    let dv = view(&mut b, &d, format);
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(&dv),
+        }])
+        .expect("create_binding_set");
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (2, 1), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, LOADED, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, Some(CompareFn::Less), false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(2, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let drawn = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            Topology::TriangleStrip,
+            vertices(0, 4),
+        )
+    };
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.depth = Some(DepthAttachment {
+        view: &dv,
+        depth: Some(AspectOps {
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+            read_only: true,
+        }),
+        stencil: None,
+    });
+    pass_of(&mut b, &pass, &[drawn]);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 1, 1), 4);
+    assert_close(&got, &[0, 0, 0, 0, 191, 0, 0, 255], 1, 4, 2);
+    ok(&mut b);
+}
+
+/// A block that writes depth draws over a target of stencil alone too, which has none to write: the stencil test decides.
+pub fn a_target_of_stencil_alone_takes_a_block_that_writes_depth<B: Gpu>(mut b: B) {
+    let format = Format::Stencil8;
+    if !b.caps().formats.uses[format as usize].contains(FormatUse::DEPTH_STENCIL) {
+        return;
+    }
+    let s = texture(&mut b, format, (1, 1), 1, 1, TextureUsage::RENDER);
+    let sv = view(&mut b, &s, format);
+    let (t, v) = rgba8_target(&mut b, 1);
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let equal = StencilFace {
+        compare: CompareFn::Equal,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Keep,
+    };
+    let desc = DepthStencilDesc {
+        depth_compare: Some(CompareFn::LessEqual),
+        depth_write: true,
+        stencil: Some((equal, equal)),
+        stencil_read_mask: [0xff; 2],
+        stencil_write_mask: [0xff; 2],
+        depth_bounds: None,
+    };
+    let ds = b.create_depth_stencil(&desc).expect("create_depth_stencil");
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    let drawn_over = |b: &mut B, reference| {
+        let topology = Topology::TriangleList;
+        let drawn = DrawCall {
+            stencil_reference: [reference; 2],
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                topology,
+                vertices(0, 3),
+            )
+        };
+        let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+        pass.depth = Some(DepthAttachment {
+            view: &sv,
+            depth: None,
+            stencil: Some(AspectOps {
+                load: LoadOp::Clear(5),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        });
+        pass_of(b, &pass, &[drawn]);
+        read_texture(b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), 4) != [0; 4]
+    };
+    assert_eq!([4, 5].map(|n| drawn_over(&mut b, n)), [false, true]);
+    ok(&mut b);
+}
+
+/// One program reads layers of arrays in every way it may: a colour array through two samplers, and a depth array through a
+/// comparison sampler, through a plain one at whole and fractional levels, and by loads. Each read takes the layer it names.
+pub fn every_way_to_read_an_array_takes_its_layer<B: Gpu>(mut b: B) {
+    let format = Format::Depth32Float;
+    needs(&b, format, FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE);
+    const READ: &str = "
+    @group(0) @binding(16) var inside: sampler;
+    @group(0) @binding(17) var around: sampler;
+    @group(0) @binding(18) var less: sampler_comparison;
+    @group(0) @binding(32) var colours: texture_2d_array<f32>;
+    @group(0) @binding(33) var depths: texture_depth_2d_array;
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+        let layer = i32(pos.x);
+        let centre = vec2<f32>(0.5);
+        if pos.y < 1.0 {
+            return vec4<f32>(textureSampleLevel(colours, inside, centre, layer, 0.0).x,
+                             textureSampleLevel(colours, around, centre + 1.0, layer, 0.0).y,
+                             textureSampleCompareLevel(depths, less, centre, layer, 0.5), 1.0);
+        }
+        return vec4<f32>(textureLoad(depths, vec2<i32>(0), layer, 0),
+                         textureSampleLevel(depths, inside, centre, layer, 0),
+                         textureSampleLevel(depths, around, centre + 1.0, layer, 0i), 1.0);
+    }
+    ";
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let colours = texture(&mut b, Format::Rgba8Unorm, (1, 1), 3, 1, usage);
+    let texels = [10, 200, 0, 255, 60, 150, 0, 255, 110, 100, 0, 255];
+    let whole = region(&colours, 0, 0, 0, 0);
+    b.write_texture(&whole, extent(1, 1, 3), &texels, 4, 1, WriteMode::Ordered);
+    let depths = texture(&mut b, format, (1, 1), 3, 1, usage);
+    for (layer, depth) in [0.2f32, 0.6, 0.8].into_iter().enumerate() {
+        let one = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: layer as u32,
+            layer_count: 1,
+            stencil: false,
+        };
+        let into = b.create_view(&depths, &one).expect("create_view");
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &into,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(depth.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: None,
+            occlusion: None,
+        });
+        b.end_pass();
+    }
+    let mut array = |texture, format| {
+        let all = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2Array,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 3,
+            stencil: false,
+        };
+        b.create_view(texture, &all).expect("create_view")
+    };
+    let [cv, dv] = [array(&colours, Format::Rgba8Unorm), array(&depths, format)];
+    let [inside, around, less] = [
+        (AddressMode::Clamp, None),
+        (AddressMode::Repeat, None),
+        (AddressMode::Clamp, Some(CompareFn::Less)),
+    ]
+    .map(|(address, compare)| {
+        b.create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [address; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler")
+    });
+    let entries = [
+        (16, BindingResource::Sampler(&inside)),
+        (17, BindingResource::Sampler(&around)),
+        (18, BindingResource::Sampler(&less)),
+        (32, BindingResource::Texture(&cv)),
+        (33, BindingResource::Texture(&dv)),
+    ]
+    .map(|(binding, resource)| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    });
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (3, 2), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, READ, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(3, 2);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    let topology = Topology::TriangleStrip;
+    let drawn = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            topology,
+            vertices(0, 4),
+        )
+    };
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&v, LoadOp::Clear([0; 4])),
+        &[drawn],
+    );
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(3, 2, 1), 4);
+    let want = [
+        [10, 200, 0, 255],
+        [60, 150, 255, 255],
+        [110, 100, 255, 255],
+        [51, 51, 51, 255],
+        [153, 153, 153, 255],
+        [204, 204, 204, 255],
+    ];
+    assert_close(&got, want.as_flattened(), 1, 4, 3);
+    ok(&mut b);
+}
+
 /// Indexed strips with 16 and 32-bit indices read from the index buffer's offset, restart at the
 /// largest index value, and add the base vertex: two quads, left and right, from one strip of nine
 /// indices. Where the back end has no [`Features::BASE_VERTEX_INSTANCE`] the base vertex is 0.
@@ -3682,7 +4025,7 @@ pub fn an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows<B: 
 /// A stream or an index buffer bound at its buffer's end holds nothing: a draw of no vertex, index or instance takes either,
 /// and fetches nothing wherever its range lies; an indexed draw that fetches from the stream reads zeros (its buffer holds
 /// nothing else) or is dropped, and one whose arguments come from a buffer draws nothing without an index. A draw after them
-/// all covers the target.
+/// all covers the target. The stream bound before each is of another buffer or place.
 pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let zeros = vertex_buffer(&mut b, &[0.0; 6]);
@@ -3732,6 +4075,9 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         (&vl, &zeros, 24, None, vertices(0, 3, 0)),
         (&vl, &zeros, 0, None, vertices(9, 3, 0)),
         (&vl, &zeros, 0, None, vertices(9, 0, 1)),
+        (&vl, &zeros, 0, None, vertices(u32::MAX, 3, 0)),
+        (&vl, &covering, 0, Some((&ib, 0)), indexed(u32::MAX, 3, 0)),
+        (&vl, &covering, 0, Some((&ib, 0)), indexed(0, 1, 1)),
         (&vl, &zeros, 24, Some((&ib, 0)), indexed(0, 3, 1)),
         (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 0, 1)),
         (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 3, 0)),
@@ -3784,6 +4130,67 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         assert_eq!(got, want.repeat((N * N) as usize), "a draw after: {after}");
     }
     ok(&mut b);
+}
+
+/// A draw without indices covers the target whatever its index binding names: a buffer at its end, past it, off its
+/// format's alignment, not made to hold indices, of a format the back end may lack, or destroyed.
+pub fn a_draw_without_indices_ignores_its_index_binding<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let has = b.caps().features;
+    let usage = BufferUsage::INDEX | BufferUsage::COPY_DST;
+    let [ib, gone] = [(); 2].map(|()| buffer(&mut b, 12, usage));
+    b.destroy(Object::Buffer(gone.clone()));
+    let args = has.contains(Features::INDIRECT).then(|| {
+        let args = buffer(&mut b, 16, BufferUsage::INDIRECT | BufferUsage::COPY_DST);
+        let words = [3u32, 1, 0, 0].map(u32::to_le_bytes).concat();
+        b.write_buffer(&args, 0, &words, WriteMode::Discard);
+        args
+    });
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let (t, v) = rgba8_target(&mut b, N);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    let bindings = [
+        (&ib, 12, IndexFormat::U32),
+        (&ib, 16, IndexFormat::U32),
+        (&ib, 1, IndexFormat::U16),
+        (&ib, 0, IndexFormat::U8),
+        (&covering, 0, IndexFormat::U32),
+        (&gone, 0, IndexFormat::U16),
+    ];
+    for (n, (buffer, offset, format)) in bindings.into_iter().enumerate() {
+        for topology in [Topology::TriangleList, Topology::TriangleStrip] {
+            let direct = vertices::<B>(0, 3);
+            let indirect = args
+                .iter()
+                .map(|args| DrawRange::Indirect { args, offset: 0 });
+            for (r, range) in [direct].into_iter().chain(indirect).enumerate() {
+                b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+                b.draw(&DrawCall {
+                    index: Some(IndexBinding {
+                        buffer,
+                        offset,
+                        format,
+                    }),
+                    restart: topology == Topology::TriangleStrip,
+                    ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range)
+                });
+                b.end_pass();
+                let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+                let want = ROUNDED_BYTES.repeat((N * N) as usize);
+                assert_eq!(got, want, "binding {n}, {topology:?}, range {r}");
+                ok(&mut b);
+            }
+        }
+    }
 }
 
 /// Fragment programs write storage buffers, where the back end declares
@@ -4296,7 +4703,8 @@ pub fn occlusion_queries_answer_whether_samples_passed<B: Gpu>(mut b: B) {
 
 /// A draw writes every colour target up to the limit: as many 1 by 1 `rgba8unorm` targets as
 /// `Limits::color_targets` and `Limits::color_bytes_per_sample` allow, target `i` written red
-/// `16 (i + 1)` and alpha 255 by one draw, each read back as written.
+/// `16 (i + 1)` and alpha 255 by one draw, each read back as written; and as many where every other slot holds none, from the
+/// first slot and from the second.
 pub fn a_draw_writes_every_colour_target_up_to_the_limit<B: Gpu>(mut b: B) {
     let f = Format::Rgba8Unorm;
     needs(&b, f, FormatUse::RENDER | FormatUse::COPY_OUT);
@@ -4321,35 +4729,6 @@ pub fn a_draw_writes_every_colour_target_up_to_the_limit<B: Gpu>(mut b: B) {
 ",
         values.join(", ")
     );
-    let targets: Vec<(B::Texture, B::TextureView)> = (0..n)
-        .map(|_| {
-            let t = texture(
-                &mut b,
-                f,
-                (1, 1),
-                1,
-                1,
-                TextureUsage::RENDER | TextureUsage::COPY_SRC,
-            );
-            let v = view(&mut b, &t, f);
-            (t, v)
-        })
-        .collect();
-    let mut pass = PassDesc {
-        colors: Default::default(),
-        depth: None,
-        empty: None,
-        occlusion: None,
-    };
-    for (i, (_, v)) in targets.iter().enumerate() {
-        pass.colors[i] = Some(ColorAttachment {
-            view: v,
-            depth_slice: 0,
-            resolve: None,
-            load: LoadOp::Clear([0; 4]),
-            store: StoreOp::Store,
-        });
-    }
     let quad = vertex_buffer(&mut b, &QUAD);
     let p = program(&mut b, &source, "vs", "fs");
     let bl = blend(&mut b, opaque());
@@ -4361,24 +4740,64 @@ pub fn a_draw_writes_every_colour_target_up_to_the_limit<B: Gpu>(mut b: B) {
         buffer: &quad,
         offset: 0,
     })];
-    pass_of(
-        &mut b,
-        &pass,
-        &[call(
-            &p,
-            &bl,
-            &ds,
-            &rs,
-            &vl,
-            &streams,
-            &vp,
-            Topology::TriangleStrip,
-            vertices(0, 4),
-        )],
-    );
-    for (i, (t, _)) in targets.iter().enumerate() {
-        let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(1, 1, 1), 4);
-        assert_eq!(got, [red(i), 0, 0, 255], "target {i} of {n}");
+    let mut targets = |_| {
+        let t = texture(
+            &mut b,
+            f,
+            (1, 1),
+            1,
+            1,
+            TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        );
+        let v = view(&mut b, &t, f);
+        (t, v)
+    };
+    let slots: [Vec<usize>; 3] = [
+        (0..n).collect(),
+        (0..n).step_by(2).collect(),
+        (1..n).step_by(2).collect(),
+    ];
+    let slots = slots.map(|slots| {
+        slots
+            .into_iter()
+            .map(|i| (i, targets(i)))
+            .collect::<Vec<_>>()
+    });
+    for targets in &slots {
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        for (i, (_, v)) in targets {
+            pass.colors[*i] = Some(ColorAttachment {
+                view: v,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+            });
+        }
+        pass_of(
+            &mut b,
+            &pass,
+            &[call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )],
+        );
+        for (i, (t, _)) in targets {
+            let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(1, 1, 1), 4);
+            assert_eq!(got, [red(*i), 0, 0, 255], "target {i} of {}", targets.len());
+        }
     }
     ok(&mut b);
 }
@@ -4625,18 +5044,36 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
                 "{samples} samples, direct and indirect"
             );
         }
-        // A query with no draws, after counts that may have been summed on the GPU, writes 0.
-        counter.begin(&mut b, &mut passes).expect("begin");
-        counter
-            .end_into(&mut b, &mut passes, &heap, 8)
-            .expect("end_into");
-        passes.close(&mut b).expect("close");
-        let bytes = read_buffer(&mut b, &heap, 8, 8);
-        assert_eq!(
-            u64::from_le_bytes(bytes.try_into().unwrap()),
-            0,
-            "{samples} samples, no draws"
-        );
+        // Draws counted apart add up; and a query with no draws after them, which may have been summed on the GPU, is of
+        // none.
+        for (parts, into) in [(3, false), (0, false), (2, true), (0, true)] {
+            counter.begin(&mut b, &mut passes).expect("begin");
+            for _ in 0..parts {
+                let topology = Topology::TriangleStrip;
+                let range = vertices(0, 4);
+                let c = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range);
+                let facts = CountedDraw {
+                    counting: &counting,
+                    alpha_to_coverage: false,
+                    writes_depth_stencil: false,
+                    instances_step_by_one: true,
+                };
+                counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+                counter.flush(&mut b, &mut passes).expect("flush");
+            }
+            let count = match into {
+                false => counter.end(&mut b, &mut passes).expect("end"),
+                true => {
+                    let ended = counter.end_into(&mut b, &mut passes, &heap, 8);
+                    ended.expect("end_into");
+                    passes.close(&mut b).expect("close");
+                    let bytes = read_buffer(&mut b, &heap, 8, 8);
+                    u64::from_le_bytes(bytes.try_into().unwrap())
+                }
+            };
+            let want = parts * 37 * 21 * u64::from(samples);
+            assert_eq!(count, want, "{samples} samples, {parts} parts, into {into}");
+        }
         passes.close(&mut b).expect("close");
     }
     ok(&mut b);
@@ -5931,8 +6368,8 @@ pub fn captures_that_break_a_rule_are_refused<B: Gpu>(make: impl Fn() -> B) {
 
 /// One capture of [`captures_that_break_a_rule_are_refused`]: the quad's four corners as points, by a
 /// program writing `outputs` one-float location outputs (output i writes i), into `targets` buffers
-/// of 64 bytes, rasterising or not, inside a pass or not. Its answer, and the first 32 bytes of the
-/// first target after it.
+/// of 64 bytes, rasterising or not, inside a pass or not. The call names the first target's end as indices,
+/// which a draw without indices ignores. Its answer, and the first 32 bytes of the first target after it.
 fn capture_case<B: Gpu>(
     b: &mut B,
     outputs: u32,
@@ -5986,7 +6423,11 @@ fn capture_case<B: Gpu>(
         vertex_layout: &vl,
         bindings: [None; MAX_BINDING_SETS],
         vertex_buffers: &streams,
-        index: None,
+        index: Some(IndexBinding {
+            buffer: &made[0],
+            offset: 64,
+            format: IndexFormat::U32,
+        }),
         topology: Topology::PointList,
         restart: false,
         viewports: &vp,
@@ -14275,7 +14716,8 @@ pub fn a_region_lands_at_the_corner_it_names_in_every_kind_of_texture<B: Gpu>(mu
         corner: [usize; 3],
     ) -> TextureRegion<'_, B> {
         let [x, y, z] = corner.map(|at| at as u32);
-        let (layer, z) = if deep { (0, z) } else { (z, 0) };
+        // A 3D region's layer says nothing, whatever it is.
+        let (layer, z) = if deep { (9 + x, z) } else { (z, 0) };
         TextureRegion {
             origin: Origin {
                 x: x * bw,
@@ -14382,6 +14824,16 @@ pub fn a_region_lands_at_the_corner_it_names_in_every_kind_of_texture<B: Gpu>(mu
             );
             held.put(corner, part, &from.part(a, part));
             same(&mut b, &held, "copied from a texture");
+
+            let (a, corner, part) = ([0, 0, 0], [1, 2, 0], [3, 2, one + 1]);
+            let bytes = held.part(a, part);
+            b.copy_texture(
+                &block(&dst, deep, blocks, a),
+                &block(&dst, deep, blocks, corner),
+                of(part),
+            );
+            held.put(corner, part, &bytes);
+            same(&mut b, &held, "copied within the texture");
 
             // Rows 256 bytes apart, three rows to a layer.
             let part = [2, 3, two];
@@ -17519,7 +17971,7 @@ pub fn generate_mips_fills_the_levels_each_call_names<B: Gpu>(mut b: B) {
 /// `rgba8unorm` texture of two layers and three levels, level 0 of every layer one value (layer 0
 /// 200, layer 1 100) and every lower level written 7 before each generation: levels 1 and 2
 /// generated for layer 1 alone become 100, layer 0's stay 7; for layer 0 alone, they become 200
-/// and layer 1's stay 7.
+/// and layer 1's stay 7. Ranges reaching past the last level and layer name those there are: both layers' become their own.
 pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
     needs(
         &b,
@@ -17562,9 +18014,14 @@ pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
             }
         }
     };
-    for (layers, levels) in [(1..2, [7u8, 100]), (0..1, [200, 7])] {
+    for (mips, layers, levels) in [
+        (1..3, 1..2, [7u8, 100]),
+        (1..3, 0..1, [200, 7]),
+        (0..u32::MAX, 0..u32::MAX, [200, 100]),
+        (1..u32::MAX, 1..u32::MAX, [7, 100]),
+    ] {
         write(&mut b);
-        b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..3, layers.clone())
+        b.generate_mips(&t, &desc, Format::Rgba8Unorm, mips, layers.clone())
             .expect("generate_mips");
         for (layer, want) in [0u32, 1].into_iter().zip(levels) {
             for level in [1u32, 2] {
@@ -17661,6 +18118,221 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
         pass_of(&mut b, &pass, &calls);
         let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
         assert_close(&got, &want, 1, 4, n as usize);
+    }
+    ok(&mut b);
+}
+
+/// A blend block the same for all targets gives each target the first one's blend and channels, whatever it says of the others:
+/// red over green, added or not, into two targets.
+pub fn a_blend_the_same_for_all_is_the_first_targets<B: Gpu>(mut b: B) {
+    const N: u32 = 2;
+    const RED: &str = "
+struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+@fragment fn fs() -> O { return O(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(1.0, 0.0, 0.0, 1.0)); }";
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let fragment = shader(&mut b, RED, "fs", ShaderStage::Fragment);
+    let p = Program::Render {
+        vertex: &vertex,
+        fragment: Some(&fragment),
+    };
+    let p = b.create_program(&p).expect("create_program");
+    let one = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let added = RenderTargetBlend {
+        blend: Some((one, one)),
+        writes: ColorWrites::all(),
+    };
+    let none = RenderTargetBlend {
+        blend: None,
+        writes: ColorWrites::empty(),
+    };
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    for (first, others, texel) in [
+        (added, none, [255, 255, 0, 255]),
+        (opaque(), added, [255, 0, 0, 255]),
+        (added, opaque(), [255, 255, 0, 255]),
+    ] {
+        let mut targets = [others; MAX_COLOR_TARGETS];
+        targets[0] = first;
+        let bl = b
+            .create_blend(&BlendDesc {
+                targets,
+                same_for_all: true,
+                alpha_to_coverage: false,
+                logic_op: None,
+            })
+            .expect("create_blend");
+        let made = [(); 2].map(|()| rgba8_target(&mut b, N));
+        let green = LoadOp::Clear(f32_bits([0.0, 1.0, 0.0, 0.0]));
+        let mut pass = color_pass::<B>(&made[0].1, green);
+        pass.colors[1] = color_pass::<B>(&made[1].1, green).colors[0].take();
+        let topology = Topology::TriangleList;
+        let drawn = call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            topology,
+            vertices(0, 3),
+        );
+        pass_of(&mut b, &pass, &[drawn]);
+        for (i, (t, _)) in made.iter().enumerate() {
+            let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(N, N, 1), 4);
+            let want = texel.repeat((N * N) as usize);
+            assert_eq!(got, want, "target {i} of {first:?} beside {others:?}");
+        }
+    }
+    ok(&mut b);
+}
+
+/// A blend into a normalised target takes the colour drawn and the blend constant clamped to the target's range before it
+/// scales them, and one into a float target takes both as they are (WebGPU and Direct3D): over 0.5, a colour of (2, -1, 0.5)
+/// scaled by a constant of (0.25, 0.5, 2) and added.
+pub fn a_blend_clamps_what_a_normalised_target_cannot_hold<B: Gpu>(mut b: B) {
+    const FAR: &str =
+        "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(2.0, -1.0, 0.25, 4.0); }";
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let fragment = shader(&mut b, FAR, "fs", ShaderStage::Fragment);
+    let p = Program::Render {
+        vertex: &vertex,
+        fragment: Some(&fragment),
+    };
+    let p = b.create_program(&p).expect("create_program");
+    let scaled = BlendComponent {
+        src: BlendFactor::Constant,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let kept = BlendComponent {
+        src: BlendFactor::Zero,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let scaled = RenderTargetBlend {
+        blend: Some((scaled, kept)),
+        writes: ColorWrites::all(),
+    };
+    let bl = blend(&mut b, scaled);
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(1, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    // 0.5 + 1 * 0.25, 0.5 + 0 * 0.5 and 0.5 + 0.25 * 1; and 0.5 + 2 * 0.25, 0.5 - 1 * 0.5 and 0.5 + 0.25 * 2.
+    let half = half::f16::from_f32;
+    let halves = [1.0, 0.0, 1.0, 1.0].map(|v| half(v).to_le_bytes()).concat();
+    for (format, want) in [
+        (Format::Rgba8Unorm, vec![191, 128, 191, 255]),
+        (Format::Rgba16Float, halves),
+    ] {
+        let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::COPY_OUT;
+        if !b.caps().formats.uses[format as usize].contains(uses) {
+            continue;
+        }
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let t = texture(&mut b, format, (1, 1), 1, 1, usage);
+        let v = view(&mut b, &t, format);
+        let clear = LoadOp::Clear(f32_bits([0.5, 0.5, 0.5, 1.0]));
+        let topology = Topology::TriangleList;
+        let drawn = DrawCall {
+            blend_constant: f32_bits([0.25, 0.5, 2.0, 1.0]),
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                topology,
+                vertices(0, 3),
+            )
+        };
+        pass_of(&mut b, &color_pass::<B>(&v, clear), &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), want.len());
+        assert_close(&got, &want, 1, want.len(), 1);
+    }
+    ok(&mut b);
+}
+
+/// A program that does not run per sample gives every sample of a pixel it covers one colour, that of the pixel's centre, and
+/// alpha to coverage takes an alpha past its range as its nearest end: white where the program finds itself at a centre.
+pub fn a_pixels_samples_take_the_colour_of_its_centre<B: Gpu>(mut b: B) {
+    const CENTRES: &str = "
+struct V { @builtin(position) p: vec4<f32>, @location(0) at: vec2<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> V {
+    return V(vec4<f32>(p, 0.5, 1.0), (p + 1.0) * 2.0);
+}
+fn white(v: V) -> f32 {
+    let off = abs(fract(v.at) - 0.5);
+    return select(0.0, 1.0, max(off.x, off.y) < 0.02);
+}
+@fragment fn all(v: V) -> @location(0) vec4<f32> { return vec4<f32>(vec3<f32>(white(v)), 1e10); }
+@fragment fn none(v: V) -> @location(0) vec4<f32> { return vec4<f32>(vec3<f32>(white(v)), -2.0); }";
+    let n: u32 = 4;
+    let Some((_, msv)) = four_sample_target(&mut b, n) else {
+        return;
+    };
+    let (t, v) = rgba8_target(&mut b, n);
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let programs = ["all", "none"].map(|entry| program(&mut b, CENTRES, "vs", entry));
+    let blocks = [false, true].map(|alpha_to_coverage| {
+        b.create_blend(&BlendDesc {
+            targets: [opaque(); MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage,
+            logic_op: None,
+        })
+        .expect("create_blend")
+    });
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(n, n);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    for (p, block, red) in [(0, 0, 255), (0, 1, 255), (1, 0, 255), (1, 1, 51)] {
+        let mut pass = color_pass::<B>(&msv, LoadOp::Clear(f32_bits([0.2, 0.2, 0.2, 1.0])));
+        if let Some(c) = &mut pass.colors[0] {
+            c.resolve = Some(&v);
+        }
+        let topology = Topology::TriangleList;
+        let (p, bl) = (&programs[p], &blocks[block]);
+        let drawn = call(
+            p,
+            bl,
+            &ds,
+            &rs,
+            &vl,
+            &streams,
+            &vp,
+            topology,
+            vertices(0, 3),
+        );
+        pass_of(&mut b, &pass, &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let reds: Vec<u8> = got.iter().step_by(4).copied().collect();
+        assert_eq!(reds, [red; 16], "red {red}, alpha to coverage {block}");
     }
     ok(&mut b);
 }
@@ -20221,6 +20893,46 @@ macro_rules! tests {
         #[test]
         fn draws_over_buffers_bound_at_their_end_draw_nothing() {
             $crate::draws_over_buffers_bound_at_their_end_draw_nothing($value);
+        }
+
+        #[test]
+        fn a_blend_the_same_for_all_is_the_first_targets() {
+            $crate::a_blend_the_same_for_all_is_the_first_targets($value);
+        }
+
+        #[test]
+        fn a_blend_clamps_what_a_normalised_target_cannot_hold() {
+            $crate::a_blend_clamps_what_a_normalised_target_cannot_hold($value);
+        }
+
+        #[test]
+        fn a_pixels_samples_take_the_colour_of_its_centre() {
+            $crate::a_pixels_samples_take_the_colour_of_its_centre($value);
+        }
+
+        #[test]
+        fn a_linear_value_crosses_the_screen_evenly() {
+            $crate::a_linear_value_crosses_the_screen_evenly($value);
+        }
+
+        #[test]
+        fn a_pass_that_only_reads_depth_lets_a_program_load_it() {
+            $crate::a_pass_that_only_reads_depth_lets_a_program_load_it($value);
+        }
+
+        #[test]
+        fn a_target_of_stencil_alone_takes_a_block_that_writes_depth() {
+            $crate::a_target_of_stencil_alone_takes_a_block_that_writes_depth($value);
+        }
+
+        #[test]
+        fn every_way_to_read_an_array_takes_its_layer() {
+            $crate::every_way_to_read_an_array_takes_its_layer($value);
+        }
+
+        #[test]
+        fn a_draw_without_indices_ignores_its_index_binding() {
+            $crate::a_draw_without_indices_ignores_its_index_binding($value);
         }
 
         #[test]

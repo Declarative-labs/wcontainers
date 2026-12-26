@@ -257,7 +257,7 @@ fn gathers_at_level_zero(source: String) -> (String, LevelZero) {
     let mut out = source;
     let mut level_zero = Vec::new();
     for name in names {
-        let declaration = |l: &str| l.starts_with(UNIFORM) && l.ends_with(&format!(" {name};"));
+        let declaration = |l: &str| l.ends_with(&format!(" {name};"));
         let alias = format!("{name}{GATHERED}");
         for call in GATHER_CALLS {
             out = out.replace(
@@ -395,9 +395,6 @@ const STATEMENT_END: char = ';';
 /// What separates the arguments of a call.
 const ARGUMENT_GAP: char = ',';
 
-/// How a sampler uniform's declaration starts.
-const UNIFORM: &str = "uniform ";
-
 /// Why a module's entry point cannot be rewritten: it is not there.
 const NO_ENTRY_POINT: &str = "no such entry point";
 
@@ -405,7 +402,7 @@ const NO_ENTRY_POINT: &str = "no such entry point";
 /// too, and naga's arena keeps one of each type.
 const PLAIN_STRUCT_EXISTS: &str = "its struct of linear or per-sample values exists plainly too";
 
-/// A value between the stages that naga cannot qualify in GLSL ES 3.00 as the module does: linear
+/// How a value goes between the stages. naga cannot qualify one in GLSL ES 3.00 as the module does where it is linear
 /// (GLSL ES 3.00 has no `noperspective`), or sampled per sample (`sample` is GLSL ES 3.20's).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Qualified {
@@ -428,7 +425,7 @@ impl Qualified {
     }
 }
 
-/// The values the stage writes (vertex) or reads (fragment) that are linear or sampled per sample.
+/// The values the stage writes (vertex) or reads (fragment), each with what naga cannot qualify of it.
 fn qualified_values(module: &ShaderModule) -> Vec<Qualified> {
     let bindings: Vec<naga::Binding> = match module.stage {
         ShaderStage::Vertex => module.outputs().map(|(b, _)| b).collect(),
@@ -446,8 +443,7 @@ fn qualified_values(module: &ShaderModule) -> Vec<Qualified> {
                 location,
                 linear: interpolation == Some(naga::Interpolation::Linear),
                 sampling,
-            })
-            .filter(|q| q.linear || q.per_sample()),
+            }),
             _ => None,
         })
         .collect()
@@ -878,17 +874,15 @@ fn first_free_binding(m: &naga::Module) -> Result<u32, &'static str> {
 /// samplers).
 fn split_samplers(module: &ShaderModule) -> Result<Option<Split>, &'static str> {
     use naga::{Expression, GlobalVariable, Handle};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     type Var = Handle<GlobalVariable>;
     let m = &module.module;
     // The sampler each texture keeps: its first by handle.
-    let mut kept: BTreeMap<Var, Var> = BTreeMap::new();
-    for (i, _) in m.entry_points.iter().enumerate() {
-        for s in module.info.get_entry_point(i).sampling_set.iter() {
-            let first = kept.entry(s.image).or_insert(s.sampler);
-            *first = (*first).min(s.sampler);
-        }
-    }
+    let pairs: BTreeSet<(Var, Var)> = (0..m.entry_points.len())
+        .flat_map(|i| &module.info.get_entry_point(i).sampling_set)
+        .map(|s| (s.image, s.sampler))
+        .collect();
+    let kept: BTreeMap<Var, Var> = pairs.into_iter().rev().collect();
     // Functions by handle, then entry points by index: each sample through a sampler its texture
     // does not keep.
     let functions = m.functions.iter().map(|(h, f)| (Ok(h), f));
@@ -1162,14 +1156,6 @@ fn read_through_copies(
                 let sampler = operand(sampler, &mut helper);
                 let coordinate = operand(coordinate, &mut helper);
                 let array_index = array_index.map(|a| operand(a, &mut helper));
-                let integer_level = match level {
-                    SampleLevel::Exact(l) => info[l]
-                        .ty
-                        .inner_with(&m.types)
-                        .scalar_kind()
-                        .filter(|k| *k != naga::ScalarKind::Float),
-                    _ => None,
-                };
                 let level = match level {
                     SampleLevel::Exact(l) => SampleLevel::Exact(operand(l, &mut helper)),
                     SampleLevel::Bias(b) => SampleLevel::Bias(operand(b, &mut helper)),
@@ -1191,8 +1177,8 @@ fn read_through_copies(
                 // plain depth read has one: by the time samplers are split, every depth texture read
                 // without a reference reads its float copy, and one read with a reference takes no
                 // level of its own.
-                let level = match (level, integer_level) {
-                    (SampleLevel::Exact(l), Some(_)) => {
+                let level = match level {
+                    SampleLevel::Exact(l) => {
                         let float = helper.expressions.append(
                             Expression::As {
                                 expr: l,
@@ -1204,7 +1190,7 @@ fn read_through_copies(
                         emitted = emitted.or(Some(float));
                         SampleLevel::Exact(float)
                     }
-                    (l, _) => l,
+                    l => l,
                 };
                 Expression::ImageSample {
                     image,
@@ -1221,14 +1207,14 @@ fn read_through_copies(
             Expression::ImageLoad {
                 coordinate,
                 array_index,
-                sample,
                 level,
                 ..
             } => Expression::ImageLoad {
                 image,
                 coordinate: operand(coordinate, &mut helper),
                 array_index: array_index.map(|a| operand(a, &mut helper)),
-                sample: sample.map(|s| operand(s, &mut helper)),
+                // GLSL ES 3.00 has no multisampled texture.
+                sample: None,
                 level: level.map(|l| operand(l, &mut helper)),
             },
             _ => unreachable!("a plain read"),
@@ -1254,19 +1240,8 @@ fn read_through_copies(
                 Span::UNDEFINED,
             )
         };
-        let result = if !red {
-            type_of(h)
-        } else {
-            out.types.insert(
-                Type {
-                    name: None,
-                    inner: TypeInner::Scalar(Scalar::F32),
-                },
-                Span::UNDEFINED,
-            )
-        };
         helper.result = Some(FunctionResult {
-            ty: result,
+            ty: type_of(h),
             binding: None,
         });
         helper.body.push(
@@ -1477,11 +1452,25 @@ fn slot(module: &naga::Module, var: naga::Handle<naga::GlobalVariable>) -> Optio
         .map(|b| (b.group, b.binding))
 }
 
+/// Why a shader has no GLSL: the refusal, and what naga says of it, if anything.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unwritten {
+    pub why: &'static str,
+    pub log: String,
+}
+
+impl From<&'static str> for Unwritten {
+    fn from(why: &'static str) -> Self {
+        let log = String::new();
+        Unwritten { why, log }
+    }
+}
+
 /// Writes a shader's GLSL and what its program must bind.
-pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText, GpuError> {
-    let plain = plain_depth_reads(module).map_err(GpuError::Invalid)?;
+pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText, Unwritten> {
+    let plain = plain_depth_reads(module)?;
     let module = plain.as_ref().map_or(module, |p| &p.0);
-    let split = split_samplers(module).map_err(GpuError::Invalid)?;
+    let split = split_samplers(module)?;
     // Every copy's slot with its texture's: a sampler's copy of a plain copy stands for the texture.
     let mut own: Vec<(Slot, Slot)> = plain.as_ref().map_or(Vec::new(), |p| p.1.clone());
     if let Some((_, copies)) = &split {
@@ -1493,12 +1482,11 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
     let module = split.as_ref().map_or(module, |s| &s.0);
     let own = &own[..];
     // What the back end lacks is refused by `needs` before this, so a refusal here is the front's.
-    let (source, reflection, level_zero) = write_glsl(module, settings).map_err(|e| {
-        crate::platform::report(&format!(
-            "wcontainers webgl: naga could not write the shader as GLSL ES 3.00: {e}"
-        ));
-        GpuError::Invalid("webgl: naga could not write the shader as GLSL ES 3.00")
-    })?;
+    let (source, reflection, level_zero) =
+        write_glsl(module, settings).map_err(|log| Unwritten {
+            why: "webgl: naga could not write the shader as GLSL ES 3.00",
+            log,
+        })?;
     // A copy's slot is its texture's.
     let slot = |m: &naga::Module, var| {
         let at = slot(m, var)?;
@@ -3386,6 +3374,24 @@ mod tests {
             .expect("reads plainly");
         assert_eq!(own, [((0, 2), (0, 1))]);
         assert_eq!(plain.module.functions.len(), 3);
+        // Each offset built of numbers is emitted before the read that takes it, as naga asks of a value a program builds.
+        let mut built = 0;
+        for (_, f) in plain.module.functions.iter() {
+            let emits = |at: naga::Handle<naga::Expression>| {
+                let in_range = |s: &naga::Statement| match s {
+                    naga::Statement::Emit(r) => r.index_range().contains(&(at.index() as u32)),
+                    _ => false,
+                };
+                f.body.iter().any(in_range)
+            };
+            for (at, e) in f.expressions.iter() {
+                if matches!(e, naga::Expression::Compose { .. }) {
+                    assert!(emits(at), "{at:?}");
+                    built += 1;
+                }
+            }
+        }
+        assert_eq!(built, 1);
     }
 
     /// Without `noperspective`, a fragment program reads each linear value through its carrier
@@ -3409,6 +3415,55 @@ mod tests {
             [format!("smooth in vec4 {CARRIED}3;")],
             "{glsl}"
         );
+    }
+
+    /// A call is put where its result was emitted, and nowhere where nothing emits it.
+    #[test]
+    fn a_call_whose_result_nothing_emits_is_put_nowhere() {
+        let mut values = naga::Arena::new();
+        let value = naga::Expression::Literal(naga::Literal::U32(1));
+        let handles = [(); 3].map(|()| values.append(value.clone(), naga::Span::UNDEFINED));
+        let emit = |i: usize| {
+            let range = naga::Range::new_from_bounds(handles[i], handles[i]);
+            (naga::Statement::Emit(range), naga::Span::UNDEFINED)
+        };
+        let of = |statements| naga::Block::from_vec(statements);
+        let inner = naga::Statement::Block(of(vec![emit(1).0]));
+        let mut block = naga::Block::new();
+        block.push(inner, naga::Span::UNDEFINED);
+        for (at, put) in [(2, false), (1, true)] {
+            let call = naga::Statement::Kill;
+            assert_eq!(call_in_place(&mut block, handles[at], &handles, call), put);
+        }
+        let inner = match block.iter().next() {
+            Some(naga::Statement::Block(inner)) => inner.iter().collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        assert!(inner.iter().any(|s| matches!(s, naga::Statement::Kill)));
+    }
+
+    /// A struct of linear values whose plain form the module holds as another type is refused by name, as naga holds each
+    /// type once.
+    #[test]
+    fn a_struct_there_plainly_too_is_refused() {
+        let wgsl = "
+            struct V { @builtin(position) p: vec4<f32>, @location(0) @interpolate(linear) v: vec4<f32> }
+            @fragment fn fs(v: V) -> @location(0) vec4<f32> { return v.v; }";
+        let mut module = module_of(wgsl, "fs", ShaderStage::Fragment);
+        assert!(qualifiers_removed(&module).is_ok());
+        let structs = module.module.types.iter().map(|(_, t)| t.clone());
+        let structs = structs.filter(|t| matches!(t.inner, naga::TypeInner::Struct { .. }));
+        let [mut plain] = structs.collect::<Vec<_>>().try_into().expect("one struct");
+        if let naga::TypeInner::Struct { members, .. } = &mut plain.inner {
+            for member in members {
+                if let Some(naga::Binding::Location { interpolation, .. }) = &mut member.binding {
+                    *interpolation = Some(naga::Interpolation::Perspective);
+                }
+            }
+        }
+        module.module.types.insert(plain, naga::Span::UNDEFINED);
+        let refused = qualifiers_removed(&module).err();
+        assert_eq!(refused.as_deref(), Some(PLAIN_STRUCT_EXISTS));
     }
 
     /// A plain depth read in a switch's case is called there, where it was emitted, the switch inside

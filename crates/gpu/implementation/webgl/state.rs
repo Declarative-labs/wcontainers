@@ -162,11 +162,7 @@ pub struct GlBlend {
 impl GlBlend {
     /// `create_blend` has refused what the context lacks.
     pub fn new(d: &BlendDesc) -> GlBlend {
-        let targets = if d.same_for_all {
-            [GlTarget::new(&d.targets[0]); MAX_COLOR_TARGETS]
-        } else {
-            d.targets.each_ref().map(GlTarget::new)
-        };
+        let targets = core::array::from_fn(|i| GlTarget::new(d.target(i)));
         GlBlend {
             targets,
             alpha_to_coverage: d.alpha_to_coverage,

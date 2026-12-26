@@ -200,13 +200,24 @@ pub fn independent_blends_per_target() {
 
 /// A blend reading the fragment's second output (WEBGL_blend_func_extended): colour as source plus
 /// destination times the second source, alpha as source plus destination times one minus the second
-/// source's alpha. With two colour targets the draw loses the device, as GL blends a second source
-/// into one target only.
+/// source's alpha. With a colour target in any slot past the first, beside one there or alone, the draw loses the device,
+/// as GL blends a second source into the first target only.
 pub fn second_source_blends() {
-    let mut b = host::make();
-    if !b.caps().features.contains(Features::DUAL_SOURCE_BLEND) {
+    if !host::make()
+        .caps()
+        .features
+        .contains(Features::DUAL_SOURCE_BLEND)
+    {
         return super::not_run(Features::DUAL_SOURCE_BLEND);
     }
+    for slots in [[0, 1], [0, 2], [0, 7], [1, 1], [2, 1]] {
+        second_source_blends_beside(slots);
+    }
+}
+
+/// One draw into the first target, then one into the targets in `slots`.
+fn second_source_blends_beside(slots: [usize; 2]) {
+    let mut b = host::make();
     let k = Kit::new(&mut b);
     let p = program_of(
         &mut b,
@@ -244,14 +255,22 @@ pub fn second_source_blends() {
     assert_eq!(b.status(), DeviceStatus::Ok);
     // 102 + 102 * 0.5, 51 + 102 * 0, 204 + 102 * 1 (saturated), 255 + 102 * 0.
     assert!(near(&got, [153, 51, 255, 255]), "{:?}", &got[..4]);
-    let (_, w) = rgba(&mut b, 4, 4);
-    b.begin_pass(&pass::<host::Backend>(&[&v, &w], LoadOp::Clear([0; 4])));
+    let views = [(); 2].map(|()| rgba(&mut b, 4, 4).1);
+    let [mut into, mut other] = views
+        .each_ref()
+        .map(|view| pass::<host::Backend>(&[view], LoadOp::Clear([0; 4])));
+    let second = other.colors[0].take();
+    let first = into.colors[0].take();
+    into.colors[slots[0]] = first;
+    into.colors[slots[1]] = second;
+    b.begin_pass(&into);
     b.draw(&DrawCall {
         blend: &blend,
         ..kit::call(&k, &p, None, &whole, Topology::TriangleList, 3)
     });
     b.end_pass();
-    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    let lost = DeviceStatus::Lost(LossReason::Error);
+    assert_eq!(b.status(), lost, "targets in {slots:?}");
 }
 
 /// A full-screen triangle at window depth `k.z` (written in the raster block's clip convention by

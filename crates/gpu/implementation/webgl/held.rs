@@ -290,11 +290,12 @@ pub(crate) fn differences(
             format!("{:?}", integers::<4>(gl, gles::SCISSOR_BOX)),
         );
     }
-    // GL keeps the constant clamped to 0 and 1.
+    // GL may keep the constant clamped to 0 and 1.
+    let clamped = |colour: [f32; 4]| format!("{:?}", colour.map(|c| c.clamp(0.0, 1.0)));
     check(
         "blend constant",
-        format!("{:?}", v.blend_color.map(|c| c.clamp(0.0, 1.0))),
-        format!("{:?}", floats::<4>(gl, gles::BLEND_COLOR)),
+        clamped(v.blend_color),
+        clamped(floats::<4>(gl, gles::BLEND_COLOR)),
     );
     if extensions.contains("EXT_clip_control") {
         check(

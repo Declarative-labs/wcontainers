@@ -45,13 +45,12 @@ fn holds_minimum(format: Format, texels: &[u8]) -> bool {
 /// between rows and slices left out) hold a signed normalised minimum.
 pub(crate) fn write_holds_minimum(
     desc: &TextureDesc,
-    origin: [u32; 3],
     extent: [u32; 3],
     data: &[u8],
     row_pitch: usize,
     rows_per_layer: usize,
 ) -> bool {
-    let b = HostCopy::blocks(desc, origin, extent);
+    let b = HostCopy::blocks(desc, Default::default(), extent);
     (0..b.slices).any(|s| {
         (0..b.rows).any(|r| {
             let from = s * row_pitch * rows_per_layer + r * row_pitch;
@@ -60,23 +59,13 @@ pub(crate) fn write_holds_minimum(
     })
 }
 
-/// Whether a host write of `extent` at `origin` of level `mip` covers every texel of the level. The
+/// Whether a host write of `extent` in level `mip` covers every texel of the level. The
 /// region lies inside the level (every caller writes only such), so one as wide, high and deep as
 /// the level starts at its first texel.
-pub(crate) fn covers_level(
-    desc: &TextureDesc,
-    mip: u32,
-    origin: [u32; 3],
-    extent: [u32; 3],
-) -> bool {
+pub(crate) fn covers_level(desc: &TextureDesc, mip: u32, extent: [u32; 3]) -> bool {
     let (row, rows, slices) = shape(desc, mip);
-    let b = HostCopy::blocks(desc, origin, extent);
+    let b = HostCopy::blocks(desc, Default::default(), extent);
     (b.row, b.rows, b.slices) == (row, rows, slices)
-}
-
-/// How many slices (layers, or depth slices in 3D) level `mip` has.
-pub(crate) fn slices(desc: &TextureDesc, mip: u32) -> u32 {
-    shape(desc, mip).2 as u32
 }
 
 /// Every level of a texture, each its slices (layers, or depth slices in 3D) of tightly packed rows
@@ -91,13 +80,9 @@ pub(crate) struct HostCopy {
 /// One level's shape: bytes per row of blocks, rows of blocks, slices.
 fn shape(desc: &TextureDesc, mip: u32) -> (usize, usize, usize) {
     let (bw, bh, bytes) = FORMAT_FACTS[desc.format as usize].block;
-    let w = (desc.width >> mip).max(1).div_ceil(bw);
-    let h = (desc.height >> mip).max(1).div_ceil(bh);
-    let slices = match desc.dimension {
-        TextureDimension::D3 => (desc.depth_or_layers >> mip).max(1),
-        _ => desc.depth_or_layers,
-    };
-    ((w * bytes) as usize, h as usize, slices as usize)
+    let level = desc.level(mip);
+    let (row, rows) = (level.width.div_ceil(bw) * bytes, level.height.div_ceil(bh));
+    (row as usize, rows as usize, level.depth_or_layers as usize)
 }
 
 /// A region of one level: first block column and row, first slice, and the bytes of a row of its
@@ -262,7 +247,7 @@ pub(crate) fn decode(format: Format, blocks: &[u8], blocks_wide: usize) -> Vec<u
     };
     let texel = FORMAT_FACTS[decoded as usize].block.2 as usize;
     let pitch = blocks_wide * bw * texel;
-    let rows = blocks.len() / block_bytes / blocks_wide.max(1);
+    let rows = blocks.len() / block_bytes / blocks_wide;
     let mut out = vec![0u8; rows * bh * pitch];
     let mut halves = [0u16; 4 * 4 * 3];
     let mut floats = [0f32; 4 * 4 * 2];
@@ -322,6 +307,59 @@ pub(crate) fn decode(format: Format, blocks: &[u8], blocks_wide: usize) -> Vec<u
 mod tests {
     use super::*;
     use wcontainers_gpu::resource::TextureUsage;
+
+    /// Each block-compressed format is uploaded under the number and with the extension the WebGL registry gives it
+    /// (WEBGL_compressed_texture_s3tc, its sRGB twin, EXT_texture_compression_rgtc and _bptc), and no other format is one.
+    #[test]
+    fn each_compressed_format_has_the_registrys_number_and_extension() {
+        use Format as F;
+        let registry: [(&str, &[(Format, u32)]); 4] = [
+            (
+                "WEBGL_compressed_texture_s3tc",
+                &[
+                    (F::Bc1RgbaUnorm, 0x83F1),
+                    (F::Bc2RgbaUnorm, 0x83F2),
+                    (F::Bc3RgbaUnorm, 0x83F3),
+                ],
+            ),
+            (
+                "WEBGL_compressed_texture_s3tc_srgb",
+                &[
+                    (F::Bc1RgbaUnormSrgb, 0x8C4D),
+                    (F::Bc2RgbaUnormSrgb, 0x8C4E),
+                    (F::Bc3RgbaUnormSrgb, 0x8C4F),
+                ],
+            ),
+            (
+                "EXT_texture_compression_rgtc",
+                &[
+                    (F::Bc4RUnorm, 0x8DBB),
+                    (F::Bc4RSnorm, 0x8DBC),
+                    (F::Bc5RgUnorm, 0x8DBD),
+                    (F::Bc5RgSnorm, 0x8DBE),
+                ],
+            ),
+            (
+                "EXT_texture_compression_bptc",
+                &[
+                    (F::Bc7RgbaUnorm, 0x8E8C),
+                    (F::Bc7RgbaUnormSrgb, 0x8E8D),
+                    (F::Bc6hRgbFloat, 0x8E8E),
+                    (F::Bc6hRgbUfloat, 0x8E8F),
+                ],
+            ),
+        ];
+        let mut listed = 0;
+        for (extension, formats) in registry {
+            for &(format, number) in formats {
+                let given = compressed(format).map(|(number, extension, _)| (number, extension));
+                assert_eq!(given, Some((number, extension)), "{format:?}");
+                listed += 1;
+            }
+        }
+        assert_eq!(listed, 14);
+        assert!(compressed(F::Rgba8Unorm).is_none() && compressed(F::Rgbg8Unorm).is_none());
+    }
 
     /// Blocks two wide and two high decode into texels at their own places, each row of blocks as
     /// many texel rows high as a block is, and nothing past them: two-pixel blocks (R, G0, B, G1 make
@@ -411,7 +449,7 @@ mod tests {
         let taken = |at: usize| {
             let mut data = [1u8; 24];
             data[at] = 0x80;
-            write_holds_minimum(&desc, [1, 1, 0], [2, 2, 2], &data, 4, 3)
+            write_holds_minimum(&desc, [2, 2, 2], &data, 4, 3)
         };
         let held: Vec<usize> = (0..24).filter(|&at| taken(at)).collect();
         assert_eq!(held, [0, 1, 4, 5, 12, 13, 16, 17]);
@@ -443,11 +481,7 @@ mod tests {
             (1, [2, 2, 3], true),
             (2, [1, 1, 3], true),
         ] {
-            assert_eq!(
-                covers_level(&desc, mip, [0; 3], extent),
-                whole,
-                "{mip} {extent:?}"
-            );
+            assert_eq!(covers_level(&desc, mip, extent), whole, "{mip} {extent:?}");
         }
     }
 

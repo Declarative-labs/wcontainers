@@ -129,12 +129,7 @@ pub(crate) fn program(src: Format, dst: Format, sampler: &str) -> Option<String>
         "Cube" => ("texture(src, towards(q))", crate::depth::TOWARDS),
         _ => ("texelFetch(src, ivec3(q, at.z), 0)", ""),
     };
-    let srgb = if [from, to].contains(&Kind::Srgb) {
-        SRGB_FUNCTIONS
-    } else {
-        Default::default()
-    };
-    let towards = [towards, srgb].concat();
+    let towards = [towards, SRGB_FUNCTIONS].concat();
     // The program's `half_bits` gives the bits of a half float sampled as `f`, NaN payloads kept
     // (packHalf2x16 may make them canonical); `small_bits` those of an unsigned float of `mb`
     // mantissa bits and a 5-bit exponent.

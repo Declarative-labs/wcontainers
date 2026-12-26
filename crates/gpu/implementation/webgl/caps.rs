@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use wcontainers_gpu::{
     caps::AdapterInfo, caps::Caps, caps::Features, caps::FormatCaps, caps::FormatUse, caps::Limits,
     format::FORMAT_COUNT, format::FORMAT_FACTS, format::Format, format::FormatKind,
+    resource::TextureDesc,
 };
 
 use crate::format::{self, FormatExtensions};
@@ -27,24 +28,28 @@ pub(crate) fn caps(
     ext: &BTreeSet<&'static str>,
     renderer: &str,
 ) -> Caps {
-    let get = |name| platform::integer(gl, name).max(0) as u32;
-    let mut features = Features::READ_BACK_NOW
+    let get = |name| platform::integer(gl, name) as u32;
+    // FRACTIONAL_DEPTH_BIAS is not among these: polygonOffset takes float units, but GL may round them, so the back end's probe
+    // sets it.
+    let mut features = [
+        Features::READ_BACK_NOW,
         // GL's provoking vertex is the last; its rule for every topology is Direct3D 9's and OpenGL's.
-        | Features::PROVOKING_VERTEX_LAST
+        Features::PROVOKING_VERTEX_LAST,
         // TRIANGLE_FAN and LINE_LOOP are WebGL 2 topologies.
-        | Features::FAN_AND_LOOP
+        Features::FAN_AND_LOOP,
         // GL's own clip depth; with EXT_clip_control set per raster block.
-        | Features::CLIP_DEPTH_MINUS_ONE
-        | Features::INDEX_U8
+        Features::CLIP_DEPTH_MINUS_ONE,
+        Features::INDEX_U8,
         // Transform feedback is GLES 3.0 core.
-        | Features::TRANSFORM_FEEDBACK
+        Features::TRANSFORM_FEEDBACK,
         // vertexAttribDivisor takes any rate.
-        | Features::INSTANCE_STEP_RATE
+        Features::INSTANCE_STEP_RATE,
         // gl_PointSize, up to ALIASED_POINT_SIZE_RANGE; programs that write none draw 1.
-        | Features::POINT_SIZE
-        // FRACTIONAL_DEPTH_BIAS: polygonOffset takes float units, but GL may round them; set by the
-        // back end's probe.
-        | Features::BLEND_CONSTANT_ALPHA;
+        Features::POINT_SIZE,
+        Features::BLEND_CONSTANT_ALPHA,
+    ]
+    .into_iter()
+    .collect::<Features>();
     features.set(
         Features::CLIP_DEPTH_ZERO_ONE,
         ext.contains("EXT_clip_control"),
@@ -149,7 +154,7 @@ pub(crate) fn caps(
             continue;
         }
         formats.samples[i] = 1;
-        let targets = FormatUse::RENDER | FormatUse::DEPTH_STENCIL;
+        let targets = FormatUse::RENDER.union(FormatUse::DEPTH_STENCIL);
         // WebGL's getInternalformatParameter refuses the signed normalised formats even with
         // EXT_render_snorm, so they take one sample.
         let snorm = format::Class::Norm { render: false };
@@ -195,7 +200,7 @@ fn sample_bits(counts: Vec<i32>) -> u8 {
 /// Whether a format of `kind` drawn with the sample counts `samples` (as bits) is resolved: where it
 /// is drawn with several samples and holds no integers (WebGPU's rule).
 fn resolves(samples: u8, kind: FormatKind) -> bool {
-    samples > 1 && kind == FormatKind::Float
+    TextureDesc::multisampled(samples.into()) && kind == FormatKind::Float
 }
 
 #[cfg(test)]

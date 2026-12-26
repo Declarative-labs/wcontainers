@@ -29,7 +29,7 @@ mod state;
 /// The GLSL ES 3.00 the back end writes for a shader and the features it needs, for checking
 /// shaders outside a context.
 pub mod glsl {
-    pub use crate::shader::{GlslSettings, ShaderText, needs, write};
+    pub use crate::shader::{GlslSettings, ShaderText, Unwritten, needs, write};
 }
 
 use shader::{ProgramObj, ShaderObj, Slot};
@@ -373,14 +373,13 @@ fn fits(region: &Region, extent: Extent) -> bool {
     let (bw, bh, _) = FORMAT_FACTS[d.format as usize].block;
     let inside = |at: u32, count: u32, side: u32, block: u32| {
         at.is_multiple_of(block)
-            && u64::from(at) + u64::from(count)
-                <= u64::from((side >> region.mip).max(1).next_multiple_of(block))
+            && u64::from(at) + u64::from(count) <= u64::from(side.next_multiple_of(block))
     };
+    let level = d.level(region.mip);
     let first = corner(region)[2];
-    inside(region.origin.x, extent.width, d.width, bw)
-        && inside(region.origin.y, extent.height, d.height, bh)
-        && u64::from(first) + u64::from(extent.depth_or_layers)
-            <= u64::from(host::slices(d, region.mip))
+    inside(region.origin.x, extent.width, level.width, bw)
+        && inside(region.origin.y, extent.height, level.height, bh)
+        && u64::from(first) + u64::from(extent.depth_or_layers) <= u64::from(level.depth_or_layers)
 }
 
 /// The region `r` names over `extent`, where it holds a texel to act on. Its texture must not be destroyed and the
@@ -539,7 +538,7 @@ fn drawn_of<O: OpenGlEs>(gpu: &Gl<O>, call: &DrawCall<'_, Gl<O>>) -> Option<Draw
             None => None,
         });
     }
-    let index = match &call.index {
+    let index = match call.indices() {
         Some(i) => Some(Index {
             buffer: held(&o.buffers, i.buffer.0)?,
             offset: i.offset,
@@ -1064,20 +1063,10 @@ void main() {
 }
 ";
 
-/// What a draw by the program `fragment` into a 1 by 1 target of `format` reads back, or None where `format` is
-/// no target or the program does not link (a lost device says why).
+/// What a draw by the program `fragment` into a 1 by 1 target of `format` reads back, or None where no such target is
+/// made or the program does not link (a lost device says why).
 fn draw_reads<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, fragment: &str) -> Option<Vec<u8>> {
-    if !gpu.caps.formats.uses[format as usize].contains(FormatUse::RENDER) {
-        return None;
-    }
-    let program = match depth::link(&gpu.gl, fragment) {
-        Ok(program) => program,
-        Err(log) => {
-            own_program_failed(gpu, format!("webgl: the special float probe: {log}"));
-            return None;
-        }
-    };
-    let made = make_texture(
+    let texture = make_texture(
         gpu,
         &TextureDesc {
             dimension: TextureDimension::D2,
@@ -1087,34 +1076,42 @@ fn draw_reads<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, fragment: &str) -> O
             depth_or_layers: 1,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
             cube: false,
             reinterpret: false,
         },
-    );
-    let mut got = vec![0u8; FORMAT_FACTS[format as usize].block.2 as usize];
-    if let Ok(texture) = made {
-        let fb = texture_framebuffer(gpu, &texture, 0, 0);
-        gpu.gl.use_program(program);
-        own_draw_into(gpu, fb, [0, 0, 1, 1]);
-        changed_on_gpu(&texture, 1, 1);
-        let region = Region {
-            texture: texture.clone(),
-            mip: 0,
-            layer: 0,
-            origin: Origin::default(),
-            stencil: false,
-        };
-        let extent = Extent {
-            width: 1,
-            height: 1,
-            depth_or_layers: 1,
-        };
-        let _ = read_texture_now(gpu, &region, extent, &mut got);
-        destroy_held(gpu, Held::Texture(texture));
-    }
-    gpu.gl.delete_program(program);
-    Some(got)
+    )
+    .ok()?;
+    let read = match depth::link(&gpu.gl, fragment) {
+        Ok(program) => {
+            let fb = texture_framebuffer(gpu, &texture, 0, 0);
+            gpu.gl.use_program(program);
+            own_draw_into(gpu, fb, [0, 0, 1, 1]);
+            changed_on_gpu(&texture, 1, 1);
+            let region = Region {
+                texture: texture.clone(),
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            };
+            let extent = Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            };
+            let mut got = vec![0u8; FORMAT_FACTS[format as usize].block.2 as usize];
+            let _ = read_texture_now(gpu, &region, extent, &mut got);
+            gpu.gl.delete_program(program);
+            Some(got)
+        }
+        Err(log) => {
+            own_program_failed(gpu, format!("webgl: the special float probe: {log}"));
+            None
+        }
+    };
+    destroy_held(gpu, Held::Texture(texture));
+    read
 }
 
 /// Takes drawing (and so blending, resolving and every sample count but one) from the float target formats
@@ -1132,7 +1129,9 @@ fn withdraw_lossy_float_targets<O: OpenGlEs>(gpu: &mut Gl<O>) {
 /// Withdraws drawing into `format`: no target, so no blending, no resolving and one sample only.
 fn withdraw_drawing(formats: &mut FormatCaps, format: Format) {
     let at = format as usize;
-    formats.uses[at] -= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
+    formats.uses[at] -= FormatUse::RENDER
+        .union(FormatUse::BLEND)
+        .union(FormatUse::RESOLVE);
     formats.samples[at] = 1;
 }
 
@@ -1172,9 +1171,9 @@ fn blit_keeps<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, twin: Format, bytes:
                 mip_levels: 1,
                 samples: 1,
                 usage: TextureUsage::SAMPLE
-                    | TextureUsage::RENDER
-                    | TextureUsage::COPY_SRC
-                    | TextureUsage::COPY_DST,
+                    .union(TextureUsage::RENDER)
+                    .union(TextureUsage::COPY_SRC)
+                    .union(TextureUsage::COPY_DST),
                 cube: false,
                 reinterpret: false,
             },
@@ -1389,22 +1388,28 @@ fn gl_errors<O: OpenGlEs>(gpu: &mut Gl<O>) {
         gles::CONTEXT_LOST => LossReason::Reset,
         _ => LossReason::Error,
     };
-    if gpu.lost.is_none() {
-        gpu.last_log = format!("GL error {error:#x}");
-    }
-    fail(gpu, reason);
+    lose(gpu, reason, format!("GL error {error:#x}"));
 }
 
-/// Records an error on GL's side as device loss, which fronts report in their API's words.
+/// Records an error on GL's side as device loss, which fronts report in their API's words. The first is the one told.
 fn fail<O: OpenGlEs>(gpu: &mut Gl<O>, reason: LossReason) {
-    if gpu.lost.is_none() {
-        // The interface carries only the reason's kind; the host's error output gets the why.
-        platform::report(&format!(
-            "wcontainers webgl: device lost ({reason:?}): {}",
-            gpu.last_log
-        ));
+    if gpu.lost.is_some() {
+        return;
     }
-    gpu.lost.get_or_insert(reason);
+    gpu.lost = Some(reason);
+    // The interface carries only the reason's kind; the host's error output gets the why.
+    platform::report(&format!(
+        "wcontainers webgl: device lost ({reason:?}): {}",
+        gpu.last_log
+    ));
+}
+
+/// As [`fail`], `why` its log, where nothing lost the device before.
+fn lose<O: OpenGlEs>(gpu: &mut Gl<O>, reason: LossReason, why: String) {
+    if gpu.lost.is_none() {
+        gpu.last_log = why;
+        fail(gpu, reason);
+    }
 }
 
 /// A read from a GL buffer that gave no bytes: the device is lost, so nothing reads stale bytes as
@@ -1417,20 +1422,15 @@ fn read_failed<O: OpenGlEs>(gpu: &mut Gl<O>) -> GpuError {
 /// A call whose route this back end does not have yet: the device is lost with the missing piece in
 /// [`Gl::last_log`], so the front reports device loss instead of drawing wrong.
 fn unbuilt<O: OpenGlEs>(gpu: &mut Gl<O>, what: &'static str) -> GpuError {
-    if gpu.lost.is_none() {
-        gpu.last_log = format!("webgl: not built yet: {what}");
-    }
-    fail(gpu, LossReason::Error);
+    let why = format!("webgl: not built yet: {what}");
+    lose(gpu, LossReason::Error, why);
     GpuError::DeviceLost
 }
 
 /// A recording call that broke the interface's rules (a bug in a front): the device is lost with
 /// the rule in [`Gl::last_log`], and nothing of the call runs.
 fn invalid<O: OpenGlEs>(gpu: &mut Gl<O>, rule: String) {
-    if gpu.lost.is_none() {
-        gpu.last_log = format!("webgl: invalid: {rule}");
-    }
-    fail(gpu, LossReason::Error);
+    lose(gpu, LossReason::Error, format!("webgl: invalid: {rule}"));
 }
 
 /// The GL query object for query `index` of `set`, a new one when a read back still holds the
@@ -1604,9 +1604,7 @@ fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
         texture: resolved.clone(),
         ..*src
     };
-    if !copy_by_draw(gpu, &from, dst, whole) {
-        unbuilt(gpu, "copies of multisampled textures of this format");
-    }
+    copy_drawn(gpu, &from, dst, whole);
     destroy_held(gpu, Held::Texture(resolved));
 }
 
@@ -1633,9 +1631,7 @@ fn twin_of<O: OpenGlEs>(
     t.newest = texture.newest.clone();
     t.side = 2;
     t.own = Some(Rc::downgrade(&texture.0));
-    if texture.newest.get() == 0 {
-        texture.newest.set(1);
-    }
+    texture.newest.set(1);
     gpu.twins += 1;
     let _ = texture.twin.set(twin.clone());
     Ok(twin)
@@ -1677,11 +1673,11 @@ fn fill_stencil_copy<O: OpenGlEs>(
 ) -> Result<(), GpuError> {
     let d = src.desc;
     for mip in 0..d.mip_levels {
-        let size = ((d.width >> mip).max(1), (d.height >> mip).max(1));
+        let level = d.level(mip);
         for layer in 0..d.depth_or_layers {
             let counted = stencil_bits(gpu, src, mip, layer)?;
             let fb = texture_framebuffer(gpu, copy, mip, layer);
-            let size = (size.0 as i32, size.1 as i32);
+            let size = (level.width as i32, level.height as i32);
             fetch(gpu, Fetch::Depth2D, &counted, 0, [0; 3], 255, fb, size)?;
             destroy_held(gpu, Held::Texture(counted));
         }
@@ -1736,15 +1732,7 @@ fn copy_whole<O: OpenGlEs>(gpu: &mut Gl<O>, from: &TextureRef, to: &TextureRef) 
             origin: Origin::default(),
             stencil: false,
         };
-        let extent = Extent {
-            width: (d.width >> mip).max(1),
-            height: (d.height >> mip).max(1),
-            depth_or_layers: if d.dimension == TextureDimension::D3 {
-                (d.depth_or_layers >> mip).max(1)
-            } else {
-                d.depth_or_layers
-            },
-        };
+        let extent = d.level(mip);
         if kept.is_some() {
             upload_blocks(gpu, &region(to.clone()), extent);
         } else {
@@ -1820,6 +1808,13 @@ fn copy_through_pbo<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ex
     gpu.gl.delete_buffers(&[pbo]);
 }
 
+/// [`copy_by_draw`] where no other route carries the two formats: where it does not either, the device is lost.
+fn copy_drawn<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) {
+    if !copy_by_draw(gpu, src, dst, extent) {
+        unbuilt(gpu, "a copy drawn between these formats");
+    }
+}
+
 /// Copies a region between colour formats of one typeless group by a draw per layer that fetches
 /// each source texel and writes its bits as the destination's value ([`SlowPath::CopyThroughBuffer`],
 /// convert.rs). False when no such draw carries the two formats or the destination cannot be
@@ -1828,18 +1823,15 @@ fn copy_through_pbo<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ex
 /// multisampled ones.
 fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent: Extent) -> bool {
     let (from, to) = (src.texture.desc.format, dst.texture.desc.format);
+    let into_depth = FORMAT_FACTS[to as usize].depth_stencil;
     let sampler = match src.texture.target {
         gles::TEXTURE_2D => "2D",
         gles::TEXTURE_2D_ARRAY => "2DArray",
         gles::TEXTURE_3D => "3D",
         _ => "Cube",
     };
-    let drawn = if FORMAT_FACTS[to as usize].depth_stencil {
-        FormatUse::DEPTH_STENCIL
-    } else {
-        FormatUse::RENDER
-    };
-    if !gpu.caps.formats.uses[to as usize].contains(drawn) {
+    // Every depth format is a target.
+    if !into_depth && !gpu.caps.formats.uses[to as usize].contains(FormatUse::RENDER) {
         return false;
     }
     let key = (from, to, src.texture.target);
@@ -1869,9 +1861,7 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
         fail(gpu, LossReason::OutOfMemory);
         return true;
     }
-    if FORMAT_FACTS[from as usize].depth_stencil {
-        aspect(gpu, &src.texture, false);
-    }
+    aspect(gpu, &src.texture, false);
     let rect = [
         dst.origin.x as i32,
         dst.origin.y as i32,
@@ -1888,8 +1878,8 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
             src.origin.y as i32 - rect[1],
             read_layer(src, i) as i32,
         );
-        if let Some(u) = convert::depth_unit(to) {
-            gpu.gl.uniform2f(unit.unwrap_or(-1), u[0], u[1]);
+        if let (Some(unit), Some(u)) = (unit, convert::depth_unit(to)) {
+            gpu.gl.uniform2f(*unit, u[0], u[1]);
         }
         if FORMAT_FACTS[to as usize].depth_stencil {
             own_depth_draw_into(gpu, fb, rect);
@@ -1926,20 +1916,21 @@ fn copy_within<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent:
         );
         return;
     }
-    let (bw, bh, bytes) = FORMAT_FACTS[format as usize].block;
+    // Of one texel a block: block-compressed formats are kept on the host.
+    let (_, _, bytes) = FORMAT_FACTS[format as usize].block;
     // A buffer's depth of a combined format is a 32-bit word, its stencil a byte.
     let aspects: &[(bool, u32)] = match FORMAT_FACTS[format as usize].kind {
         FormatKind::DepthStencil => &[(false, 4), (true, 1)],
         _ => &[(false, bytes)],
     };
-    let (cols, rows) = (extent.width.div_ceil(bw), extent.height.div_ceil(bh));
+    let (cols, rows) = (extent.width, extent.height);
     for &(stencil, bytes) in aspects {
         let size = u64::from(cols * bytes * rows * extent.depth_or_layers);
         let Ok(held) = make_buffer(
             gpu,
             &BufferDesc {
                 size,
-                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                usage: BufferUsage::COPY_SRC.union(BufferUsage::COPY_DST),
                 intent: MapIntent::Rarely,
             },
         ) else {
@@ -2093,7 +2084,7 @@ fn framebuffer<O: OpenGlEs>(
             .iter()
             .rposition(|b| *b != gles::NONE)
             .map_or(0, |i| i + 1);
-        gl.draw_buffers(&draw_buffers[..last.max(1)]);
+        gl.draw_buffers(&draw_buffers[..last]);
         if gl.check_framebuffer_status(gles::DRAW_FRAMEBUFFER) != gles::FRAMEBUFFER_COMPLETE {
             gpu.lost.get_or_insert(LossReason::Error);
         }
@@ -2128,7 +2119,7 @@ fn begin_empty_pass<O: OpenGlEs>(
             let rb = platform::one(|n| gl.gen_renderbuffers(n)).expect("a renderbuffer object");
             gl.bind_renderbuffer(gles::RENDERBUFFER, rb);
             let (w, h) = (empty.width as i32, empty.height as i32);
-            if empty.samples > 1 {
+            if TextureDesc::multisampled(empty.samples) {
                 gl.renderbuffer_storage_multisample(
                     gles::RENDERBUFFER,
                     empty.samples as i32,
@@ -2271,7 +2262,7 @@ fn depth_by_draw<O: OpenGlEs>(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
             cube: false,
             reinterpret: false,
         },
@@ -2550,7 +2541,7 @@ fn write_depth<O: OpenGlEs>(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            usage: TextureUsage::SAMPLE.union(TextureUsage::COPY_DST),
             cube: false,
             reinterpret: false,
         },
@@ -2567,10 +2558,9 @@ fn write_depth<O: OpenGlEs>(
     upload(gpu, &src, extent, texels, row_pitch, rows_per_layer);
     if dst.stencil {
         stencil_by_draw(gpu, &scratch, dst, extent);
-    } else if copy_by_draw(gpu, &src, dst, extent) {
-        gpu.record_slow_path(SlowPath::DepthWrittenByDraw);
     } else {
-        unbuilt(gpu, "depth written into textures of this format");
+        gpu.record_slow_path(SlowPath::DepthWrittenByDraw);
+        copy_drawn(gpu, &src, dst, extent);
     }
     destroy_held(gpu, Held::Texture(scratch));
 }
@@ -2647,10 +2637,9 @@ fn values_agree<O: OpenGlEs>(_gpu: &Gl<O>) {
 }
 
 /// One of the back end's own programs failed to build: a bug of ours, so the device is lost with
-/// GL's log.
+/// GL's log, that of the first where several do.
 fn own_program_failed<O: OpenGlEs>(gpu: &mut Gl<O>, log: String) -> GpuError {
-    gpu.last_log = log;
-    fail(gpu, LossReason::Error);
+    lose(gpu, LossReason::Error, log);
     GpuError::DeviceLost
 }
 
@@ -2711,10 +2700,11 @@ fn stencil_bits<O: OpenGlEs>(
             Err(log) => return Err(own_program_failed(gpu, log)),
         }
     }
-    let (w, h) = (
-        (src.desc.width >> mip).max(1),
-        (src.desc.height >> mip).max(1),
-    );
+    let Extent {
+        width: w,
+        height: h,
+        ..
+    } = src.desc.level(mip);
     let counted = make_texture(
         gpu,
         &TextureDesc {
@@ -2725,7 +2715,7 @@ fn stencil_bits<O: OpenGlEs>(
             depth_or_layers: 1,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+            usage: TextureUsage::RENDER.union(TextureUsage::SAMPLE),
             cube: false,
             reinterpret: false,
         },
@@ -2863,15 +2853,7 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
         _ => Format::Rgba16Uint,
     };
     for mip in (0..d.mip_levels).filter(|m| drawn & (1 << m) != 0) {
-        let extent = Extent {
-            width: (d.width >> mip).max(1),
-            height: (d.height >> mip).max(1),
-            depth_or_layers: if d.dimension == TextureDimension::D3 {
-                (d.depth_or_layers >> mip).max(1)
-            } else {
-                d.depth_or_layers
-            },
-        };
+        let extent = d.level(mip);
         let held = make_texture(
             gpu,
             &TextureDesc {
@@ -2882,7 +2864,7 @@ fn host_current<O: OpenGlEs>(gpu: &mut Gl<O>, t: &TextureRef, levels: u32) -> Re
                 depth_or_layers: extent.depth_or_layers,
                 mip_levels: 1,
                 samples: 1,
-                usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+                usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
                 cube: false,
                 reinterpret: false,
             },
@@ -2935,10 +2917,10 @@ fn changed_on_gpu(t: &TextureRef, levels: u32, replaced: u32) {
 fn upload_blocks<O: OpenGlEs>(gpu: &mut Gl<O>, region: &Region, extent: Extent) {
     let t = region.texture.clone();
     let Some(h) = &t.host else { return };
-    let level = |size: u32| (size >> region.mip).max(1);
+    let level = t.desc.level(region.mip);
     // The texels the region covers inside the level; blocks may reach past its edge.
-    let w = extent.width.min(level(t.desc.width) - region.origin.x);
-    let ht = extent.height.min(level(t.desc.height) - region.origin.y);
+    let w = extent.width.min(level.width - region.origin.x);
+    let ht = extent.height.min(level.height - region.origin.y);
     let (bw, bh, block_bytes) = FORMAT_FACTS[t.desc.format as usize].block;
     let (wide, high) = (w.div_ceil(bw) as usize, ht.div_ceil(bh) as usize);
     let slices = extent.depth_or_layers as usize;
@@ -3102,12 +3084,8 @@ fn through_draw<R, O: OpenGlEs>(
     let format = region.texture.desc.format;
     let scratch = if depth::stored(format).is_some() {
         depth_by_draw(gpu, region, extent)
-    } else if let Some(twin) = format::bits_twin(format)
-        && region.texture.host.is_none()
-    {
-        bits_by_draw(gpu, region, extent, twin)
     } else {
-        return None;
+        bits_by_draw(gpu, region, extent, format::bits_twin(format)?)
     };
     Some(scratch.and_then(|scratch| {
         let colour = Region {
@@ -3140,7 +3118,7 @@ fn bits_by_draw<O: OpenGlEs>(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
             cube: false,
             reinterpret: false,
         },
@@ -3273,9 +3251,7 @@ fn refresh<O: OpenGlEs>(gpu: &mut Gl<O>, buffer: &BufferObj, which: Option<bool>
 /// Marks bytes `start..end` of `buffer`'s index or data GL buffer stale. Its other GL buffer is up
 /// to date there, since every GPU write refreshes its destination first.
 fn mark_stale<O: OpenGlEs>(gpu: &mut Gl<O>, buffer: &BufferObj, index: bool, start: u64, end: u64) {
-    if buffer.stale.get().is_none() {
-        gpu.stale_buffers += 1;
-    }
+    gpu.stale_buffers += 1;
     buffer.stale.set(Some(Stale { index, start, end }));
 }
 
@@ -3366,9 +3342,8 @@ fn apply_bindings<O: OpenGlEs>(
                 .map(|(_, r)| r)
         })
     };
-    if gpu.applied.units.len() < linked.units.len() {
-        gpu.applied.units.resize(linked.units.len(), (0, 0));
-    }
+    let units = gpu.applied.units.len().max(linked.units.len());
+    gpu.applied.units.resize(units, (0, 0));
     // Textures read only by loads get the nearest sampler: GLES leaves integer and depth textures
     // incomplete under the texture's own default filters, and loads ignore filters.
     let point = if linked.units.iter().any(|(_, s, _)| s.is_none()) {
@@ -3419,13 +3394,12 @@ fn apply_bindings<O: OpenGlEs>(
             t.levels.set(levels);
         }
         if let Some((location, held)) = &linked.sizes[unit] {
-            let base = v.desc.base_mip;
-            let d = &t.desc;
-            let depth = match d.dimension {
-                TextureDimension::D3 => (d.depth_or_layers >> base).max(1),
+            let level = t.desc.level(v.desc.base_mip);
+            let depth = match t.desc.dimension {
+                TextureDimension::D3 => level.depth_or_layers,
                 _ => v.desc.layer_count,
             };
-            let size = [(d.width >> base).max(1), (d.height >> base).max(1), depth];
+            let size = [level.width, level.height, depth];
             let size = size.map(|s| s as i32);
             if held.get() != Some(size) {
                 gl.uniform3i(*location, size[0], size[1], size[2]);
@@ -3452,9 +3426,8 @@ fn apply_bindings<O: OpenGlEs>(
             }
         }
     }
-    if gpu.applied.blocks.len() < linked.blocks.len() {
-        gpu.applied.blocks.resize(linked.blocks.len(), (0, 0, 0));
-    }
+    let blocks = gpu.applied.blocks.len().max(linked.blocks.len());
+    gpu.applied.blocks.resize(blocks, (0, 0, 0));
     for (point, slot) in linked.blocks.iter().enumerate() {
         let Some(Bound::Uniform(buffer, offset, size)) = find(*slot) else {
             return Err(Unbindable::Missing(*slot));
@@ -3562,7 +3535,7 @@ fn read_indices<O: OpenGlEs>(
     }
     let mut raw = vec![0u8; (range.end - range.start) as usize];
     refresh(gpu, &index.buffer, Some(true));
-    let gl_buffer = index.buffer.index.or(index.buffer.data);
+    let gl_buffer = index.buffer.index;
     let read = {
         gpu.gl
             .bind_buffer(gles::COPY_READ_BUFFER, gl_buffer.unwrap_or(0));
@@ -3709,10 +3682,10 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
     let Some(linked) = linked(gpu, program) else {
         return;
     };
-    if gpu.stale_buffers > 0 {
+    if gpu.stale_buffers != 0 {
         refresh_draw(gpu, drawn);
     }
-    if gpu.twins > 0 {
+    if gpu.twins != 0 {
         for set in drawn.bindings.iter().flatten() {
             for (_, bound) in &set.entries {
                 if let Bound::Texture(v) = bound {
@@ -3737,11 +3710,11 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
     let written = program.stages.1.as_ref().map_or(0, |f| f.targets);
     let unwritten = state::unwritten(gpu.pass_unwritten, targets, written);
     if gpu.applied.blend != drawn.blend.0.0 || gpu.applied.unwritten != unwritten {
-        // GL blends a second source into one colour target only.
-        if drawn.blend.0.1.second_source && targets.count_ones() > 1 {
+        // GL blends a second source into the first colour target only, which then is the pass's only one.
+        if drawn.blend.0.1.second_source && targets > 1 {
             invalid(
                 gpu,
-                "a second-source blend with more than one colour target".into(),
+                "a second-source blend with a colour target past the first".into(),
             );
             return;
         }
@@ -4114,7 +4087,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 "a stage reads more uniform buffers than Limits::uniform_buffers_per_stage",
             ));
         }
-        let text = Rc::new(shader::write(module, self.glsl)?);
+        let text = shader::write(module, self.glsl).map_err(|unwritten| {
+            self.last_log = unwritten.log;
+            GpuError::Invalid(unwritten.why)
+        })?;
+        let text = Rc::new(text);
         if let Some(s) = self.shaders.get(&text) {
             s.handles.set(s.handles.get() + 1);
             return Ok(Shader(s.id));
@@ -4169,12 +4146,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if desc.logic_op.is_some() {
             return Err(GpuError::Absent(Features::LOGIC_OP));
         }
-        let used = if desc.same_for_all {
-            &desc.targets[..1]
-        } else {
-            &desc.targets[..]
-        };
-        // A block for every target alike uses one target, which differs from none.
+        let used: [_; MAX_COLOR_TARGETS] = core::array::from_fn(|i| desc.target(i));
         if used.iter().any(|t| *t != used[0])
             && !self.caps.features.contains(Features::INDEPENDENT_BLEND)
         {
@@ -4350,7 +4322,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 ),
                 BindingResource::StorageBuffer { .. } | BindingResource::StorageTexture { .. } => {
                     return Err(GpuError::Absent(
-                        Features::FRAGMENT_STORAGE_WRITE | Features::VERTEX_STORAGE_READ,
+                        Features::FRAGMENT_STORAGE_WRITE.union(Features::VERTEX_STORAGE_READ),
                     ));
                 }
                 // WebGL 2 has no buffer textures: fronts read typed buffers another way.
@@ -4493,17 +4465,12 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             .iter()
             .flatten()
             .fold((u32::MAX, u32::MAX), |(w, h), v| {
-                let level = |n: u32| (n >> v.desc.base_mip).max(1);
-                (
-                    w.min(level(v.texture.desc.width)),
-                    h.min(level(v.texture.desc.height)),
-                )
+                let level = v.texture.desc.level(v.desc.base_mip);
+                (w.min(level.width), h.min(level.height))
             });
-        if self.twins > 0 {
-            for v in views.iter().flatten() {
-                fresh(self, &v.texture);
-                written(&v.texture);
-            }
+        for v in views.iter().flatten() {
+            fresh(self, &v.texture);
+            written(&v.texture);
         }
         for (i, v) in views.iter().enumerate() {
             let Some(v) = v else { continue };
@@ -4514,28 +4481,24 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 .get(i)
                 .and_then(Option::as_ref)
                 .is_some_and(|c| !matches!(c.load, LoadOp::Load))
-                && host::slices(&t.desc, mip) == 1;
+                && t.desc.level(mip).depth_or_layers == 1;
             changed_on_gpu(t, 1 << mip, if replaced { 1 << mip } else { 0 });
         }
         // The channels draws leave in each target; slots without a target follow the first.
         let colors = &views[..MAX_COLOR_TARGETS];
         let unwritten = |v: &ViewRef| format::unwritten(v.texture.desc.format);
         let first = colors.iter().flatten().next().map_or(0, |v| unwritten(v));
-        let unwritten = if colors.iter().flatten().any(|v| unwritten(v) != 0) {
-            if colors.iter().flatten().any(|v| unwritten(v) != first)
-                && !self.caps.features.contains(Features::INDEPENDENT_BLEND)
-            {
-                unbuilt(self, MIXED_CHANNELS);
-                return;
-            }
-            colors.iter().enumerate().fold(0, |bits, (i, v)| {
-                let channels = v.map_or(first, unwritten);
-                bits | u32::from(channels) << (i * format::CHANNELS)
-            })
-        } else {
-            0
-        };
-        self.pass_unwritten = unwritten;
+        if colors.iter().flatten().any(|v| unwritten(v) != first)
+            && !self.caps.features.contains(Features::INDEPENDENT_BLEND)
+        {
+            unbuilt(self, MIXED_CHANNELS);
+            return;
+        }
+        let bits = colors.iter().enumerate().map(|(i, v)| {
+            let channels = v.map_or(first, unwritten);
+            u32::from(channels) << (i * format::CHANNELS)
+        });
+        self.pass_unwritten = bits.sum();
         let fb = framebuffer(self, key, &views.map(|v| v.map(|v| &v.texture)));
         let gl = &self.gl;
         let mut start_discard = Points::default();
@@ -4641,7 +4604,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             size,
             targets: (0..MAX_COLOR_TARGETS)
                 .filter(|i| pass.colors[*i].is_some())
-                .fold(0, |all, i| all | 1 << i),
+                .map(|i| 1 << i)
+                .sum(),
         });
     }
 
@@ -4660,7 +4624,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             blit_resolve(self, ms, &t, view.desc.base_mip, view.desc.base_layer);
             resolved = true;
         }
-        if resolved && pass.discard.len > 0 {
+        if resolved {
             self.gl
                 .bind_framebuffer(gles::DRAW_FRAMEBUFFER, pass.framebuffer);
             self.applied.draw_framebuffer = Some(pass.framebuffer);
@@ -4677,6 +4641,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         };
         if call.range.is_empty() {
             return;
+        }
+        if call.range.overflows() {
+            return invalid(self, GpuError::RANGE_OVERFLOWS.into());
         }
         if !call.restart
             && let (Some(index), DrawRange::Indexed { first, count, .. }) =
@@ -4849,7 +4816,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         };
         if !matches!(pattern.len(), 1 | 2 | 4 | 8 | 16)
             || !size.is_multiple_of(pattern.len() as u64)
-            || offset + size > buffer.size
+            || !inside(offset, size, buffer.size)
         {
             invalid(
                 self,
@@ -4996,7 +4963,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let set = held(&self.objects.query_sets, set.0).ok_or(GpuError::Invalid(GpuError::GONE))?;
         let slots = set.slots.borrow();
         let queries = slots
-            .get(first as usize..(first + count) as usize)
+            .get(first as usize..first as usize + count as usize)
             .ok_or(GpuError::Invalid("read_queries past the set's end"))?
             .to_vec();
         self.gl.flush();
@@ -5004,7 +4971,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             pbo: None,
             queries,
             timestamps: set.kind == QueryKind::Timestamp,
-            size: count as usize * 8,
+            // The results are held by their queries: no buffer of GL's has them.
+            size: 0,
             sync: None,
             waited: false,
             repack: None,
@@ -5053,10 +5021,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                     platform::query_value(&self.gl, **query, gles::QUERY_RESULT);
                 }
                 if !queries_available(self, &readback.borrow().queries) {
-                    if self.lost.is_none() {
-                        self.last_log = NO_TURN.into();
-                    }
-                    fail(self, LossReason::Error);
+                    lose(self, LossReason::Error, NO_TURN.into());
                 }
             }
             while self.status() == DeviceStatus::Ok
@@ -5180,7 +5145,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 depth_or_layers: 1,
                 mip_levels: 1,
                 samples: 1,
-                usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::PRESENT,
+                usage: TextureUsage::RENDER
+                    .union(TextureUsage::COPY_SRC)
+                    .union(TextureUsage::PRESENT),
                 cube: false,
                 reinterpret: false,
             },
@@ -5379,7 +5346,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             held(&self.objects.textures, texture.0).ok_or(GpuError::Invalid(GpuError::GONE))?;
         let levels = mips.start.max(1)..mips.end.min(desc.mip_levels);
         let every_layer = layers.start == 0 && layers.end >= desc.depth_or_layers;
-        let native = FormatUse::RENDER | FormatUse::FILTER;
+        let native = FormatUse::RENDER.union(FormatUse::FILTER);
         let raw = texture.tex();
         // A format kept on the host that renders (signed normalised, with EXT_render_snorm) takes
         // generateMipmap too: the generated levels are marked changed on the GPU, so its host copy
@@ -5510,6 +5477,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                  saying whether a pass is open",
             ));
         }
+        if call.range.overflows() {
+            return Err(GpuError::Invalid(GpuError::RANGE_OVERFLOWS));
+        }
         let Some(drawn) = drawn_of(self, call) else {
             return Err(GpuError::Invalid(GpuError::GONE));
         };
@@ -5539,8 +5509,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             (Topology::TriangleList, DrawRange::Vertices { .. }) => Some((gles::TRIANGLES, 3)),
             _ => None,
         };
-        // The vertex numbers in list order, for draws GL cannot capture as they are.
+        // The vertex numbers in list order, for draws GL cannot capture as they are; those of a draw without indices.
         let mut list = Vec::new();
+        let mut in_order = None;
         let (first_instance, instances, vertices_per_instance) = match (native, &call.range) {
             (
                 Some((_, per_primitive)),
@@ -5550,7 +5521,10 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                     instances,
                     ..
                 },
-            ) => (*first_instance, *instances, count - count % per_primitive),
+            ) => {
+                let whole = count - count % per_primitive;
+                (*first_instance, *instances, u64::from(whole))
+            }
             (
                 None,
                 DrawRange::Vertices {
@@ -5560,14 +5534,10 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                     instances,
                 },
             ) => {
-                let numbers = (*first..first.saturating_add(*count)).map(Some);
-                capture::list_order(
-                    call.topology,
-                    drawn.raster.0.1.provoking(),
-                    numbers,
-                    &mut list,
-                );
-                (*first_instance, *instances, list.len() as u32)
+                // Listed once its targets are known to hold it: a guest names any count.
+                in_order = Some(*first..first.saturating_add(*count));
+                let listed = capture::listed(call.topology, *count);
+                (*first_instance, *instances, listed)
             }
             (
                 None,
@@ -5598,7 +5568,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                     }
                     let v = i64::from(i) + i64::from(*base_vertex);
                     negative |= !(0..=i64::from(i32::MAX)).contains(&v);
-                    Some(v.clamp(0, i64::from(i32::MAX)) as u32)
+                    Some(v as u32)
                 });
                 capture::list_order(
                     call.topology,
@@ -5613,11 +5583,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                          vertex 2^31 - 1",
                     ));
                 }
-                (*first_instance, *instances, list.len() as u32)
+                (*first_instance, *instances, list.len() as u64)
             }
             _ => return Err(GpuError::Absent(Features::INDIRECT)),
         };
-        let vertices = u64::from(vertices_per_instance) * u64::from(instances);
+        let vertices = vertices_per_instance.saturating_mul(instances.into());
         let stride = |n: usize| -> u64 {
             if separate {
                 u64::from(outputs[n].1)
@@ -5628,13 +5598,21 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if targets.iter().enumerate().any(|(n, t)| {
             !t.buffer.uses.contains(BufferUsage::CAPTURE)
                 || t.offset % 4 != 0
-                || vertices * stride(n) > t.size
-                || t.offset + t.size > t.buffer.size
+                || vertices.saturating_mul(stride(n)) > t.size
+                || !inside(t.offset, t.size, t.buffer.size)
         }) {
             return Err(GpuError::Invalid(
                 "capture_vertices into a buffer without CAPTURE, at an offset not a multiple of 4, \
                  or into a range smaller than the vertices the draw makes",
             ));
+        }
+        if vertices == 0 {
+            return Ok(());
+        }
+        if let Some(numbers) = in_order {
+            let provoking = drawn.raster.0.1.provoking();
+            let numbers = numbers.map(Some);
+            capture::list_order(call.topology, provoking, numbers, &mut list);
         }
         let discard = !rasterize || native.is_none();
         let kind = shader::Capture {
@@ -5820,6 +5798,11 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     }
 }
 
+/// Whether `length` bytes from `offset` lie in a buffer of `size`.
+fn inside(offset: u64, length: u64, size: u64) -> bool {
+    offset.checked_add(length).is_some_and(|end| end <= size)
+}
+
 /// Writes `data` at `offset` of `buffer`, as `write_buffer` does once the handle is looked up.
 fn write_buffer_held<O: OpenGlEs>(
     gpu: &mut Gl<O>,
@@ -5828,7 +5811,7 @@ fn write_buffer_held<O: OpenGlEs>(
     data: &[u8],
     mode: WriteMode,
 ) {
-    if offset + data.len() as u64 > buffer.size {
+    if !inside(offset, data.len() as u64, buffer.size) {
         return invalid(
             gpu,
             format!(
@@ -5863,7 +5846,9 @@ fn make_buffer<O: OpenGlEs>(gpu: &mut Gl<O>, desc: &BufferDesc) -> Result<Buffer
         MapIntent::Rarely => gles::STATIC_DRAW,
         MapIntent::Often => gles::DYNAMIC_DRAW,
     };
-    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK;
+    let copies = BufferUsage::COPY_SRC
+        .union(BufferUsage::COPY_DST)
+        .union(BufferUsage::READ_BACK);
     let indices = desc.usage.contains(BufferUsage::INDEX);
     let other = !(desc.usage - BufferUsage::INDEX - copies).is_empty() || !indices;
     if indices && other {
@@ -5928,7 +5913,7 @@ fn make_texture<O: OpenGlEs>(gpu: &mut Gl<O>, desc: &TextureDesc) -> Result<Text
     let gl_format = gl_format.ok_or(GpuError::Invalid(
         "webgl: the format has no capabilities here",
     ))?;
-    if desc.samples > 1 {
+    if TextureDesc::multisampled(desc.samples) {
         return create_samples(gpu, desc, gl_format);
     }
     let target = match desc.own_view() {
@@ -6073,7 +6058,7 @@ fn write_texture_held<O: OpenGlEs>(
     let (pitch, per_layer) = (row_pitch as usize, rows_per_layer as usize);
     let snorm = format::signed_normalised(t.desc.format);
     let level = 1 << region.mip;
-    if host::covers_level(&t.desc, region.mip, corner, size) {
+    if host::covers_level(&t.desc, region.mip, size) {
         // Every texel of the level is the host's again. Whether it holds a minimum is the write's
         // alone, which the marks below take.
         t.drawn.set(t.drawn.get() & !level);
@@ -6083,8 +6068,7 @@ fn write_texture_held<O: OpenGlEs>(
         // drawn or the texture keeps no host copy.
         let _ = host_current(gpu, t, level);
     }
-    let wrote_minimum =
-        snorm && host::write_holds_minimum(&t.desc, corner, size, data, pitch, per_layer);
+    let wrote_minimum = snorm && host::write_holds_minimum(&t.desc, size, data, pitch, per_layer);
     if wrote_minimum {
         t.minimum.set(t.minimum.get() | level);
     }
@@ -6152,7 +6136,9 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
     if (src.texture.host.is_some() && !by_draw) || dst.texture.host.is_some() {
         return copy_host_kept(gpu, src, dst, extent);
     }
-    if src.texture.desc.samples > 1 || dst.texture.desc.samples > 1 {
+    if TextureDesc::multisampled(src.texture.desc.samples)
+        || TextureDesc::multisampled(dst.texture.desc.samples)
+    {
         return copy_samples(gpu, src, dst);
     }
     if within_one_subresource(src, dst, extent) {
@@ -6167,16 +6153,11 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
     }
     if FORMAT_FACTS[from as usize].depth_stencil || FORMAT_FACTS[to as usize].depth_stencil {
         // A colour and a depth format of one typeless group.
-        if copy_by_draw(gpu, src, dst, extent) {
-            gpu.record_slow_path(if FORMAT_FACTS[to as usize].depth_stencil {
-                SlowPath::DepthWrittenByDraw
-            } else {
-                SlowPath::CopyThroughBuffer
-            });
-        } else {
-            unbuilt(gpu, "copies between these depth and colour formats");
-        }
-        return;
+        gpu.record_slow_path(match FORMAT_FACTS[to as usize].depth_stencil {
+            true => SlowPath::DepthWrittenByDraw,
+            false => SlowPath::CopyThroughBuffer,
+        });
+        return copy_drawn(gpu, src, dst, extent);
     }
     let renderable = |f| gpu.caps.formats.uses[f as usize].contains(FormatUse::RENDER);
     // copyTexSubImage may copy floats through arithmetic, which loses NaN payloads and denormals.
@@ -6194,18 +6175,10 @@ fn copy_texture_held<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, e
             .texture
             .read
             .is_some_and(|r| r.texel_read() == r.texel_kept());
-        let half = matches!(
-            to,
-            Format::R16Float | Format::Rg16Float | Format::Rgba16Float
-        );
         // Block-compressed formats are kept on the host, so the two formats here have blocks of
         // one texel and the same bytes.
         if as_stored {
             copy_same_bytes(gpu, src, dst, extent);
-        } else if half {
-            // A draw writes half floats from 32-bit ones, which lose NaN payloads; the host
-            // writes the bits.
-            copy_host_kept(gpu, src, dst, extent);
         } else if copy_by_draw(gpu, src, dst, extent) {
             gpu.record_slow_path(SlowPath::CopyThroughBuffer);
         } else if float || src.texture.host.is_some() {

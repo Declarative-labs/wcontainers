@@ -275,7 +275,9 @@ pub(crate) fn bits_twin(format: Format) -> Option<Format> {
 pub(crate) fn uses(format: Format, ext: FormatExtensions) -> FormatUse {
     // Block-compressed formats are sampled natively or decoded, and read back from the host copy.
     if crate::host::decoded(format).is_some() {
-        return FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT;
+        return FormatUse::SAMPLE
+            .union(FormatUse::FILTER)
+            .union(FormatUse::COPY_OUT);
     }
     let Some(gl) = gl_format(format) else {
         return FormatUse::empty();
@@ -284,28 +286,30 @@ pub(crate) fn uses(format: Format, ext: FormatExtensions) -> FormatUse {
     if norm16 && !ext.norm16 {
         return FormatUse::empty();
     }
-    let target = FormatUse::RENDER | FormatUse::BLEND;
-    let mut uses = FormatUse::SAMPLE
-        | match gl.class {
-            Class::Norm { render: true } => FormatUse::FILTER | target,
-            Class::Norm { render: false } if ext.render_snorm => FormatUse::FILTER | target,
-            Class::Norm { render: false } | Class::SharedExponent => FormatUse::FILTER,
-            Class::Half | Class::SmallFloat if ext.color_buffer_float => FormatUse::FILTER | target,
-            Class::Half | Class::SmallFloat => FormatUse::FILTER,
-            Class::Single => {
-                let mut u = FormatUse::empty();
-                u.set(FormatUse::FILTER, ext.float_linear);
-                // RGB32F is never colour-renderable.
-                if ext.color_buffer_float && gl.format != RGB {
-                    u |= FormatUse::RENDER;
-                    u.set(FormatUse::BLEND, ext.float_blend);
-                }
-                u
+    let target = FormatUse::RENDER.union(FormatUse::BLEND);
+    let mut uses = FormatUse::SAMPLE;
+    uses.insert(match gl.class {
+        Class::Norm { render: true } => FormatUse::FILTER.union(target),
+        Class::Norm { render: false } if ext.render_snorm => FormatUse::FILTER.union(target),
+        Class::Norm { render: false } | Class::SharedExponent => FormatUse::FILTER,
+        Class::Half | Class::SmallFloat if ext.color_buffer_float => {
+            FormatUse::FILTER.union(target)
+        }
+        Class::Half | Class::SmallFloat => FormatUse::FILTER,
+        Class::Single => {
+            let mut u = FormatUse::empty();
+            u.set(FormatUse::FILTER, ext.float_linear);
+            // RGB32F is never colour-renderable.
+            if ext.color_buffer_float && gl.format != RGB {
+                u.insert(FormatUse::RENDER);
+                u.set(FormatUse::BLEND, ext.float_blend);
             }
-            Class::Int { render } if render => FormatUse::RENDER,
-            Class::Int { .. } => FormatUse::empty(),
-            Class::Depth => FormatUse::DEPTH_STENCIL,
-        };
+            u
+        }
+        Class::Int { render } if render => FormatUse::RENDER,
+        Class::Int { .. } => FormatUse::empty(),
+        Class::Depth => FormatUse::DEPTH_STENCIL,
+    });
     // B4G4R4A4 is sampled only, as Direct3D 11 hardware and the WebGPU back end have it.
     if format == Format::Bgra4Unorm {
         uses -= target;

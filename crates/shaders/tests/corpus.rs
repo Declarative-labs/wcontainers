@@ -307,7 +307,9 @@ fn glsl_verdict(m: &ShaderModule, name: &str, out: Option<&Path>) -> String {
         flip_y: false,
         noperspective: true,
     };
-    let text = match glsl::write(m, settings) {
+    let text = match glsl::write(m, settings)
+        .map_err(|e| wcontainers_gpu::error::GpuError::Invalid(e.why))
+    {
         Ok(t) => t,
         Err(e) => return format!("{needed}{WRITE_FAILED}{e:?}{}", naga_refusal(m)),
     };

@@ -161,8 +161,8 @@ pub(crate) fn completed(gl: &impl OpenGlEs, program: u32) -> bool {
 /// A log of `glGetShaderInfoLog` or `glGetProgramInfoLog`, as text.
 fn log(length: i32, read: impl FnOnce(&mut [u8]) -> i32) -> String {
     let mut bytes = vec![0; length.max(1) as usize];
-    let written = read(&mut bytes).clamp(0, bytes.len() as i32) as usize;
-    bytes.truncate(written);
+    let written = read(&mut bytes);
+    bytes.truncate(written as usize);
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -191,7 +191,7 @@ pub(crate) fn query_value(gl: &impl OpenGlEs, query: u32, name: u32) -> u32 {
 pub(crate) fn timestamp_bits(gl: &impl OpenGlEs) -> u32 {
     let mut bits = [0];
     match gl.get_queryiv_ext(gles::TIMESTAMP_EXT, gles::QUERY_COUNTER_BITS_EXT, &mut bits) {
-        Some(()) => bits[0].max(0) as u32,
+        Some(()) => bits[0] as u32,
         None => 0,
     }
 }
@@ -205,10 +205,8 @@ pub(crate) fn sample_counts(gl: &impl OpenGlEs, internal: u32) -> Vec<i32> {
         gles::NUM_SAMPLE_COUNTS,
         &mut n,
     );
-    let mut counts = vec![0; n[0].max(0) as usize];
-    if !counts.is_empty() {
-        gl.get_internalformativ(gles::RENDERBUFFER, internal, gles::SAMPLES, &mut counts);
-    }
+    let mut counts = vec![0; n[0] as usize];
+    gl.get_internalformativ(gles::RENDERBUFFER, internal, gles::SAMPLES, &mut counts);
     counts
 }
 
@@ -303,15 +301,14 @@ mod native {
             egl::NONE,
         ];
         let mut configs = vec![None; 256];
-        let found = library
+        library
             .choose_config(&display, &attributes, &mut configs)
             .ok_or_else(|| format!("eglChooseConfig: {:#x}", library.get_error()))?;
-        configs.truncate(found.max(0) as usize);
         let config = configs
             .into_iter()
             .flatten()
             .find(|c| {
-                let get = |a| library.get_config_attrib(&display, c, a).unwrap_or(-1);
+                let is = |a, size| library.get_config_attrib(&display, c, a) == Some(size);
                 [
                     egl::RED_SIZE,
                     egl::GREEN_SIZE,
@@ -319,8 +316,8 @@ mod native {
                     egl::ALPHA_SIZE,
                 ]
                 .into_iter()
-                .all(|a| get(a) == 8)
-                    && get(egl::SAMPLES) == 0
+                .all(|a| is(a, 8))
+                    && is(egl::SAMPLES, 0)
             })
             .ok_or("the EGL library has no RGBA8 OpenGL ES 3 configuration")?;
         let context = library
@@ -408,5 +405,167 @@ mod tests {
         ]
         .map(|name| integer(&b.gl, name));
         assert_eq!(bits, [8, 8, 8, 8, 0]);
+    }
+
+    /// An EGL library of three configurations that keeps what it is asked to make and destroy: the first of ten bits a
+    /// channel, the second of eight with four samples, the third of eight without.
+    #[derive(Clone, Default)]
+    struct Told {
+        calls: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+        no_surface: bool,
+        no_context: bool,
+    }
+
+    impl Told {
+        fn told(&self, call: String) {
+            self.calls.borrow_mut().push(call);
+        }
+    }
+
+    impl wcontainers_egl::Egl for Told {
+        type Config = u32;
+        type Context = u32;
+        type Display = u32;
+        type Surface = u32;
+        fn load(_folder: Option<&std::path::Path>) -> Option<Self> {
+            None
+        }
+        fn bind_api(&self, api: u32) -> bool {
+            self.told(format!("bind_api {api:#x}"));
+            true
+        }
+        fn choose_config(
+            &self,
+            _: &u32,
+            wanted: &[i32],
+            configs: &mut [Option<u32>],
+        ) -> Option<i32> {
+            self.told(format!("choose_config {wanted:x?}"));
+            for (config, place) in (1..=3).zip(configs) {
+                *place = Some(config);
+            }
+            Some(3)
+        }
+        fn create_context(
+            &self,
+            _: &u32,
+            config: &u32,
+            _: Option<&u32>,
+            wanted: &[i32],
+        ) -> Option<u32> {
+            self.told(format!("create_context of {config} {wanted:x?}"));
+            Some(20)
+        }
+        fn create_pbuffer_surface(&self, _: &u32, config: &u32, wanted: &[i32]) -> Option<u32> {
+            self.told(format!("create_pbuffer_surface of {config} {wanted:x?}"));
+            (!self.no_surface).then_some(30)
+        }
+        fn destroy_context(&self, dpy: &u32, context: &u32) -> bool {
+            self.told(format!("destroy_context {dpy} {context}"));
+            true
+        }
+        fn destroy_surface(&self, dpy: &u32, surface: &u32) -> bool {
+            self.told(format!("destroy_surface {dpy} {surface}"));
+            true
+        }
+        fn get_config_attrib(&self, _: &u32, config: &u32, attribute: i32) -> Option<i32> {
+            // EGL's numbers of the alpha, blue, green and red sizes and of the samples.
+            Some(match (attribute, config) {
+                (0x3021..=0x3024, 1) => 10,
+                (0x3021..=0x3024, _) => 8,
+                (0x3031, 2) => 4,
+                _ => 0,
+            })
+        }
+        fn get_display(&self) -> Option<u32> {
+            Some(10)
+        }
+        fn get_error(&self) -> i32 {
+            0x3003
+        }
+        fn initialize(&self, _: &u32) -> Option<(i32, i32)> {
+            Some((1, 5))
+        }
+        fn make_current(
+            &self,
+            dpy: &u32,
+            draw: Option<&u32>,
+            read: Option<&u32>,
+            context: Option<&u32>,
+        ) -> bool {
+            self.told(format!("make_current {dpy} {draw:?} {read:?} {context:?}"));
+            true
+        }
+        fn query_string(&self, _: Option<&u32>, _: i32) -> Option<Vec<u8>> {
+            None
+        }
+        fn query_surface(&self, _: &u32, _: &u32, _: i32) -> Option<i32> {
+            None
+        }
+        fn swap_buffers(&self, _: &u32, _: &u32) -> bool {
+            false
+        }
+        fn swap_interval(&self, _: &u32, _: i32) -> bool {
+            false
+        }
+    }
+
+    impl wcontainers_opengl_es::OnEgl<Told> for crate::calls::each_call::Probe {
+        fn new(
+            egl: &Told,
+            display: &u32,
+            context: &u32,
+            draw: Option<&u32>,
+            read: Option<&u32>,
+        ) -> Option<Self> {
+            egl.told(format!("bound {display} {context} {draw:?} {read:?}"));
+            (!egl.no_context).then(Self::default)
+        }
+    }
+
+    /// A context is made in the first configuration for off-screen surfaces and OpenGL ES 3 of eight bits a channel without
+    /// samples, on a surface of one texel. What it lives in is destroyed when the back end lets it go, its surface before
+    /// it and neither current, and at once where a later step fails. The numbers are EGL's (its registry's `egl.xml`).
+    #[test]
+    fn a_context_destroys_what_it_lives_in() {
+        let made = [
+            "bind_api 0x30a0",
+            // The surface type is a pixel buffer, the client OpenGL ES 3.
+            "choose_config [3033, 1, 3040, 40, 3038]",
+            "create_context of 3 [3098, 3, 3038]",
+            "create_pbuffer_surface of 3 [3057, 1, 3056, 1, 3038]",
+        ];
+        let bound = ["bound 10 20 Some(30) Some(30)"];
+        let gone = [
+            "make_current 10 None None None",
+            "destroy_surface 10 30",
+            "destroy_context 10 20",
+        ];
+        let context = context::<Told, crate::calls::each_call::Probe>;
+        let whole = Told::default();
+        let calls = whole.calls.clone();
+        let (_gl, held) = context(whole).expect("a context");
+        assert_eq!(*calls.borrow(), [&made[..], &bound].concat());
+        drop(held);
+        assert_eq!(*calls.borrow(), [&made[..], &bound, &gone].concat());
+
+        let failing = Told {
+            no_surface: true,
+            ..Told::default()
+        };
+        let calls = failing.calls.clone();
+        let refused = context(failing).err();
+        assert_eq!(refused.as_deref(), Some("eglCreatePbufferSurface: 0x3003"));
+        assert_eq!(*calls.borrow(), [&made[..], &gone[2..]].concat());
+
+        let failing = Told {
+            no_context: true,
+            ..Told::default()
+        };
+        let calls = failing.calls.clone();
+        let refused = context(failing).err();
+        let why = "the OpenGL ES crate did not bind the context";
+        assert_eq!(refused.as_deref(), Some(why));
+        assert_eq!(*calls.borrow(), [&made[..], &bound, &gone].concat());
     }
 }

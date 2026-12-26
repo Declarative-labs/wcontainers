@@ -53,6 +53,20 @@ pub(crate) fn list_order(
     close(out, n, first, b);
 }
 
+/// How many vertices [`list_order`] makes of `count` without a restart.
+pub(crate) fn listed(topology: Topology, count: u32) -> u64 {
+    let n = u64::from(count);
+    match topology {
+        Topology::PointList => n,
+        Topology::LineList => n - n % 2,
+        Topology::TriangleList => n - n % 3,
+        Topology::LineStrip => 2 * n.saturating_sub(1),
+        Topology::LineLoop if n < 2 => 0,
+        Topology::LineLoop => 2 * n,
+        Topology::TriangleStrip | Topology::TriangleFan => 3 * n.saturating_sub(2),
+    }
+}
+
 /// Runs of consecutive vertex numbers in `list`, as (first, count): one draw each.
 pub(crate) fn runs(list: &[u32]) -> impl Iterator<Item = (u32, u32)> + '_ {
     let mut at = 0;
@@ -92,6 +106,27 @@ mod tests {
         );
         let cut = [Some(0), Some(1), None, Some(2), Some(3), Some(4)];
         assert_eq!(order(Topology::TriangleList, Last, &cut), [2, 3, 4]);
+    }
+
+    /// A list's length is known before it is made, for a count no list of could be held too.
+    #[test]
+    fn a_lists_length_is_known_before_it_is_made() {
+        for topology in [
+            Topology::PointList,
+            Topology::LineList,
+            Topology::LineStrip,
+            Topology::LineLoop,
+            Topology::TriangleList,
+            Topology::TriangleStrip,
+            Topology::TriangleFan,
+        ] {
+            for n in 0..9 {
+                let made = order(topology, ProvokingVertex::First, &all(n)).len() as u64;
+                assert_eq!(listed(topology, n), made, "{topology:?} of {n}");
+            }
+        }
+        let most = u64::from(u32::MAX);
+        assert_eq!(listed(Topology::TriangleStrip, u32::MAX), 3 * (most - 2));
     }
 
     #[test]

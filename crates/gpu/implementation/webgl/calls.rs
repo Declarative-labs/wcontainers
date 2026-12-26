@@ -43,6 +43,14 @@ pub(crate) struct Recorded<O> {
     /// While set, every shader source GL is given ends in a `#error` line, so its compile fails (for
     /// tests of a program GL cannot build).
     pub(crate) failing_sources: core::cell::Cell<bool>,
+    /// How many shader sources GL still compiles where set, as with [`Recorded::failing_sources`] after them.
+    pub(crate) sources_left: core::cell::Cell<Option<u32>>,
+    /// While set, no program links, and each one's log is [`link_failure`].
+    pub(crate) failing_links: core::cell::Cell<bool>,
+    /// How many times more GL answers that a query's result is not available yet.
+    pub(crate) late_results: core::cell::Cell<u32>,
+    /// While set, GL has no timer queries.
+    pub(crate) no_timers: core::cell::Cell<bool>,
     /// Texts replaced in every shader source GL is given, for a device whose draws write something else.
     pub(crate) sources: RefCell<Vec<(&'static str, &'static str)>>,
     /// The storage GL gives `DEPTH_COMPONENT24` where set, as a device may that has no 24-bit depth.
@@ -68,6 +76,11 @@ pub(crate) struct Recorded<O> {
     pub(crate) errors: RefCell<Vec<u32>>,
 }
 
+/// The log of `program` while [`Recorded::failing_links`] is set.
+pub(crate) fn link_failure(program: u32) -> String {
+    format!("program {program}: a planted failure")
+}
+
 impl<O> Recorded<O> {
     pub(crate) fn new(inner: O) -> Recorded<O> {
         Recorded {
@@ -81,6 +94,10 @@ impl<O> Recorded<O> {
             no_syncs: core::cell::Cell::new(false),
             no_reads: core::cell::Cell::new(false),
             failing_sources: core::cell::Cell::new(false),
+            sources_left: core::cell::Cell::new(None),
+            failing_links: core::cell::Cell::new(false),
+            late_results: core::cell::Cell::new(0),
+            no_timers: core::cell::Cell::new(false),
             sources: RefCell::new(Vec::new()),
             depth24: core::cell::Cell::new(None),
             whole_bias: core::cell::Cell::new(false),
@@ -1077,6 +1094,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_program_info_log(&self, program: u32, info_log: &mut [u8]) -> i32 {
         self.note("get_program_info_log", vec![format!("{program:?}")]);
+        if self.failing_links.get() {
+            let log = link_failure(program);
+            info_log[..log.len()].copy_from_slice(log.as_bytes());
+            return log.len() as i32;
+        }
         self.inner.get_program_info_log(program, info_log)
     }
 
@@ -1086,6 +1108,13 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             vec![format!("{program:?}"), format!("{pname:?}")],
         );
         self.inner.get_programiv(program, pname, params);
+        if self.failing_links.get() {
+            match pname {
+                gles::LINK_STATUS => params[0] = 0,
+                gles::INFO_LOG_LENGTH => params[0] = link_failure(program).len() as i32 + 1,
+                _ => {}
+            }
+        }
         let answers = self.answers.borrow();
         if let (Some(answer), Some(first)) = (answers.get(&pname), params.first_mut()) {
             *first = *answer;
@@ -1098,6 +1127,11 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             vec![format!("{id:?}"), format!("{pname:?}")],
         );
         self.inner.get_query_objectuiv(id, pname, params);
+        let late = self.late_results.get();
+        if pname == gles::QUERY_RESULT_AVAILABLE && late > 0 {
+            self.late_results.set(late - 1);
+            params[0] = 0;
+        }
         let answers = self.answers.borrow();
         if let (Some(answer), Some(first)) = (answers.get(&pname), params.first_mut()) {
             *first = *answer as u32;
@@ -1297,7 +1331,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn shader_source(&self, shader: u32, string: &[&[u8]]) {
         self.note("shader_source", vec![format!("{shader:?}")]);
-        if self.failing_sources.get() {
+        let left = self.sources_left.get();
+        self.sources_left.set(left.map(|n| n.saturating_sub(1)));
+        if self.failing_sources.get() || left == Some(0) {
             let mut failing = string.to_vec();
             failing.push(b"\n#error a planted failure\n");
             return self.inner.shader_source(shader, &failing);
@@ -1865,6 +1901,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "get_queryiv_ext",
             vec![format!("{target:?}"), format!("{pname:?}")],
         );
+        if self.no_timers.get() {
+            return None;
+        }
         let got = self.inner.get_queryiv_ext(target, pname, params);
         let answers = self.answers.borrow();
         if let (Some(answer), Some(first)) = (answers.get(&pname), params.first_mut()) {
@@ -1927,14 +1966,14 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 /// Each method of the recording context passes the wrapped context exactly the arguments it was given and notes
 /// the call with them: on a context keeping every call's arguments ([`Probe`]), each method is called once, each
 /// argument a value no other argument of the call shares (written by a script, one block a method).
-mod each_call {
+pub(crate) mod each_call {
     use super::Recorded;
     use core::cell::RefCell;
     use wcontainers_opengl_es::{CompressedPixelUnpack, OpenGlEs, PixelPack, PixelUnpack};
 
     /// A context that keeps the name and arguments of each call and answers each with its type's default.
     #[derive(Default)]
-    struct Probe {
+    pub(crate) struct Probe {
         seen: RefCell<Vec<String>>,
     }
 
