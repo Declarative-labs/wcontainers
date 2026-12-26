@@ -308,25 +308,32 @@ fn a_traced_device_answers_disjoint_timestamps_as_its_back_end() {
     );
 }
 
-/// A traced device keeps no resource tables, so writing into one is refused by name, whatever
-/// object is named.
+/// A traced device keeps no resource tables: making one is refused as absent where the device traced has none, and where it
+/// has them by the trace's own name, as writing into one is whatever object is named.
 #[test]
-fn a_traced_device_refuses_to_write_a_resource_table() {
-    use wcontainers_gpu::error::GpuError;
-    let mut b = unrecorded(None);
-    let buffer = b
-        .create_buffer(&BufferDesc {
-            size: 4,
-            usage: BufferUsage::COPY_DST,
-            intent: MapIntent::Rarely,
-        })
-        .expect("create_buffer");
-    assert_eq!(
-        b.write_resource_table(&buffer, 0, &[]),
-        Err(GpuError::Invalid(
-            "trace: a traced device keeps no resource tables"
-        ))
-    );
+fn a_traced_device_refuses_a_resource_table() {
+    use wcontainers_gpu::{caps::Features, error::GpuError};
+    const KEPT: GpuError = GpuError::Invalid("trace: a traced device keeps no resource tables");
+    let caps = unrecorded(None).caps().clone();
+    for has in [false, true] {
+        let mut caps = caps.clone();
+        caps.features.set(Features::RESOURCE_TABLES, has);
+        let mut b = unrecorded(Some(caps));
+        let made = b.create_resource_table(8).map(|_| ());
+        let want = match has {
+            true => KEPT,
+            false => GpuError::Absent(Features::RESOURCE_TABLES),
+        };
+        assert_eq!(made, Err(want), "a device with tables: {has}");
+        let buffer = b
+            .create_buffer(&BufferDesc {
+                size: 4,
+                usage: BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .expect("create_buffer");
+        assert_eq!(b.write_resource_table(&buffer, 0, &[]), Err(KEPT));
+    }
 }
 
 /// The calls that wait, ask, prepare or free are recorded with the rest, once each; preparing a combination of

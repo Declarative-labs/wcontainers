@@ -774,90 +774,144 @@ fn a_draw_reads_no_level_of_a_view_it_writes() {
 }
 
 /// An aspect of a depth attachment may also be bound for reading where the pass only reads that aspect, whatever it does to
-/// the other: of `depth32float` the depth, of `depth24plus-stencil8` the depth or the stencil, each aspect read-only or not.
-/// Refused as a read of a written attachment where the aspect read is written.
+/// the other: the depth of a format of depth alone, the stencil of one of stencil alone, and of one of both either, each aspect
+/// read-only or not. Refused as a read of a written attachment where the aspect read is written, by a view that takes in the
+/// attached level and layer, the middle ones of three, among others or alone, wherever it stands in its set and among the sets;
+/// a view of other levels or layers is refused nowhere.
 #[test]
 fn an_aspect_the_pass_only_reads_may_be_bound_for_reading() {
-    let mut cases = vec![(Format::Depth32Float, true, None, false)];
-    cases.push((Format::Depth32Float, false, None, false));
-    for bits in 0..8 {
-        let [depth, stencil, reads_stencil] = [1, 2, 4].map(|bit| bits & bit != 0);
-        cases.push((
-            Format::Depth24PlusStencil8,
-            depth,
-            Some(stencil),
-            reads_stencil,
-        ));
+    // The levels and layers of a view, and whether level 1 of layer 1 is among them.
+    let views = [
+        ((1, 1), (1, 1), true),
+        ((0, 3), (1, 1), true),
+        ((0, 2), (1, 1), true),
+        ((1, 1), (0, 3), true),
+        ((1, 2), (1, 2), true),
+        ((0, 1), (1, 1), false),
+        ((2, 1), (1, 1), false),
+        ((1, 1), (0, 1), false),
+        ((1, 1), (2, 1), false),
+        ((2, 1), (0, 3), false),
+    ];
+    let mut cases = Vec::new();
+    for only in [true, false] {
+        for format in [Format::Depth16Unorm, Format::Depth32Float] {
+            cases.push((format, Some(only), None, false));
+        }
+        cases.push((Format::Stencil8, None, Some(only), true));
+        for (other, reads_stencil) in [(true, true), (true, false), (false, true), (false, false)] {
+            let [depth, stencil] = if reads_stencil {
+                [other, only]
+            } else {
+                [only, other]
+            };
+            for format in [Format::Depth24PlusStencil8, Format::Depth32FloatStencil8] {
+                cases.push((format, Some(depth), Some(stencil), reads_stencil));
+            }
+        }
     }
     for (format, depth_read_only, stencil_read_only, reads_stencil) in cases {
-        let mut d = Drawing::new();
-        let p = d.program(if reads_stencil {
-            "loads_stencil"
-        } else {
-            "loads"
-        });
-        let t = texture(&mut d.r, format, 2, ALL);
-        let v = view(&mut d.r, &t, format);
-        let read = TextureViewDesc {
-            format,
-            dimension: ViewDimension::D2,
-            base_mip: 0,
-            mip_count: 1,
-            base_layer: 0,
-            layer_count: 1,
-            stencil: reads_stencil,
-        };
-        let read = d.r.create_view(&t, &read).unwrap();
-        let set =
-            d.r.create_binding_set(&[BindingEntry {
-                binding: if reads_stencil { 36 } else { 32 },
-                stages: StageSet::FRAGMENT,
-                resource: BindingResource::Texture(&read),
-            }])
-            .unwrap();
-        let mut pass = PassDesc {
-            colors: Default::default(),
-            depth: Some(DepthAttachment {
-                view: &v,
-                depth: Some(AspectOps {
+        for (levels, layers, attached) in views {
+            for apart in [false, true] {
+                // No program here reads the stencil of an array.
+                let of_layers = layers.1 > 1;
+                if of_layers && reads_stencil && !apart {
+                    continue;
+                }
+                let mut d = Drawing::new();
+                let (binding, program) = match (reads_stencil, of_layers) {
+                    (true, _) => (36, "loads_stencil"),
+                    (false, false) => (32, "loads"),
+                    (false, true) => (35, "loads_layer"),
+                };
+                let p = d.program(if apart { "plain" } else { program });
+                let t = d.r.create_texture(&TextureDesc {
+                    depth_or_layers: 3,
+                    mip_levels: 3,
+                    ..texture_desc(format, 4)
+                });
+                let t = t.unwrap();
+                let desc = |dimension, levels: (u32, u32), layers: (u32, u32)| TextureViewDesc {
+                    format,
+                    dimension,
+                    base_mip: levels.0,
+                    mip_count: levels.1,
+                    base_layer: layers.0,
+                    layer_count: layers.1,
+                    stencil: reads_stencil && depth_read_only.is_some(),
+                };
+                let whole = TextureViewDesc {
+                    stencil: false,
+                    ..desc(ViewDimension::D2, (1, 1), (1, 1))
+                };
+                let whole = d.r.create_view(&t, &whole).unwrap();
+                let dimension = match of_layers {
+                    true => ViewDimension::D2Array,
+                    false => ViewDimension::D2,
+                };
+                let read =
+                    d.r.create_view(&t, &desc(dimension, levels, layers))
+                        .unwrap();
+                let plain = texture(&mut d.r, Format::Rgba8Unorm, 2, ALL);
+                let plain = view(&mut d.r, &plain, Format::Rgba8Unorm);
+                let entry = |binding, view| BindingEntry {
+                    binding,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(view),
+                };
+                let among = [entry(33, &plain), entry(binding, &read), entry(38, &plain)];
+                let among = d.r.create_binding_set(&among).unwrap();
+                let beside = d.r.create_binding_set(&[entry(33, &plain)]).unwrap();
+                let sets = match apart {
+                    false => [Some(&among), Some(&beside), None, None],
+                    true => [Some(&beside), None, Some(&among), Some(&beside)],
+                };
+                let mut pass = PassDesc {
+                    colors: Default::default(),
+                    depth: Some(DepthAttachment {
+                        view: &whole,
+                        depth: depth_read_only.map(|read_only| AspectOps {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                            read_only,
+                        }),
+                        stencil: stencil_read_only.map(|read_only| AspectOps {
+                            load: LoadOp::Load,
+                            store: StoreOp::Store,
+                            read_only,
+                        }),
+                    }),
+                    empty: None,
+                    occlusion: None,
+                };
+                pass.colors[0] = Some(ColorAttachment {
+                    view: &d.target_view,
+                    depth_slice: 0,
+                    resolve: None,
                     load: LoadOp::Load,
                     store: StoreOp::Store,
-                    read_only: depth_read_only,
-                }),
-                stencil: stencil_read_only.map(|read_only| AspectOps {
-                    load: LoadOp::Load,
-                    store: StoreOp::Store,
-                    read_only,
-                }),
-            }),
-            empty: None,
-            occlusion: None,
-        };
-        pass.colors[0] = Some(ColorAttachment {
-            view: &d.target_view,
-            depth_slice: 0,
-            resolve: None,
-            load: LoadOp::Load,
-            store: StoreOp::Store,
-        });
-        d.r.begin_pass(&pass);
-        d.draw(&p, Some(&set), Topology::TriangleList, false);
-        let case = format!(
-            "{format:?}, depth {depth_read_only}, stencil {stencil_read_only:?}, reads the stencil {reads_stencil}"
-        );
-        let only_read = match reads_stencil {
-            true => stencil_read_only == Some(true),
-            false => depth_read_only,
-        };
-        if only_read {
-            d.r.end_pass();
-            assert!(d.r.violations.is_empty(), "{case}: {:?}", d.r.violations);
-        } else {
-            assert_eq!(
-                d.r.violations,
-                ["a subresource bound for reading while it is a written attachment"],
-                "{case}"
-            );
+                });
+                d.r.begin_pass(&pass);
+                d.draw_sets(&p, sets, Topology::TriangleList, false, |_, _| {});
+                let case = format!(
+                    "{format:?}, depth {depth_read_only:?}, stencil {stencil_read_only:?}, reads the stencil \
+                     {reads_stencil} of levels {levels:?} and layers {layers:?}, in the third set {apart}"
+                );
+                let only_read = match reads_stencil {
+                    true => stencil_read_only == Some(true),
+                    false => depth_read_only == Some(true),
+                };
+                if only_read || !attached {
+                    d.r.end_pass();
+                    assert!(d.r.violations.is_empty(), "{case}: {:?}", d.r.violations);
+                } else {
+                    assert_eq!(
+                        d.r.violations,
+                        ["a subresource bound for reading while it is a written attachment"],
+                        "{case}"
+                    );
+                }
+            }
         }
     }
 }

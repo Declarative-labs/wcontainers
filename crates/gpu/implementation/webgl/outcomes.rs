@@ -6704,7 +6704,8 @@ fn a_clear_says_where_the_largest_index_may_lie() {
 /// whatever draws do after, and again after a write into it, not into another; one whose draws read another texture, or
 /// that writes both, has no copy made, nor has one whose draws read the stencil where WEBGL_stencil_texturing is absent: they
 /// read it from a texture of its own. No draw has the attached texture itself bound, which a browser would refuse, and the
-/// copy goes with the pass.
+/// copy goes with the pass. The attached level is the second of three, read through a view of all of them which stands between
+/// two others in its set. Where GL gives no texture to copy into, the draw loses the device for want of memory.
 #[test]
 fn what_a_pass_only_reads_is_copied_once_where_a_draw_reads_it() {
     for stencil_texturing in [true, false] {
@@ -6715,14 +6716,19 @@ fn what_a_pass_only_reads_is_copied_once_where_a_draw_reads_it() {
 fn only_reads(stencil_texturing: bool) {
     use wcontainers_gpu::slow::SlowPath;
     const LOADED: &str = "
-@group(0) @binding(32) var d: texture_depth_2d;
-@group(0) @binding(33) var s: texture_2d<u32>;
+@group(0) @binding(32) var before: texture_2d<f32>;
+@group(0) @binding(33) var d: texture_depth_2d;
+@group(0) @binding(34) var s: texture_2d<u32>;
+@group(0) @binding(35) var after: texture_2d<f32>;
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
 @fragment fn depth(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(d, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+    return vec4<f32>(textureLoad(d, vec2<i32>(at.xy), 1), 0.0, beside(), 1.0);
+}
+fn beside() -> f32 {
+    return textureLoad(before, vec2<i32>(0), 0).r + textureLoad(after, vec2<i32>(0), 0).r;
 }
 @fragment fn stencil(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, f32(textureLoad(s, vec2<i32>(at.xy), 0).r) / 255.0, 0.0, 1.0);
+    return vec4<f32>(0.0, f32(textureLoad(s, vec2<i32>(at.xy), 1).r) / 255.0, beside(), 1.0);
 }";
     /// The first texture is the attached one, the second another.
     #[derive(Clone, Copy, Debug)]
@@ -6748,36 +6754,58 @@ fn only_reads(stencil_texturing: bool) {
     let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
     let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
     let format = Format::Depth24PlusStencil8;
+    let beside = [10u8, 20].map(|red| {
+        let t = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+        let one = Extent {
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        let texel = [red, 0, 0, 255];
+        b.write_texture(&region_at(&t, 0, 0), one, &texel, 4, 1, WriteMode::Ordered);
+        view(&mut b, &t, Format::Rgba8Unorm, (0, 1))
+    });
     let made = [(0.25f32, 7u8), (0.75, 9)].map(|(depth, stencil)| {
-        let t = texture(&mut b, format, 1, 1, 1, usage);
-        let v = view(&mut b, &t, format, (0, 1));
-        let cleared = LoadOp::Clear(depth.to_bits());
-        b.begin_pass(&depth_pass(&v, Some(cleared), Some(LoadOp::Clear(stencil))));
-        b.end_pass();
+        let t = texture(&mut b, format, 4, 3, 1, usage);
+        // The levels around the second hold others.
+        let levels = [(0.1, 1), (depth, stencil), (0.9, 2)];
+        let [_, v, _] = [0, 1, 2].map(|mip| {
+            let v = view(&mut b, &t, format, (mip, 1));
+            let (depth, stencil) = levels[mip as usize];
+            let cleared = LoadOp::Clear(f32::to_bits(depth));
+            b.begin_pass(&depth_pass(&v, Some(cleared), Some(LoadOp::Clear(stencil))));
+            b.end_pass();
+            v
+        });
         let sets = [false, true].map(|stencil| {
             let desc = TextureViewDesc {
                 format,
                 dimension: ViewDimension::D2,
                 base_mip: 0,
-                mip_count: 1,
+                mip_count: 3,
                 base_layer: 0,
                 layer_count: 1,
                 stencil,
             };
             let v = b.create_view(&t, &desc).expect("create_view");
-            let entry = BindingEntry {
-                binding: 32 + u32::from(stencil),
+            let entries = [
+                (32, &beside[0]),
+                (33 + u32::from(stencil), &v),
+                (35, &beside[1]),
+            ];
+            let entries = entries.map(|(binding, view)| BindingEntry {
+                binding,
                 stages: StageSet::FRAGMENT,
-                resource: BindingResource::Texture(&v),
-            };
-            b.create_binding_set(&[entry]).expect("create_binding_set")
+                resource: BindingResource::Texture(view),
+            });
+            b.create_binding_set(&entries).expect("create_binding_set")
         });
         (t, v, sets)
     });
     let held = crate::held(&b.objects.textures, made[0].0.0).expect("not destroyed");
     let attached_name = f64::from(held.tex().expect("a texture"));
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
+    let target = texture(&mut b, Format::Rgba8Unorm, 2, 1, 1, usage);
     let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
     let stencil_copies = u64::from(stencil_texturing);
     // Whether the pass only reads the depth, and the stencil; what it does; the copies made; the last draw's colour.
@@ -6835,15 +6863,15 @@ fn only_reads(stencil_texturing: bool) {
                 DrawDepth(of) => (of, 0),
                 DrawStencil(of) => (of, 1),
                 Write(of) => {
-                    let depth = 0xc0_0000u32.to_le_bytes();
-                    let one = Extent {
-                        width: 1,
-                        height: 1,
+                    let depth = 0xc0_0000u32.to_le_bytes().repeat(4);
+                    let whole = Extent {
+                        width: 2,
+                        height: 2,
                         depth_or_layers: 1,
                     };
-                    let region = region_at(&made[of].0, 0, 0);
+                    let region = region_at(&made[of].0, 1, 0);
                     let calls = calls_of(&mut b, |b| {
-                        b.write_texture(&region, one, &depth, 4, 1, WriteMode::Ordered);
+                        b.write_texture(&region, whole, &depth, 8, 2, WriteMode::Ordered);
                     });
                     // One of them is the texture the depth written goes through.
                     gone += count(&calls, "delete_textures(") - 1;
@@ -6856,7 +6884,7 @@ fn only_reads(stencil_texturing: bool) {
                 layout: &layout,
                 vertices: &vertices,
                 set: Some(&made[of].2[aspect]),
-                size: 1,
+                size: 2,
             };
             let calls = calls_of(&mut b, |b| crate::kept::draw(b, &drawn));
             let bound = calls.iter().filter(|c| c.starts_with("bind_texture("));
@@ -6869,11 +6897,39 @@ fn only_reads(stencil_texturing: bool) {
         assert_eq!((made, gone as u64), (copies, copies), "{what}");
         assert_eq!(
             texel(&mut b, &target, 0, false, 4),
-            [red, green, 0, 255],
+            [red, green, 30, 255],
             "{what}"
         );
         assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
     }
+    let mut pass = colour_pass(&tv, None);
+    pass.depth = Some(DepthAttachment {
+        view: &made[0].1,
+        depth: Some(AspectOps {
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+            read_only: true,
+        }),
+        stencil: Some(AspectOps {
+            load: LoadOp::Load,
+            store: StoreOp::Store,
+            read_only: true,
+        }),
+    });
+    b.begin_pass(&pass);
+    b.gl.none_of.set(Some("textures"));
+    crate::kept::draw(
+        &mut b,
+        &crate::kept::Draw {
+            program: &programs[0],
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: Some(&made[0].2[0]),
+            size: 2,
+        },
+    );
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::OutOfMemory));
 }
 
 /// A stencil view is made of a texture that holds depth and stencil, and refused of one that holds no stencil.
