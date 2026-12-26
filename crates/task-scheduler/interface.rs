@@ -65,7 +65,9 @@ pub trait TaskScheduler<
         no_unwind
     ;
 
-    /// Runs a runnable task on the logical core until it stops.
+    /// Runs a runnable task on the logical core until it stops, and optionally requeues a task first.
+    ///
+    /// Requeuing returns a task to the scheduler's queue once the caller has inspected why it stopped.
     fn run_next(
         &mut self,
         task_runner: &mut KernelCore::TaskRunner,
@@ -75,6 +77,13 @@ pub trait TaskScheduler<
             Preempter::Interrupter,
         >,
         precise_instruction_set: &impl PreciseInstructionSet<Architecture>,
+        task_to_requeue: Option<
+            SchedulableTask<
+                KernelTaskOf<Architecture, Machine, KernelCore>,
+                Self::SchedulingParameters,
+                Preempter,
+            >,
+        >,
     ) -> (next: RunNextOutcome<
         SchedulableTask<
             KernelTaskOf<Architecture, Machine, KernelCore>,
@@ -99,6 +108,11 @@ pub trait TaskScheduler<
                 old(guest_executor).supported_instructions().contains(
                     #[trigger] precise_instruction_set.pinned_behavior(instruction),
                 ),
+            task_to_requeue matches Some(task) ==> is_schedulable(
+                old(self).state().machine,
+                old(self).state().identity,
+                task,
+            ),
         ensures
             final(guest_executor).supported_instructions() == old(
                 guest_executor,
@@ -109,6 +123,7 @@ pub trait TaskScheduler<
                 *final(task_runner),
                 *old(task_runner),
                 *precise_instruction_set,
+                task_to_requeue,
                 next,
             ),
         no_unwind
@@ -570,6 +585,13 @@ pub open spec fn is_after_run_next<
     runner_after: Runner,
     runner_before: Runner,
     precise_instruction_set: impl PreciseInstructionSet<Architecture>,
+    task_to_requeue: Option<
+        SchedulableTask<
+            Task<MemoryCapabilities, Architecture::ProcessorState, MemoryWriterOf<Memory>>,
+            Parameters,
+            Preempter,
+        >,
+    >,
     next: RunNextOutcome<
         SchedulableTask<
             Task<MemoryCapabilities, Architecture::ProcessorState, MemoryWriterOf<Memory>>,
@@ -585,11 +607,27 @@ pub open spec fn is_after_run_next<
     let core = runner_after.logical_core();
     let copies = core.translation_lookaside_buffer();
     let last = after.events.last();
+    let before_dequeue = SchedulerState { events: after.events.drop_last(), ..before };
+    let before_enqueue = SchedulerState { events: before_dequeue.events.drop_last(), ..before };
     &&& core.machine() == runner_before.logical_core().machine()
     &&& runner_before.logical_core().translation_lookaside_buffer().dom().subset_of(copies.dom())
     &&& runner_after.address_space_source() == runner_before.address_space_source()
     &&& has_accounted_for_every_allocation(runner_after)
-    &&& adds_event(after, before, last.event)
+    &&& adds_event(after, before_dequeue, last.event)
+    &&& match task_to_requeue {
+        Some(task) => {
+            &&& adds_event(before_dequeue, before_enqueue, SchedulerEvent::Enqueued { task })
+            &&& match task.scheduling_parameters.state().turn_lease {
+                Some(TurnLease { dequeued_position, .. }) => adds_event(
+                    before_enqueue,
+                    before,
+                    SchedulerEvent::TurnsReceived { dequeued_position },
+                ),
+                None => before_enqueue == before,
+            }
+        },
+        None => before_dequeue == before,
+    }
     &&& match next {
         RunNextOutcome::NothingRunnable => {
             let skipped_tasks = last.event->NothingDequeued_skipped_tasks;
