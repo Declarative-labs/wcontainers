@@ -55,6 +55,8 @@ on_each_device! {
     a_dispatch_reads_and_writes_what_is_bound
 }
 
+mod blits;
+mod primitives;
 mod seen;
 mod settings;
 mod stages;

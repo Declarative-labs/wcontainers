@@ -6,9 +6,8 @@ use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 
 on_each_device! {
-    ;
+    a_texture_seen_in_another_format_gives_its_bits;
     a_target_seen_in_another_format_takes_its_values
-    a_texture_seen_in_another_format_gives_its_bits
     an_image_of_another_format_keeps_the_textures_bits
     each_range_of_a_draw_starts_where_it_says
     a_programs_outputs_meet_the_targets_there_are
