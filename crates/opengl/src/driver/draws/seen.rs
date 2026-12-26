@@ -151,7 +151,7 @@ void main() {{ vec4 v = vec4(texelFetch(one, ivec3(1, 0, 1), 0)); colour = vec4(
 }
 
 /// The one layer and level of a texture, or the range of a buffer, as an image of `format` a program loads and stores.
-fn image<'a, B: Gpu>(
+pub(super) fn image<'a, B: Gpu>(
     resource: &'a Held<B>,
     format: u32,
     (layer, level): (u32, u32),
@@ -183,7 +183,7 @@ fn image<'a, B: Gpu>(
 }
 
 /// Runs two groups of the program `source` over `image`.
-fn run<B: HostWindows>(gl: &Gl<B>, source: &str, image: ImageView<'_, Resource<B>>) {
+pub(super) fn run<B: HostWindows>(gl: &Gl<B>, source: &str, image: ImageView<'_, Resource<B>>) {
     gl.program(&Sources {
         compute: Some(source),
         ..Sources::default()
