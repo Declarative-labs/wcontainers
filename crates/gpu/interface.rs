@@ -444,7 +444,8 @@ pub trait Gpu: Sized {
         height: u32,
         vsync: bool,
     ) -> Result<(), GpuError>;
-    /// The texture to draw this frame's picture into.
+    /// The texture to draw this frame's picture into. The view is the surface's, which takes it back
+    /// when it is shown: the front never destroys it.
     fn current_texture(&mut self, surface: &Self::Surface) -> Result<Self::TextureView, GpuError>;
     /// Shows the current texture and submits.
     fn present(&mut self, surface: &Self::Surface) -> Result<(), GpuError>;

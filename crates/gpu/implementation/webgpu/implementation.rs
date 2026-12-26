@@ -617,6 +617,8 @@ struct Configured {
 struct Frame {
     window: Option<wgpu::SurfaceTexture>,
     own: Option<wgpu::Texture>,
+    /// The number of its view, taken back when it is shown.
+    view: u64,
 }
 
 /// The encoder a command is recorded in.
@@ -2055,7 +2057,10 @@ impl Gpu for WebGpu {
                 self.objects.shaders.remove(&s.0);
             }
             Object::Surface(s) => {
-                self.objects.surfaces.remove(&s.0);
+                let surface = self.objects.surfaces.remove(&s.0);
+                if let Some(frame) = surface.and_then(|s| s.0.current.take()) {
+                    self.objects.views.remove(&frame.view);
+                }
             }
             Object::ResourceTable(t) => match t {},
         }
@@ -2387,7 +2392,9 @@ impl Gpu for WebGpu {
         )
         .map_err(|why| self.lost_by(why))?;
         let made = frame_texture(convert::texture_format(*format), config, window.is_some());
+        let number = self.id();
         let frame = Frame {
+            view: number,
             own: made.map(|desc| {
                 own.get_or_insert_with(|| self.device.create_texture(&desc))
                     .clone()
@@ -2399,8 +2406,9 @@ impl Gpu for WebGpu {
         let (width, height) = (drawn.width(), drawn.height());
         let texture = drawn.create_view(&Default::default());
         let format = *format;
-        *surface.current.borrow_mut() = Some(frame);
-        let number = self.id();
+        if let Some(unshown) = surface.current.replace(Some(frame)) {
+            self.objects.views.remove(&unshown.view);
+        }
         let made = HeldView(Rc::new(ViewObj {
             id: number,
             format,
@@ -2425,6 +2433,7 @@ impl Gpu for WebGpu {
             .borrow_mut()
             .take()
             .ok_or(GpuError::Invalid("present without current_texture"))?;
+        self.objects.views.remove(&frame.view);
         if let (Some(own), Some(window)) = (&frame.own, &frame.window) {
             present_by_draw(self, own, &window.texture);
         }
