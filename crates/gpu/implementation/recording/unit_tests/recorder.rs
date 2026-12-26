@@ -229,6 +229,51 @@ struct Two { @location(0) @blend_src(0) a: vec4<f32>, @location(0) @blend_src(1)
     assert!(shader("one").is_ok());
 }
 
+/// The recorder has every feature there is but these: those left out ask more of a back end than WebGPU without its own
+/// extensions gives, or are ways of doing a call that a recorder has no use for.
+#[test]
+fn the_recorder_lacks_these_features_alone() {
+    let lacks = [
+        Features::VERTEX_STORAGE_WRITE,
+        Features::READ_BACK_NOW,
+        Features::FAN_AND_LOOP,
+        Features::POLYGON_MODE,
+        Features::DEPTH_CLAMP,
+        Features::CLIP_DISTANCE,
+        Features::CULL_DISTANCE,
+        Features::DUAL_SOURCE_BLEND,
+        Features::LOGIC_OP,
+        Features::WIDE_LINES,
+        Features::POINT_SIZE,
+        Features::OCCLUSION_COUNT,
+        Features::INDIRECT,
+        Features::INDIRECT_FIRST_INSTANCE,
+        Features::RESTART_SWITCH,
+        Features::SHADER_F16,
+        Features::SUBGROUPS,
+        Features::PRIMITIVE_INDEX,
+        Features::SHADER_I64,
+        Features::SHADER_F64,
+        Features::RESOURCE_TABLES,
+        Features::PERSISTENT_MAPPING,
+        Features::BORDER_COLOR,
+        Features::SPARSE,
+        Features::BACKGROUND_PREPARE,
+        Features::DEPTH_BOUNDS,
+        Features::STENCIL_PER_FACE,
+        Features::MIRROR_ONCE,
+        Features::BLOCK_COMPRESSION,
+        Features::TEXTURE_LEVEL_QUERY,
+        Features::TEXEL_BUFFERS,
+        Features::POLYGON_MODE_POINT,
+        Features::FINE_DERIVATIVES,
+    ];
+    assert_eq!(
+        Features::all() - full().caps().features,
+        lacks.into_iter().collect()
+    );
+}
+
 #[test]
 fn blocks_needing_absent_features_are_refused_at_creation() {
     let mut r = full();
