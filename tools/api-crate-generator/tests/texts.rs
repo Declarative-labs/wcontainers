@@ -92,6 +92,9 @@ fn galliums_interface_names_each_kind_of_object() {
             "ActiveQuery", "EndOnlyQuery", "Mapping", "Screen"
         ]
     );
+    // Each program is of the screen's own compiler, by its stage.
+    let programs: Vec<&str> = interface.split("<<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::Received").skip(1).filter_map(|rest| rest.split(',').next()).collect();
+    assert_eq!(programs, ["Compute", "Fragment", "Geometry", "TessControl", "TessEvaluation", "Vertex"]);
     let unions = interface.lines().filter(|line| line.starts_with("/// Mesa's `union ") && line.ends_with(" A union in C: the glue fills the one member the structure around it selects, the others zero.")).count();
     assert_eq!((unions, interface.matches("/// Mesa's `union ").count()), (4, 4), "each union says who fills it");
 }
