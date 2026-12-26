@@ -6271,24 +6271,6 @@ fn a_draw_names_its_viewport_scissor_streams_and_buffers() {
         c.vertex_buffers = &[]
     });
     d.refused("an attribute of a stream with no buffer bound");
-
-    // A layout whose attribute names a stream it does not describe.
-    let mut d = Drawing::new();
-    let mut desc = VertexLayoutDesc {
-        streams: [None; MAX_VERTEX_STREAMS],
-        attributes: [None; MAX_VERTEX_STREAMS],
-    };
-    desc.attributes[0] = Some(VertexAttribute {
-        location: 0,
-        stream: 1,
-        offset: 0,
-        format: VertexFormat::Float32x2,
-    });
-    d.layout = d.r.create_vertex_layout(&desc).unwrap();
-    let p = d.program("plain");
-    d.begin();
-    d.draw(&p, None, Topology::TriangleList, false);
-    d.refused("an attribute of an unused stream");
 }
 
 #[test]

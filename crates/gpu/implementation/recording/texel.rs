@@ -178,14 +178,13 @@ pub(crate) fn encode(format: Format, mut value: [f64; 4], bytes: &mut [u8]) {
 
 /// Reads the depth of a depth texel.
 pub(crate) fn decode_depth(format: Format, bytes: &[u8]) -> f64 {
-    let word =
-        |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let word = || u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     match format {
         Format::Depth16Unorm => f64::from(u16::from_le_bytes([bytes[0], bytes[1]])) / 65535.0,
         Format::Depth24Plus | Format::Depth24PlusStencil8 => {
-            f64::from(word(0) & 0xff_ffff) / 16_777_215.0
+            f64::from(word() & 0xff_ffff) / 16_777_215.0
         }
-        Format::Depth32Float | Format::Depth32FloatStencil8 => f64::from(f32::from_bits(word(0))),
+        Format::Depth32Float | Format::Depth32FloatStencil8 => f64::from(f32::from_bits(word())),
         _ => 0.0,
     }
 }

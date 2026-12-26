@@ -3513,3 +3513,215 @@ fn the_occlusion_counter_counts_in_a_pass_without_attachments() {
     }
     k.healthy();
 }
+
+/// Three targets of 4 by 4, each cleared to a colour of its own by a pass.
+fn cleared_targets(
+    k: &mut Kit,
+    sizes: [u32; 3],
+    format: Format,
+    samples: u32,
+) -> [Target<Recorder>; 3] {
+    let mut n = 0;
+    sizes.map(|size| {
+        n += 1;
+        let t = k.target_of(size, size, format, samples);
+        let mut passes = PassTracker::default();
+        passes.set_targets(&mut k.r, colors(t.clone())).unwrap();
+        passes
+            .clear_color(&mut k.r, 0, f32s([n as f32 * 0.2, 1.0, 0.0, 1.0]))
+            .unwrap();
+        passes.close(&mut k.r).unwrap();
+        t
+    })
+}
+
+/// Every byte of one of the targets above is that of its own colour: 51 for each step of 0.2.
+fn holds_its_colour(k: &Kit, targets: &[Target<Recorder>; 3], what: &str) {
+    for (n, t) in targets.iter().enumerate() {
+        let texels = (t.width * t.height * t.samples) as usize;
+        let want = [51 * (n as u8 + 1), 255, 0, 255].repeat(texels);
+        assert_eq!(
+            texture_bytes(&k.r, t.texture).unwrap(),
+            want,
+            "{what}, target {n}"
+        );
+    }
+}
+
+fn three(targets: &[Target<Recorder>; 3]) -> PassTargets<Recorder> {
+    let mut all = colors(targets[0].clone());
+    for (slot, target) in all.colors.iter_mut().zip(targets) {
+        *slot = Some(ColorTarget {
+            target: target.clone(),
+            resolve: None,
+        });
+    }
+    all
+}
+
+/// A draw that uses several resources splits the pass where any of them meets what a draw before used, whichever use of
+/// either draw it is.
+#[test]
+fn a_pass_is_split_by_any_of_a_draws_uses() {
+    for (before, now) in (0..3).flat_map(|b| (0..4).map(move |n| (b, n))) {
+        for written in [false, true] {
+            let mut k = Kit::new();
+            let color = k.target(2, 2, Format::Rgba8Unorm);
+            let mut passes = PassTracker::default();
+            passes.set_targets(&mut k.r, colors(color)).unwrap();
+            let uses = |numbers: [u64; 3], storage_write| {
+                numbers.map(|resource| ScopeUse {
+                    resource,
+                    storage_write,
+                })
+            };
+            let first = [5, 3, 7];
+            passes.before_draw(&mut k.r, &uses(first, written)).unwrap();
+            let mut second = [4, 9, 1];
+            if let Some(number) = second.get_mut(now) {
+                *number = first[before];
+            }
+            passes
+                .before_draw(&mut k.r, &uses(second, !written))
+                .unwrap();
+            passes.close(&mut k.r).unwrap();
+            let parts = if now < 3 { 2 } else { 1 };
+            assert_eq!(k.calls("begin_pass"), parts, "{before} {now} {written}");
+            k.healthy();
+        }
+    }
+}
+
+/// The second part of a split pass loads each of its colour targets, though the pass clears them all; and a pass that
+/// discards any of them is not split.
+#[test]
+fn a_split_pass_keeps_each_of_its_colour_targets() {
+    for discarded in 0..4 {
+        let mut k = Kit::new();
+        let targets = [(); 3].map(|()| k.target(2, 2, Format::Rgba8Unorm));
+        let mut ops = PassOps::LOAD_STORE;
+        for (n, (load, store)) in ops.colors.iter_mut().enumerate().take(3) {
+            *load = LoadOp::Clear(f32s([(n + 1) as f32 * 0.2, 1.0, 0.0, 1.0]));
+            if n == discarded {
+                *store = StoreOp::Discard;
+            }
+        }
+        let mut passes = PassTracker::default();
+        passes.begin(&mut k.r, three(&targets), ops).unwrap();
+        let mut splits = Vec::new();
+        for storage_write in [false, true] {
+            let used = ScopeUse {
+                resource: 1,
+                storage_write,
+            };
+            splits.push(passes.before_draw(&mut k.r, &[used]).is_ok());
+        }
+        passes.end(&mut k.r).unwrap();
+        assert_eq!(splits, [true, discarded == 3], "{discarded}");
+        k.healthy();
+        if discarded == 3 {
+            holds_its_colour(&k, &targets, "split");
+        }
+        let loads: Vec<Vec<_>> =
+            k.r.calls
+                .iter()
+                .filter_map(|c| match c {
+                    Call::BeginPass(p) => Some(p.colors.iter().flatten().map(|c| c.3).collect()),
+                    _ => None,
+                })
+                .collect();
+        let cleared: Vec<_> = ops.colors[..3].iter().map(|(load, _)| *load).collect();
+        assert_eq!(loads[0], cleared, "{discarded}");
+        if discarded == 3 {
+            assert_eq!(loads[1], [LoadOp::Load; 3]);
+        }
+    }
+}
+
+/// Whichever of a pass's colour targets is smaller than the others, the pass is fitted, and each target loaded into it
+/// keeps what it held, of one sample and of four, the smaller ones each by a temporary of its own.
+#[test]
+fn each_smaller_target_of_a_pass_is_fitted_and_keeps_its_contents() {
+    for samples in [1, 4] {
+        for sizes in [[2, 4, 4], [4, 2, 4], [4, 4, 2], [2, 4, 2], [2, 2, 2]] {
+            let mut k = Kit::new();
+            let targets = cleared_targets(&mut k, sizes, Format::Rgba8Unorm, samples);
+            holds_its_colour(&k, &targets, "cleared");
+            let mut all = three(&targets);
+            all.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, samples));
+            let mut passes = PassTracker::default();
+            passes.set_targets(&mut k.r, all).unwrap();
+            let area = passes.before_draw(&mut k.r, &[]).unwrap();
+            let common = ScissorRect {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            };
+            assert_eq!(area, Some(common), "{sizes:?}");
+            passes.close(&mut k.r).unwrap();
+            k.healthy();
+            let fitted = k.r.slow_paths().counts[SlowPath::AttachmentsFitted as usize];
+            assert_eq!(fitted, 1, "{sizes:?}");
+            holds_its_colour(&k, &targets, &format!("{sizes:?}, {samples} samples"));
+        }
+    }
+}
+
+/// A full pool gives up the temporary used longest ago for each new one a pass takes, never one the pass itself holds: a
+/// pass that takes two new ones of a full pool leaves as many as it found, and each of its targets as it was.
+#[test]
+fn a_full_pool_gives_up_one_temporary_for_each_new_one() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let alive = |k: &Kit| {
+        let destroyed = |c: &&Call| matches!(c, Call::Destroy(crate::stream::Kind::Texture, _));
+        k.calls("create_texture") - k.r.calls.iter().filter(destroyed).count()
+    };
+    let small = cleared_targets(&mut k, [2, 2, 2], Format::Rgba8Unorm, 1);
+    let other = k.target(2, 2, Format::Rgba8Unorm);
+    let mut depths = Vec::new();
+    for n in 0..PassTracker::<Recorder>::MOST_POOLED as u32 + 3 {
+        depths.push(attachment(&mut k, 3 + n, 3 + n, Format::Depth32Float, 1));
+    }
+    let others = alive(&k);
+    let most = PassTracker::<Recorder>::MOST_POOLED;
+    for (n, depth) in depths.into_iter().enumerate() {
+        // The last passes take three temporaries of one new size each.
+        let mut targets = if n < most {
+            colors(other.clone())
+        } else {
+            three(&small)
+        };
+        targets.depth = Some(depth);
+        passes.set_targets(&mut k.r, targets).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        passes.close(&mut k.r).unwrap();
+        assert_eq!(alive(&k) - others, most.min(n + 1), "pass {n}");
+        holds_its_colour(&k, &small, &format!("pass {n}"));
+    }
+    k.healthy();
+}
+
+/// Each built-in program is made once, whichever others were made before and after it: the copies of samples of three
+/// kinds, twice over.
+#[test]
+fn each_built_in_program_is_made_once_among_several() {
+    let mut k = Kit::new();
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        for format in [Format::Rgba8Unorm, Format::Rgba8Uint, Format::Rgba8Sint] {
+            let mut targets = colors(k.target_of(2, 2, format, 4));
+            targets.depth = Some(attachment(&mut k, 4, 4, Format::Depth32Float, 4));
+            let mut passes = PassTracker::default();
+            passes.set_targets(&mut k.r, targets).unwrap();
+            passes.before_draw(&mut k.r, &[]).unwrap();
+            passes.close(&mut k.r).unwrap();
+            made.push(k.calls("create_program"));
+        }
+    }
+    let one = made[0];
+    assert!(one > 0);
+    assert_eq!(made, [one, 2 * one, 3 * one, 3 * one, 3 * one, 3 * one]);
+    k.healthy();
+}

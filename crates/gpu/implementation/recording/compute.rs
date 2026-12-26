@@ -152,8 +152,7 @@ pub(crate) fn capture_call(
     }
     let state = gather(rec, call).map_err(Ok)?;
     draw_rules(rec, call).map_err(Ok)?;
-    let shaders: Vec<&ShaderModule> = std::iter::once(&*state.vertex).collect();
-    program_bindings(rec, &shaders, &state.sets).map_err(Ok)?;
+    program_bindings(rec, &[&state.vertex], &state.sets).map_err(Ok)?;
     stream_usages(rec, call).map_err(Ok)?;
     let mut used: Vec<Id> = call
         .vertex_buffers

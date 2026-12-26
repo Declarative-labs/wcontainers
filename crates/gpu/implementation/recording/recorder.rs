@@ -798,8 +798,7 @@ fn finish_pass(rec: &mut Recorder) -> Result<(), String> {
         let format = view_obj(rec, from)?.desc.format;
         let (src, ..) = attachment(rec, from, 0)?;
         let (dst, sub, _) = attachment(rec, to, 0)?;
-        // A resolve's source is multisampled, so its one subresource is the first.
-        average_of(rec, src, 0, dst, sub, format)?;
+        average_of(rec, src, dst, sub, format)?;
     }
     for (view, slice, store) in pass.colors.into_iter().flatten() {
         if store == StoreOp::Discard {
@@ -847,12 +846,11 @@ fn snapshot_of(rec: &mut Recorder, src: &ReadSource<'_, Recorder>) -> Result<Vec
     }
 }
 
-/// Writes into subresource `dst_sub` of `dst` the average of the samples of subresource `src_sub`
-/// of `src`, as values of `format`.
+/// Writes into subresource `dst_sub` of `dst` the average of the samples of `src`, a multisampled
+/// texture and so of one subresource, as values of `format`.
 fn average_of(
     rec: &mut Recorder,
     src: Id,
-    src_sub: usize,
     dst: Id,
     dst_sub: usize,
     format: Format,
@@ -860,7 +858,7 @@ fn average_of(
     let s = texture_obj(rec, src)?;
     let n = s.desc.samples as usize;
     let size = FORMAT_FACTS[format as usize].block.2 as usize;
-    let bytes = &s.subresources[src_sub];
+    let bytes = &s.subresources[0];
     let plane = bytes.len() / n;
     let mut out = vec![0u8; plane];
     for (i, texel) in out.chunks_exact_mut(size).enumerate() {
@@ -1085,12 +1083,7 @@ pub(crate) type StageCounts = [[u32; 4]; 3];
 /// The components of each value a vertex program passes on to the fragment stage, each value one
 /// inter-stage slot.
 pub(crate) fn varyings(s: &ShaderModule) -> Vec<u32> {
-    let Some(ep) = s
-        .module
-        .entry_points
-        .iter()
-        .find(|e| e.name == s.entry_point)
-    else {
+    let Some(ep) = s.entry().map(|i| &s.module.entry_points[i]) else {
         return Vec::new();
     };
     let Some(r) = &ep.function.result else {
@@ -1123,12 +1116,7 @@ type StageValueAt = (
 
 /// The location values a shader's entry point writes (`output`) or reads.
 fn stage_values(s: &ShaderModule, output: bool) -> Vec<StageValueAt> {
-    let Some(ep) = s
-        .module
-        .entry_points
-        .iter()
-        .find(|e| e.name == s.entry_point)
-    else {
+    let Some(ep) = s.entry().map(|i| &s.module.entry_points[i]) else {
         return Vec::new();
     };
     let value = |binding: &Option<naga::Binding>, ty: naga::Handle<naga::Type>| {
@@ -1518,17 +1506,7 @@ impl Gpu for Recorder {
         self.nested += 1;
         #[allow(clippy::redundant_closure_call)]
         let made = (|| -> Result<Id, GpuError> {
-            let stage = match module.stage {
-                ShaderStage::Vertex => naga::ShaderStage::Vertex,
-                ShaderStage::Fragment => naga::ShaderStage::Fragment,
-                ShaderStage::Compute => naga::ShaderStage::Compute,
-            };
-            let Some(at) = module
-                .module
-                .entry_points
-                .iter()
-                .position(|e| e.name == module.entry_point && e.stage == stage)
-            else {
+            let Some(at) = module.entry() else {
                 return Err(GpuError::Invalid(
                     "a shader naming an entry point of its stage its module lacks",
                 ));
@@ -1769,8 +1747,12 @@ impl Gpu for Recorder {
                     Features::SAMPLE_MASK,
                 ),
             ];
-            if let Some(&(_, f)) = needs.iter().find(|(missing, _)| *missing) {
-                return Err(GpuError::Absent(f));
+            let absent = needs
+                .iter()
+                .filter(|(missing, _)| *missing)
+                .fold(Features::empty(), |all, (_, f)| all | *f);
+            if !absent.is_empty() {
+                return Err(GpuError::Absent(absent));
             }
             let id = add_obj(self, Obj::Raster(*desc));
             Ok(id)
@@ -1784,6 +1766,7 @@ impl Gpu for Recorder {
         self.nested += 1;
         #[allow(clippy::redundant_closure_call)]
         let made = (|| -> Result<Id, GpuError> {
+            desc.check()?;
             let l = self.caps.limits;
             let streams = desc
                 .streams
@@ -2512,7 +2495,7 @@ impl Gpu for Recorder {
             }
             let sub = subresource(&d, dst.mip, dst.layer);
             touch_slice(r, *dst.texture, sub, 0)?;
-            average_of(r, *src.texture, 0, *dst.texture, sub, format)
+            average_of(r, *src.texture, *dst.texture, sub, format)
         });
     }
 

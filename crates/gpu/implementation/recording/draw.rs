@@ -347,10 +347,7 @@ fn sample_view(
 /// The entry point of a module the program names.
 pub(crate) fn entry(module: &ShaderModule) -> Result<usize, Error> {
     module
-        .module
-        .entry_points
-        .iter()
-        .position(|e| e.name == module.entry_point)
+        .entry()
         .ok_or_else(|| format!("no entry point {}", module.entry_point))
 }
 
@@ -1230,8 +1227,6 @@ fn state_rules(
                     .flatten()
                     .find(|a| a.location == location)
                     .ok_or_else(|| format!("no attribute at location {location}"))?;
-                state.layout.streams[usize::from(a.stream)]
-                    .ok_or("an attribute of an unused stream")?;
                 call.vertex_buffers
                     .get(usize::from(a.stream))
                     .and_then(Option::as_ref)

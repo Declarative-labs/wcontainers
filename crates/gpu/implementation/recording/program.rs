@@ -97,7 +97,7 @@ pub(crate) type StorageWrite = (u32, u32, u32, Vec<u8>);
 enum Place {
     Typed(Handle<naga::Type>, u32),
     Scalar(ScalarKind, u32),
-    /// A matrix column whose vector type the module does not declare.
+    /// A matrix column.
     Column(usize, u32),
 }
 
@@ -951,21 +951,12 @@ impl Invocation<'_> {
                     return Ok(Place::Scalar(scalar.kind, offset + 4 * i));
                 }
                 TypeInner::Matrix { rows, scalar, .. } => {
-                    let column = self.module.types.iter().find_map(|(h, t)| {
-                        (t.inner == TypeInner::Vector { size: rows, scalar }).then_some(h)
-                    });
+                    // The module need not declare the type of a column, nor of one of its floats.
                     let stride = if rows == naga::VectorSize::Bi { 8 } else { 16 };
-                    // Without the column's vector type in the module, a column is read as floats,
-                    // or one of its floats where the path goes on into it.
-                    match (column, p.path.get(step + 1)) {
-                        (Some(c), _) => (c, offset + stride * i),
-                        (None, Some(&k)) => {
-                            return Ok(Place::Scalar(scalar.kind, offset + stride * i + 4 * k));
-                        }
-                        (None, None) => {
-                            return Ok(Place::Column(rows as usize, offset + stride * i));
-                        }
-                    }
+                    return Ok(match p.path.get(step + 1) {
+                        Some(&k) => Place::Scalar(scalar.kind, offset + stride * i + 4 * k),
+                        None => Place::Column(rows as usize, offset + stride * i),
+                    });
                 }
                 ref other => return Err(format!("path into {other:?}")),
             };

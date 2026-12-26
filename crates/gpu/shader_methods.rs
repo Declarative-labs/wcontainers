@@ -37,14 +37,25 @@ impl ShaderModule {
         })
     }
 
+    /// Where the module holds the entry point the shader names. Two stages may share a name, never one stage.
+    pub fn entry(&self) -> Option<usize> {
+        let stage = match self.stage {
+            ShaderStage::Vertex => naga::ShaderStage::Vertex,
+            ShaderStage::Fragment => naga::ShaderStage::Fragment,
+            ShaderStage::Compute => naga::ShaderStage::Compute,
+        };
+        self.module
+            .entry_points
+            .iter()
+            .position(|e| e.name == self.entry_point && e.stage == stage)
+    }
+
     /// The entry point's output bindings, each with its array length (1 for what is not an array).
     pub fn outputs(&self) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
         let m = &self.module;
-        let result = m
-            .entry_points
-            .iter()
-            .find(|e| e.name == self.entry_point)
-            .and_then(|e| e.function.result.as_ref());
+        let result = self
+            .entry()
+            .and_then(|i| m.entry_points[i].function.result.as_ref());
         let length = |ty: naga::Handle<naga::Type>| match m.types[ty].inner {
             naga::TypeInner::Array {
                 size: naga::ArraySize::Constant(n),

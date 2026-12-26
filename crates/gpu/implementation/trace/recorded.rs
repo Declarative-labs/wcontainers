@@ -336,7 +336,7 @@ fn a_traced_device_refuses_a_resource_table() {
     }
 }
 
-/// The calls that wait, ask, prepare or free are recorded with the rest, once each; preparing a combination of
+/// The calls that wait, ask, prepare or free are recorded with the rest, as often as each was made; preparing a combination of
 /// objects the stream holds as other kinds fails when replayed, and nothing else does.
 #[test]
 fn a_stream_holds_every_call_that_waits_asks_prepares_or_frees() {
@@ -356,9 +356,11 @@ fn a_stream_holds_every_call_that_waits_asks_prepares_or_frees() {
         let read = b.read_queries(&times, 0, 1).expect("read_queries");
         b.wait_read(&read);
         assert_eq!(b.read_state(&read), ReadState::Ready);
-        let fence = b.submit();
-        b.wait_fence(&fence);
-        assert!(b.fence_done(&fence));
+        for _ in 0..2 {
+            let fence = b.submit();
+            b.wait_fence(&fence);
+            assert!(b.fence_done(&fence));
+        }
         b.prepare(&PrepareDesc {
             program: &times,
             blend: &times,
@@ -383,19 +385,19 @@ fn a_stream_holds_every_call_that_waits_asks_prepares_or_frees() {
         .expect("a frame")
         .expect("the stream decodes");
     let kinds: Vec<(&str, u32)> = frame.kinds.iter().map(|k| (k.0.as_str(), k.1)).collect();
-    let once = [
-        "create_query_set",
-        "write_timestamp",
-        "read_queries",
-        "wait_read",
-        "read_state",
-        "submit",
-        "wait_fence",
-        "fence_done",
-        "prepare",
-        "destroy",
+    let held = [
+        ("create_query_set", 1),
+        ("write_timestamp", 1),
+        ("read_queries", 1),
+        ("wait_read", 1),
+        ("read_state", 1),
+        ("submit", 2),
+        ("wait_fence", 2),
+        ("fence_done", 2),
+        ("prepare", 1),
+        ("destroy", 1),
     ];
-    assert_eq!(kinds, once.map(|name| (name, 1)));
+    assert_eq!(kinds, held);
     let [failure] = &frame.failures[..] else {
         panic!("{:?}", frame.failures);
     };
