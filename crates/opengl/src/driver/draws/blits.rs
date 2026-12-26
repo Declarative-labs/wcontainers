@@ -1,0 +1,469 @@
+//! Which blits are copies or resolves of the back end's own and which are drawn, and what each leaves: the texel under each
+//! pixel's centre of its box, over every layer and slice, held to its target's edges.
+
+use super::settings::near;
+use super::*;
+use wcontainers_gpu::slow::SlowPath;
+
+on_each_device! {
+    a_blit_that_copies_bits_draws_nothing
+    a_copy_between_two_formats_keeps_the_bits
+    a_blit_between_volumes_takes_the_slices_under_it
+    a_blit_leaves_the_framebuffer_as_it_was;
+    a_whole_resolve_draws_nothing
+    a_blit_of_layers_of_samples_goes_layer_by_layer
+}
+
+/// How many times a blit has drawn its colours.
+fn draws<B: HostWindows>(gl: &Gl<B>) -> u64 {
+    let mut backend = gl.driver.shared.backend();
+    backend.slow_paths().counts[SlowPath::CopyThroughBuffer as usize]
+}
+
+/// Bytes no two texels share, `first` told apart from another picture's.
+fn bytes(first: u32, count: u32) -> Vec<u8> {
+    (0..count).map(|n| (first + 3 * n) as u8).collect()
+}
+
+/// The texel of `size` bytes at (x, y) of a picture four texels wide.
+fn texel(picture: &[u8], size: usize, x: usize, y: usize) -> &[u8] {
+    &picture[size * (4 * y + x)..][..size]
+}
+
+/// A blit whose texels are integers, or whose textures are both seen as one format of the texels' size that does not change
+/// them, scales nothing and changes nothing else is a copy, whatever its boxes, and draws nothing; one that scales, turns
+/// over, picks channels, is cut by a scissor or changes its format is drawn. Either leaves what OpenGL says, and only in its box.
+fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: Gl<B>) {
+    let (uint, sint, float) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32_SINT, PIPE_FORMAT_R32_FLOAT);
+    let (unorm, srgb) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_SRGB);
+    let rgba = PIPE_FORMAT_R8G8B8A8_UINT;
+    // The formats of the two textures and what they are seen as, and whether a plain blit of them is a copy.
+    for (held, seen, copied) in [
+        ([uint; 2], [uint; 2], true),
+        ([sint; 2], [sint; 2], true),
+        ([rgba; 2], [rgba; 2], true),
+        ([float; 2], [uint; 2], true),
+        ([float, uint], [uint; 2], true),
+        ([uint, float], [uint; 2], true),
+        ([unorm, float], [unorm; 2], true),
+        ([unorm; 2], [unorm; 2], false),
+        ([srgb; 2], [srgb; 2], false),
+        ([srgb; 2], [unorm; 2], true),
+        ([unorm; 2], [srgb; 2], false),
+        ([unorm; 2], [srgb, unorm], false),
+        ([uint, rgba], [uint, rgba], false),
+    ] {
+        // The recorder draws into no texture seen as its twin with or without sRGB.
+        let twins = (0..2).any(|n| held[n] != seen[n] && [held[n], seen[n]].contains(&srgb));
+        if twins && !std::any::type_name::<B>().contains("WebGpu") {
+            continue;
+        }
+        let level = |of: usize| [1u32, 0][of];
+        let made = |of: usize| {
+            let side = SIDE << level(of);
+            let size = [side, side, 3];
+            let t = gl.texture(PIPE_TEXTURE_2D_ARRAY, held[of], size, 2, 0);
+            for layer in 0..3 {
+                let given = bytes(40 * layer + 100 * of as u32, 64);
+                gl.write(&t, level(of), [0, 0, layer, SIDE, SIDE, 1], &given, 4 * SIDE);
+            }
+            t
+        };
+        // Two texels by three of layers 1 and 2, from (1, 0) to (2, 1) of layers 0 and 1.
+        let (from_box, to_box) = (area(1, 0, 1, 2, 3, 2), area(2, 1, 0, 2, 3, 2));
+        let turned = |b: PipeBox| PipeBox {
+            x: b.x + b.width,
+            width: -b.width,
+            ..b
+        };
+        let scissor = ScissorState {
+            minx: 3,
+            miny: 0,
+            maxx: 4,
+            maxy: 4,
+        };
+        for (what, plain) in [
+            ("plain", true),
+            ("wider", false),
+            ("higher", false),
+            ("both turned", false),
+            ("red alone", false),
+            ("channels named", false),
+            ("cut", false),
+        ] {
+            let (from, to) = (made(0), made(1));
+            let mut info = blit((&from, level(0), from_box), (&to, level(1), to_box), PIPE_MASK_RGBA);
+            (info.src.format, info.dst.format) = (values::Format(seen[0]), values::Format(seen[1]));
+            match what {
+                "wider" => info.src.box_.width = 1,
+                "higher" => info.src.box_.height = 1,
+                "both turned" => {
+                    (info.src.box_, info.dst.box_) = (turned(from_box), turned(to_box));
+                }
+                "red alone" => info.mask = PIPE_MASK_R,
+                "channels named" => (info.swizzle_enable, info.swizzle) = (true, [0, 1, 2, 3]),
+                "cut" => (info.scissor_enable, info.scissor) = (true, scissor),
+                _ => {}
+            }
+            let before = draws(&gl);
+            gl.context.blit(&info);
+            let drawn = draws(&gl) - before;
+            let case = format!("{what}: {held:?} as {seen:?}");
+            // WebGPU's own copies between two formats go through a buffer, which counts as one.
+            if held[0] == held[1] {
+                assert_eq!(drawn == 0, plain && copied, "{case}: {drawn} draws");
+            }
+            // A change of format, and one channel of a texel, are other tests' to state.
+            if seen[0] != seen[1] || what == "red alone" {
+                continue;
+            }
+            for layer in 0..3 {
+                let given = bytes(40 * layer + 100, 64);
+                let mut want = given.clone();
+                if layer < 2 {
+                    let source = bytes(40 * (layer + 1), 64);
+                    for (y, x) in (0..3).flat_map(|y| (0..2).map(move |x| (y, x))) {
+                        let (of_x, of_y) = match what {
+                            "wider" => (1, y),
+                            "higher" => (1 + x, 0),
+                            _ => (1 + x, y),
+                        };
+                        if what != "cut" || x == 1 {
+                            let at = 4 * (4 * (y + 1) + x + 2);
+                            want[at..at + 4].copy_from_slice(texel(&source, 4, of_x, of_y));
+                        }
+                    }
+                }
+                let got = gl.texels(&to, level(1), layer, 4);
+                match seen[0] == srgb {
+                    true => near(&got, &want, &case),
+                    false => assert_eq!(got, want, "{case}, layer {layer}"),
+                }
+            }
+        }
+        // Of no texel there is nothing to do.
+        let (from, to) = (made(0), made(1));
+        let none = area(0, 0, 0, 0, 2, 1);
+        gl.context
+            .blit(&blit((&from, 1, none), (&to, 0, none), PIPE_MASK_RGBA));
+        assert_eq!(gl.texels(&to, 0, 0, 4), bytes(100, 64));
+    }
+    gl.ok();
+}
+
+/// A copy between two textures of texels as large, of one format or of two, keeps every bit, from the box of one level, layers
+/// or slices on, into the place named of another, and nothing beside it changes.
+fn a_copy_between_two_formats_keeps_the_bits<B: HostWindows>(gl: Gl<B>) {
+    let (unorm, srgb) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_SRGB);
+    let (float, uint) = (PIPE_FORMAT_R32_FLOAT, PIPE_FORMAT_R8G8B8A8_UINT);
+    let (halves, words) = (PIPE_FORMAT_R16G16B16A16_FLOAT, PIPE_FORMAT_R32G32_UINT);
+    let (array, volume) = (PIPE_TEXTURE_2D_ARRAY, PIPE_TEXTURE_3D);
+    for (formats, targets, texel) in [
+        ([unorm; 2], [array; 2], 4u32),
+        ([unorm, srgb], [array; 2], 4),
+        ([unorm, float], [array; 2], 4),
+        ([float, uint], [volume, array], 4),
+        ([float, unorm], [array, volume], 4),
+        ([halves, words], [volume; 2], 8),
+    ] {
+        // Level 1 of the first, level 0 of the second, each of four texels by four by four.
+        let made = |of: usize| {
+            let level = 1 - of as u32;
+            let deep = if targets[of] == volume { 4 << level } else { 4 };
+            let size = [4 << level, 4 << level, deep];
+            let t = gl.texture(targets[of], formats[of], size, 2, 0);
+            for z in 0..4 {
+                let given = bytes(70 * z + 90 * of as u32, 16 * texel);
+                gl.write(&t, level, [0, 0, z, 4, 4, 1], &given, 4 * texel);
+            }
+            t
+        };
+        let (from, to) = (made(0), made(1));
+        gl.context
+            .resource_copy_region(&to, 0, 1, 2, 1, &from, 1, &area(2, 0, 0, 2, 2, 3));
+        for z in 0..4u32 {
+            let mut want = bytes(70 * z + 90, 16 * texel);
+            let size = texel as usize;
+            if let Some(of) = z.checked_sub(1) {
+                let source = bytes(70 * of, 16 * texel);
+                for (y, x) in (0..2).flat_map(|y| (0..2).map(move |x| (y, x))) {
+                    let at = size * (4 * (y + 2) + x + 1);
+                    want[at..at + size].copy_from_slice(self::texel(&source, size, x + 2, y));
+                }
+            }
+            let got = gl.texels(&to, 0, z, texel);
+            assert_eq!(got, want, "{formats:?} of {targets:?}, {z}");
+        }
+    }
+    gl.ok();
+}
+
+/// A blit between volumes takes the slice under the middle of each of its own, or where it filters and scales, the two around
+/// it by how near each is, held to the first and the last; one of a slice alone takes that slice.
+fn a_blit_between_volumes_takes_the_slices_under_it<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    // Slice z of level 1 is red 60 z, of level 0 another colour.
+    let from = gl.texture(PIPE_TEXTURE_3D, format, [8, 8, 8], 2, 0);
+    for z in 0..4u8 {
+        let texels = [60 * z, z, 9, 255].repeat(16);
+        gl.write(&from, 1, [0, 0, z.into(), 4, 4, 1], &texels, 16);
+    }
+    for z in 0..8 {
+        gl.write(&from, 0, [0, 0, z, 8, 8, 1], &[222; 256], 32);
+    }
+    let (nearest, linear) = (
+        values::TexFilter::PIPE_TEX_FILTER_NEAREST,
+        values::TexFilter::PIPE_TEX_FILTER_LINEAR,
+    );
+    // The source's first slice and depth, the target's, the filter, and the reds of the target's four slices.
+    let (whole, kept) = (area(0, 0, 0, 4, 4, 4), 7);
+    for (first, depth, into, slices, filter, reds) in [
+        (0, 4, 0, 4, nearest, [0, 60, 120, 180]),
+        (0, 4, 1, 2, nearest, [kept, 60, 180, kept]),
+        (0, 4, 1, 2, linear, [kept, 30, 150, kept]),
+        (1, 2, 0, 4, nearest, [60, 60, 120, 120]),
+        (0, 4, 0, 4, linear, [0, 60, 120, 180]),
+        // Each of the target's slices is half a slice of the source: a quarter and three quarters between two middles.
+        (0, 2, 0, 4, linear, [0, 15, 45, 75]),
+        (2, 2, 0, 4, linear, [105, 135, 165, 180]),
+        (3, 1, 2, 1, linear, [kept, kept, 180, kept]),
+        (4, -4, 0, 4, nearest, [180, 120, 60, 0]),
+    ] {
+        let to = gl.texture(PIPE_TEXTURE_3D, format, [4, 4, 4], 1, 0);
+        for z in 0..4 {
+            gl.write(&to, 0, [0, 0, z, 4, 4, 1], &[kept; 64], 16);
+        }
+        let boxed = |z, depth| PipeBox { z, depth, ..whole };
+        let info = BlitInfo {
+            filter,
+            ..blit(
+                (&from, 1, boxed(first, depth)),
+                (&to, 0, boxed(into, slices)),
+                PIPE_MASK_RGBA,
+            )
+        };
+        gl.context.blit(&info);
+        for (z, red) in (0..).zip(reds) {
+            let got: Vec<u8> = gl.texels(&to, 0, z, 4).chunks(4).map(|t| t[0]).collect();
+            let what = format!("{depth} from {first} into {slices} at {into}, slice {z}");
+            near(&got, &[red; 16], &what);
+        }
+    }
+    gl.ok();
+}
+
+/// A blit is held to the edges of its target, takes its texels from where the whole box lies, and leaves the framebuffer the
+/// next draw goes to.
+fn a_blit_leaves_the_framebuffer_as_it_was<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let [first, from] = [gl.target(), gl.target()];
+    gl.write(&from, 0, [0, 0, 0, 4, 4, 1], &bytes(0, 64), 16);
+    gl.framebuffer(&[&first], None);
+    let places = gl.buffer(&floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+    gl.vertices(&[(&places, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+    gl.program(&Sources {
+        vertex: Some(PLACED),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    // Boxes of four texels by four that begin before the target's corner and end past its opposite one.
+    for (x, y) in [(2, 1), (-1, -2), (0, 0), (-1, 1), (4, 0), (0, -4)] {
+        let to = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+        gl.write(&to, 0, [0, 0, 0, 4, 4, 1], &[1; 64], 16);
+        let whole = area(0, 0, 0, 4, 4, 1);
+        gl.context.blit(&blit(
+            (&from, 0, whole),
+            (&to, 0, area(x, y, 0, 4, 4, 1)),
+            PIPE_MASK_RGBA,
+        ));
+        let source = bytes(0, 64);
+        let want: Vec<u8> = (0..16)
+            .flat_map(|n| {
+                let (of_x, of_y) = (n % 4 - x, n / 4 - y);
+                match (0..4).contains(&of_x) && (0..4).contains(&of_y) {
+                    true => texel(&source, 4, of_x as usize, of_y as usize).to_vec(),
+                    false => vec![1; 4],
+                }
+            })
+            .collect();
+        assert_eq!(gl.texels(&to, 0, 0, 4), want, "at {x}, {y}");
+    }
+    gl.draw(&drawn(values::MesaPrim::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+    assert_eq!(gl.texels(&first, 0, 0, 4), [255; 64], "the draw after them");
+    assert_eq!(gl.texels(&from, 0, 0, 4), bytes(0, 64));
+    gl.ok();
+}
+
+/// Draws the lower left half of `target`, of four samples, white over nought.
+fn half<B: HostWindows>(gl: &Gl<B>, target: &Held<B>, layer: u32) {
+    let surface = |texture: bool| Surface {
+        reference: Reference { count: 0 },
+        format: if texture { target.template.format } else { values::Format(0) },
+        nr_samples: 0,
+        first_layer: layer,
+        last_layer: layer,
+        level: 0,
+        texture: texture.then_some(target),
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: SIDE,
+        height: SIDE,
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 1,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs: std::array::from_fn(|i| surface(i == 0)),
+        zsbuf: surface(false),
+        resolve: None,
+    });
+    gl.context
+        .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
+    // The triangle's long side passes between the samples of the pixels on the diagonal alone.
+    let places = gl.buffer(&floats(&[-1.0, -1.0, 1.0, -1.0, -1.0, 1.0]));
+    gl.program(&Sources {
+        vertex: Some(PLACED),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.vertices(&[(&places, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+    gl.raster_of(|state| state.multisample = 1);
+    gl.draw(&drawn(values::MesaPrim::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+}
+
+/// The reds of a picture, each `Some` where it is all or none of a pixel, `None` where it is a part of it.
+fn covered(picture: &[u8]) -> Vec<Option<u8>> {
+    let reds = picture.chunks(4).map(|t| t[0]);
+    reds.map(|r| [0, 255].contains(&r).then_some(r)).collect()
+}
+
+/// What [`half`] leaves: all of a pixel below the diagonal, none above it and a part on it, or with `all_or_none` a sample's.
+fn diagonal() -> Vec<Option<u8>> {
+    let at = |n: usize| match n % 4 + n / 4 {
+        0..3 => Some(255),
+        3 => None,
+        _ => Some(0),
+    };
+    (0..16).map(at).collect()
+}
+
+/// A resolve of a whole level into a whole one of its size, both in their own format, is the back end's own and draws nothing,
+/// into whichever level and layer; one of a part, turned over, into another format or of one sample of each pixel is drawn. The
+/// first sample of a pixel alone is all of it or none.
+fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let samples = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+    half(&gl, &samples, 0);
+    let whole = area(0, 0, 0, 4, 4, 1);
+    let (srgb, bgra) = (PIPE_FORMAT_R8G8B8A8_SRGB, PIPE_FORMAT_B8G8R8A8_UNORM);
+    for (what, from_box, to_box, into, seen, own) in [
+        ("whole", whole, whole, format, [format; 2], true),
+        ("columns", area(0, 0, 0, 3, 4, 1), area(0, 0, 0, 3, 4, 1), format, [format; 2], false),
+        ("rows", area(0, 0, 0, 4, 3, 1), area(0, 0, 0, 4, 3, 1), format, [format; 2], false),
+        ("from a corner", area(0, 0, 0, 3, 3, 1), area(1, 1, 0, 3, 3, 1), format, [format; 2], false),
+        ("turned", area(0, 4, 0, 4, -4, 1), whole, format, [format; 2], false),
+        ("another format", whole, whole, bgra, [format, bgra], false),
+        ("seen as another", whole, whole, format, [srgb; 2], false),
+    ] {
+        for (level, layer) in [(0, 0), (1, 2)] {
+            let side = SIDE << level;
+            let to = gl.texture(PIPE_TEXTURE_2D_ARRAY, into, [side, side, 3], 2, 0);
+            for (level, layer) in (0..2).flat_map(|l| (0..3).map(move |z| (l, z))) {
+                let side = side >> level;
+                let beside = vec![9; (4 * side * side) as usize];
+                gl.write(&to, level, [0, 0, layer, side, side, 1], &beside, 4 * side);
+            }
+            let to_box = PipeBox { z: layer, ..to_box };
+            let mut info = blit((&samples, 0, from_box), (&to, level, to_box), PIPE_MASK_RGBA);
+            (info.src.format, info.dst.format) = (values::Format(seen[0]), values::Format(seen[1]));
+            let before = draws(&gl);
+            gl.context.blit(&info);
+            let drawn = draws(&gl) - before;
+            assert_eq!(drawn == 0, own, "{what} into level {level}: {drawn} draws");
+            let got = covered(&gl.texels(&to, level, layer as u32, 4));
+            for (n, got) in got.into_iter().enumerate() {
+                let (x, y) = (n as i32 % 4, n as i32 / 4);
+                let inside = (to_box.x..to_box.x + to_box.width).contains(&x)
+                    && (to_box.y..to_box.y + to_box.height).contains(&y);
+                let (of_x, of_y) = (x - to_box.x, y - to_box.y);
+                let of_y = if what == "turned" { 3 - of_y } else { of_y };
+                let want = match inside {
+                    true => diagonal()[(4 * of_y + of_x) as usize],
+                    false => None,
+                };
+                assert_eq!(got, want, "{what} into level {level}, pixel {n}");
+            }
+            // The other layers of that level are as they were.
+            for beside in (0..3).filter(|z| *z != layer as u32) {
+                assert_eq!(gl.texels(&to, level, beside, 4), [9; 64], "{what}, {beside}");
+            }
+        }
+    }
+    let single = gl.target();
+    let info = BlitInfo {
+        sample0_only: true,
+        ..blit((&samples, 0, whole), (&single, 0, whole), PIPE_MASK_RGBA)
+    };
+    gl.context.blit(&info);
+    let got = covered(&gl.texels(&single, 0, 0, 4));
+    for (n, (got, all)) in got.iter().zip(diagonal()).enumerate() {
+        assert!(got.is_some() && (all.is_none() || *got == all), "pixel {n}: {got:?}");
+    }
+    gl.ok();
+}
+
+/// A blit of several layers of samples resolves each into the layer it names, and copies each to another's; one that names a
+/// layer past the array's, or scales them, does nothing and is refused.
+fn a_blit_of_layers_of_samples_goes_layer_by_layer<B: HostWindows>(gl: Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let array = PIPE_TEXTURE_2D_ARRAY;
+    let samples = gl.texture(array, format, [SIDE, SIDE, 3], 1, 4);
+    let clear = |layer: u32, red: f32| {
+        half(&gl, &samples, layer);
+        let colour = [red.to_bits(), 0, 0, 1.0f32.to_bits()];
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+    };
+    clear(0, 0.2);
+    half(&gl, &samples, 1);
+    clear(2, 0.6);
+    let boxed = |z, depth| area(0, 0, z, 4, 4, depth);
+    let into = || {
+        let to = gl.texture(array, format, [SIDE, SIDE, 4], 1, 0);
+        for layer in 0..4 {
+            gl.write(&to, 0, [0, 0, layer, 4, 4, 1], &[9; 64], 16);
+        }
+        to
+    };
+    let to = into();
+    gl.context
+        .blit(&blit((&samples, 0, boxed(1, 2)), (&to, 0, boxed(0, 2)), PIPE_MASK_RGBA));
+    assert_eq!(covered(&gl.texels(&to, 0, 0, 4)), diagonal());
+    assert_eq!(gl.texels(&to, 0, 1, 4), [153, 0, 0, 255].repeat(16));
+    assert_eq!(gl.texels(&to, 0, 2, 4), [9; 64]);
+    // Among the samples themselves, layer 1 over layer 2.
+    gl.context
+        .blit(&blit((&samples, 0, boxed(1, 1)), (&samples, 0, boxed(2, 1)), PIPE_MASK_RGBA));
+    let to = into();
+    gl.context
+        .blit(&blit((&samples, 0, boxed(0, 3)), (&to, 0, boxed(1, 3)), PIPE_MASK_RGBA));
+    assert_eq!(gl.texels(&to, 0, 0, 4), [9; 64]);
+    assert_eq!(gl.texels(&to, 0, 1, 4), [51, 0, 0, 255].repeat(16));
+    for layer in [2, 3] {
+        assert_eq!(covered(&gl.texels(&to, 0, layer, 4)), diagonal(), "{layer}");
+    }
+    gl.ok();
+    let to = into();
+    for (from, depth) in [(3, 1), (2, 2)] {
+        gl.context.blit(&blit(
+            (&samples, 0, boxed(from, depth)),
+            (&to, 0, boxed(0, 1)),
+            PIPE_MASK_RGBA,
+        ));
+        assert_eq!(gl.texels(&to, 0, 0, 4), [9; 64], "{depth} from {from}");
+    }
+    let status = gl.driver.shared.backend().status();
+    assert_eq!(status, DeviceStatus::Ok);
+}

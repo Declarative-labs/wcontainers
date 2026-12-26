@@ -3775,6 +3775,7 @@ dependencies = [
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
@@ -4711,8 +4712,8 @@ name = "wcontainers-opengl"
 version = "0.1.0"
 dependencies = [
  "bindgen",
+ "blake3",
  "build-rs",
- "cc",
  "libloading",
  "naga",
  "pollster",

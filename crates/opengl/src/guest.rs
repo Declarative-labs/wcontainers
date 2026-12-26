@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::pipe::{PIPE_GUILTY_CONTEXT_RESET, PIPE_NO_RESET, PIPE_UNKNOWN_CONTEXT_RESET};
 use crate::screen::DRIVER_NAME;
+use wcontainers_gpu::{Gpu, error::DeviceStatus};
 
 /// The key of the screen's own calls, which name no context.
 pub const SCREEN: usize = 0;
@@ -83,6 +84,14 @@ pub fn reset_status(context: usize) -> u32 {
 /// Forgets a destroyed context's reset, so that one made with its key starts afresh.
 pub fn forget_reset(context: usize) {
     guilty().retain(|&c| c != context);
+}
+
+/// Refuses the call once the back end has lost its device: the loss belongs to the work that
+/// made it, and every later call of the context would fail.
+pub fn end_if_lost<B: Gpu>(backend: &mut B) {
+    if let DeviceStatus::Lost(reason) = backend.status() {
+        refuse(format_args!("the device was lost: {reason:?}"));
+    }
 }
 
 #[cfg(test)]

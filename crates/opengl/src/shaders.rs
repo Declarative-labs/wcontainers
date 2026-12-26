@@ -2,29 +2,155 @@
 //! typed by its stage (the Mesa compiler's `Received*` kinds), which the driver's steps at creation
 //! prepare once ([`wcontainers_nir::mesa::Received::prepare`]); every draw's variant starts from it.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use wcontainers_mesa_compiler::MesaCompiler;
 use wcontainers_mesa_compiler_direct::Bridge;
-use wcontainers_nir::mesa::{Prepared, Received, ReceivedShader};
+use wcontainers_nir::ConvertError;
+use wcontainers_nir::mesa::{
+    Assembled, DrawSettings, Made, NearestSampler, Prepared, Received, ReceivedShader,
+    TextureSwizzle, Variant,
+};
 use wcontainers_shaders::stage::StreamOutput;
 
 use crate::guest::refuse;
-use crate::state::Stage;
+use crate::stage::Stage;
 use crate::stream;
+
+/// A program as a map key: its content's key, so that programs of equal content share what was made
+/// of them, also after one is deleted and another made.
+pub type ShaderId = [u8; wcontainers_shaders::cache::KEY_BYTES];
+
+/// What a program streams while stream output is bound: the stage helper's declaration, none, or why
+/// it cannot.
+type Streamed = Result<Option<StreamOutput>, &'static str>;
 
 /// A program stage as the driver keeps it: prepared, with what it streams.
 pub struct Shader {
     pub stage: Stage,
     pub prepared: Prepared<Bridge>,
-    /// What a vertex, evaluation or geometry program streams while stream output is bound: the
-    /// stage helper's declaration, none, or why it cannot.
-    pub streamed: Result<Option<StreamOutput>, &'static str>,
+    /// What a vertex, evaluation or geometry program streams.
+    pub streamed: Streamed,
+    /// For a vertex or evaluation program using storage, which WebGPU lets no vertex program write:
+    /// the geometry programs passing each primitive's vertices on, by the primitive taken, which make
+    /// the stage helper run it as compute work. An entry is none where it cannot be made.
+    pub pass_through: Option<[Option<Rc<MadeShader>>; Assembled::ALL.len()]>,
+}
+
+/// A program the driver's steps made of one st/mesa handed over: a pass-through geometry program, a
+/// copy that also writes its point size at a location, or a geometry program drawing points as
+/// squares.
+pub struct MadeShader {
+    pub stage: Stage,
+    id: ShaderId,
+    made: Made<Bridge>,
+    named_layer: Option<u32>,
+    streamed: Streamed,
+    /// A pass-through program's output is points.
+    makes_points: bool,
+}
+
+impl MadeShader {
+    /// `made`, of `stage`, which streams `streamed`.
+    pub fn new(
+        stage: Stage,
+        made: Made<Bridge>,
+        streamed: Streamed,
+        makes_points: bool,
+    ) -> Result<Rc<MadeShader>, ConvertError> {
+        let named_layer = match stage {
+            Stage::Geometry => made.named_layer_location(),
+            _ => None,
+        };
+        Ok(Rc::new(MadeShader {
+            stage,
+            id: made.key()?,
+            made,
+            named_layer,
+            streamed,
+            makes_points,
+        }))
+    }
+}
+
+/// A program a draw runs.
+#[derive(Clone)]
+pub enum Drawn {
+    Given(Rc<Shader>),
+    Made(Rc<MadeShader>),
+}
+
+impl Drawn {
+    pub fn stage(&self) -> Stage {
+        match self {
+            Drawn::Given(shader) => shader.stage,
+            Drawn::Made(shader) => shader.stage,
+        }
+    }
+
+    pub fn id(&self) -> ShaderId {
+        match self {
+            Drawn::Given(shader) => shader.prepared.key,
+            Drawn::Made(shader) => shader.id,
+        }
+    }
+
+    pub fn streamed(&self) -> &Streamed {
+        match self {
+            Drawn::Given(shader) => &shader.streamed,
+            Drawn::Made(shader) => &shader.streamed,
+        }
+    }
+
+    /// For a geometry program naming layers, the location after its generic outputs.
+    pub fn named_layer(&self) -> Option<u32> {
+        match self {
+            Drawn::Given(shader) => shader.prepared.named_layer,
+            Drawn::Made(shader) => shader.named_layer,
+        }
+    }
+
+    /// Whether its output is points: an evaluation program in point mode, or a geometry program.
+    pub fn makes_points(&self) -> bool {
+        match self {
+            Drawn::Given(shader) => shader.prepared.makes_points,
+            Drawn::Made(shader) => shader.makes_points,
+        }
+    }
+
+    /// Whether it reads its first target's texels.
+    pub fn fetches_target(&self) -> bool {
+        matches!(self, Drawn::Given(shader) if shader.prepared.fetches_target)
+    }
+
+    /// The driver's steps at a draw on a copy of the program.
+    pub fn variant(
+        &self,
+        settings: &DrawSettings,
+        swizzles: &[TextureSwizzle],
+        samplers: &[NearestSampler],
+    ) -> Result<Variant<Bridge>, ConvertError> {
+        match self {
+            Drawn::Given(shader) => shader.prepared.variant(settings, swizzles, samplers),
+            Drawn::Made(shader) => {
+                let stage = match shader.stage {
+                    Stage::Vertex => wcontainers_nir::mesa::Stage::Vertex,
+                    Stage::Fragment => wcontainers_nir::mesa::Stage::Fragment,
+                    Stage::Compute => wcontainers_nir::mesa::Stage::Compute,
+                    Stage::Geometry => wcontainers_nir::mesa::Stage::Geometry,
+                    Stage::TessControl => wcontainers_nir::mesa::Stage::TessControl,
+                    Stage::TessEvaluation => wcontainers_nir::mesa::Stage::TessEvaluation,
+                };
+                shader.made.variant(stage, settings, swizzles, samplers)
+            }
+        }
+    }
 }
 
 /// The stage st/mesa handed over, prepared; refused by name where the compiler gives no program.
-pub fn create(shader: ReceivedShader<Bridge>) -> Arc<Shader> {
-    let prepared = Received::new(Bridge::new(), shader)
+pub fn create(shader: ReceivedShader<Bridge>) -> Rc<Shader> {
+    let mut prepared = Received::new(Bridge::new(), shader)
         .prepare()
         .unwrap_or_else(|e| refuse(format_args!("a program the driver's steps refused: {e}")));
     let stage = match prepared.stage() {
@@ -46,9 +172,66 @@ pub fn create(shader: ReceivedShader<Bridge>) -> Arc<Shader> {
         Some(outputs) => Ok(Some(stream::declaration(outputs, prepared.strides))),
         None => Err("a streamed value that is neither at a location nor the position"),
     };
-    Arc::new(Shader {
+    let pass_through = prepared.pass_through.take().map(|made| {
+        let points = Assembled::Points as usize;
+        let mut taken = 0;
+        made.map(|made| {
+            let of_points = taken == points || prepared.makes_points;
+            taken += 1;
+            let shader = MadeShader::new(Stage::Geometry, made?, streamed.clone(), of_points);
+            Some(shader.unwrap_or_else(|e| {
+                refuse(format_args!(
+                    "a pass-through program whose content has no key: {e}"
+                ))
+            }))
+        })
+    });
+    Rc::new(Shader {
         stage,
         prepared,
         streamed,
+        pass_through,
     })
+}
+
+impl Shader {
+    /// Its content's key and its pass-through programs', by which contexts keep what they made of
+    /// them.
+    pub fn ids(&self) -> impl Iterator<Item = ShaderId> {
+        let made = self.pass_through.iter().flatten().flatten();
+        std::iter::once(self.prepared.key).chain(made.map(|made| made.id))
+    }
+}
+
+/// How many programs of each content are live on the screen.
+#[derive(Default)]
+pub struct Live(HashMap<ShaderId, usize>);
+
+impl Live {
+    /// Notes `shader` made.
+    pub fn made(&mut self, shader: &Shader) {
+        for id in shader.ids() {
+            *self.0.entry(id).or_default() += 1;
+        }
+    }
+
+    /// Notes `shader` deleted; the contents no live program has any more.
+    pub fn deleted(&mut self, shader: &Shader) -> Vec<ShaderId> {
+        let mut gone = Vec::new();
+        for id in shader.ids() {
+            let Some(count) = self.0.get_mut(&id) else {
+                continue;
+            };
+            *count -= 1;
+            if *count == 0 {
+                self.0.remove(&id);
+                gone.push(id);
+            }
+        }
+        gone
+    }
+
+    pub fn has(&self, id: &ShaderId) -> bool {
+        self.0.contains_key(id)
+    }
 }

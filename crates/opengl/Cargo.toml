@@ -11,9 +11,10 @@ repository.workspace = true
 crate-type = ["rlib", "staticlib"]
 
 [features]
-# The driver itself, written against the headers of the Mesa build `WCONTAINERS_MESA` names, with what only it depends on.
-# Without it the crate holds nothing.
+# The driver itself, with what only it depends on, over the headers of the Mesa build `WCONTAINERS_MESA` names. Without it the crate holds
+# nothing.
 mesa = [
+    "dep:blake3",
     "dep:naga",
     "dep:pollster",
     "dep:wcontainers-gallium",
@@ -28,6 +29,7 @@ mesa = [
 ]
 
 [dependencies]
+blake3 = { version = "1", default-features = false, optional = true }
 naga = { workspace = true, optional = true }
 pollster = { version = "1.0.1", optional = true }
 wcontainers-gallium = { path = "../gallium", optional = true }
@@ -48,11 +50,12 @@ wcontainers-win32-windows = { path = "../win32/implementation/windows" }
 
 [dev-dependencies]
 wcontainers-gpu-recording = { path = "../gpu/implementation/recording" }
+# With Mesa's compiler linked, for the tests' programs.
+wcontainers-mesa-compiler-direct = { path = "../mesa-compiler/implementation/direct", features = ["standalone"] }
 
 [build-dependencies]
 bindgen = "0.71.1"
 build-rs = "0.3.6"
-cc = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

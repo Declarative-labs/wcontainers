@@ -96,11 +96,6 @@ impl<B: Gpu> Framebuffer<B> {
         self.colors.iter().flatten().chain(self.depth.as_ref())
     }
 
-    /// Whether one of its targets is of `resource`.
-    pub fn draws_into(&self, resource: &Arc<Resource<B>>) -> bool {
-        self.surfaces().any(|s| Arc::ptr_eq(&s.resource, resource))
-    }
-
     /// The layers a draw naming layers and a clear go through one at a time: the fewest its
     /// targets have (OpenGL leaves a layer past any target's undefined), or its own count without
     /// targets; one where it is not layered.
