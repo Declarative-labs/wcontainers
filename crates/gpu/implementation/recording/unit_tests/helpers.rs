@@ -3726,6 +3726,42 @@ fn a_full_pool_gives_up_one_temporary_for_each_new_one() {
     k.healthy();
 }
 
+/// A tracker released gives back every temporary its passes took, with what they drew copied out of them, and starts afresh; the
+/// targets themselves are the front's.
+#[test]
+fn a_released_tracker_gives_back_its_temporaries() {
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let alive = |k: &Kit, kind, made| {
+        let destroyed = |c: &&Call| matches!(c, Call::Destroy(which, _) if *which == kind);
+        k.calls(made) - k.r.calls.iter().filter(destroyed).count()
+    };
+    use crate::stream::Kind;
+    let small = cleared_targets(&mut k, [2, 2, 2], Format::Rgba8Unorm, 1);
+    let depth = attachment(&mut k, 5, 5, Format::Depth32Float, 1);
+    let before = [
+        alive(&k, Kind::Texture, "create_texture"),
+        alive(&k, Kind::TextureView, "create_view"),
+    ];
+    for _ in 0..2 {
+        let mut targets = three(&small);
+        targets.depth = Some(depth.clone());
+        passes.set_targets(&mut k.r, targets).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        assert_eq!(alive(&k, Kind::Texture, "create_texture"), before[0] + 3);
+        assert!(passes.is_open());
+        passes.release(&mut k.r).unwrap();
+        assert!(!passes.is_open() && passes.targets().is_none());
+        let after = [
+            alive(&k, Kind::Texture, "create_texture"),
+            alive(&k, Kind::TextureView, "create_view"),
+        ];
+        assert_eq!(after, before);
+        holds_its_colour(&k, &small, "released");
+    }
+    k.healthy();
+}
+
 /// Each built-in program is made once, whichever others were made before and after it: the copies of samples of three
 /// kinds, twice over.
 #[test]

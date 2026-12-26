@@ -326,6 +326,17 @@ impl<B: Gpu> PassTracker<B> {
         Ok(())
     }
 
+    /// Closes the open pass and gives every temporary back, at the end of a front's context. The
+    /// tracker is as new after it, whether or not the pass could be closed.
+    pub fn release(&mut self, b: &mut B) -> Result<(), GpuError> {
+        let closed = self.close(b);
+        for temporary in core::mem::take(self).pool {
+            b.destroy(Object::TextureView(temporary.view));
+            b.destroy(Object::Texture(temporary.texture));
+        }
+        closed
+    }
+
     /// Gives the occlusion query set later passes name, with room for `count` queries; queries
     /// begun after it take indices from 0.
     pub fn set_occlusion(
