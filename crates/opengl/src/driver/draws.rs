@@ -56,6 +56,7 @@ on_each_device! {
 }
 
 mod settings;
+mod stages;
 
 /// The source of a program's stages: vertex, fragment, geometry, control, evaluation and compute.
 #[derive(Default)]
@@ -282,6 +283,14 @@ impl<B: HostWindows> Gl<B> {
         }
         let geometry = made.geometry.and_then(|g| c.create_gs_state(g, &state));
         c.bind_gs_state(geometry.as_ref());
+        let control = made
+            .tess_control
+            .and_then(|t| c.create_tcs_state(t, &state));
+        c.bind_tcs_state(control.as_ref());
+        let evaluation = made
+            .tess_evaluation
+            .and_then(|t| c.create_tes_state(t, &state));
+        c.bind_tes_state(evaluation.as_ref());
         if let Some(compute) = made.compute {
             let state = ComputeState {
                 static_shared_mem: 0,

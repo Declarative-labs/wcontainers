@@ -20,7 +20,7 @@ on_each_device! {
 
 /// Places the corners of a square over the picture, at depth `depth` of clip space; `pixel` is the place in the picture a
 /// fragment is at where the viewport is all of it.
-fn over(gl: &Gl<impl HostWindows>, depth: &str, fragment: &str) {
+pub(super) fn over(gl: &Gl<impl HostWindows>, depth: &str, fragment: &str) {
     let vertex = format!(
         "#version 330
 out vec2 pixel;
@@ -38,19 +38,19 @@ void main() {{
     gl.vertices(&[], &[]);
 }
 
-fn square<B: HostWindows>(gl: &Gl<B>) {
+pub(super) fn square<B: HostWindows>(gl: &Gl<B>) {
     let strip = drawn(values::MesaPrim::MESA_PRIM_TRIANGLE_STRIP);
     gl.draw(&strip, &[(0, 4, 0)]);
 }
 
-fn filled<B: HostWindows>(gl: &Gl<B>, target: &Held<B>, texel: [u8; 4]) {
+pub(super) fn filled<B: HostWindows>(gl: &Gl<B>, target: &Held<B>, texel: [u8; 4]) {
     let row = 4 * SIDE;
     let whole = [0, 0, 0, SIDE, SIDE, 1];
     gl.write(target, 0, whole, &texel.repeat(16), row);
 }
 
 /// Every byte of `got` is within one of `want`, which one rounding of 8-bit channels may take it from.
-fn near(got: &[u8], want: &[u8], what: &str) {
+pub(super) fn near(got: &[u8], want: &[u8], what: &str) {
     let close = got.iter().zip(want).all(|(g, w)| g.abs_diff(*w) < 2);
     assert!(close && got.len() == want.len(), "{what}: {got:?}, not {want:?}");
 }
