@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-task-scheduler-line-of-cells"
-description = "A task scheduler of one line of waiting tasks, each in its own cell, that keeps the access turns that its tasks need until it gives them to a picked task."
+description = "A task scheduler of one line of waiting tasks, each in its own cell, that keeps the access turns that its tasks need until it leases them to a dequeued task."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

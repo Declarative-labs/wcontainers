@@ -12,7 +12,7 @@ use wcontainers_memory_write_logs::memory_writer::*;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_memory_write_logs::*;
 
-use crate::allocation_logs::{AddressSpaceAnchor, RelevantTurn};
+use crate::allocation_logs::AddressSpaceAnchor;
 use crate::allocation_tokens::{
     AllocationRecord, AttachmentToken, EndedState, MemberState, OwnershipToken, TurnToken,
 };
@@ -426,14 +426,15 @@ impl WriterState {
         tracked ownership: OwnershipToken,
         address_space: AddressSpaceLoc,
         coherence: Coherence,
-        tracked needed: RelevantTurn,
     ) -> (tracked attachment: AttachmentToken)
         requires
             old(central).is_kept(),
-            needed.shows(ownership@.allocation.policy.access_turn, address_space.0),
             old(central).id() == ownership@.allocation.identifier.location,
             ownership@.is_whole_and_never_attached(),
             old(self)@.belongs_to(address_space),
+            old(self)@.membership(address_space).relevant_turns.contains(
+                ownership@.allocation.policy.access_turn,
+            ),
         ensures
             final(central).is_kept(),
             final(central).id() == old(central).id(),
@@ -469,7 +470,7 @@ impl WriterState {
     {
         use_type_invariant(&*self);
         let tracked mut member = self.members.tracked_remove(address_space);
-        let tracked attachment = member.attach_first(central, ownership, coherence, needed);
+        let tracked attachment = member.attach_first(central, ownership, coherence);
         self.members.tracked_insert(address_space, member);
         self.lemma_view_with_member(*old(self), address_space);
         old(self).lemma_membership_says(attachment@);

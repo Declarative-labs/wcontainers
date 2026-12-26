@@ -87,7 +87,7 @@ pub(crate) proof fn lemma_push_keeps_turns<Task>(
 }
 
 /// Shows that an added event does not change whether an access turn is serial at a position up to the log's end.
-pub(crate) proof fn lemma_push_keeps_mode<Task>(
+pub(crate) proof fn lemma_push_keeps_access_ordering<Task>(
     log: Seq<SchedulerEvent<Task>>,
     event: SchedulerEvent<Task>,
     turn: AccessTurnLoc,
@@ -103,11 +103,11 @@ pub(crate) proof fn lemma_push_keeps_mode<Task>(
         ),
 {
     let pushed = log.push(event);
-    let exclusive = SchedulerEvent::<Task>::AccessOrderingSet {
+    let serial = SchedulerEvent::<Task>::AccessOrderingSet {
         turn,
         access_ordering: AccessOrdering::Serial,
     };
-    let shared = SchedulerEvent::<Task>::AccessOrderingSet {
+    let parallel = SchedulerEvent::<Task>::AccessOrderingSet {
         turn,
         access_ordering: AccessOrdering::Parallel,
     };
@@ -116,13 +116,13 @@ pub(crate) proof fn lemma_push_keeps_mode<Task>(
         let set_position = choose|set_position: int|
             {
                 &&& 0 <= set_position < position
-                &&& #[trigger] log[set_position] == exclusive
+                &&& #[trigger] log[set_position] == serial
                 &&& forall|later: int|
-                    set_position < later < position ==> #[trigger] log[later] != shared
+                    set_position < later < position ==> #[trigger] log[later] != parallel
             };
-        assert(pushed[set_position] == exclusive);
+        assert(pushed[set_position] == serial);
         assert forall|later: int| set_position < later < position implies #[trigger] pushed[later]
-            != shared by {
+            != parallel by {
             assert(pushed[later] == log[later]);
         }
     }
@@ -130,20 +130,20 @@ pub(crate) proof fn lemma_push_keeps_mode<Task>(
         let set_position = choose|set_position: int|
             {
                 &&& 0 <= set_position < position
-                &&& #[trigger] pushed[set_position] == exclusive
+                &&& #[trigger] pushed[set_position] == serial
                 &&& forall|later: int|
-                    set_position < later < position ==> #[trigger] pushed[later] != shared
+                    set_position < later < position ==> #[trigger] pushed[later] != parallel
             };
-        assert(log[set_position] == exclusive);
+        assert(log[set_position] == serial);
         assert forall|later: int| set_position < later < position implies #[trigger] log[later]
-            != shared by {
+            != parallel by {
             assert(pushed[later] == log[later]);
         }
     }
 }
 
 /// Shows that one more event changes which access turns are serial only as that event says.
-pub(crate) proof fn lemma_mode_after_event<Task>(
+pub(crate) proof fn lemma_access_ordering_after_event<Task>(
     log: Seq<SchedulerEvent<Task>>,
     event: SchedulerEvent<Task>,
     turn: AccessTurnLoc,
@@ -158,42 +158,42 @@ pub(crate) proof fn lemma_mode_after_event<Task>(
 {
     let pushed = log.push(event);
     let end = log.len() as int;
-    let exclusive = SchedulerEvent::<Task>::AccessOrderingSet {
+    let serial = SchedulerEvent::<Task>::AccessOrderingSet {
         turn,
         access_ordering: AccessOrdering::Serial,
     };
-    let shared = SchedulerEvent::<Task>::AccessOrderingSet {
+    let parallel = SchedulerEvent::<Task>::AccessOrderingSet {
         turn,
         access_ordering: AccessOrdering::Parallel,
     };
     assert(pushed[end] == event);
-    lemma_push_keeps_mode(log, event, turn, end);
-    if event == exclusive {
-        assert(pushed[end] == exclusive);
+    lemma_push_keeps_access_ordering(log, event, turn, end);
+    if event == serial {
+        assert(pushed[end] == serial);
     }
-    if event != exclusive && event != shared {
+    if event != serial && event != parallel {
         if is_serial_turn_at(pushed, turn, end) {
             let set_position = choose|set_position: int|
                 {
                     &&& 0 <= set_position < end
-                    &&& #[trigger] pushed[set_position] == exclusive
+                    &&& #[trigger] pushed[set_position] == serial
                     &&& forall|later: int|
-                        set_position < later < end ==> #[trigger] pushed[later] != shared
+                        set_position < later < end ==> #[trigger] pushed[later] != parallel
                 };
-            assert(pushed[set_position] == exclusive);
+            assert(pushed[set_position] == serial);
             assert forall|later: int|
-                set_position < later < end + 1 implies #[trigger] pushed[later] != shared by {}
+                set_position < later < end + 1 implies #[trigger] pushed[later] != parallel by {}
         }
         if is_serial_turn_at(pushed, turn, end + 1) {
             let set_position = choose|set_position: int|
                 {
                     &&& 0 <= set_position < end + 1
-                    &&& #[trigger] pushed[set_position] == exclusive
+                    &&& #[trigger] pushed[set_position] == serial
                     &&& forall|later: int|
-                        set_position < later < end + 1 ==> #[trigger] pushed[later] != shared
+                        set_position < later < end + 1 ==> #[trigger] pushed[later] != parallel
                 };
             assert(set_position < end);
-            assert(pushed[set_position] == exclusive);
+            assert(pushed[set_position] == serial);
         }
     }
 }
@@ -234,7 +234,7 @@ pub(crate) proof fn lemma_push_keeps_runnable<Task, Parameters: SchedulingParame
                     turn,
                     position,
                 ) by {
-                lemma_push_keeps_mode(log, event, turn, position);
+                lemma_push_keeps_access_ordering(log, event, turn, position);
             }
         }
     }
@@ -261,7 +261,7 @@ proof fn lemma_push_keeps_serial_turns<Task>(
             turn,
             position,
         ) by {
-        lemma_push_keeps_mode(log, event, turn, position);
+        lemma_push_keeps_access_ordering(log, event, turn, position);
     }
     assert(turns.filter(|turn: AccessTurnLoc| is_serial_turn_at(log.push(event), turn, position))
         =~= turns.filter(|turn: AccessTurnLoc| is_serial_turn_at(log, turn, position)));

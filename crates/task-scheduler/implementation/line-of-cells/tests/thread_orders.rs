@@ -48,6 +48,10 @@ enum Mistake {
     SleepsWhileTheTaskIsOut,
     SaysThatItAwaitsNoTurnsAfterTheFirstLook,
     AwaitsNoTurnsWhenATaskLacksThem,
+    ForgetsThatItWasToldOfTurns,
+    TellsNoCoreOfTurns,
+    CallsBeforeTheTaskIsInTheLine,
+    WakesNoCoreForAReturnedTurn,
 }
 
 /// The indices of the two logical cores, each of which is also a bit of a set of them.
@@ -94,6 +98,7 @@ enum Look {
 struct CoreWaker {
     core: Option<Arc<Core>>,
     awaits_turns: bool,
+    is_told_of_turns: bool,
     is_called: bool,
 }
 
@@ -145,6 +150,20 @@ impl Scheduler {
         is_one_called
     }
 
+    /// Restates `WaitingCores::tell_of_turns`, while the line is locked.
+    fn tell_of_turns(&self, refused_cores: usize) {
+        if !latest(&self.may_wait) || self.mistake == Mistake::TellsNoCoreOfTurns {
+            return;
+        }
+        let mut wakers = self.wakers.lock().unwrap();
+        for (core_index, waker) in wakers.iter_mut().enumerate() {
+            if waker.core.is_some() && refused_cores & (1 << core_index) == 0 {
+                waker.awaits_turns = true;
+                waker.is_told_of_turns = true;
+            }
+        }
+    }
+
     /// Restates `WaitingCores::wake`.
     fn wake(&self, is_to_wake: impl Fn(&CoreWaker) -> bool) {
         if !latest(&self.may_wait) {
@@ -183,6 +202,7 @@ impl Scheduler {
         wakers[core_index] = CoreWaker {
             core: Some(core.clone()),
             awaits_turns: true,
+            is_told_of_turns: false,
             is_called: false,
         };
         self.may_wait.swap(true, SeqCst);
@@ -190,7 +210,9 @@ impl Scheduler {
 
     /// Restates `WaitingCores::await_no_turns`.
     fn await_no_turns(&self, core_index: usize) {
-        self.wakers.lock().unwrap()[core_index].awaits_turns = false;
+        let waker = &mut self.wakers.lock().unwrap()[core_index];
+        waker.awaits_turns =
+            waker.is_told_of_turns && self.mistake != Mistake::ForgetsThatItWasToldOfTurns;
     }
 
     /// Restates the look at the line that a logical core has before it sleeps.
@@ -215,6 +237,8 @@ impl Scheduler {
     }
 
     /// Restates `enqueue`, which keeps the refused cores while the change that they were refused for goes on.
+    ///
+    /// It calls no core for a task that lacks the turn, and tells each of the turn.
     fn enqueue(&self, mut task: Task) {
         let is_one_called = {
             let mut line = self.line.lock().unwrap();
@@ -227,11 +251,46 @@ impl Scheduler {
                 };
             }
             let refused_cores = task.refused_cores;
+            let lacks_the_turn = task.needs_the_turn && line.is_turn_given;
             line.cell = Cell::Waiting(task);
-            self.call(refused_cores)
+            if lacks_the_turn {
+                self.tell_of_turns(refused_cores);
+                false
+            } else {
+                self.call(refused_cores)
+            }
         };
         if is_one_called {
             self.wake(|waker| waker.is_called);
+        }
+    }
+
+    /// Restates a `run_next` that is given the task and dequeues another one, for which it joins an address space without the lock in between.
+    fn run_another_task_after(&self, task: Task) {
+        let calls_early = self.mistake == Mistake::CallsBeforeTheTaskIsInTheLine;
+        let mut is_one_called = calls_early && self.call(0);
+        self.line.lock().unwrap().cell = Cell::Waiting(task);
+        if !calls_early {
+            let line = self.line.lock().unwrap();
+            // Another core may have the task by now, or have it out for a moment.
+            let refused_cores = match &line.cell {
+                Cell::Waiting(task) => task.refused_cores,
+                _ => 0,
+            };
+            is_one_called = self.call(refused_cores);
+        }
+        if is_one_called {
+            self.wake(|waker| waker.is_called);
+        }
+    }
+
+    /// Restates a `run_next` that is given a task with the turn and dequeues a task that needs none.
+    fn run_another_task_after_one_with_the_turn(&self) {
+        self.line.lock().unwrap().is_turn_given = false;
+        // Another core may have given the turn to a task by now, whose own return wakes the cores then.
+        let may_have_the_turn = !self.line.lock().unwrap().is_turn_given;
+        if may_have_the_turn && self.mistake != Mistake::WakesNoCoreForAReturnedTurn {
+            self.wake(|waker| waker.awaits_turns);
         }
     }
 
@@ -394,6 +453,38 @@ impl Mistake {
         });
     }
 
+    fn a_task_comes_back_while_a_core_falls_asleep(self) {
+        check(None, move || {
+            let scheduler = Scheduler::new(false, self);
+            let giving_back = {
+                let scheduler = scheduler.clone();
+                thread::spawn(move || scheduler.run_another_task_after(Task::default()))
+            };
+            scheduler.run_until_task_ran(FIRST_CORE, false, &Run::new());
+            giving_back.join().unwrap();
+        });
+    }
+
+    /// Checks that a core runs a task that lacks the turn, when the turn comes back with another task while the core falls asleep.
+    fn a_turn_comes_back_with_a_task_while_a_core_falls_asleep(self) {
+        check(None, move || {
+            let scheduler = Scheduler::new(false, self);
+            scheduler.line.lock().unwrap().is_turn_given = true;
+            let giving_back = {
+                let scheduler = scheduler.clone();
+                thread::spawn(move || {
+                    scheduler.enqueue(Task {
+                        needs_the_turn: true,
+                        ..Task::default()
+                    });
+                    scheduler.run_another_task_after_one_with_the_turn();
+                })
+            };
+            scheduler.run_until_task_ran(FIRST_CORE, true, &Run::new());
+            giving_back.join().unwrap();
+        });
+    }
+
     fn a_change_ends_while_the_refused_core_falls_asleep(self) {
         check(None, move || {
             let scheduler = Scheduler::new(true, self);
@@ -534,6 +625,28 @@ fn a_scheduled_task_wakes_a_core_in_every_order() {
 }
 
 #[test]
+fn a_task_that_comes_back_and_is_not_dequeued_wakes_a_core_in_every_order() {
+    Mistake::Nothing.a_task_comes_back_while_a_core_falls_asleep();
+}
+
+#[test]
+fn a_turn_that_comes_back_with_its_task_wakes_a_core_in_every_order() {
+    Mistake::Nothing.a_turn_comes_back_with_a_task_while_a_core_falls_asleep();
+}
+
+#[test]
+#[should_panic(expected = "deadlock")]
+fn must_fail_a_run_that_calls_cores_before_the_task_is_in_the_line() {
+    Mistake::CallsBeforeTheTaskIsInTheLine.a_task_comes_back_while_a_core_falls_asleep();
+}
+
+#[test]
+#[should_panic(expected = "deadlock")]
+fn must_fail_a_run_that_wakes_no_core_for_a_turn_that_came_back_with_its_task() {
+    Mistake::WakesNoCoreForAReturnedTurn.a_turn_comes_back_with_a_task_while_a_core_falls_asleep();
+}
+
+#[test]
 fn the_end_of_a_change_wakes_the_refused_core_in_every_order() {
     Mistake::Nothing.a_change_ends_while_the_refused_core_falls_asleep();
 }
@@ -578,6 +691,18 @@ fn must_fail_a_core_that_says_what_it_awaits_after_its_first_look() {
 #[should_panic(expected = "deadlock")]
 fn must_fail_a_core_that_awaits_no_turns_when_a_task_lacks_them() {
     Mistake::AwaitsNoTurnsWhenATaskLacksThem.a_turn_comes_back_while_a_core_falls_asleep();
+}
+
+#[test]
+#[should_panic(expected = "deadlock")]
+fn must_fail_a_core_that_forgets_a_task_that_came_after_its_look() {
+    Mistake::ForgetsThatItWasToldOfTurns.a_turn_comes_back_while_a_core_falls_asleep();
+}
+
+#[test]
+#[should_panic(expected = "deadlock")]
+fn must_fail_an_enqueue_that_tells_no_core_of_a_lacked_turn() {
+    Mistake::TellsNoCoreOfTurns.a_turn_comes_back_while_a_core_falls_asleep();
 }
 
 #[test]

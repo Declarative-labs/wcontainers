@@ -397,12 +397,12 @@ impl<
                 let cell = self.line[line_index];
                 let scheduled = self.log[self.cell_positions[cell]]->Enqueued_task;
                 let needed = self.credits.index(cell as nat).relevant_turns;
-                let exclusive = self.serial_turns_of(scheduled);
-                let given = dequeued_fractions(kept_turns, needed, exclusive);
+                let serial_turns = self.serial_turns_of(scheduled);
+                let given = dequeued_fractions(kept_turns, needed, serial_turns);
                 &&& needed.subset_of(kept_turns.dom())
-                &&& are_given_fractions::<Memory, _, _, _>(given, scheduled, exclusive)
+                &&& are_given_fractions::<Memory, _, _, _>(given, scheduled, serial_turns)
                 &&& self.model_dequeued(line_index, core_index, given).accounts_for_every_turn(
-                    kept_after_dequeue(kept_turns, needed, exclusive),
+                    kept_after_dequeue(kept_turns, needed, serial_turns),
                 )
             }),
     {
@@ -411,10 +411,10 @@ impl<
         let cell = self.line[line_index];
         let scheduled = self.log[self.cell_positions[cell]]->Enqueued_task;
         let needed = self.credits.index(cell as nat).relevant_turns;
-        let exclusive = self.serial_turns_of(scheduled);
-        let given = dequeued_fractions(kept_turns, needed, exclusive);
+        let serial_turns = self.serial_turns_of(scheduled);
+        let given = dequeued_fractions(kept_turns, needed, serial_turns);
         let after = self.model_dequeued(line_index, core_index, given);
-        let kept_after = kept_after_dequeue(kept_turns, needed, exclusive);
+        let kept_after = kept_after_dequeue(kept_turns, needed, serial_turns);
         let entry = self.given_count as int;
         assert(self.has_well_formed_line());
         assert(self.cells[cell] is Some);
@@ -429,11 +429,11 @@ impl<
             }
         }
         assert forall|turn: AccessTurnLoc| #[trigger] needed.contains(turn) implies 0real
-            < given.index(turn) && (exclusive.contains(turn) ==> given.index(turn) == 1real) by {
+            < given.index(turn) && (serial_turns.contains(turn) ==> given.index(turn) == 1real) by {
             assert(kept_turns.contains_key(turn));
         }
         assert(given.dom() =~= needed);
-        assert(are_given_fractions::<Memory, _, _, _>(given, scheduled, exclusive));
+        assert(are_given_fractions::<Memory, _, _, _>(given, scheduled, serial_turns));
         // Each given task before the dequeue has what it had.
         assert forall|other: int|
             0 <= other < self.given_count implies #[trigger] self.given_cells[other] != cell
@@ -482,7 +482,7 @@ impl<
                 assert(self.given_cells[other] != cell);
                 assert(self.relevant_in_entry(other).contains(turn));
                 assert(kept_turns.contains_key(turn));
-                if needed.contains(turn) && exclusive.contains(turn) {
+                if needed.contains(turn) && serial_turns.contains(turn) {
                     // A task that needs a serial access turn is not dequeued while another has a fraction of it.
                     assert(self.is_given_in_entry(other));
                     assert(may_be_given_together(

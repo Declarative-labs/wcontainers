@@ -208,8 +208,42 @@ impl CellLists {
         }
     }
 
+    /// Whether only the list changed, by one more cell at the index, and the links are the former ones but for those around that cell.
+    spec fn is_after_insert(
+        self,
+        before: Self,
+        changed: Option<int>,
+        index: int,
+        cell: int,
+    ) -> bool {
+        let cells = before.list(changed);
+        &&& self.differs_in(before, changed)
+        &&& self.cells_under@.len() == before.cells_under@.len()
+        &&& self.cells@.len() == before.cells@.len()
+        &&& self.list(changed) == cells.insert(index, cell)
+        &&& forall|other: int| #[trigger]
+            before.is_listed(other) && !(index > 0 && other == cells[index - 1]) ==> self.next(
+                other,
+            ) == before.next(other)
+        &&& index > 0 ==> self.next(cells[index - 1]) == cell
+        &&& index < cells.len() ==> self.next(cell) == cells[index]
+        &&& self.ends(changed).first == if index == 0 {
+            Some(cell as usize)
+        } else {
+            before.ends(changed).first
+        }
+        &&& self.ends(changed).last == if index == cells.len() {
+            cell as usize
+        } else {
+            before.ends(changed).last
+        }
+        &&& forall|under: Option<int>|
+            self.is_list(under) && under != changed ==> #[trigger] self.ends(under) == before.ends(
+                under,
+            )
+    }
+
     /// Shows that the lists are linked once one more cell is in one of them.
-    #[verifier::spinoff_prover]
     proof fn lemma_links_after_insert(
         self,
         before: Self,
@@ -223,82 +257,105 @@ impl CellLists {
             0 <= index <= before.list(changed).len(),
             0 <= cell < before.cell_count(),
             !before.is_listed(cell),
-            self.differs_in(before, changed),
-            self.cells_under@.len() == before.cells_under@.len(),
-            self.cells@.len() == before.cells@.len(),
-            self.list(changed) == before.list(changed).insert(index, cell),
-            ({
-                let cells = before.list(changed);
-                &&& forall|other: int| #[trigger]
-                    before.is_listed(other) && !(index > 0 && other == cells[index - 1])
-                        ==> self.next(other) == before.next(other)
-                &&& index > 0 ==> self.next(cells[index - 1]) == cell
-                &&& index < cells.len() ==> self.next(cell) == cells[index]
-                &&& self.ends(changed).first == if index == 0 {
-                    Some(cell as usize)
-                } else {
-                    before.ends(changed).first
-                }
-                &&& self.ends(changed).last == if index == cells.len() {
-                    cell as usize
-                } else {
-                    before.ends(changed).last
-                }
-            }),
-            forall|under: Option<int>|
-                self.is_list(under) && under != changed ==> #[trigger] self.ends(under)
-                    == before.ends(under),
+            self.is_after_insert(before, changed, index, cell),
         ensures
             self.has_linked_lists(),
     {
-        let cells = before.list(changed);
-        let longer = cells.insert(index, cell);
         assert forall|under: Option<int>| self.is_list(under) implies #[trigger] self.is_linked(
             under,
         ) by {
-            assert(before.is_list(under));
-            assert(before.is_linked(under));
-            assert(self.ends(under) == self.ends(under));
-            let list = self.list(under);
-            assert forall|at: int| 0 <= at < list.len() - 1 implies self.next(#[trigger] list[at])
-                == list[at + 1] by {
-                if under != changed {
-                    let there = before.list(under)[at];
-                    assert(before.is_listed(there));
-                    assert(before.place(there).under == under);
-                    if index > 0 {
-                        assert(before.place(cells[index - 1]).under == changed);
-                    }
-                } else if at < index - 1 {
-                    assert(longer[at] == cells[at] && longer[at + 1] == cells[at + 1]);
-                    assert(before.is_listed(cells[at]));
-                    assert(before.place(cells[at]).index == at);
-                    assert(before.place(cells[index - 1]).index == index - 1);
-                } else if at > index {
-                    assert(longer[at] == cells[at - 1] && longer[at + 1] == cells[at]);
-                    assert(before.is_listed(cells[at - 1]));
-                    assert(before.place(cells[at - 1]).index == at - 1);
-                    if index > 0 {
-                        assert(before.place(cells[index - 1]).index == index - 1);
-                    }
-                } else if at == index - 1 {
-                    assert(longer[at] == cells[at] && longer[at + 1] == cell);
-                } else {
-                    assert(longer[at] == cell && longer[at + 1] == cells[at]);
-                }
-            }
             if under == changed {
-                assert(longer[0] == if index == 0 {
-                    cell
-                } else {
-                    cells[0]
-                });
-                assert(longer[longer.len() - 1] == if index == cells.len() {
-                    cell
-                } else {
-                    cells[cells.len() - 1]
-                });
+                self.lemma_changed_list_after_insert(before, changed, index, cell);
+            } else {
+                self.lemma_other_list_after_insert(before, changed, index, cell, under);
             }
+        }
+    }
+
+    /// Shows that a list with one more cell is linked.
+    #[verifier::spinoff_prover]
+    proof fn lemma_changed_list_after_insert(
+        self,
+        before: Self,
+        changed: Option<int>,
+        index: int,
+        cell: int,
+    )
+        requires
+            before.is_well_formed(),
+            before.is_list(changed),
+            0 <= index <= before.list(changed).len(),
+            0 <= cell < before.cell_count(),
+            self.is_after_insert(before, changed, index, cell),
+        ensures
+            self.is_linked(changed),
+    {
+        let cells = before.list(changed);
+        let longer = cells.insert(index, cell);
+        assert(before.is_linked(changed));
+        if index > 0 {
+            assert(before.place(cells[index - 1]).index == index - 1);
+        }
+        assert forall|at: int| 0 <= at < longer.len() - 1 implies self.next(#[trigger] longer[at])
+            == longer[at + 1] by {
+            if at < index - 1 {
+                assert(longer[at] == cells[at] && longer[at + 1] == cells[at + 1]);
+                assert(before.is_listed(cells[at]));
+                assert(before.place(cells[at]).index == at);
+            } else if at > index {
+                assert(longer[at] == cells[at - 1] && longer[at + 1] == cells[at]);
+                assert(before.is_listed(cells[at - 1]));
+                assert(before.place(cells[at - 1]).index == at - 1);
+            } else if at == index - 1 {
+                assert(longer[at] == cells[at] && longer[at + 1] == cell);
+            } else {
+                assert(longer[at] == cell && longer[at + 1] == cells[at]);
+            }
+        }
+        assert(longer[0] == if index == 0 {
+            cell
+        } else {
+            cells[0]
+        });
+        assert(longer[longer.len() - 1] == if index == cells.len() {
+            cell
+        } else {
+            cells[cells.len() - 1]
+        });
+    }
+
+    /// Shows that a list stays linked when another one gets one more cell.
+    #[verifier::spinoff_prover]
+    proof fn lemma_other_list_after_insert(
+        self,
+        before: Self,
+        changed: Option<int>,
+        index: int,
+        cell: int,
+        under: Option<int>,
+    )
+        requires
+            before.is_well_formed(),
+            before.is_list(changed),
+            0 <= index <= before.list(changed).len(),
+            self.is_after_insert(before, changed, index, cell),
+            self.is_list(under),
+            under != changed,
+        ensures
+            self.is_linked(under),
+    {
+        let cells = before.list(under);
+        assert(before.is_list(under));
+        assert(before.is_linked(under));
+        assert(self.list(under) == cells);
+        assert(self.ends(under) == before.ends(under));
+        if index > 0 {
+            assert(before.place(before.list(changed)[index - 1]).under == changed);
+        }
+        assert forall|at: int| 0 <= at < cells.len() - 1 implies self.next(#[trigger] cells[at])
+            == cells[at + 1] by {
+            assert(before.is_listed(cells[at]));
+            assert(before.place(cells[at]).under == under);
         }
     }
 
@@ -360,89 +417,133 @@ impl CellLists {
         }
     }
 
+    /// Whether only the list changed, by the cell at the index, and the links are the former ones but for those around that cell.
+    spec fn is_after_remove(self, before: Self, changed: Option<int>, index: int) -> bool {
+        let cells = before.list(changed);
+        &&& self.differs_in(before, changed)
+        &&& self.cells_under@.len() == before.cells_under@.len()
+        &&& self.cells@.len() == before.cells@.len()
+        &&& self.list(changed) == cells.remove(index)
+        &&& forall|other: int| #[trigger]
+            before.is_listed(other) && !(index > 0 && other == cells[index - 1]) ==> self.next(
+                other,
+            ) == before.next(other)
+        &&& 0 < index < cells.len() - 1 ==> self.next(cells[index - 1]) == cells[index + 1]
+        &&& self.ends(changed).first == if index > 0 {
+            before.ends(changed).first
+        } else if index < cells.len() - 1 {
+            Some(cells[index + 1] as usize)
+        } else {
+            None
+        }
+        &&& self.ends(changed).last == if index == cells.len() - 1 && index > 0 {
+            cells[index - 1] as usize
+        } else {
+            before.ends(changed).last
+        }
+        &&& forall|under: Option<int>|
+            self.is_list(under) && under != changed ==> #[trigger] self.ends(under) == before.ends(
+                under,
+            )
+    }
+
     /// Shows that the lists are linked once a cell left one of them.
-    #[verifier::spinoff_prover]
-    #[verifier::rlimit(30)]
     proof fn lemma_links_after_remove(self, before: Self, changed: Option<int>, index: int)
         requires
             before.is_well_formed(),
             before.is_list(changed),
             0 <= index < before.list(changed).len(),
-            self.differs_in(before, changed),
-            self.cells_under@.len() == before.cells_under@.len(),
-            self.cells@.len() == before.cells@.len(),
-            self.list(changed) == before.list(changed).remove(index),
-            ({
-                let cells = before.list(changed);
-                &&& forall|other: int| #[trigger]
-                    before.is_listed(other) && !(index > 0 && other == cells[index - 1])
-                        ==> self.next(other) == before.next(other)
-                &&& 0 < index < cells.len() - 1 ==> self.next(cells[index - 1]) == cells[index + 1]
-                &&& self.ends(changed).first == if index > 0 {
-                    before.ends(changed).first
-                } else if index < cells.len() - 1 {
-                    Some(cells[index + 1] as usize)
-                } else {
-                    None
-                }
-                &&& self.ends(changed).last == if index == cells.len() - 1 && index > 0 {
-                    cells[index - 1] as usize
-                } else {
-                    before.ends(changed).last
-                }
-            }),
-            forall|under: Option<int>|
-                self.is_list(under) && under != changed ==> #[trigger] self.ends(under)
-                    == before.ends(under),
+            self.is_after_remove(before, changed, index),
         ensures
             self.has_linked_lists(),
     {
-        let cells = before.list(changed);
-        let shorter = cells.remove(index);
         assert forall|under: Option<int>| self.is_list(under) implies #[trigger] self.is_linked(
             under,
         ) by {
-            assert(before.is_list(under));
-            assert(before.is_linked(under));
-            assert(self.ends(under) == self.ends(under));
-            let list = self.list(under);
-            assert forall|at: int| 0 <= at < list.len() - 1 implies self.next(#[trigger] list[at])
-                == list[at + 1] by {
-                if under != changed {
-                    let there = before.list(under)[at];
-                    assert(before.is_listed(there));
-                    assert(before.place(there).under == under);
-                    if index > 0 {
-                        assert(before.place(cells[index - 1]).under == changed);
-                    }
-                } else if at < index - 1 {
-                    assert(shorter[at] == cells[at] && shorter[at + 1] == cells[at + 1]);
-                    assert(before.is_listed(cells[at]));
-                    assert(before.place(cells[at]).index == at);
-                    assert(before.place(cells[index - 1]).index == index - 1);
-                } else if at >= index {
-                    assert(shorter[at] == cells[at + 1] && shorter[at + 1] == cells[at + 2]);
-                    assert(before.is_listed(cells[at + 1]));
-                    assert(before.place(cells[at + 1]).index == at + 1);
-                    if index > 0 {
-                        assert(before.place(cells[index - 1]).index == index - 1);
-                    }
-                } else {
-                    assert(shorter[at] == cells[at] && shorter[at + 1] == cells[at + 2]);
-                }
+            if under == changed {
+                self.lemma_changed_list_after_remove(before, changed, index);
+            } else {
+                self.lemma_other_list_after_remove(before, changed, index, under);
             }
-            if under == changed && shorter.len() > 0 {
-                assert(shorter[0] == if index == 0 {
-                    cells[1]
-                } else {
-                    cells[0]
-                });
-                assert(shorter[shorter.len() - 1] == if index == cells.len() - 1 {
-                    cells[cells.len() - 2]
-                } else {
-                    cells[cells.len() - 1]
-                });
+        }
+    }
+
+    /// Shows that a list which a cell left is linked.
+    #[verifier::spinoff_prover]
+    proof fn lemma_changed_list_after_remove(self, before: Self, changed: Option<int>, index: int)
+        requires
+            before.is_well_formed(),
+            before.is_list(changed),
+            0 <= index < before.list(changed).len(),
+            self.is_after_remove(before, changed, index),
+        ensures
+            self.is_linked(changed),
+    {
+        let cells = before.list(changed);
+        let shorter = cells.remove(index);
+        assert(before.is_linked(changed));
+        if index > 0 {
+            assert(before.place(cells[index - 1]).index == index - 1);
+        }
+        assert forall|at: int| 0 <= at < shorter.len() - 1 implies self.next(#[trigger] shorter[at])
+            == shorter[at + 1] by {
+            if at < index - 1 {
+                assert(shorter[at] == cells[at] && shorter[at + 1] == cells[at + 1]);
+                assert(before.is_listed(cells[at]));
+                assert(before.place(cells[at]).index == at);
+            } else if at >= index {
+                assert(shorter[at] == cells[at + 1] && shorter[at + 1] == cells[at + 2]);
+                assert(before.is_listed(cells[at + 1]));
+                assert(before.place(cells[at + 1]).index == at + 1);
+            } else {
+                assert(shorter[at] == cells[at] && shorter[at + 1] == cells[at + 2]);
             }
+        }
+        if shorter.len() > 0 {
+            assert(shorter[0] == if index == 0 {
+                cells[1]
+            } else {
+                cells[0]
+            });
+            assert(shorter[shorter.len() - 1] == if index == cells.len() - 1 {
+                cells[cells.len() - 2]
+            } else {
+                cells[cells.len() - 1]
+            });
+        }
+    }
+
+    /// Shows that a list stays linked when a cell leaves another one.
+    #[verifier::spinoff_prover]
+    proof fn lemma_other_list_after_remove(
+        self,
+        before: Self,
+        changed: Option<int>,
+        index: int,
+        under: Option<int>,
+    )
+        requires
+            before.is_well_formed(),
+            before.is_list(changed),
+            0 <= index < before.list(changed).len(),
+            self.is_after_remove(before, changed, index),
+            self.is_list(under),
+            under != changed,
+        ensures
+            self.is_linked(under),
+    {
+        let cells = before.list(under);
+        assert(before.is_list(under));
+        assert(before.is_linked(under));
+        assert(self.list(under) == cells);
+        assert(self.ends(under) == before.ends(under));
+        if index > 0 {
+            assert(before.place(before.list(changed)[index - 1]).under == changed);
+        }
+        assert forall|at: int| 0 <= at < cells.len() - 1 implies self.next(#[trigger] cells[at])
+            == cells[at + 1] by {
+            assert(before.is_listed(cells[at]));
+            assert(before.place(cells[at]).under == under);
         }
     }
 

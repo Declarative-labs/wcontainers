@@ -15,6 +15,29 @@ pub(crate) enum Look {
     Nothing,
 }
 
+/// The facts that decide which waiting logical cores the enqueue of a task wakes.
+pub(crate) struct EnqueuedTask {
+    pub(crate) cell: usize,
+    /// The ticket of the enqueue, which a later enqueue of the same task changes.
+    pub(crate) ticket: u64,
+    pub(crate) cores: AllowedCores,
+    pub(crate) returned_turns: ReturnedTurns,
+}
+
+/// The access turns that came back from a task, by whether a waiting task may have lacked one of them.
+#[derive(Clone, Copy)]
+pub(crate) enum ReturnedTurns {
+    /// None that a waiting task lacked.
+    NoneLacked,
+    /// One that a waiting task may have lacked, and the line still lists all of them for the task.
+    Listed {
+        /// Whether one of these is parallel by now, which nobody lacks once a task has given all of it back.
+        is_parallel_one_lacked: bool,
+    },
+    /// One that a waiting task may have lacked, and the task needs others now.
+    Former,
+}
+
 /// The result of a check whether a waiting task lacks an access turn.
 pub(crate) enum TurnWait {
     /// The task and its group wait under a given task from now on, and this is the cell that comes next in the line.
@@ -498,6 +521,120 @@ impl<
                 *is_one_called = true;
             }
         }
+    }
+
+    /// Calls the waiting logical cores that may run the enqueued task, unless it lacks an access turn, for which they wait then.
+    fn call_cores_for_enqueued_task(
+        &self,
+        enqueued: &EnqueuedTask,
+        waiting_cores: &WaitingCores,
+        is_one_called: &mut bool,
+    )
+        requires
+            self.is_consistent(),
+            enqueued.cell < self.cells@.len(),
+        no_unwind
+    {
+        let cell = enqueued.cell;
+        if let Some(task) = &self.cells[cell] {
+            proof {
+                assert(self.model().has_consistent_sizes());
+                assert(self.model().cells[cell as int] == Some(*task));
+            }
+            if self.find_keeper(cell).is_some() {
+                waiting_cores.tell_of_turns(enqueued.cores, &self.changes[cell], &self.keys[cell]);
+                return;
+            }
+        }
+        // Another logical core may have the task out for a moment, and be refused it.
+
+        if waiting_cores.call(enqueued.cores, &self.changes[cell], &self.keys[cell]) {
+            *is_one_called = true;
+        }
+    }
+
+    /// Checks whether a waiting task may have an access turn now that it lacked until the enqueued task gave the turn back.
+    fn leaves_returned_turn_free(&self, enqueued: &EnqueuedTask, is_dequeued: bool) -> bool
+        requires
+            self.is_consistent(),
+            enqueued.cell < self.cells@.len(),
+        no_unwind
+    {
+        let is_parallel_one_lacked = match enqueued.returned_turns {
+            ReturnedTurns::NoneLacked => return false,
+            // The line has no list of them any more.
+            ReturnedTurns::Former => return true,
+            ReturnedTurns::Listed { is_parallel_one_lacked } => is_parallel_one_lacked,
+        };
+        let cell = enqueued.cell;
+        proof {
+            assert(self.model().has_consistent_sizes());
+        }
+        // The list may be another one once another logical core has dequeued the task.
+        let is_list_kept = is_dequeued || (self.cells[cell].is_some() && self.tickets[cell]
+            == enqueued.ticket);
+        if !is_list_kept || cell >= self.cells_made {
+            return true;
+        }
+        let indices = &self.relevant_indices[cell];
+        proof {
+            assert(self.relevant_indices@[cell as int].is_well_formed());
+            lemma_listed_index(
+                indices@,
+                self.made_turns@@,
+                self.credits@@.index(cell as nat).relevant_turns,
+                self.turns@.len(),
+            );
+        }
+        let mut at: usize = usize::MIN;
+        while at < indices.len()
+            invariant
+                indices.is_well_formed(),
+                self.turns@.len() <= usize::MAX,
+                forall|at: int|
+                    0 <= at < indices@.len() ==> #[trigger] indices@[at] < self.turns@.len(),
+            decreases indices@.len() - at,
+        {
+            let turn = self.turns[indices.get(at) as usize];
+            // Every waiting task that needs a serial turn lacked it while the enqueued task had any of it.
+            if !turn.check_kept_away() && (turn.is_serial || is_parallel_one_lacked) {
+                return true;
+            }
+            at += 1;
+        }
+        false
+    }
+
+    /// Calls the waiting logical cores on which a task is runnable since the task was enqueued, but for the one that this core dequeued.
+    ///
+    /// It returns whether those that await access turns are to look too.
+    pub(crate) fn call_cores_after_enqueue(
+        &self,
+        enqueued: &EnqueuedTask,
+        dequeued_cell: Option<usize>,
+        waiting_cores: &WaitingCores,
+        is_one_called: &mut bool,
+    ) -> (may_have_turns: bool)
+        requires
+            self.is_consistent(),
+        no_unwind
+    {
+        if !waiting_cores.has_waiting_core() {
+            return false;
+        }
+        // VERUS: no clause of the lock says that the line has as many cells as before, so that is checked here.
+
+        if enqueued.cell >= self.cells.len() {
+            return true;
+        }
+        let is_dequeued = match dequeued_cell {
+            Some(cell) => cell == enqueued.cell && self.tickets[cell] == enqueued.ticket,
+            None => false,
+        };
+        if !is_dequeued {
+            self.call_cores_for_enqueued_task(enqueued, waiting_cores, is_one_called);
+        }
+        self.leaves_returned_turn_free(enqueued, is_dequeued)
     }
 
     /// Dequeues the runnable first task of a group of the line, and moves the rest of the group under that task or on in the line.

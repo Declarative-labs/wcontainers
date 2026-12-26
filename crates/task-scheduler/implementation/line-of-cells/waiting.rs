@@ -69,7 +69,9 @@ struct CoreWaker {
     waker: Option<InfallibleWaker>,
     /// Whether a task may be runnable on the core once other tasks give access turns back.
     awaits_turns: bool,
-    /// Whether a task was scheduled for which the core is to be woken.
+    /// Whether a task that lacks only access turns was enqueued since the waker was kept.
+    is_told_of_turns: bool,
+    /// Whether a task was enqueued for which the core is to be woken.
     is_called: bool,
 }
 
@@ -112,12 +114,19 @@ impl CoreWakers {
         if let Some(at) = self.find(core_index) {
             core::mem::swap(&mut self.entries[at].waker, spare);
             self.entries[at].awaits_turns = true;
+            self.entries[at].is_told_of_turns = false;
             self.entries[at].is_called = false;
             return true;
         }
         let mut waker: Option<InfallibleWaker> = None;
         core::mem::swap(&mut waker, spare);
-        let entry = CoreWaker { core_index, waker, awaits_turns: true, is_called: false };
+        let entry = CoreWaker {
+            core_index,
+            waker,
+            awaits_turns: true,
+            is_told_of_turns: false,
+            is_called: false,
+        };
         try_push_vector(&mut self.entries, entry).is_ok()
     }
 
@@ -147,6 +156,32 @@ impl CoreWakers {
             at += 1;
         }
         is_one_called
+    }
+
+    /// Has each waiting logical core await access turns that may run the task once the task has them.
+    fn tell_of_turns<Capability: AddressSpaceCapability>(
+        &mut self,
+        allowed: AllowedCores,
+        changes: &AwaitedChanges<Capability>,
+        key: &Option<GroupKey<Capability>>,
+    )
+        no_unwind
+    {
+        let mut at: usize = usize::MIN;
+        while at < self.entries.len()
+            decreases self.entries@.len() - at,
+        {
+            let core_index = self.entries[at].core_index;
+            if self.entries[at].waker.is_some() && allowed.allows(core_index)
+                && !changes.refuses_core(core_index) && !has_key_that_refuses_core(
+                key,
+                core_index,
+            ) {
+                self.entries[at].awaits_turns = true;
+                self.entries[at].is_told_of_turns = true;
+            }
+            at += 1;
+        }
     }
 
     /// Removes and returns the waker of the first entry, from `from` on, that has one and whose logical core is one to wake, and where to go on.
@@ -236,9 +271,17 @@ impl WaitingCores {
         let mut guard = self.wakers.lock();
         let wakers = self.wakers.value_mut(&mut guard);
         if let Some(at) = wakers.find(core_index) {
-            wakers.entries[at].awaits_turns = false;
+            // A task that came after the look may lack an access turn.
+            wakers.entries[at].awaits_turns = wakers.entries[at].is_told_of_turns;
         }
         self.wakers.unlock(guard);
+    }
+
+    /// Hints whether a logical core waits; one that begins to wait while the line is locked looks at the line after that.
+    pub(crate) fn has_waiting_core(&self) -> bool
+        no_unwind
+    {
+        self.may_wait.load()
     }
 
     /// Calls each waiting logical core on which the task may be runnable, while the line is locked, and returns whether there is one to wake.
@@ -259,6 +302,23 @@ impl WaitingCores {
         let called = self.wakers.value_mut(&mut guard).call(allowed, changes, key);
         self.wakers.unlock(guard);
         called
+    }
+
+    /// Has each waiting logical core await access turns that may run the task once the task has them, while the line is locked.
+    pub(crate) fn tell_of_turns<Capability: AddressSpaceCapability>(
+        &self,
+        allowed: AllowedCores,
+        changes: &AwaitedChanges<Capability>,
+        key: &Option<GroupKey<Capability>>,
+    )
+        no_unwind
+    {
+        if !self.may_wait.load() {
+            return;
+        }
+        let mut guard = self.wakers.lock();
+        self.wakers.value_mut(&mut guard).tell_of_turns(allowed, changes, key);
+        self.wakers.unlock(guard);
     }
 
     /// Wakes each logical core that was called, once the line is unlocked.

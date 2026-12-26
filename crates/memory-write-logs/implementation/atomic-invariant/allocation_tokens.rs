@@ -1761,11 +1761,10 @@ impl MemberState {
         tracked central: &mut AllocationRecord,
         tracked ownership: OwnershipToken,
         coherence: Coherence,
-        tracked needed: RelevantTurn,
     ) -> (tracked attachment: AttachmentToken)
         requires
             old(central).is_kept(),
-            needed.shows(ownership@.allocation.policy.access_turn, old(self).address_space().0),
+            old(self)@.relevant_turns.contains(ownership@.allocation.policy.access_turn),
             old(central).id() == ownership@.allocation.identifier.location,
             ownership@.is_whole_and_never_attached(),
         ensures
@@ -1820,6 +1819,7 @@ impl MemberState {
         let root = allocation.root;
         let given = ownership@;
         let names = ownership.names();
+        let tracked needed = self.writer.show_relevant_turn(given.allocation.policy.access_turn);
         let tracked OwnershipToken { mut share, witness, mut records } = ownership;
         assert(share.attachments() =~= Set::<AttachmentName>::empty()) by {
             assert forall|name: AttachmentName| !share.attachments().contains(name) by {

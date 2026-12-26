@@ -255,7 +255,7 @@ impl PointerBytes {
             let tracked attachment = memory_writer.attach_first(
                 &mut logs,
                 ownership,
-                &token,
+                address_space,
                 Coherence::Coherent,
             );
             let attached = memory_writer.writer_state();
