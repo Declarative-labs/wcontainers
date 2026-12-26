@@ -649,7 +649,11 @@ impl Strip {
             vertex_layout: &self.layout,
             bindings: [inputs.set.as_ref(), None, None, None],
             vertex_buffers: &streams,
-            index: None,
+            index: inputs.indices.as_ref().map(|buffer| IndexBinding {
+                buffer,
+                offset: 0,
+                format: IndexFormat::U16,
+            }),
             topology,
             restart: false,
             viewports: if rasterize { &viewport } else { &[] },
@@ -657,24 +661,34 @@ impl Strip {
             blend_constant: [0; 4],
             stencil_reference: [0; 2],
             immediates: &immediates,
-            range: DrawRange::Vertices {
-                first: 0,
-                count: 4,
-                first_instance: 0,
-                instances: 2,
+            range: match inputs.indices {
+                Some(_) => DrawRange::Indexed {
+                    first: 0,
+                    count: 4,
+                    base_vertex: 0,
+                    first_instance: 0,
+                    instances: 2,
+                },
+                None => DrawRange::Vertices {
+                    first: 0,
+                    count: 4,
+                    first_instance: 0,
+                    instances: 2,
+                },
             },
         };
         self.r.capture_vertices(&call, targets, rasterize)
     }
 }
 
-/// What a capture takes in place of the strip's own: a program, a binding set, the stream's buffer,
+/// What a capture takes in place of the strip's own: a program, a binding set, the stream's buffer, 16-bit indices,
 /// and bytes of immediates.
 #[derive(Default)]
 struct Inputs {
     program: Option<Id>,
     set: Option<Id>,
     stream: Option<Id>,
+    indices: Option<Id>,
     immediates: usize,
 }
 
@@ -992,6 +1006,19 @@ fn captures_keep_to_their_rules() {
     refused("a capture target the call also uses another way", &|s| {
         let both = s.vertices;
         s.capture(&[whole(&both, 32)], Topology::TriangleStrip, false)
+    });
+    refused("a capture target the call also uses another way", &|s| {
+        let both = buffer(&mut s.r, 144, BufferUsage::CAPTURE | BufferUsage::INDEX);
+        let indices = Inputs {
+            indices: Some(both),
+            ..Inputs::default()
+        };
+        s.capture_from(
+            &[whole(&both, 144)],
+            Topology::TriangleStrip,
+            false,
+            indices,
+        )
     });
     refused("immediates past the limit", &|s| {
         let t = target(s, 144);

@@ -230,7 +230,7 @@ fn draw(c: &DrawCall<'_, Traced<impl Gpu>>) -> Box<Draw> {
             .iter()
             .map(|v| v.as_ref().map(|v| (*v.buffer, v.offset)))
             .collect(),
-        index: c.index.as_ref().map(|i| (*i.buffer, i.offset, i.format)),
+        index: c.indices().map(|i| (*i.buffer, i.offset, i.format)),
         topology: c.topology,
         restart: c.restart,
         viewports: c.viewports.to_vec(),

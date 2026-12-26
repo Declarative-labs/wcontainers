@@ -3,7 +3,7 @@
 //! signed normalised, sRGB, unsigned or signed integer, or float), and the depth formats' texels.
 
 use crate::recorder::every_format;
-use crate::texel::{decode, decode_depth, encode, held, normalised};
+use crate::texel::{decode, decode_depth, encode, encode_depth, held, normalised};
 use wcontainers_gpu::format::Format;
 
 /// What a colour format's name says: channels, whether red and blue are swapped in memory, bytes a
@@ -127,6 +127,50 @@ fn integers_out_of_range_are_written_as_the_nearest_end() {
             encode(f, [v; 4], &mut written);
             let want = (end as u64).to_le_bytes()[..n.bytes].repeat(n.channels);
             assert_eq!(written, want, "{f:?} {v}");
+        }
+    }
+}
+
+/// Values out of a normalised format's range, and depths outside zero to one, are written as its nearest end. A signed
+/// format's lowest word, one below that end, reads as the end.
+#[test]
+fn values_out_of_range_are_written_as_the_nearest_end() {
+    for (f, n) in colour_formats() {
+        let bits = 8 * n.bytes as u32;
+        let (lowest, highest): (i64, i64) = match n.kind {
+            "Unorm" | "UnormSrgb" => (0, (1i64 << bits) - 1),
+            "Snorm" => (1 - (1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1),
+            _ => continue,
+        };
+        for (v, end) in [
+            (1.5, highest),
+            (1e12, highest),
+            (-1.5, lowest),
+            (-1e12, lowest),
+        ] {
+            let mut written = vec![0; n.channels * n.bytes];
+            encode(f, [v; 4], &mut written);
+            let want = end.to_le_bytes()[..n.bytes].repeat(n.channels);
+            assert_eq!(written, want, "{f:?} {v}");
+        }
+        if n.kind == "Snorm" {
+            let below = (lowest - 1).to_le_bytes()[..n.bytes].repeat(n.channels);
+            let read = decode(f, &below);
+            assert_eq!(read[..n.channels], [-1.0; 4][..n.channels], "{f:?}");
+        }
+    }
+    for f in [
+        Format::Depth16Unorm,
+        Format::Depth24Plus,
+        Format::Depth24PlusStencil8,
+        Format::Depth32Float,
+        Format::Depth32FloatStencil8,
+    ] {
+        for (v, end) in [(1.5, 1.0), (-0.5, 0.0)] {
+            let [mut past, mut at] = [[0x5a; 8]; 2];
+            encode_depth(f, v, &mut past);
+            encode_depth(f, end, &mut at);
+            assert_eq!((past, decode_depth(f, &past)), (at, end), "{f:?} {v}");
         }
     }
 }

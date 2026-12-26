@@ -54,6 +54,29 @@ struct Plain { @builtin(position) p: vec4<f32>, @location(0) v: f32 }
         1.0,
     );
 }
+struct Whole { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) v: u32 }
+@vertex fn whole(@location(0) p: vec4<f32>) -> Whole {
+    return Whole(p, 1u);
+}
+@fragment fn whole_value(@location(0) @interpolate(flat) v: u32) -> @location(0) vec4<f32> {
+    return vec4<f32>(f32(v), 0.0, 0.0, 1.0);
+}
+@fragment fn depth_past() -> @builtin(frag_depth) f32 {
+    return 0.9;
+}
+@fragment fn depth_before() -> @builtin(frag_depth) f32 {
+    return 0.1;
+}
+@fragment fn depth_within() -> @builtin(frag_depth) f32 {
+    return 0.375;
+}
+@fragment fn placed(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(p.xy, 0.0, 1.0);
+}
+@group(0) @binding(34) var td: texture_depth_2d;
+@fragment fn stored_depth() -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(td, vec2<i32>(0, 0), 0), 0.0, 0.0, 1.0);
+}
 @group(0) @binding(33) var ti: texture_2d<i32>;
 @fragment fn signed() -> @location(0) vec4<f32> {
     return vec4<f32>(textureLoad(ti, vec2<i32>(0, 0), 0));
@@ -1502,30 +1525,32 @@ fn a_signed_integer_target_clears_to_signed_values() {
 }
 
 /// A vertex output whose interpolation is unstated is perspective for a float (WGSL's default), so
-/// a fragment input stating perspective takes it and one stating flat does not.
+/// a fragment input stating perspective takes it and one stating flat does not; an integer one is flat.
 #[test]
 fn an_unstated_float_output_meets_a_perspective_input() {
     let unstated_output = |m: &mut naga::Module| {
-        let (h, mut plain) = m
-            .types
-            .iter()
-            .find(|(_, t)| t.name.as_deref() == Some("Plain"))
-            .map(|(h, t)| (h, t.clone()))
-            .unwrap();
-        if let naga::TypeInner::Struct { members, .. } = &mut plain.inner {
-            for member in members {
-                if let Some(naga::Binding::Location {
-                    interpolation,
-                    sampling,
-                    ..
-                }) = &mut member.binding
-                {
-                    *interpolation = None;
-                    *sampling = None;
+        for name in ["Plain", "Whole"] {
+            let (h, mut plain) = m
+                .types
+                .iter()
+                .find(|(_, t)| t.name.as_deref() == Some(name))
+                .map(|(h, t)| (h, t.clone()))
+                .unwrap();
+            if let naga::TypeInner::Struct { members, .. } = &mut plain.inner {
+                for member in members {
+                    if let Some(naga::Binding::Location {
+                        interpolation,
+                        sampling,
+                        ..
+                    }) = &mut member.binding
+                    {
+                        *interpolation = None;
+                        *sampling = None;
+                    }
                 }
             }
+            m.types.replace(h, plain);
         }
-        m.types.replace(h, plain);
     };
     for (fragment, refused) in [("value", false), ("flat_value", true)] {
         let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
@@ -1544,6 +1569,143 @@ fn an_unstated_float_output_meets_a_perspective_input() {
         };
         assert_eq!(made.map(|_| ()), want, "{fragment}");
     }
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let v = shader(&mut s.r, "whole", ShaderStage::Vertex, &unstated_output);
+    let f = shader(&mut s.r, "whole_value", ShaderStage::Fragment, &|_| {});
+    let made = s.r.create_program(&Program::Render {
+        vertex: &v,
+        fragment: Some(&f),
+    });
+    assert_eq!(made.map(|_| ()), Ok(()), "whole_value");
+}
+
+/// A fragment's own depth is kept within the viewport's depth range, as WebGPU asks: 0.9 and 0.1 in a range of 0.25 to 0.5
+/// are stored as its ends, and 0.375 as it is.
+#[test]
+fn a_fragments_depth_stays_in_the_viewports_range() {
+    for (entry, stored) in [
+        ("depth_past", 0.5f32),
+        ("depth_before", 0.25),
+        ("depth_within", 0.375),
+    ] {
+        let depth = Some(Format::Depth32Float);
+        let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, depth, &OVER_ALL);
+        let p = s.program("direct", entry);
+        let viewport = Viewport {
+            x: 0,
+            y: 0,
+            width: 1.0f32.to_bits(),
+            height: 1.0f32.to_bits(),
+            min_depth: 0.25f32.to_bits(),
+            max_depth: 0.5f32.to_bits(),
+        };
+        let with = With {
+            viewport: Some(viewport),
+            ..With::default()
+        };
+        s.draw_with(&p, None, with);
+        s.healthy();
+        assert_eq!(s.depths(), stored.to_le_bytes(), "{entry}");
+    }
+}
+
+/// A slope that falls along an axis biases by as much as one that rises along it: 0.02 a pixel, either way, on either axis.
+#[test]
+fn a_slope_scaled_depth_bias_adds_the_slopes_size() {
+    for (dx, dy) in [(0.02f64, 0.0), (-0.02, 0.0), (0.0, 0.02), (0.0, -0.02)] {
+        let plane = |x: f64, y: f64| 0.5 + dx * (x - 2.0) + dy * (y - 2.0);
+        let at = |x: f32, y: f32, sx: f64, sy: f64| {
+            [x, y, plane(sx, sy) as f32, 1.0, 0.0, 0.0, 0.0, 0.0]
+        };
+        let vertices = [
+            at(-1.0, 1.0, 0.0, 0.0),
+            at(3.0, 1.0, 8.0, 0.0),
+            at(-1.0, -3.0, 0.0, 8.0),
+        ];
+        let depth = Some(Format::Depth32Float);
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, depth, &vertices);
+        s.with_raster(RasterDesc {
+            depth_bias_slope: 1.0f32.to_bits(),
+            ..raster()
+        });
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        let depths = s.depths();
+        for (x, y, cx, cy) in centres(4, 4) {
+            let at = ((y * 4 + x) * 4) as usize;
+            let got = f64::from(f32::from_le_bytes(depths[at..at + 4].try_into().unwrap()));
+            let want = plane(cx, cy) + 0.02;
+            assert!(
+                (got - want).abs() < CLOSE,
+                "({dx}, {dy}) at ({x}, {y}): {got}"
+            );
+        }
+    }
+}
+
+/// A viewport may begin left of its target and above it: the part of it there is drawn, each pixel where it lies.
+#[test]
+fn a_viewport_beginning_off_the_target_draws_the_rest() {
+    let mut s = Scene::new((2, 2), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program("direct", "placed");
+    let viewport = Viewport {
+        x: (-3.0f32).to_bits(),
+        y: (-1.0f32).to_bits(),
+        width: 4.0f32.to_bits(),
+        height: 2.0f32.to_bits(),
+        min_depth: 0,
+        max_depth: 1.0f32.to_bits(),
+    };
+    let with = With {
+        viewport: Some(viewport),
+        ..With::default()
+    };
+    s.draw_with(&p, None, with);
+    s.healthy();
+    // The viewport ends one pixel in, each way.
+    assert_eq!(s.texel(0, 0), [0.5, 0.5, 0.0, 1.0]);
+    for (x, y) in [(1, 0), (0, 1), (1, 1)] {
+        assert_eq!(s.texel(x, y), [0.0; 4], "({x}, {y})");
+    }
+}
+
+/// A load from a depth texture gives its depth, one number.
+#[test]
+fn a_load_from_a_depth_texture_is_its_depth() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let p = s.program("direct", "stored_depth");
+    let desc = TextureDesc {
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+        ..texture_desc(TextureDimension::D2, Format::Depth32Float, (1, 1, 1), 1)
+    };
+    let view = view_desc(Format::Depth32Float, ViewDimension::D2, 1, 1);
+    let view = filled(&mut s.r, desc, &0.625f32.to_le_bytes(), view);
+    let bound = entry(34, BindingResource::Texture(&view));
+    let set = s.r.create_binding_set(&[bound]).unwrap();
+    s.draw(&p, Some(&set));
+    s.healthy();
+    assert_eq!(s.texel(0, 0), [0.625, 0.0, 0.0, 1.0]);
+}
+
+/// Waiting for a read back that has come submits nothing: what was recorded since stays unsubmitted.
+#[test]
+fn waiting_for_what_has_come_submits_nothing() {
+    let mut r = full();
+    let held = buffer(&mut r, 4, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
+    let source = ReadSource::Buffer {
+        buffer: &held,
+        offset: 0,
+        size: 4,
+    };
+    let first = r.read_back(&source).unwrap();
+    r.wait_read(&first);
+    let second = r.read_back(&source).unwrap();
+    r.wait_read(&first);
+    assert_eq!(r.read_state(&second), ReadState::Pending);
+    r.wait_read(&second);
+    assert_eq!(r.read_state(&second), ReadState::Ready);
+    assert_eq!(r.violations, Vec::<String>::new());
 }
 
 /// A write of a texture's depth aspect takes rows of 4 bytes a texel: a row pitch of 4 for a

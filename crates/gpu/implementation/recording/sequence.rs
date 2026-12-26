@@ -517,7 +517,11 @@ fn texel_size(f: Format) -> u32 {
 fn region_of(desc: &TextureDesc, at: &[u8]) -> (u32, u32, Origin, Extent) {
     let mip = pick(at[0], desc.mip_levels as usize) as u32;
     let layer = pick(at[1], desc.depth_or_layers as usize) as u32;
-    let (w, h) = ((desc.width >> mip).max(1), (desc.height >> mip).max(1));
+    let Extent {
+        width: w,
+        height: h,
+        ..
+    } = desc.level(mip);
     let (x, width) = span(at[2], at[3], u64::from(w));
     let (y, height) = span(at[4], at[5], u64::from(h));
     (
@@ -753,7 +757,11 @@ pub fn run<B: Gpu>(b: &mut B, steps: &[Step]) -> Result<Vec<Vec<u8>>, GpuError> 
                 let (smip, slayer, so, se) = region_of(sd, &at[..6]);
                 let dmip = pick(at[6], dd.mip_levels as usize) as u32;
                 let dlayer = pick(at[7], dd.depth_or_layers as usize) as u32;
-                let (dw, dh) = ((dd.width >> dmip).max(1), (dd.height >> dmip).max(1));
+                let Extent {
+                    width: dw,
+                    height: dh,
+                    ..
+                } = dd.level(dmip);
                 let e = Extent {
                     width: se.width.min(dw),
                     height: se.height.min(dh),
@@ -1086,7 +1094,11 @@ fn depth_copy<B: Gpu>(
     };
     let mip = pick(at[0], desc.mip_levels as usize) as u32;
     let layer = pick(at[1], desc.depth_or_layers as usize) as u32;
-    let (w, h) = ((width >> mip).max(1), (height >> mip).max(1));
+    let Extent {
+        width: w,
+        height: h,
+        ..
+    } = desc.level(mip);
     // Along x where the level is at least two wide, else along y; nowhere at one by one.
     let (along, across) = if w >= 2 { (w, h) } else { (h, w) };
     if along < 2 {

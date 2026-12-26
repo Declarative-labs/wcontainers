@@ -109,6 +109,37 @@ const THREE = 3;
     out[7] = bitcast<u32>(k - 5);
 }
 
+// What each turn of a loop does, in order: its body, then its continuing block, then its end.
+@compute @workgroup_size(1, 1, 1) fn turns() {
+    var i = 0u;
+    var told = 0u;
+    loop {
+        told = told * 10u + i;
+        continuing {
+            i = i + 1u;
+            break if i >= 4u;
+        }
+    }
+    out[0] = told;
+}
+
+// Division by nothing, of each integer type, by a value known only at run time.
+@compute @workgroup_size(1, 1, 1) fn divisions() {
+    let i = i32(inputs[0]);
+    let none = i32(inputs[1]);
+    let u = u32(inputs[2]);
+    out[0] = bitcast<u32>(i / none);
+    out[1] = bitcast<u32>(i % none);
+    out[2] = u / u32(none);
+    out[3] = u % u32(none);
+}
+
+@compute @workgroup_size(1, 1, 1) fn steps() {
+    for (var i = 0; i < 4; i = i + 1) {
+        out[i] = bitcast<u32>(smoothstep(1.0, 3.0, inputs[i]));
+    }
+}
+
 @compute @workgroup_size(1, 1, 1) fn maths() {
     out[0] = bitcast<u32>(saturate(inputs[0]));
     out[1] = bitcast<u32>(ceil(inputs[1]));
@@ -330,6 +361,27 @@ fn control_flow_and_zero_values_are_wgsls() {
         run("flows", &[10.0], 8),
         [7, 3, 4, 0x3f00_0000, u32::MAX, 7, 1, (-2i32) as u32]
     );
+}
+
+/// Each turn of a loop runs its body, then its continuing block, and ends where `break if` then holds: the body sees 0, 1, 2
+/// and 3.
+#[test]
+fn a_loops_turn_is_its_body_and_then_its_continuing_block() {
+    assert_eq!(run("turns", &[], 1), [123]);
+}
+
+/// WGSL divides an integer by zero to itself and leaves no remainder: -7 and 9.
+#[test]
+fn an_integer_divided_by_zero_is_itself() {
+    let words = run("divisions", &[-7.0, 0.0, 9.0], 4);
+    assert_eq!(words, [(-7i32) as u32, 0, 9, 0]);
+}
+
+/// `smoothstep` is zero below its first edge and one past its second: from 1 to 3, at 0, 2, 3 and 9.
+#[test]
+fn a_smooth_step_ends_at_its_edges() {
+    let words = run("steps", &[0.0, 2.0, 3.0, 9.0], 4);
+    assert_eq!(words, [0.0f32, 0.5, 1.0, 1.0].map(f32::to_bits));
 }
 
 /// A load outside its view reads zero.

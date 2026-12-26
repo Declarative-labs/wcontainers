@@ -14,7 +14,10 @@ use crate::recorder::{
 use crate::texel;
 use naga::{Binding, BuiltIn, Interpolation, ScalarKind, TypeInner};
 use std::cell::RefCell;
-use wcontainers_gpu::{caps::*, draw::*, format::*, resource::*, shader::*, state::*, *};
+use std::cmp::Ordering;
+use wcontainers_gpu::{
+    caps::*, draw::*, error::GpuError, format::*, resource::*, shader::*, state::*, *,
+};
 
 /// One value a vertex passes on.
 #[derive(Clone, Debug)]
@@ -207,15 +210,8 @@ fn fetch(
 ) -> [f64; 4] {
     let (w, h, _) = level_size(&t.desc, mip);
     let size = FORMAT_FACTS[t.desc.format as usize].block.2 as usize;
-    let sub = subresource(
-        &t.desc,
-        mip,
-        if t.desc.dimension == TextureDimension::D3 {
-            0
-        } else {
-            layer
-        },
-    );
+    // Of a 3D texture the one layer, which holds its slices.
+    let sub = subresource(&t.desc, mip, layer);
     let i = (((at[2] * h + at[1]) * w + at[0]) as usize) * size;
     let bytes = &t.subresources[sub][i..i + size];
     let format = view.format;
@@ -287,7 +283,8 @@ fn sample_view(
             let lo = lod.floor();
             vec![
                 (lo as u32, 1.0 - (lod - lo)),
-                (((lo as u32) + 1).min(levels - 1), lod - lo),
+                // Past the last level this has no weight, and is not read.
+                (lo as u32 + 1, lod - lo),
             ]
         }
     };
@@ -300,7 +297,6 @@ fn sample_view(
         }
         _ => v.desc.base_layer,
     };
-    let three_d = v.desc.dimension == ViewDimension::D3;
     let reference = match (reference, s.compare) {
         (Some(r), Some(f)) => Some((f, f64::from(r))),
         (Some(_), None) => {
@@ -315,15 +311,10 @@ fn sample_view(
         }
         let mip = v.desc.base_mip + l;
         let (w, h, d) = level_size(&t.desc, mip);
-        let sizes = [w, h, if three_d { d } else { 1 }];
-        let axes = if three_d { 3 } else { 2 };
-        // Per axis: the texels and weights the filter reads.
+        let sizes = [w, h, d];
+        // Per axis: the texels and weights the filter reads. Of a texture that is not 3D the third has the one texel.
         let mut taps: Vec<Vec<(u32, f64)>> = Vec::new();
         for a in 0..3 {
-            if a >= axes {
-                taps.push(vec![(0, 1.0)]);
-                continue;
-            }
             let x = f64::from(coord[a]) * f64::from(sizes[a]);
             taps.push(match filter {
                 Filter::Nearest => vec![(address(s.address[a], x.floor() as i64, sizes[a]), 1.0)],
@@ -783,10 +774,7 @@ pub(crate) fn draw_rules(rec: &Recorder, call: &DrawCall<'_, Recorder>) -> Resul
     if bases && !has.contains(Features::BASE_VERTEX_INSTANCE) {
         return Err("a base vertex or first instance without BASE_VERTEX_INSTANCE".into());
     }
-    if call
-        .index
-        .as_ref()
-        .is_some_and(|i| i.format == IndexFormat::U8)
+    if call.indices().is_some_and(|i| i.format == IndexFormat::U8)
         && !has.contains(Features::INDEX_U8)
     {
         return Err("8-bit indices without INDEX_U8".into());
@@ -1015,7 +1003,7 @@ fn binding_kind(
                     view.desc.format
                 ));
             }
-            if multi != (samples > 1) {
+            if multi != TextureDesc::multisampled(samples) {
                 return Err(format!(
                     "a texture at ({group}, {binding}) multisampled where the program's is not, or the reverse"
                 ));
@@ -1076,7 +1064,7 @@ fn usage_scope(
             .flatten()
             .map(|v| (*v.buffer, false)),
     );
-    uses.extend(call.index.iter().map(|i| (*i.buffer, false)));
+    uses.extend(call.indices().map(|i| (*i.buffer, false)));
     if let DrawRange::Indirect { args, .. } | DrawRange::IndexedIndirect { args, .. } = call.range {
         uses.push((*args, false));
     }
@@ -1114,7 +1102,7 @@ pub(crate) fn stream_usages(rec: &Recorder, call: &DrawCall<'_, Recorder>) -> Re
     for v in call.vertex_buffers.iter().flatten() {
         buffer_for(rec, *v.buffer, BufferUsage::VERTEX, "a vertex stream")?;
     }
-    if let Some(i) = &call.index {
+    if let Some(i) = call.indices() {
         buffer_for(rec, *i.buffer, BufferUsage::INDEX, "an index binding")?;
     }
     if let DrawRange::Indirect { args, .. } | DrawRange::IndexedIndirect { args, .. } = call.range {
@@ -1214,31 +1202,6 @@ pub(crate) fn draw_reads(
     Ok(reads)
 }
 
-/// Every (texture, subresource) the bound texture views cover.
-fn read_subresources(
-    rec: &Recorder,
-    sets: &[Option<Entries>; MAX_BINDING_SETS],
-) -> Result<Vec<(crate::recorder::Id, usize)>, Error> {
-    let mut out = Vec::new();
-    for (_, _, bound) in sets.iter().flatten().flatten() {
-        if let Bound::Texture(view) = bound {
-            let v = view_obj(rec, *view)?;
-            let desc = &texture_obj(rec, v.texture)?.desc;
-            let layers = if desc.dimension == TextureDimension::D3 {
-                0..1
-            } else {
-                v.desc.base_layer..v.desc.base_layer + v.desc.layer_count
-            };
-            for mip in v.desc.base_mip..v.desc.base_mip + v.desc.mip_count {
-                for layer in layers.clone() {
-                    out.push((v.texture, subresource(desc, mip, layer)));
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 /// Checks what WebGPU checks of a draw's state when it is encoded, whatever the draw then covers
 /// or fetches: every vertex input the program reads has an attribute in a stream with a buffer,
 /// no read-only aspect of the depth attachment is written, a program runs per sample only with
@@ -1312,11 +1275,7 @@ fn state_rules(
     }
     for (i, color) in pass.colors.iter().enumerate() {
         let Some((view, _, _)) = color else { continue };
-        let rule = if state.blend.same_for_all {
-            state.blend.targets[0]
-        } else {
-            state.blend.targets[i]
-        };
+        let rule = state.blend.target(i);
         let format = view_obj(rec, *view)?.desc.format;
         if rule.blend.is_some()
             && !rec.caps().formats.uses[format as usize].contains(FormatUse::BLEND)
@@ -1373,30 +1332,17 @@ pub(crate) fn vertex_list(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
 ) -> Result<(Vec<Option<u32>>, u32, u32), Error> {
-    let (first, count, first_instance, instances) = match call.range {
-        DrawRange::Vertices {
-            first,
-            count,
-            first_instance,
-            instances,
+    let first_instance = match call.range {
+        DrawRange::Vertices { first_instance, .. } | DrawRange::Indexed { first_instance, .. } => {
+            first_instance
         }
-        | DrawRange::Indexed {
-            first,
-            count,
-            first_instance,
-            instances,
-            ..
-        } => (first, count, first_instance, instances),
-        _ => (0, 0, 0, 0),
+        DrawRange::Indirect { .. } | DrawRange::IndexedIndirect { .. } => 0,
     };
-    if first.checked_add(count).is_none() {
-        return Err("a draw's range past the largest vertex or index".into());
-    }
-    if first_instance.checked_add(instances).is_none() {
-        return Err("a draw's instances past the largest instance index".into());
-    }
     if call.range.is_empty() {
         return Ok((Vec::new(), first_instance, 0));
+    }
+    if call.range.overflows() {
+        return Err(GpuError::RANGE_OVERFLOWS.into());
     }
     Ok(match call.range {
         DrawRange::Vertices {
@@ -1428,7 +1374,9 @@ pub(crate) fn vertex_list(
                 let b = bytes
                     .get(at..at.saturating_add(size))
                     .ok_or("an index past the buffer's end")?;
-                let v = b.iter().rev().fold(0u32, |a, &x| (a << 8) | u32::from(x));
+                let mut word = [0; size_of::<u32>()];
+                word[..size].copy_from_slice(b);
+                let v = u32::from_le_bytes(word);
                 if call.restart && v == INDEX_FORMATS[index.format as usize].restart_value {
                     list.push(None);
                 } else {
@@ -1591,7 +1539,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
         .collect();
     let depth_view = pass.depth;
     let (pw, ph, samples) = (pass.width, pass.height, pass.samples);
-    let read = read_subresources(rec, &state.sets)?;
+    let read = bound_subresources(rec, &state.sets)?;
     let take = |r: &mut Recorder, view, slice, read_only: bool| -> Result<Target, Error> {
         let (texture, sub, slice) = attachment(r, view, slice)?;
         let format = view_obj(r, view)?.desc.format;
@@ -1602,14 +1550,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
         let Some(Obj::Texture(t)) = r.objects[texture.0 as usize].as_mut() else {
             return Err("an attachment that is not a texture".into());
         };
-        let bytes = if read_only {
-            t.subresources[sub].clone()
-        } else {
-            std::mem::take(&mut t.subresources[sub])
-        };
-        if bytes.is_empty() {
-            return Err("an attachment attached twice".into());
-        }
+        let bytes = t.subresources[sub].clone();
         Ok(Target {
             texture,
             sub,
@@ -1852,11 +1793,11 @@ fn raster_triangle(
     let mut p: Vec<(i64, i64)> = s.iter().map(|q| (snap(q[0]), snap(q[1]))).collect();
     let mut order = [0usize, 1, 2];
     let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1);
-    if area == 0 {
-        return Ok(());
-    }
     // Positive area in y-down framebuffer coordinates is clockwise on the screen.
-    let counter_clockwise = area < 0;
+    let counter_clockwise = match area.cmp(&0) {
+        Ordering::Equal => return Ok(()),
+        side => side.is_lt(),
+    };
     let front = match raster.front {
         FrontFace::CounterClockwise => counter_clockwise,
         FrontFace::Clockwise => !counter_clockwise,
@@ -1866,7 +1807,7 @@ fn raster_triangle(
         CullMode::Back if !front => return Ok(()),
         _ => {}
     }
-    if area < 0 {
+    if counter_clockwise {
         order = [0, 2, 1];
         p = order
             .iter()
@@ -1877,7 +1818,10 @@ fn raster_triangle(
     let edge = |a: (i64, i64), b: (i64, i64), q: (i64, i64)| {
         (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0)
     };
-    let top_left = |a: (i64, i64), b: (i64, i64)| (a.1 == b.1 && b.0 > a.0) || b.1 < a.1;
+    let top_left = |a: (i64, i64), b: (i64, i64)| match b.1 - a.1 {
+        0 => (b.0 - a.0).is_positive(),
+        down => down.is_negative(),
+    };
     let edges = [(p[1], p[2]), (p[2], p[0]), (p[0], p[1])];
     let biased: Vec<bool> = edges.iter().map(|&(a, b)| top_left(a, b)).collect();
     // The pixels to visit: the triangle's box within the viewport, the scissor and the targets.
@@ -1965,14 +1909,15 @@ fn raster_triangle(
         bary
     };
     let depth_at = |bary: &[f64; 3]| (0..3).map(|i| bary[i] * s[i][2]).sum::<f64>() + bias;
-    for py in y0.max(0)..y1 {
-        for px in x0.max(0)..x1 {
+    for py in y0..y1 {
+        for px in x0..x1 {
             let at = |p: (i64, i64)| (px * 256 + p.0, py * 256 + p.1);
             let cover = positions
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| inside(at(**p)))
-                .fold(0u32, |m, (i, _)| m | 1 << i);
+                .map(|(i, _)| 1 << i)
+                .sum::<u32>();
             if cover == 0 {
                 continue;
             }
@@ -2090,7 +2035,7 @@ fn raster_triangle(
                     }
                     let z = frag_depth
                         .unwrap_or_else(|| depth_at(&bary_at(at(p))))
-                        .clamp(vmin.min(vmax), vmax.max(vmin));
+                        .clamp(vmin, vmax);
                     let j = j as u32;
                     // Depth and stencil.
                     let mut depth_pass = true;
@@ -2122,7 +2067,7 @@ fn raster_triangle(
                             };
                             let new = stencil_op(op, old, reference);
                             let write = ds.stencil_write_mask[face];
-                            t[at] = (old & !write) | (new & write);
+                            t[at] = old ^ (old ^ new) & write;
                         }
                         if depth_pass
                             && stencil_pass
@@ -2142,11 +2087,7 @@ fn raster_triangle(
                         let Some((_, out)) = outs.iter().find(|(l, _)| *l as usize == i) else {
                             continue;
                         };
-                        let rule = if state.blend.same_for_all {
-                            state.blend.targets[0]
-                        } else {
-                            state.blend.targets[i]
-                        };
+                        let rule = state.blend.target(i);
                         let format = target.format;
                         let t = target.texel(px as u32, py as u32, j);
                         let dst = texel::decode(format, t);

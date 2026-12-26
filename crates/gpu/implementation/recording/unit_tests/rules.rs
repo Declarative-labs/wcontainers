@@ -1405,6 +1405,189 @@ fn each_use_needs_its_usage_flag() {
     ));
 }
 
+/// A call that moves no byte keeps the rules of one that does: each is refused in the same words inside a pass, for an
+/// object destroyed, and for a buffer or texture made without the use the call has of it.
+#[test]
+fn a_call_of_nothing_keeps_the_rules_of_a_whole_one() {
+    /// What a call takes on a side: a buffer, a texture, or nothing it reads.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Side {
+        Buffer,
+        Texture,
+        None,
+    }
+    fn bytes(buffer: &Id) -> CopyBufferTexture<'_, Recorder> {
+        CopyBufferTexture {
+            buffer,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: 0,
+        }
+    }
+    // Each on its source and destination, of `side` texels a side or `4 side` bytes, and whether a pass takes it.
+    type Run = fn(&mut Recorder, [&Id; 2], u32);
+    let calls: [(&str, [Side; 2], bool, Run); 7] = [
+        (
+            "copy_buffer",
+            [Side::Buffer, Side::Buffer],
+            false,
+            |r, [s, d], side| r.copy_buffer(s, 0, d, 0, u64::from(4 * side)),
+        ),
+        (
+            "copy_texture",
+            [Side::Texture, Side::Texture],
+            false,
+            |r, [s, d], side| r.copy_texture(&region(s), &region(d), extent(side)),
+        ),
+        (
+            "copy_buffer_to_texture",
+            [Side::Buffer, Side::Texture],
+            false,
+            |r, [s, d], side| r.copy_buffer_to_texture(&bytes(s), &region(d), extent(side)),
+        ),
+        (
+            "copy_texture_to_buffer",
+            [Side::Texture, Side::Buffer],
+            false,
+            |r, [s, d], side| r.copy_texture_to_buffer(&region(s), &bytes(d), extent(side)),
+        ),
+        (
+            "clear_buffer",
+            [Side::None, Side::Buffer],
+            false,
+            |r, [_, d], side| r.clear_buffer(d, 0, u64::from(4 * side), &[0]),
+        ),
+        (
+            "write_buffer",
+            [Side::None, Side::Buffer],
+            true,
+            |r, [_, d], side| r.write_buffer(d, 0, &vec![0; 4 * side as usize], WriteMode::Ordered),
+        ),
+        (
+            "write_texture",
+            [Side::None, Side::Texture],
+            true,
+            |r, [_, d], side| {
+                r.write_texture(&region(d), extent(side), &[0; 16], 8, 2, WriteMode::Ordered)
+            },
+        ),
+    ];
+    let make = |r: &mut Recorder, side, buffers, textures| match side {
+        Side::Texture => texture(r, Format::Rgba8Unorm, 2, textures),
+        _ => buffer(r, 1024, buffers),
+    };
+    for (name, kinds, in_pass, run) in calls {
+        for side in [2, 0] {
+            let mut d = Drawing::new();
+            let [s, t] = kinds.map(|kind| make(&mut d.r, kind, COPIES, ALL));
+            run(&mut d.r, [&s, &t], side);
+            assert!(d.r.violations.is_empty(), "{name} of {side}");
+            d.begin();
+            run(&mut d.r, [&s, &t], side);
+            let refused = (!in_pass).then(|| format!("{name} inside a pass"));
+            assert_eq!(d.r.violations, Vec::from_iter(refused), "{name} of {side}");
+            for (at, kind) in kinds.into_iter().enumerate() {
+                let (uses, bits) = [
+                    (BufferUsage::COPY_SRC, TextureUsage::COPY_SRC),
+                    (BufferUsage::COPY_DST, TextureUsage::COPY_DST),
+                ][at];
+                let mut r = full();
+                let mut both = kinds.map(|kind| make(&mut r, kind, COPIES, ALL));
+                both[at] = make(&mut r, kind, COPIES - uses, ALL - bits);
+                let lacking = both[at];
+                run(&mut r, [&both[0], &both[1]], side);
+                let refused = match kind {
+                    Side::Buffer => Some(format!(
+                        "{name} of buffer {} made without {uses:?}",
+                        n(&lacking)
+                    )),
+                    Side::Texture => Some(format!(
+                        "{name} of texture {} made without {bits:?}",
+                        n(&lacking)
+                    )),
+                    Side::None => None,
+                };
+                assert_eq!(r.violations, Vec::from_iter(refused), "{name} of {side}");
+                let mut r = full();
+                let both = kinds.map(|kind| make(&mut r, kind, COPIES, ALL));
+                r.destroy(match kind {
+                    Side::Texture => Object::Texture(both[at]),
+                    _ => Object::Buffer(both[at]),
+                });
+                run(&mut r, [&both[0], &both[1]], side);
+                let gone = format!("object {} used after it was destroyed", n(&both[at]));
+                let refused = (kind != Side::None).then_some(gone);
+                assert_eq!(r.violations, Vec::from_iter(refused), "{name} of {side}");
+            }
+        }
+    }
+    // A texture whose format this back end does not copy out.
+    for side in [2, 0] {
+        let mut r = with_caps(|c| {
+            c.formats.uses[Format::Rgba8Unorm as usize].remove(FormatUse::COPY_OUT);
+        });
+        let t = texture(&mut r, Format::Rgba8Unorm, 2, ALL);
+        let b = buffer(&mut r, 1024, COPIES);
+        r.copy_texture_to_buffer(&region(&t), &bytes(&b), extent(side));
+        let refused = "Rgba8Unorm copied out, which this back end does not declare";
+        assert_eq!(r.violations, [refused], "of {side}");
+    }
+}
+
+/// An indexed draw uses its index buffer, which then is no writable storage of its pass; a draw without indices uses none,
+/// whatever its index binding names.
+#[test]
+fn a_draw_uses_the_indices_it_reads_alone() {
+    let vertices = DrawRange::Vertices {
+        first: 0,
+        count: 3,
+        first_instance: 0,
+        instances: 1,
+    };
+    let indexed = DrawRange::Indexed {
+        first: 0,
+        count: 3,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    for (range, reads) in [(vertices, false), (indexed, true)] {
+        let mut d = Drawing::new();
+        let p = d.program("plain");
+        let uses = BufferUsage::STORAGE | BufferUsage::INDEX | BufferUsage::COPY_DST;
+        d.spare = buffer(&mut d.r, 32, uses);
+        let spare = d.spare;
+        let entry = BindingEntry {
+            binding: 161,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &spare,
+                    offset: 0,
+                    size: 32,
+                },
+                writable: true,
+            },
+        };
+        let set = d.r.create_binding_set(&[entry]).unwrap();
+        d.begin();
+        d.draw_with(&p, Some(&set), Topology::TriangleList, false, |c, spare| {
+            c.index = Some(IndexBinding {
+                buffer: spare,
+                offset: 0,
+                format: IndexFormat::U16,
+            });
+            c.range = range;
+        });
+        let refused = format!(
+            "a pass uses buffer {} as writable storage and another way",
+            n(&spare)
+        );
+        let refused = Vec::from_iter(reads.then_some(refused));
+        assert_eq!(d.r.violations, refused, "indexed: {reads}");
+    }
+}
+
 /// Indirect arguments are a use of their buffer in the pass's usage scope: a draw reading its
 /// arguments from a buffer it binds as writable storage is refused, indexed or not (the indexed
 /// draw's indices come from the vertex buffer, which reads them as another use of its own).
@@ -1823,7 +2006,7 @@ fn buffer_texture_copies_take_pitches_covering_the_region() {
         let want: &[&str] = if (row_pitch, rows_per_layer) == (8, 2) {
             &[]
         } else {
-            &["copy pitch smaller than the region"]
+            &["write or copy pitch smaller than the region"]
         };
         assert_eq!(r.violations, want, "{row_pitch} {rows_per_layer}");
     }
@@ -4328,6 +4511,145 @@ fn a_block_past_a_small_levels_edge_is_inside_the_level() {
     );
 }
 
+/// Copies of blocks count rows of blocks: given BC1 through its caps, two layers of 8 by 8 texels (two rows of two blocks a
+/// layer) copied out to a buffer, back into a second texture and between the two each keep every block; and the bytes a copy
+/// in reads end with its last row, so those after it may be written without overwriting.
+#[test]
+fn copies_of_blocks_count_rows_of_blocks() {
+    let format = Format::Bc1RgbaUnorm;
+    let mut r = with_caps(|c| {
+        c.formats.uses[format as usize] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        c.formats.samples[format as usize] = 1;
+    });
+    let desc = TextureDesc {
+        depth_or_layers: 2,
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        ..texture_desc(format, 8)
+    };
+    let [from, to, last] = [(); 3].map(|()| r.create_texture(&desc).unwrap());
+    let both = Extent {
+        depth_or_layers: 2,
+        ..extent(8)
+    };
+    let blocks: Vec<u8> = (0..64).collect();
+    r.write_texture(&region(&from), both, &blocks, 16, 2, WriteMode::Ordered);
+    let held = buffer(&mut r, 256 * 4, COPIES);
+    for rows_per_layer in [0, 2] {
+        let side = CopyBufferTexture {
+            buffer: &held,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer,
+        };
+        r.copy_texture_to_buffer(&region(&from), &side, both);
+        r.copy_buffer_to_texture(&side, &region(&to), both);
+        assert_eq!(r.violations, Vec::<String>::new());
+        assert_eq!(texture_bytes(&r, to).unwrap(), blocks);
+        r.write_buffer(&held, 3 * 256 + 16, &[1; 4], WriteMode::NoOverwrite);
+        assert_eq!(r.violations, Vec::<String>::new(), "{rows_per_layer}");
+    }
+    r.copy_texture(&region(&to), &region(&last), both);
+    assert_eq!(texture_bytes(&r, last).unwrap(), blocks);
+    // The last row's own bytes are the copy's.
+    r.write_buffer(&held, 3 * 256 + 12, &[1; 4], WriteMode::NoOverwrite);
+    assert_eq!(r.violations.len(), 1, "{:?}", r.violations);
+}
+
+/// A copy of a multisampled texture keeps the rules of any other: none onto itself, and none naming its stencil.
+#[test]
+fn a_copy_of_samples_keeps_the_rules_of_a_copy() {
+    let format = Format::Depth24PlusStencil8;
+    let samples = TextureDesc {
+        samples: 4,
+        usage: TextureUsage::RENDER,
+        ..texture_desc(format, 2)
+    };
+    let made = |r: &mut Recorder| {
+        let desc = TextureDesc {
+            usage: samples.usage | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            ..samples
+        };
+        [(); 2].map(|()| r.create_texture(&desc).unwrap())
+    };
+    let mut r = full();
+    let [from, to] = made(&mut r);
+    r.copy_texture(&region(&from), &region(&to), extent(2));
+    assert_eq!(r.violations, Vec::<String>::new());
+    r.copy_texture(&region(&from), &region(&from), extent(2));
+    let stencil = |t| TextureRegion {
+        stencil: true,
+        ..region(t)
+    };
+    r.copy_texture(&stencil(&from), &region(&to), extent(2));
+    r.copy_texture(&region(&from), &stencil(&to), extent(2));
+    let named = "a copy between textures naming one aspect of depth and stencil";
+    let overlaps = "a copy between overlapping regions of one texture";
+    assert_eq!(r.violations, [overlaps, named, named]);
+}
+
+/// A raster block needs the feature of the depth range it names and no other: one from minus one is made without a range from
+/// zero, and one from zero without a range from minus one.
+#[test]
+fn a_raster_block_needs_its_own_depth_range_alone() {
+    let [zero, minus] = [
+        Features::CLIP_DEPTH_ZERO_ONE,
+        Features::CLIP_DEPTH_MINUS_ONE,
+    ];
+    for (has, lacks, depth_minus_one) in [(zero, minus, false), (minus, zero, true)] {
+        let mut r = with_caps(|c| {
+            c.features.insert(has);
+            c.features.remove(lacks);
+        });
+        let provoking = match r.caps().features.contains(Features::PROVOKING_VERTEX_FIRST) {
+            true => ProvokingVertex::First,
+            false => ProvokingVertex::Last,
+        };
+        let desc = |depth_minus_one| RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::CounterClockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking,
+            depth_minus_one,
+            sample_mask: !0,
+        };
+        assert!(r.create_raster(&desc(depth_minus_one)).is_ok(), "{has:?}");
+        let refused = r.create_raster(&desc(!depth_minus_one)).err();
+        assert_eq!(refused, Some(GpuError::Absent(lacks)));
+    }
+}
+
+/// A 3D texture is as wide, high and deep as the limit at most, each side by itself.
+#[test]
+fn each_side_of_a_3d_texture_stays_within_the_limit() {
+    let mut r = full();
+    let most = r.caps().limits.max_texture_3d;
+    let made = |r: &mut Recorder, [width, height, depth_or_layers]: [u32; 3]| {
+        r.create_texture(&TextureDesc {
+            dimension: TextureDimension::D3,
+            width,
+            height,
+            depth_or_layers,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            ..texture_desc(Format::R8Unorm, 1)
+        })
+        .map(|_| ())
+    };
+    for side in 0..3 {
+        let mut size = [1; 3];
+        size[side] = most;
+        assert_eq!(made(&mut r, size), Ok(()), "side {side}");
+        size[side] = most + 1;
+        let refused = Err(GpuError::Invalid("a texture past the size limits"));
+        assert_eq!(made(&mut r, size), refused, "side {side}");
+    }
+}
+
 /// A block 2 texels wide and 1 high puts each side on its own axis: given Rgbg8Unorm (2 by 1 texels
 /// in 4 bytes) through its caps, a 4 by 4 texture's levels are 2 blocks by 4 rows (32 bytes), 1 by
 /// 2 (8 bytes) and 1 by 1 (4 bytes). A region at (2, 1), 2 by 2 texels, lands in rows 1 and 2 at
@@ -5415,8 +5737,7 @@ fn buffer_and_texture_bindings_take_the_program_declarations_kind() {
 
 #[test]
 fn draw_ranges_end_within_a_u32() {
-    let range = "a draw's range past the largest vertex or index";
-    let instances = "a draw's instances past the largest instance index";
+    let range = "a draw's range past the largest vertex, index or instance";
     let vertices = |first, first_instance| DrawRange::Vertices {
         first,
         count: 3,
@@ -5430,13 +5751,26 @@ fn draw_ranges_end_within_a_u32() {
         first_instance,
         instances: 2,
     };
+    // One of nothing lies anywhere.
+    for (count, instances) in [(0, 1), (3, 0)] {
+        let nothing: DrawRange<'_, Recorder> = DrawRange::Vertices {
+            first: u32::MAX,
+            count,
+            first_instance: u32::MAX,
+            instances,
+        };
+        assert!(
+            !nothing.overflows(),
+            "{count} vertices, {instances} instances"
+        );
+    }
     let cases = [
-        (vertices(u32::MAX - 1, 0), range),
-        (vertices(0, u32::MAX), instances),
-        (indexed(u32::MAX - 1, 0), range),
-        (indexed(0, u32::MAX), instances),
+        vertices(u32::MAX - 1, 0),
+        vertices(0, u32::MAX),
+        indexed(u32::MAX - 1, 0),
+        indexed(0, u32::MAX),
     ];
-    for (r, violation) in cases {
+    for r in cases {
         let mut d = Drawing::new();
         let p = d.program("plain");
         d.begin();
@@ -5450,7 +5784,7 @@ fn draw_ranges_end_within_a_u32() {
             }
             c.range = r;
         });
-        d.refused(violation);
+        d.refused(range);
     }
 }
 

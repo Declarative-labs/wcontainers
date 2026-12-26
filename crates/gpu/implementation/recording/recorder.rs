@@ -169,13 +169,15 @@ fn full_caps() -> Caps {
         }
         // One sample, and four for every format drawn into (bit n for 2^n samples).
         *n = 0b101;
-        *u = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        *u = FormatUse::SAMPLE.union(FormatUse::COPY_OUT);
         if FORMAT_FACTS[f as usize].depth_stencil {
             *u |= FormatUse::DEPTH_STENCIL;
         } else {
             *u |= FormatUse::RENDER;
             if !texel::integer(f) {
-                *u |= FormatUse::FILTER | FormatUse::BLEND | FormatUse::RESOLVE;
+                *u |= FormatUse::FILTER
+                    .union(FormatUse::BLEND)
+                    .union(FormatUse::RESOLVE);
             }
         }
         if matches!(f, Format::Rgba8Unorm | Format::Bgra8Unorm) {
@@ -224,29 +226,29 @@ fn full_caps() -> Caps {
             software: true,
         },
         features: Features::INDEPENDENT_BLEND
-            | Features::PROVOKING_VERTEX_FIRST
-            | Features::PROVOKING_VERTEX_LAST
-            | Features::SAMPLE_SHADING
-            | Features::SAMPLE_MASK
-            | Features::MULTISAMPLE_READ
-            | Features::TEXTURE_VIEWS
-            | Features::FORMAT_REINTERPRET
-            | Features::SEPARATE_SAMPLERS
-            | Features::FRACTIONAL_VIEWPORT
-            | Features::FRACTIONAL_DEPTH_BIAS
-            | Features::DEPTH_BIAS_CLAMP
-            | Features::BLEND_CONSTANT_ALPHA
-            | Features::INDEX_U8
-            | Features::DEPTH24_UNORM
-            | Features::BASE_VERTEX_INSTANCE
-            | Features::INSTANCE_STEP_RATE
-            | Features::CLIP_DEPTH_ZERO_ONE
-            | Features::CLIP_DEPTH_MINUS_ONE
-            | Features::FRAGMENT_STORAGE_WRITE
-            | Features::VERTEX_STORAGE_READ
-            | Features::COMPUTE
-            | Features::TRANSFORM_FEEDBACK
-            | Features::TIMESTAMPS,
+            .union(Features::PROVOKING_VERTEX_FIRST)
+            .union(Features::PROVOKING_VERTEX_LAST)
+            .union(Features::SAMPLE_SHADING)
+            .union(Features::SAMPLE_MASK)
+            .union(Features::MULTISAMPLE_READ)
+            .union(Features::TEXTURE_VIEWS)
+            .union(Features::FORMAT_REINTERPRET)
+            .union(Features::SEPARATE_SAMPLERS)
+            .union(Features::FRACTIONAL_VIEWPORT)
+            .union(Features::FRACTIONAL_DEPTH_BIAS)
+            .union(Features::DEPTH_BIAS_CLAMP)
+            .union(Features::BLEND_CONSTANT_ALPHA)
+            .union(Features::INDEX_U8)
+            .union(Features::DEPTH24_UNORM)
+            .union(Features::BASE_VERTEX_INSTANCE)
+            .union(Features::INSTANCE_STEP_RATE)
+            .union(Features::CLIP_DEPTH_ZERO_ONE)
+            .union(Features::CLIP_DEPTH_MINUS_ONE)
+            .union(Features::FRAGMENT_STORAGE_WRITE)
+            .union(Features::VERTEX_STORAGE_READ)
+            .union(Features::COMPUTE)
+            .union(Features::TRANSFORM_FEEDBACK)
+            .union(Features::TIMESTAMPS),
         limits,
         formats: FormatCaps { uses, samples },
     }
@@ -497,13 +499,9 @@ pub(crate) fn write_region(
     };
     let row = extent.width as usize * n;
     let rows = extent.height as usize;
-    let rows_per_layer = if rows_per_layer == 0 {
-        rows
-    } else {
-        rows_per_layer as usize
-    };
-    if rows_per_layer < rows || (row_pitch as usize) < row {
-        return Err("write or copy pitch smaller than the region".into());
+    let rows_per_layer = layer_rows(rows_per_layer, rows)?;
+    if (row_pitch as usize) < row {
+        return Err(PITCH_TOO_SMALL.into());
     }
     let mut texels = read_texels(rec, region, extent)?;
     let size = FORMAT_FACTS[format as usize].block.2 as usize;
@@ -527,6 +525,19 @@ pub(crate) fn write_region(
     write_texels(rec, region, extent, &texels, pitch, extent.height)
 }
 
+/// Why a copy or a write whose rows overlap is refused.
+const PITCH_TOO_SMALL: &str = "write or copy pitch smaller than the region";
+
+/// The rows from one layer of a copy or a write to the next, of which `rows` are its own: `given`, or none between where it
+/// says 0.
+fn layer_rows(given: u32, rows: usize) -> Result<usize, String> {
+    match given as usize {
+        0 => Ok(rows),
+        given if given < rows => Err(PITCH_TOO_SMALL.into()),
+        given => Ok(given),
+    }
+}
+
 /// Writes whole texels, `data` rows `row_pitch` apart and layers `rows_per_layer` rows apart.
 fn write_texels(
     rec: &mut Recorder,
@@ -538,24 +549,18 @@ fn write_texels(
 ) -> Result<(), String> {
     let t = texture_obj_mut(rec, *region.texture)?;
     let (bw, bh, _) = FORMAT_FACTS[t.desc.format as usize].block;
-    let rows = extent.height.div_ceil(bh);
-    let rows_per_layer = if rows_per_layer == 0 {
-        rows
-    } else {
-        rows_per_layer
-    };
-    if rows_per_layer < rows
-        || row_pitch < extent.width.div_ceil(bw) * FORMAT_FACTS[t.desc.format as usize].block.2
-    {
-        return Err("write or copy pitch smaller than the region".into());
+    let rows = extent.height.div_ceil(bh) as usize;
+    let rows_per_layer = layer_rows(rows_per_layer, rows)?;
+    if row_pitch < extent.width.div_ceil(bw) * FORMAT_FACTS[t.desc.format as usize].block.2 {
+        return Err(PITCH_TOO_SMALL.into());
     }
     let mut n = 0usize;
     let desc = t.desc;
     let subresources = &mut t.subresources;
     let mut failed = None;
     for_rows(&desc, region, extent, |sub, at, len| {
-        let (layer, row) = (n / rows as usize, n % rows as usize);
-        let from = layer * rows_per_layer as usize * row_pitch as usize + row * row_pitch as usize;
+        let (layer, row) = (n / rows, n % rows);
+        let from = (layer * rows_per_layer + row) * row_pitch as usize;
         match data.get(from..from + len) {
             Some(src) => subresources[sub][at..at + len].copy_from_slice(src),
             None => failed = Some("data shorter than the region"),
@@ -1191,12 +1196,12 @@ pub(crate) fn subresource(desc: &TextureDesc, mip: u32, layer: u32) -> usize {
 
 /// Width, height and depth (3D slices, else one) of a level.
 pub(crate) fn level_size(desc: &TextureDesc, mip: u32) -> (u32, u32, u32) {
-    let s = |n: u32| n.checked_shr(mip).unwrap_or(0).max(1);
+    let level = desc.level(mip);
     let depth = match desc.dimension {
-        TextureDimension::D3 => s(desc.depth_or_layers),
+        TextureDimension::D3 => level.depth_or_layers,
         TextureDimension::D2 => 1,
     };
-    (s(desc.width), s(desc.height), depth)
+    (level.width, level.height, depth)
 }
 
 /// Bytes of one row of blocks and the number of rows of a level.
@@ -1214,7 +1219,7 @@ fn for_rows(
     mut f: impl FnMut(usize, usize, usize),
 ) -> Result<(), String> {
     let (bw, bh, size) = FORMAT_FACTS[desc.format as usize].block;
-    if desc.samples > 1 {
+    if TextureDesc::multisampled(desc.samples) {
         return Err(
             "a multisampled texture's bytes moved other than by a draw, a resolve or a whole copy"
                 .into(),
@@ -1328,7 +1333,7 @@ impl Gpu for Recorder {
                     "texture of a format this back end does not hold",
                 ));
             }
-            if desc.samples > 1
+            if TextureDesc::multisampled(desc.samples)
                 && (desc.dimension != TextureDimension::D2
                     || desc.mip_levels != 1
                     || desc.depth_or_layers != 1
@@ -1356,11 +1361,11 @@ impl Gpu for Recorder {
             if !fits {
                 return Err(GpuError::Invalid("a texture past the size limits"));
             }
-            let render = FormatUse::RENDER | FormatUse::DEPTH_STENCIL;
+            let render = FormatUse::RENDER.union(FormatUse::DEPTH_STENCIL);
             if (desc.usage.contains(TextureUsage::RENDER) && !uses.intersects(render))
                 || (desc.usage.contains(TextureUsage::SAMPLE) && !uses.contains(FormatUse::SAMPLE))
                 || (desc.usage.contains(TextureUsage::STORAGE)
-                    && !uses.intersects(FormatUse::STORAGE_READ | FormatUse::STORAGE_WRITE))
+                    && !uses.intersects(FormatUse::STORAGE_READ.union(FormatUse::STORAGE_WRITE)))
             {
                 return Err(GpuError::Invalid(
                     "a texture usage its format does not take",
@@ -1491,8 +1496,8 @@ impl Gpu for Recorder {
         let made = (|| -> Result<Id, GpuError> {
             // The features the sampler asks for, each named only when one of its modes needs it.
             let asked = desc.address.iter().fold(Features::empty(), |f, a| match a {
-                AddressMode::Border => f | Features::BORDER_COLOR,
-                AddressMode::MirrorOnce => f | Features::MIRROR_ONCE,
+                AddressMode::Border => f.union(Features::BORDER_COLOR),
+                AddressMode::MirrorOnce => f.union(Features::MIRROR_ONCE),
                 _ => f,
             });
             if !asked.is_empty() {
@@ -1891,7 +1896,7 @@ impl Gpu for Recorder {
                 if let BindingResource::Texture(v) = e.resource
                     && view_obj(self, *v)
                         .and_then(|v| texture_obj(self, v.texture))
-                        .is_ok_and(|t| t.desc.samples > 1)
+                        .is_ok_and(|t| TextureDesc::multisampled(t.desc.samples))
                     && !has.contains(Features::MULTISAMPLE_READ)
                 {
                     return Err(GpuError::Absent(Features::MULTISAMPLE_READ));
@@ -2081,9 +2086,7 @@ impl Gpu for Recorder {
                 // Fresh storage: earlier commands keep the old bytes, and the rest is undefined.
                 WriteMode::Discard => {
                     r.touched.retain(|t| t.object != *buffer);
-                    if end <= buffer_obj(r, *buffer)?.bytes.len() as u64 {
-                        buffer_obj_mut(r, *buffer)?.bytes.fill(GARBAGE);
-                    }
+                    buffer_obj_mut(r, *buffer)?.bytes.fill(GARBAGE);
                 }
                 WriteMode::NoOverwrite => {}
             }
@@ -2281,7 +2284,15 @@ impl Gpu for Recorder {
             {
                 return Err("a copy between overlapping regions of one texture".into());
             }
-            if sd.samples > 1 || dd.samples > 1 {
+            if (src.stencil || dst.stencil) && aspect_size(sf, true)?.is_some() {
+                return Err(
+                    "a copy between textures naming one aspect of depth and stencil".into(),
+                );
+            }
+            if [sd.samples, dd.samples]
+                .into_iter()
+                .any(TextureDesc::multisampled)
+            {
                 let whole = |d: &TextureDesc, at: &TextureRegion<'_, Self>| {
                     at.origin == (Origin { x: 0, y: 0, z: 0 })
                         && (extent.width, extent.height, extent.depth_or_layers)
@@ -2296,11 +2307,6 @@ impl Gpu for Recorder {
                 let bytes = texture_obj(r, *src.texture)?.subresources[0].clone();
                 texture_obj_mut(r, *dst.texture)?.subresources[0] = bytes;
                 return Ok(());
-            }
-            if (src.stencil || dst.stencil) && aspect_size(sf, true)?.is_some() {
-                return Err(
-                    "a copy between textures naming one aspect of depth and stencil".into(),
-                );
             }
             let bytes = read_texels(r, src, extent)?;
             let (bw, bh, size) = FORMAT_FACTS[sf as usize].block;
@@ -2356,9 +2362,9 @@ impl Gpu for Recorder {
             let (bw, bh, size) = FORMAT_FACTS[format as usize].block;
             let size = aspect_size(format, dst.stencil)?.map_or(size, |n| n as u32);
             blocks_whole(src, size)?;
-            let rows = u64::from(extent.height.div_ceil(bh));
-            let pitch = u64::from(src.row_pitch);
-            let rows_per_layer = u64::from(src.rows_per_layer).max(rows);
+            let rows = extent.height.div_ceil(bh);
+            let rows_per_layer = layer_rows(src.rows_per_layer, rows as usize)? as u64;
+            let (rows, pitch) = (u64::from(rows), u64::from(src.row_pitch));
             let span = (u64::from(extent.depth_or_layers - 1) * rows_per_layer + rows - 1) * pitch
                 + u64::from(extent.width.div_ceil(bw) * size);
             let last = end(src.offset, span, "copy from")?;
@@ -2409,13 +2415,9 @@ impl Gpu for Recorder {
             blocks_whole(dst, size)?;
             let len = (extent.width.div_ceil(bw) * size) as usize;
             let rows = extent.height.div_ceil(bh) as usize;
-            let rows_per_layer = if dst.rows_per_layer == 0 {
-                rows
-            } else {
-                dst.rows_per_layer as usize
-            };
-            if (dst.row_pitch as usize) < len || rows_per_layer < rows {
-                return Err("copy pitch smaller than the region".into());
+            let rows_per_layer = layer_rows(dst.rows_per_layer, rows)?;
+            if (dst.row_pitch as usize) < len {
+                return Err(PITCH_TOO_SMALL.into());
             }
             let span = bytes.len() / len - 1;
             let last = end(
@@ -2726,7 +2728,7 @@ impl Gpu for Recorder {
                 mip_levels: 1,
                 samples: 1,
                 // Drawn into (`Gpu::current_texture`) and shown: no copy into it is promised.
-                usage: TextureUsage::RENDER | TextureUsage::PRESENT,
+                usage: TextureUsage::RENDER.union(TextureUsage::PRESENT),
                 cube: false,
                 reinterpret: false,
             };

@@ -160,7 +160,7 @@ pub(crate) fn capture_call(
         .iter()
         .flatten()
         .map(|v| *v.buffer)
-        .chain(call.index.iter().map(|i| *i.buffer))
+        .chain(call.indices().map(|i| *i.buffer))
         .collect();
     used.extend(
         state
@@ -183,14 +183,12 @@ pub(crate) fn capture_call(
             return Err(Ok("a capture target the call also uses another way".into()));
         }
     }
-    if !rasterize {
-        for (buffer, start, end) in draw_reads(rec, call, &state).map_err(Ok)? {
-            touch_use(rec, buffer, start, end);
-        }
-        // The bound buffers are among the reads; the bound textures are not.
-        for (texture, sub) in bound_subresources(rec, &state.sets).map_err(Ok)? {
-            touch_in(rec, texture, sub, 0, u64::MAX);
-        }
+    for (buffer, start, end) in draw_reads(rec, call, &state).map_err(Ok)? {
+        touch_use(rec, buffer, start, end);
+    }
+    // The bound buffers are among the reads; the bound textures are not.
+    for (texture, sub) in bound_subresources(rec, &state.sets).map_err(Ok)? {
+        touch_in(rec, texture, sub, 0, u64::MAX);
     }
     let outputs = varyings(&state.vertex);
     if outputs.is_empty() {

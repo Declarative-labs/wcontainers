@@ -1099,6 +1099,44 @@ fn a_storage_write_after_a_read_splits_the_pass() {
     k.healthy();
 }
 
+/// A pass is split by the use that meets an earlier one, whatever the order its draws used their resources in: nine read in a
+/// jumbled order and nine written, then each used the other way.
+#[test]
+fn a_pass_remembers_each_resource_used_in_any_order() {
+    let uses = |numbers: [u64; 9], storage_write| {
+        numbers.map(|resource| ScopeUse {
+            resource,
+            storage_write,
+        })
+    };
+    let jumbled = [5, 9, 1, 7, 3, 8, 2, 6, 4];
+    for first in [false, true] {
+        for number in 1..=10 {
+            let mut k = Kit::new();
+            let color = k.target(2, 2, Format::Rgba8Unorm);
+            let mut passes = PassTracker::default();
+            passes.set_targets(&mut k.r, colors(color)).unwrap();
+            for one in uses(jumbled, first) {
+                passes.before_draw(&mut k.r, &[one]).unwrap();
+            }
+            let again = ScopeUse {
+                resource: number,
+                storage_write: first,
+            };
+            passes.before_draw(&mut k.r, &[again]).unwrap();
+            assert_eq!(k.calls("begin_pass"), 1, "{number}, written {first}");
+            let other = ScopeUse {
+                resource: number,
+                storage_write: !first,
+            };
+            passes.before_draw(&mut k.r, &[other]).unwrap();
+            passes.close(&mut k.r).unwrap();
+            assert_eq!(k.calls("begin_pass"), 2, "{number}, written {first}");
+            k.healthy();
+        }
+    }
+}
+
 /// Each aspect's operations of a recorded depth-stencil attachment.
 type DepthOps = (Option<AspectOps<u32>>, Option<AspectOps<u8>>);
 
@@ -2639,6 +2677,131 @@ fn the_occlusion_counter_counts_halves_from_the_depth_they_began_with() {
     let before = k.calls("draw");
     assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 12_000);
     assert_eq!(k.calls("draw") - before, 3);
+    k.healthy();
+}
+
+/// Two draws that write depth, each short of the counting format's bound and together past it, are counted in halves from the
+/// depth they began with, as one draw past it is: 1,500 instances of a triangle over the target at 0.5 and 1,500 at 0.4, each
+/// passing.
+#[test]
+fn the_occlusion_counter_halves_draws_that_pass_its_bound_together() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let writes = k.depth(Some(CompareFn::LessEqual), true);
+    let targets = depth_targets(&mut k, 2, 1.0);
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let sets = [(0, 0.5), (1, 0.4)].map(|(slot, depth)| k.params(slot, [1.0; 4], depth));
+    let corners = [-1.0f32, -1.0, 3.0, -1.0, -1.0, 3.0].map(f32::to_le_bytes);
+    let covering =
+        k.r.create_buffer(&BufferDesc {
+            size: 24,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let mode = WriteMode::Discard;
+    k.r.write_buffer(&covering, 0, corners.as_flattened(), mode);
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    for set in &sets {
+        counted_draw(
+            &mut k,
+            &mut passes,
+            &mut counter,
+            (&p, &counting),
+            (&writes, true),
+            set,
+            2.0,
+            (Some(covering), 3, 1500),
+        )
+        .unwrap();
+    }
+    assert_eq!(counter.end(&mut k.r, &mut passes), Ok(3000 * 4));
+    k.healthy();
+}
+
+/// A counted draw passes the stencil test by its own reference, and so do its halves: over a stencil of 3, a draw asking for 3
+/// covers the target with each of its 3,000 instances and one asking for 4 covers nothing.
+#[test]
+fn the_occlusion_counter_tests_the_stencil_by_each_draws_reference() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let equal = StencilFace {
+        compare: CompareFn::Equal,
+        fail: StencilOp::Keep,
+        depth_fail: StencilOp::Keep,
+        pass: StencilOp::Keep,
+    };
+    let tested =
+        k.r.create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: Some((equal, equal)),
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0; 2],
+            depth_bounds: None,
+        })
+        .unwrap();
+    let set = k.params(0, [1.0; 4], 0.5);
+    let mut targets = colors(k.target(2, 2, Format::Rgba8Unorm));
+    targets.depth = Some(k.target(2, 2, Format::Depth24PlusStencil8));
+    passes.set_targets(&mut k.r, targets).unwrap();
+    let far = 1f32.to_bits();
+    passes
+        .clear_depth_stencil(&mut k.r, Some(far), Some(3))
+        .unwrap();
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 2f32.to_bits(),
+        height: 2f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    let streams = [Some(VertexBinding {
+        buffer: &k.quad,
+        offset: 0,
+    })];
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    for reference in [3, 4] {
+        let call = DrawCall {
+            program: &p,
+            blend: &k.blend,
+            depth_stencil: &tested,
+            raster: &k.raster,
+            vertex_layout: &k.layout,
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &streams,
+            index: None,
+            topology: Topology::TriangleStrip,
+            restart: false,
+            viewports: &viewport,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [reference; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 3000,
+            },
+        };
+        let facts = facts(&counting, false);
+        counter.draw(&mut k.r, &mut passes, &call, &facts).unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        k.r.draw(&call);
+    }
+    assert_eq!(counter.end(&mut k.r, &mut passes), Ok(3000 * 4));
     k.healthy();
 }
 

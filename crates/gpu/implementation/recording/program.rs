@@ -402,6 +402,17 @@ impl Invocation<'_> {
         self.info[h].ty.inner_with(&self.module.types)
     }
 
+    /// Whether `image` is a depth texture, a read of which is one number.
+    fn reads_depth(&self, image: Handle<Expression>) -> bool {
+        matches!(
+            self.kind(image),
+            TypeInner::Image {
+                class: naga::ImageClass::Depth { .. },
+                ..
+            }
+        )
+    }
+
     fn block(&mut self, block: &naga::Block) -> Result<Flow, Error> {
         for statement in block.iter() {
             let flow = self.statement(statement)?;
@@ -732,6 +743,7 @@ impl Invocation<'_> {
                 depth_ref,
                 ..
             } => {
+                let depth = self.reads_depth(image);
                 let image = self.binding_of(image)?;
                 let sampler = self.binding_of(sampler)?;
                 let coord = self.eval(coordinate)?.components();
@@ -743,7 +755,11 @@ impl Invocation<'_> {
                 let level = match level {
                     SampleLevel::Auto => Level::Auto,
                     SampleLevel::Zero => Level::Exact(0.0),
-                    SampleLevel::Exact(e) => Level::Exact(self.eval(e)?.f32()?),
+                    // A depth texture's level is an integer.
+                    SampleLevel::Exact(e) => Level::Exact(match self.eval(e)? {
+                        Value::F32(level) => level,
+                        level => level.int()? as f32,
+                    }),
                     SampleLevel::Bias(e) => Level::Bias(self.eval(e)?.f32()?),
                     SampleLevel::Gradient { .. } => {
                         return Err("sampling with gradients".into());
@@ -753,7 +769,7 @@ impl Invocation<'_> {
                 let texel = self
                     .resources
                     .sample(image, sampler, c, layer, level, compare)?;
-                if compare.is_some() {
+                if depth {
                     Value::F32(texel[0] as f32)
                 } else {
                     Value::Composite(texel.iter().map(|&v| Value::F32(v as f32)).collect())
@@ -777,13 +793,7 @@ impl Invocation<'_> {
                     } => ScalarKind::Float,
                     ref other => return Err(format!("load from {other:?}")),
                 };
-                let depth = matches!(
-                    *self.kind(image),
-                    TypeInner::Image {
-                        class: naga::ImageClass::Depth { .. },
-                        ..
-                    }
-                );
+                let depth = self.reads_depth(image);
                 let image = self.binding_of(image)?;
                 let coord = self.eval(coordinate)?.components();
                 let mut c = [0i64; 3];
@@ -1137,7 +1147,7 @@ fn cast(x: &Value, kind: ScalarKind, convert: bool) -> Result<Value, Error> {
 /// a 32-bit word: the first bit at most 32, the count at most the bits from it to the word's end.
 fn bit_field(offset: &Value, count: &Value) -> Result<(u32, u32), Error> {
     let first = offset.int()?.clamp(0, 32) as u32;
-    let bits = (count.int()?.clamp(0, 32) as u32).min(32 - first);
+    let bits = (count.int()? as u32).min(32 - first);
     Ok((first, bits))
 }
 
