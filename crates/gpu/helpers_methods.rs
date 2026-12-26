@@ -428,19 +428,12 @@ impl<B: Gpu> Helpers<B> {
         // The shaders go once the program is made, or where one of them or it is refused.
         let mut shaders = Making::new(backend);
         let mut shader = |entry: &str, stage: ShaderStage| {
-            // The content key, made as every converted shader's is: BLAKE3 of what the module comes from,
-            // here the built-in's WGSL and the entry point.
-            let k = *blake3::Hasher::new()
-                .update(source.as_bytes())
-                .update(entry.as_bytes())
-                .finalize()
-                .as_bytes();
             let made = ShaderModule {
                 module: module.clone(),
                 info: info.clone(),
                 entry_point: String::from(entry),
                 stage,
-                key: k,
+                key: ShaderModule::wgsl_key(&source, entry),
             };
             shaders.make(|b| b.create_shader(&made), Object::Shader)
         };

@@ -476,6 +476,46 @@ fn loop_default_closes_each_piece_and_honours_restart() {
     assert!(r.log[2].starts_with("draw LineList index Some(1) Indexed { first: 0, count: 10, base_vertex: 3, first_instance: 2, instances: 4 }"));
 }
 
+/// A fan or loop whose list no buffer may hold is refused before it is made, whatever count a guest names; one of just as
+/// many bytes is drawn.
+#[test]
+fn a_fan_too_long_for_a_buffer_is_refused() {
+    let mut r = Recorder::new();
+    let most = r.caps().limits.max_buffer_size;
+    let guest = [1u16, 2, 3, 4, 5, 6, 7].map(u16::to_le_bytes);
+    let guest = || IndexSource::Guest {
+        indices: guest.as_flattened(),
+        format: IndexFormat::U16,
+        base_vertex: 0,
+    };
+    let sequential = |count| IndexSource::Sequential { first: 0, count };
+    // Four bytes an index: three for each triangle of 2^32 - 1 vertices, and two for each line.
+    let longest = [FanOrLoop::TriangleFan, FanOrLoop::LineLoop]
+        .map(|kind| kind.listed(&sequential(u32::MAX)));
+    assert_eq!(longest, [51_539_607_516, 34_359_738_360]);
+    let mut drawn = |most, kind, source| {
+        r.caps.as_mut().unwrap().limits.max_buffer_size = most;
+        r.draw_fan_or_loop(&call(&[]), kind, source, ProvokingVertex::First, 0, 1)
+    };
+    let refused = Err(GpuError::OutOfMemory);
+    for kind in [FanOrLoop::TriangleFan, FanOrLoop::LineLoop] {
+        // Five triangles of seven vertices, or seven lines.
+        let bytes = match kind {
+            FanOrLoop::TriangleFan => 60,
+            FanOrLoop::LineLoop => 56,
+        };
+        for source in [sequential(7), guest()] {
+            assert_eq!(kind.listed(&source), bytes);
+        }
+        // The ring the lists go into is made while a buffer may be as large as it is.
+        for (most, answer) in [(bytes - 1, refused), (most, Ok(())), (bytes, Ok(()))] {
+            assert_eq!(drawn(most, kind, sequential(7)), answer, "{kind:?}, {most}");
+            assert_eq!(drawn(most, kind, guest()), answer, "{kind:?}, {most}");
+        }
+        assert_eq!(drawn(most, kind, sequential(u32::MAX)), refused, "{kind:?}");
+    }
+}
+
 /// A loop piece of fewer than two vertices draws no line.
 ///
 /// A loop piece of no vertex or of one vertex draws no line: restarts back to back, and a last piece

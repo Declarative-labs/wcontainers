@@ -153,7 +153,7 @@ pub struct IndexBinding<'a, B: Gpu> {
 /// index plus `base_vertex` for an indexed one, and `first_instance` plus the instance's place. A front
 /// whose API counts otherwise binds a program variant that takes the bases out
 /// ([`crate::reflect::DrawBaseSource`]); the bases it writes are those of the API's draw, also when a route
-/// splits the draw into several. `first + count` and `first_instance + instances` fit in a `u32`, so
+/// splits the draw into several. `first + count` and `first_instance + instances` fit in a `u32` ([`DrawRange::overflows`]), so
 /// every index the program sees does.
 ///
 /// What a draw fetches. A direct draw reads its indices inside its index buffer and its instances
@@ -205,6 +205,7 @@ pub struct DrawCall<'a, B: Gpu> {
     pub bindings: [Option<&'a B::BindingSet>; crate::MAX_BINDING_SETS],
     /// Indexed by stream number of the vertex layout.
     pub vertex_buffers: &'a [Option<VertexBinding<'a, B>>],
+    /// The indices an indexed draw reads; a draw without indices ignores them, whatever they name.
     pub index: Option<IndexBinding<'a, B>>,
     pub topology: Topology,
     /// Strips restart at the largest index value. Where [`crate::caps::Features::RESTART_SWITCH`] is absent and

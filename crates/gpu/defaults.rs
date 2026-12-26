@@ -66,13 +66,12 @@ impl<B: Gpu> Helpers<B> {
         let which = Builtin::Mip(read_dim, read);
         let program = Helpers::program(b, which)?;
         for mip in mips {
-            let size = |n: u32| (n >> mip).max(1);
-            let (width, height) = (size(desc.width), size(desc.height));
-            let slices = if three_d {
-                size(desc.depth_or_layers)
-            } else {
-                1
-            };
+            let Extent {
+                width,
+                height,
+                depth_or_layers,
+            } = desc.level(mip);
+            let slices = if three_d { depth_or_layers } else { 1 };
             let viewport = [Viewport::full(width, height)];
             let scissor = [ScissorRect {
                 x: 0,
@@ -95,7 +94,8 @@ impl<B: Gpu> Helpers<B> {
             // A cube read by loads without views: the level above copied into a 2D array first.
             let copy = if copied {
                 level.backend().record_slow_path(SlowPath::ReinterpretCopy);
-                let above = |n: u32| (n >> (mip - 1)).max(1);
+                // Of a cube, whose sides are as long as each other: of two texels at least.
+                let above = |n: u32| n >> (mip - 1);
                 let extent = Extent {
                     width: above(desc.width),
                     height: above(desc.height),
@@ -109,7 +109,7 @@ impl<B: Gpu> Helpers<B> {
                     depth_or_layers: all,
                     mip_levels: 1,
                     samples: 1,
-                    usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                    usage: TextureUsage::SAMPLE.union(TextureUsage::COPY_DST),
                     reinterpret: false,
                     cube: false,
                 };
@@ -317,6 +317,24 @@ impl<'a, B: Gpu> DrawCall<'a, B> {
 }
 
 impl FanOrLoop {
+    /// The most bytes [`FanOrLoop::indices`] makes of `source`: four an index.
+    pub(crate) fn listed(self, source: &IndexSource<'_>) -> u64 {
+        let vertices = match source {
+            IndexSource::Sequential { count, .. } => u64::from(*count),
+            IndexSource::Guest {
+                indices, format, ..
+            } => {
+                let size = crate::state::INDEX_FORMATS[*format as usize].size;
+                indices.len() as u64 / u64::from(size)
+            }
+        };
+        let listed = match self {
+            FanOrLoop::TriangleFan => 3 * vertices.saturating_sub(2),
+            FanOrLoop::LineLoop => 2 * vertices,
+        };
+        4 * listed
+    }
+
     /// Appends to `out`, as little-endian u32, the index list that draws a fan as a triangle list or a loop
     /// as a line list, honouring restart in guest indices, and returns the base vertex to draw it with. Each
     /// fan triangle keeps the fan's winding and puts the vertex `provoking` names where the list's own

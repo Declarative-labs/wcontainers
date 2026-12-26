@@ -13,7 +13,7 @@ use crate::passes::{PassTargets, PassTracker};
 use crate::passes_methods::pooled_texture;
 use crate::resource::{
     BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, Extent, MapIntent, Origin,
-    ReadSource, TextureRegion, TextureUsage, WriteMode,
+    ReadSource, TextureDesc, TextureRegion, TextureUsage, WriteMode,
 };
 use crate::shader::{Program, ShaderModule, ShaderStage};
 use crate::slow::SlowPath;
@@ -111,7 +111,7 @@ impl<B: Gpu> Clone for KeptDraw<B> {
 /// several samples of the 16-bit float one alone.
 fn counting_format(formats: &FormatCaps, samples: u32, coverage: bool) -> (Format, f64, usize) {
     let counts = |format: Format| {
-        formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::BLEND)
+        formats.uses[format as usize].contains(FormatUse::RENDER.union(FormatUse::BLEND))
             && formats.takes_samples(format, samples)
     };
     if coverage && counts(Format::Rgba16Float) {
@@ -244,8 +244,7 @@ impl<B: Gpu> OcclusionCounter<B> {
                 .map(|v| v.as_ref().map(|v| (v.buffer.clone(), v.offset)))
                 .collect(),
             index: call
-                .index
-                .as_ref()
+                .indices()
                 .map(|i| (i.buffer.clone(), i.offset, i.format)),
             topology: call.topology,
             restart: call.restart,
@@ -303,9 +302,7 @@ impl<B: Gpu> OcclusionCounter<B> {
                 "the targets of a counted query changed without a flush",
             ));
         }
-        if passes.is_open() {
-            passes.close(b)?;
-        }
+        passes.close(b)?;
         b.record_slow_path(SlowPath::OcclusionCountReplay);
         let count = self.count(b, &targets, copied, &draws);
         self.draws = draws;
@@ -370,7 +367,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
     /// Adds the counting target `t` into the sum buffer on the GPU.
     fn sum_on_gpu(&mut self, b: &mut B, t: usize, samples: u32) -> Result<(), GpuError> {
-        let multisampled = samples > 1;
+        let multisampled = TextureDesc::multisampled(samples);
         let which = usize::from(multisampled);
         if self.summing[which].is_none() {
             let module = ShaderModule::from_wgsl(
@@ -384,11 +381,15 @@ impl<B: Gpu> OcclusionCounter<B> {
             self.summing[which] = Some(program?);
         }
         if self.sum_buffer.is_none() {
-            self.sum_buffer = Some(b.create_buffer(&BufferDesc {
-                size: 8,
-                usage: BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
-                intent: MapIntent::Rarely,
-            })?);
+            self.sum_buffer = Some(
+                b.create_buffer(&BufferDesc {
+                    size: 8,
+                    usage: BufferUsage::STORAGE
+                        .union(BufferUsage::COPY_SRC)
+                        .union(BufferUsage::COPY_DST),
+                    intent: MapIntent::Rarely,
+                })?,
+            );
         }
         let (Some(program), Some(sum)) = (&self.summing[which], &self.sum_buffer) else {
             return Err(GpuError::Invalid("no summing program"));
@@ -440,7 +441,9 @@ impl<B: Gpu> OcclusionCounter<B> {
             return Ok(());
         };
         let key = (d.width, d.height, d.format, d.samples);
-        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let usage = TextureUsage::RENDER
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::COPY_DST);
         Self::remade(b, &mut self.depth_copy, key, usage)?;
         let copy = self
             .depth_copy
@@ -501,7 +504,11 @@ impl<B: Gpu> OcclusionCounter<B> {
             self.counting_target(b, (size.0, size.1, format, samples), usage)?;
         }
         let single = self.targets.len() - 1;
-        let t = if size.2 > 1 { single - 1 } else { single };
+        let t = if TextureDesc::multisampled(size.2) {
+            single - 1
+        } else {
+            single
+        };
         for (i, slot) in self.blends.iter_mut().enumerate() {
             if slot.is_none() {
                 let add = BlendComponent {
@@ -544,7 +551,7 @@ impl<B: Gpu> OcclusionCounter<B> {
                 .depth_copy
                 .as_ref()
                 .ok_or(GpuError::Invalid("no depth copy"))?;
-            let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            let usage = TextureUsage::COPY_SRC.union(TextureUsage::COPY_DST);
             Self::remade(b, &mut self.saved, copy.key, usage)?;
             let saved = self
                 .saved
@@ -658,7 +665,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
         // Sum the target, resolved first where it has several samples (the average times the count).
         let mut read = &self.targets[t];
-        if size.2 > 1 {
+        if TextureDesc::multisampled(size.2) {
             let single = &self.targets[single];
             let at = |texture| TextureRegion {
                 texture,
@@ -793,7 +800,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         };
         // The primitives the first half takes.
         let split = |count: u32| {
-            let k = count.saturating_sub(shared) / per.max(1) / 2;
+            let k = count.saturating_sub(shared) / per / 2;
             if even { k - k % 2 } else { k }
         };
         let (mut a, mut c) = (k.clone(), k.clone());

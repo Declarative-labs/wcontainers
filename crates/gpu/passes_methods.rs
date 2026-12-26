@@ -307,7 +307,7 @@ impl<B: Gpu> PassTracker<B> {
             for (i, c) in targets.colors.iter().enumerate() {
                 let Some(c) = c else { continue };
                 match open.colors[i] {
-                    Some((t, true)) if c.target.samples > 1 => {
+                    Some((t, true)) if TextureDesc::multisampled(c.target.samples) => {
                         let temporary = self.pool[t].target(c.target.format);
                         self.copy_samples(b, &temporary, &c.target, extent)?;
                     }
@@ -383,38 +383,36 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Whether the pass ends by discarding an attachment the targets have.
     fn discards(&self) -> bool {
-        let Some(t) = &self.targets else {
-            return false;
-        };
-        let colors = t
-            .colors
-            .iter()
-            .zip(&self.ops.colors)
-            .any(|(c, (_, store))| c.is_some() && *store == StoreOp::Discard);
-        let depth = t.depth.as_ref().is_some_and(|d| {
-            let (has_depth, has_stencil) = d.format.aspects();
-            (has_depth && self.ops.depth.store == StoreOp::Discard)
-                || (has_stencil && self.ops.stencil.store == StoreOp::Discard)
-        });
-        colors || depth
+        self.targets.as_ref().is_some_and(|t| {
+            let colors = t
+                .colors
+                .iter()
+                .zip(&self.ops.colors)
+                .any(|(c, (_, store))| c.is_some() && *store == StoreOp::Discard);
+            let depth = t.depth.as_ref().is_some_and(|d| {
+                let (has_depth, has_stencil) = d.format.aspects();
+                (has_depth && self.ops.depth.store == StoreOp::Discard)
+                    || (has_stencil && self.ops.stencil.store == StoreOp::Discard)
+            });
+            colors || depth
+        })
     }
 
     /// Whether the next pass would clear an attachment the targets have.
     fn clears_pending(&self) -> bool {
-        let Some(t) = &self.targets else {
-            return false;
-        };
-        let colors = t
-            .colors
-            .iter()
-            .zip(&self.ops.colors)
-            .any(|(c, (load, _))| c.is_some() && matches!(load, LoadOp::Clear(_)));
-        let depth = t.depth.as_ref().is_some_and(|d| {
-            let (has_depth, has_stencil) = d.format.aspects();
-            (has_depth && matches!(self.ops.depth.load, LoadOp::Clear(_)))
-                || (has_stencil && matches!(self.ops.stencil.load, LoadOp::Clear(_)))
-        });
-        colors || depth
+        self.targets.as_ref().is_some_and(|t| {
+            let colors = t
+                .colors
+                .iter()
+                .zip(&self.ops.colors)
+                .any(|(c, (load, _))| c.is_some() && matches!(load, LoadOp::Clear(_)));
+            let depth = t.depth.as_ref().is_some_and(|d| {
+                let (has_depth, has_stencil) = d.format.aspects();
+                (has_depth && matches!(self.ops.depth.load, LoadOp::Clear(_)))
+                    || (has_stencil && matches!(self.ops.stencil.load, LoadOp::Clear(_)))
+            });
+            colors || depth
+        })
     }
 
     fn begin_segment(&mut self, b: &mut B) -> Result<(), GpuError> {
@@ -442,9 +440,9 @@ impl<B: Gpu> PassTracker<B> {
             return Ok(i);
         }
         let usage = TextureUsage::RENDER
-            | TextureUsage::COPY_SRC
-            | TextureUsage::COPY_DST
-            | TextureUsage::SAMPLE;
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::COPY_DST)
+            .union(TextureUsage::SAMPLE);
         let (texture, view) = pooled_texture(b, key, usage)?;
         let made = TemporaryTarget {
             key,
@@ -486,7 +484,7 @@ impl<B: Gpu> PassTracker<B> {
         let direct = b
             .caps()
             .features
-            .contains(Features::MULTISAMPLE_READ | Features::SAMPLE_SHADING);
+            .contains(Features::MULTISAMPLE_READ.union(Features::SAMPLE_SHADING));
         let (view, which) = if direct {
             (src.view.clone(), Builtin::SampleCopy(kind, true))
         } else if kind != FormatKind::Float {
@@ -585,7 +583,7 @@ impl<B: Gpu> PassTracker<B> {
                     if (t.width, t.height) != (width, height) {
                         let k = self.temporary(b, (width, height, t.format, t.samples))?;
                         let (load, store) = self.ops.colors[i];
-                        if load == LoadOp::Load && t.samples > 1 {
+                        if load == LoadOp::Load && TextureDesc::multisampled(t.samples) {
                             let temporary = self.pool[k].target(t.format);
                             self.copy_samples(b, t, &temporary, extent)?;
                         } else if load == LoadOp::Load {

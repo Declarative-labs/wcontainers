@@ -55,6 +55,7 @@ mod resource_methods;
 mod shader_methods;
 #[cfg(test)]
 mod slow_tests;
+mod state_methods;
 
 use crate::caps::Caps;
 use crate::draw::{
@@ -469,8 +470,8 @@ pub trait Gpu: Sized {
     /// Draws a triangle fan or a line loop. `call.topology`, `call.index` and `call.range` are ignored:
     /// the vertices come from `source`, and instances from `instances`. `provoking` is the convention
     /// of the front's API, so flat-shaded values come from the vertex it names. The default builds a
-    /// triangle list or a line list in the ring ([`Gpu::write_buffer_ring`]) and draws that. WebGL 2
-    /// overrides it.
+    /// triangle list or a line list in the ring ([`Gpu::write_buffer_ring`]) and draws that; one longer than a buffer may be
+    /// is refused as out of memory. WebGL 2 overrides it.
     fn draw_fan_or_loop(
         &mut self,
         call: &DrawCall<'_, Self>,
@@ -480,6 +481,10 @@ pub trait Gpu: Sized {
         first_instance: u32,
         instances: u32,
     ) -> Result<(), GpuError> {
+        // A guest names any count: its list is made once it is known to fit.
+        if kind.listed(&source) > self.caps().limits.max_buffer_size {
+            return Err(GpuError::OutOfMemory);
+        }
         let mut bytes = core::mem::take(&mut self.helpers().scratch);
         bytes.clear();
         let base_vertex = kind.indices(source, call.restart, provoking, &mut bytes);
@@ -540,11 +545,11 @@ pub trait Gpu: Sized {
     ) -> Result<(), GpuError> {
         let three_d = desc.dimension == TextureDimension::D3;
         for mip in mips.start..mips.end.min(desc.mip_levels) {
+            let within = layers.start..layers.end.min(desc.level(mip).depth_or_layers);
             let (views, slices) = if three_d {
-                let depth = (desc.depth_or_layers >> mip).max(1);
-                (0..1, layers.start..layers.end.min(depth))
+                (0..1, within)
             } else {
-                (layers.start..layers.end.min(desc.depth_or_layers), 0..1)
+                (within, 0..1)
             };
             for layer in views {
                 let view = self.create_view(
@@ -789,11 +794,11 @@ pub trait Gpu: Sized {
             let size = total.max(Helpers::<Self>::RING_SIZE).next_power_of_two();
             let usage = match kind {
                 RingKind::Indices => BufferUsage::INDEX,
-                RingKind::Data => BufferUsage::VERTEX | BufferUsage::UNIFORM,
+                RingKind::Data => BufferUsage::VERTEX.union(BufferUsage::UNIFORM),
             };
             let buffer = self.create_buffer(&BufferDesc {
                 size,
-                usage: usage | BufferUsage::COPY_DST,
+                usage: usage.union(BufferUsage::COPY_DST),
                 intent: MapIntent::Often,
             })?;
             let old = self.helpers().rings[slot].replace(HelperRing {
