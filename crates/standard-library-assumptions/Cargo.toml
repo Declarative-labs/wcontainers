@@ -6,6 +6,10 @@ edition = "2024"
 [lib]
 path = "assumptions.rs"
 
+[features]
+# The statements about the host's clock and threads, which only a crate that runs on a host operating system needs.
+std = []
+
 [dependencies]
 # The traits of serde without its derive, so that building this crate alone and building it under another crate are the same build.
 serde_core = { version = "1.0.229", default-features = false, features = ["alloc", "result"] }

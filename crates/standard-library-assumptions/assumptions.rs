@@ -12,6 +12,8 @@
 #![feature(allocator_ext)]
 
 extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 use alloc::boxed::Box;
 use alloc::collections::TryReserveError;
@@ -405,5 +407,36 @@ pub fn try_new_arc<T>(value: T) -> (made: Result<Arc<T>, AllocError>)
 {
     Arc::try_new(value)
 }
+
+// TODO: remove each statement from here on once vstd has it.
+// It divides by a constant: https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/time.rs#L381-L389
+#[allow(unsafe_code, reason = "the standard library's own promise for `from_nanos`")]
+pub assume_specification[ core::time::Duration::from_nanos ](
+    nanoseconds: u64,
+) -> core::time::Duration
+    no_unwind
+;
+
+// VERUS: no `Thread` in vstd yet, so the type is named to Verus here.
+#[cfg(all(feature = "std", any(target_os = "linux", target_vendor = "apple")))]
+#[verifier::external_type_specification]
+#[verifier::external_body]
+#[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
+pub struct ExThread(std::thread::Thread);
+
+// It ends the process in place of a panic: https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/thread/functions.rs#L599-L607
+#[cfg(all(feature = "std", any(target_os = "linux", target_vendor = "apple")))]
+#[allow(unsafe_code, reason = "the standard library's own promise for `park_timeout`")]
+pub assume_specification[ std::thread::park_timeout ](longest: core::time::Duration)
+    no_unwind
+;
+
+// It changes one atomic and wakes the thread: https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/sync/thread_parking/futex.rs#L89-L99 and
+// https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/sync/thread_parking/darwin.rs#L111-L118
+#[cfg(all(feature = "std", any(target_os = "linux", target_vendor = "apple")))]
+#[allow(unsafe_code, reason = "the standard library's own promise for `unpark`")]
+pub assume_specification[ std::thread::Thread::unpark ](thread: &std::thread::Thread)
+    no_unwind
+;
 
 } // verus!

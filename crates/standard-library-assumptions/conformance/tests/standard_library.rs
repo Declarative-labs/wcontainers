@@ -3,6 +3,8 @@ use std::alloc::AllocError;
 use std::collections::TryReserveError;
 use std::slice::GetDisjointMutError;
 use std::sync::Arc;
+use std::thread::{self, park_timeout};
+use std::time::Duration;
 
 use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate, AtomicU64};
 use vstd::prelude::*;
@@ -332,4 +334,37 @@ fn try_new_arc_check_refuses_a_stand_in_with_a_new_atomic() {
     suite::check_try_new_arc(make_atomic, load_atomic, |atomic: CheckedAtomic| {
         Ok::<_, AllocError>(Arc::new(make_atomic(!load_atomic(&atomic))))
     });
+}
+
+#[test]
+fn a_duration_of_any_nanoseconds_never_unwinds() {
+    for nanoseconds in suite::STORED_VALUES {
+        assert_eq!(
+            Duration::from_nanos(nanoseconds).as_nanos(),
+            u128::from(nanoseconds)
+        );
+    }
+}
+
+#[test]
+fn park_timeout_for_any_duration_and_unpark_never_unwind() {
+    let durations = [
+        Duration::ZERO,
+        Duration::from_nanos(u64::MAX),
+        Duration::MAX,
+    ];
+    for longest in durations {
+        // It returns at once, because the thread has been unparked before.
+        thread::current().unpark();
+        park_timeout(longest);
+        let parked = thread::spawn(move || park_timeout(longest));
+        let parked_thread = parked.thread().clone();
+        while !parked.is_finished() {
+            parked_thread.unpark();
+            thread::yield_now();
+        }
+        parked.join().unwrap();
+        // The thread has ended.
+        parked_thread.unpark();
+    }
 }
