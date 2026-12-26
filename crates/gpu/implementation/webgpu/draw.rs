@@ -13,8 +13,8 @@ use wcontainers_gpu::Gpu;
 use wcontainers_gpu::{
     MAX_BINDING_SETS, MAX_COLOR_TARGETS, PrepareDesc, caps::Features, caps::FormatUse,
     draw::DispatchCall, draw::DispatchGroups, draw::DrawCall, draw::DrawRange, draw::LoadOp,
-    draw::PassDesc, draw::ScissorRect, draw::Viewport, error::GpuError, format::FORMAT_FACTS,
-    format::FormatKind, resource::BindingEntry, resource::BindingLayoutKey,
+    draw::PassDesc, draw::ScissorRect, draw::Viewport, error::DeviceStatus, error::GpuError,
+    format::FORMAT_FACTS, format::FormatKind, resource::BindingEntry, resource::BindingLayoutKey,
     resource::BindingResource, slow::SlowPath, state::BlendDesc, state::DepthStencilDesc,
     state::INDEX_FORMATS, state::RasterDesc, state::StepMode, state::TargetLayout,
     state::VertexLayoutDesc,
@@ -1323,7 +1323,11 @@ pub(crate) fn split_onto_page(
     pass.packed_unrounded = false;
     between(gpu);
     let raw = pass.occlusion_set.as_ref().map(|q| q.page(pass.page));
-    // `between` may have submitted, so the encoder is made again where it did.
+    // `between` may have submitted: the encoder is made again where it did, and the pass draws into
+    // its textures in that one.
+    for t in &pass.attached {
+        t.0.used_in.set(gpu.serial);
+    }
     let encoder = gpu.encoder();
     pass.rp = open(encoder, &pass.colors, &pass.depth, raw.as_ref(), true);
     if let Some(slot) = carried {
@@ -1415,9 +1419,6 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
     let Some(shadows) = vertex_shadows(gpu, call) else {
         return;
     };
-    // A blend reads the target as its format holds it, so what earlier draws and primitives
-    // left in a packed target is rounded to its bits first: a draw of several primitives is
-    // drawn one primitive at a time.
     let Some(blend) = held(&gpu.objects.blends, call.blend.0) else {
         return gpu.fail(GpuError::GONE);
     };
@@ -1425,32 +1426,63 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         .pass
         .as_ref()
         .is_some_and(|p| reads_target(&blend.0.desc, p.packed_slots));
-    let split = match reads {
-        true => primitives(gpu, call),
-        false => Some(Split::Whole),
+    if !reads {
+        draw_piece(gpu, call, &shadows, None);
+        return;
+    }
+    // A blend reads the target as its format holds it, so what earlier draws and primitives left in
+    // a packed target is rounded to its bits first: each primitive is drawn alone, however many the
+    // draw has. They are drawn a part at a time, so that the commands of no more than a part wait
+    // for the GPU.
+    let Some(Primitives {
+        topology,
+        runs,
+        instances,
+        base_vertex,
+    }) = primitives(gpu, call)
+    else {
+        return;
     };
-    let parts: Vec<_> = match &split {
-        None => return,
-        Some(Split::Whole) => vec![None],
-        Some(Split::Each(pieces, base)) => pieces.iter().map(|p| Some((p, *base))).collect(),
-    };
-    for piece in parts {
-        if reads && gpu.pass.as_ref().is_some_and(|p| p.packed_unrounded) {
-            split_pass(gpu, SlowPath::PackedTargetReadByBlend, |_| {});
+    for (drawn, piece) in crate::packed::pieces(topology, &runs, instances).enumerate() {
+        let part_ends = drawn > 0 && drawn.is_multiple_of(PART);
+        if gpu.pass.as_ref().is_some_and(|p| p.packed_unrounded) {
+            split_pass(gpu, SlowPath::PackedTargetReadByBlend, |gpu| {
+                if part_ends {
+                    let fence = gpu.submit();
+                    gpu.wait_fence(&fence);
+                }
+            });
         }
-        let Some(mut pass) = gpu.pass.take() else {
+        // The rest of the primitives of a lost device are not counted through.
+        if part_ends && gpu.status() != DeviceStatus::Ok {
             return;
-        };
-        let drawn = draw_in(gpu, &mut pass, call, &shadows, piece);
-        match drawn {
-            Ok(()) => pass.packed_unrounded |= pass.packed_slots != 0,
-            Err(why) => gpu.fail(why),
         }
-        gpu.pass = Some(pass);
-        if drawn.is_err() {
+        if !draw_piece(gpu, call, &shadows, Some((&piece, base_vertex))) {
             return;
         }
     }
+}
+
+/// How many primitives drawn alone make a part, which is submitted and waited for before the next is recorded.
+pub(crate) const PART: usize = 1 << 12;
+
+/// Draws one primitive of a draw, or the whole draw. False where it was refused, which has lost the device.
+fn draw_piece(
+    gpu: &mut WebGpu,
+    call: &DrawCall<'_, WebGpu>,
+    shadows: &[crate::vertex::Bound],
+    piece: Option<(&crate::packed::Piece, Option<i32>)>,
+) -> bool {
+    let Some(mut pass) = gpu.pass.take() else {
+        return false;
+    };
+    let drawn = draw_in(gpu, &mut pass, call, shadows, piece);
+    match drawn {
+        Ok(()) => pass.packed_unrounded |= pass.packed_slots != 0,
+        Err(why) => gpu.fail(why),
+    }
+    gpu.pass = Some(pass);
+    drawn.is_ok()
 }
 
 /// Whether a view of `set` is of `t`.
@@ -1517,12 +1549,14 @@ pub(crate) fn reads_elements(range: &DrawRange<'_, WebGpu>, step: StepMode) -> b
     )
 }
 
-/// How a draw is drawn whose blend reads a target of a packed format.
-enum Split {
-    /// As it is.
-    Whole,
-    /// Each primitive alone, with the base vertex of an indexed draw.
-    Each(Vec<crate::packed::Piece>, Option<i32>),
+/// The primitives of a draw whose blend reads a target of a packed format, each drawn alone ([`crate::packed::pieces`]).
+struct Primitives {
+    topology: wgpu::PrimitiveTopology,
+    /// The vertices, or the indices, that make them ([`crate::packed::runs_of`]).
+    runs: Vec<std::ops::Range<u32>>,
+    instances: std::ops::Range<u32>,
+    /// The base vertex of an indexed draw.
+    base_vertex: Option<i32>,
 }
 
 /// Whether a draw of `count` vertices or indices from `first` and `instances` instances from `first_instance` reads its
@@ -1558,10 +1592,10 @@ fn within_its_buffers(
         })
 }
 
-/// The primitives of a draw where each is drawn alone. Indirect arguments, and a strip's indices where it restarts, are read
+/// The primitives of a draw. Indirect arguments, and a strip's indices where it restarts, are read
 /// back first, which ends the pass part and waits. None where nothing is drawn: the arguments reach past the draw's buffers,
 /// or, the device lost, the read failed.
-fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Split> {
+fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Primitives> {
     let topology = convert::topology(call.topology)?;
     let read = |w: &mut WebGpu, buffer: &crate::Buffer, offset: u64, size: u64| {
         let mut bytes = vec![0; size as usize];
@@ -1587,7 +1621,7 @@ fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Split> {
             .map(|c| u32::from_le_bytes(*c))
             .collect()
     };
-    let (vertices, base, (first_instance, instances)) = match &call.range {
+    let (vertices, base_vertex, (first_instance, instances)) = match &call.range {
         DrawRange::Vertices {
             first,
             count,
@@ -1625,9 +1659,6 @@ fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Split> {
         }
     };
     let (first, count) = vertices;
-    if !crate::packed::alone(topology, count, instances) {
-        return Some(Split::Whole);
-    }
     let indirect = matches!(
         call.range,
         DrawRange::Indirect { .. } | DrawRange::IndexedIndirect { .. }
@@ -1660,9 +1691,12 @@ fn primitives(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) -> Option<Split> {
             _ => words(bytes).into_iter().map(|i| i == u32::MAX).collect(),
         };
     }
-    let instances = first_instance..first_instance + instances;
-    let pieces = crate::packed::pieces(topology, first, count, instances, &cuts);
-    Some(Split::Each(pieces, base))
+    Some(Primitives {
+        topology,
+        runs: crate::packed::runs_of(topology, first..first + count, &cuts),
+        instances: first_instance..first_instance + instances,
+        base_vertex,
+    })
 }
 
 fn draw_in(

@@ -739,61 +739,49 @@ fn vertices_per_primitive(topology: wgpu::PrimitiveTopology) -> u32 {
     }
 }
 
-/// The most primitives of one draw that are each drawn alone. A draw of more is drawn whole, and rounded once it is done: a
-/// pass for each of as many as a guest may ask for would hold the host up, and the list of them could pass its memory.
-pub(crate) const MOST_ALONE: u64 = 1 << 12;
-
-/// Whether each primitive of `instances` instances of `count` vertices or indices is drawn alone ([`MOST_ALONE`]).
-pub(crate) fn alone(topology: wgpu::PrimitiveTopology, count: u32, instances: u32) -> bool {
-    let n = vertices_per_primitive(topology);
-    let primitives = match topology.is_strip() {
-        true => count.saturating_sub(n - 1),
-        false => count / n,
-    };
-    u64::from(primitives) * u64::from(instances) <= MOST_ALONE
+/// The runs of `vertices`, or of the indices there, whose neighbours make primitives of `topology`: all of them, or a strip's
+/// between its restart indices, which `cuts` marks by position from the first. A run too short for a primitive is left out.
+pub(crate) fn runs_of(
+    topology: wgpu::PrimitiveTopology,
+    vertices: std::ops::Range<u32>,
+    cuts: &[bool],
+) -> Vec<std::ops::Range<u32>> {
+    let mut runs = Vec::new();
+    let mut start = vertices.start;
+    for (at, _) in vertices.clone().zip(cuts).filter(|(_, cut)| **cut) {
+        runs.push(start..at);
+        start = at + 1;
+    }
+    runs.push(start..vertices.end);
+    runs.retain(|run| run.len() >= vertices_per_primitive(topology) as usize);
+    runs
 }
 
-/// The primitives of `count` vertices or indices from `first`, instance by instance, in the order
-/// they are rasterised. `cuts` marks a strip's restart indices, by position from `first`.
+/// The primitives of `runs` ([`runs_of`]), instance by instance, in the order they are rasterised. Each is made as it is asked
+/// for: a guest names any number of them, and no list holds them.
 pub(crate) fn pieces(
     topology: wgpu::PrimitiveTopology,
-    first: u32,
-    count: u32,
+    runs: &[std::ops::Range<u32>],
     instances: std::ops::Range<u32>,
-    cuts: &[bool],
-) -> Vec<Piece> {
+) -> impl Iterator<Item = Piece> {
     let n = vertices_per_primitive(topology);
-    let strip = topology.is_strip();
-    let mut starts = Vec::new();
-    if strip {
-        // Vertices since the last cut, and the primitives they have made.
-        let (mut run, mut made) = (0, 0u32);
-        for p in 0..count {
-            if cuts.get(p as usize) == Some(&true) {
-                (run, made) = (0, 0);
-                continue;
-            }
-            run += 1;
-            if run >= n {
-                starts.push((
-                    first + p + 1 - n,
-                    topology == wgpu::PrimitiveTopology::TriangleStrip && !made.is_multiple_of(2),
-                ));
-                made += 1;
-            }
-        }
-    } else {
-        starts.extend((0..count / n).map(|i| (first + i * n, false)));
-    }
-    instances
-        .flat_map(|instance| {
-            starts.iter().map(move |&(start, odd)| Piece {
-                range: start..start + n,
-                instance,
-                odd,
+    // A strip's next primitive starts one vertex on, a list's past the last one's.
+    let step = if topology.is_strip() { 1 } else { n };
+    let turns = topology == wgpu::PrimitiveTopology::TriangleStrip;
+    // No instance of a draw without a primitive is counted through.
+    let instances = if runs.is_empty() { 0..0 } else { instances };
+    instances.flat_map(move |instance| {
+        runs.iter().flat_map(move |run| {
+            (0..(run.end - run.start - n) / step + 1).map(move |i| {
+                let start = run.start + i * step;
+                Piece {
+                    range: start..start + n,
+                    instance,
+                    odd: turns && !i.is_multiple_of(2),
+                }
             })
         })
-        .collect()
+    })
 }
 
 /// The whole of a texture's first level and layer, as a copy names it.
@@ -811,18 +799,18 @@ fn at_origin(texture: &Texture) -> TextureRegion<'_, WebGpu> {
 mod tests {
     use super::*;
 
-    /// Lists split into whole primitives, strips into every primitive they make, restarting at a
+    /// Lists split into whole primitives, strips into every primitive they make, restarting at each
     /// cut, with odd triangles counted from the strip's start; instances follow one another.
     #[test]
     fn draws_split_into_their_primitives_in_order() {
         use wgpu::PrimitiveTopology as T;
-        let ranges = |p: Vec<Piece>| -> Vec<(u32, u32, u32, bool)> {
-            p.into_iter()
+        let ranges = |topology, vertices, instances, cuts: &[bool]| -> Vec<(u32, u32, u32, bool)> {
+            pieces(topology, &runs_of(topology, vertices, cuts), instances)
                 .map(|p| (p.range.start, p.range.end, p.instance, p.odd))
                 .collect()
         };
         assert_eq!(
-            ranges(pieces(T::TriangleList, 2, 7, 0..2, &[])),
+            ranges(T::TriangleList, 2..9, 0..2, &[]),
             [
                 (2, 5, 0, false),
                 (5, 8, 0, false),
@@ -831,41 +819,79 @@ mod tests {
             ]
         );
         assert_eq!(
-            ranges(pieces(T::TriangleStrip, 0, 5, 3..4, &[])),
+            ranges(T::TriangleStrip, 0..5, 3..4, &[]),
             [(0, 3, 3, false), (1, 4, 3, true), (2, 5, 3, false)]
         );
-        let cut = [false, false, false, true, false, false, false, false];
+        // Vertices 10 to 21, cut at 13, 16, 17 and 21: runs of three, two, none and three, and none after the last.
+        let cut = [3, 6, 7, 11];
+        let cuts: Vec<bool> = (0..12).map(|at| cut.contains(&at)).collect();
+        let made = [(10, 13, false), (18, 21, false)];
         assert_eq!(
-            ranges(pieces(T::TriangleStrip, 10, 8, 0..1, &cut)),
-            [(10, 13, 0, false), (14, 17, 0, false), (15, 18, 0, true)]
+            ranges(T::TriangleStrip, 10..22, 4..6, &cuts),
+            [4, 5]
+                .map(|i| made.map(|(a, b, odd)| (a, b, i, odd)))
+                .concat()
+        );
+        // One cut: each strip counts its own odd triangles.
+        let cuts: Vec<bool> = (0..9).map(|at| at == 4).collect();
+        assert_eq!(
+            ranges(T::TriangleStrip, 10..19, 0..1, &cuts),
+            [
+                (10, 13, 0, false),
+                (11, 14, 0, true),
+                (15, 18, 0, false),
+                (16, 19, 0, true)
+            ]
         );
         assert_eq!(
-            ranges(pieces(T::LineStrip, 0, 3, 0..1, &[])),
-            [(0, 2, 0, false), (1, 3, 0, false)]
+            ranges(T::LineStrip, 0..6, 0..1, &[false, false, false, true]),
+            [(0, 2, 0, false), (1, 3, 0, false), (4, 6, 0, false)]
         );
-        assert_eq!(ranges(pieces(T::PointList, 4, 2, 0..1, &[])).len(), 2);
+        assert_eq!(
+            ranges(T::LineList, 1..6, 7..8, &[]),
+            [(1, 3, 7, false), (3, 5, 7, false)]
+        );
+        assert_eq!(
+            ranges(T::PointList, 4..6, 0..2, &[]),
+            [
+                (4, 5, 0, false),
+                (5, 6, 0, false),
+                (4, 5, 1, false),
+                (5, 6, 1, false)
+            ]
+        );
     }
 
-    /// A draw's primitives are drawn alone up to 4096 of them over all its instances, whatever number a guest asks for.
+    /// However many primitives a guest names, only those asked for are made, and none where no run makes one, whatever number of
+    /// instances there are: the first two and the last of a draw up to the largest number are told at once.
     #[test]
-    fn a_draw_of_too_many_primitives_is_drawn_whole() {
+    fn primitives_past_any_list_are_made_one_at_a_time() {
         use wgpu::PrimitiveTopology as T;
-        // The vertices of 4096 primitives, the last of a list's without its last vertex.
-        for (topology, most) in [
-            (T::PointList, 4096),
-            (T::LineList, 2 * 4096 + 1),
-            (T::TriangleList, 3 * 4096 + 2),
-            (T::LineStrip, 4096 + 1),
-            (T::TriangleStrip, 4096 + 2),
+        let far = u32::MAX;
+        for (topology, first, second) in [
+            (T::PointList, 0..1, 1..2),
+            (T::LineList, 0..2, 2..4),
+            (T::TriangleList, 0..3, 3..6),
+            (T::LineStrip, 0..2, 1..3),
+            (T::TriangleStrip, 0..3, 1..4),
         ] {
-            assert!(alone(topology, most, 1), "{topology:?}");
-            assert!(!alone(topology, most + 1, 1), "{topology:?}");
-            assert!(!alone(topology, most, 2), "{topology:?}");
-            assert!(!alone(topology, u32::MAX, u32::MAX), "{topology:?}");
-            assert!(alone(topology, 0, u32::MAX), "{topology:?}");
-            assert!(alone(topology, u32::MAX, 0), "{topology:?}");
+            let runs = runs_of(topology, 0..far, &[]);
+            let two: Vec<_> = pieces(topology, &runs, 0..far).take(2).collect();
+            assert_eq!([&two[0].range, &two[1].range], [&first, &second]);
+            let n = first.len() as u32;
+            for few in [0..0, 5..5, 5..4 + n] {
+                assert_eq!(runs_of(topology, few, &[]), [], "{topology:?}");
+            }
+            assert_eq!(pieces(topology, &[], 0..far).count(), 0, "{topology:?}");
+            let end = runs_of(topology, far - n..far, &[]);
+            let last: Vec<_> = pieces(topology, &end, far - 1..far).collect();
+            let want = Piece {
+                range: far - n..far,
+                instance: far - 1,
+                odd: false,
+            };
+            assert_eq!(last, [want], "{topology:?}");
         }
-        assert!(alone(T::TriangleList, 3, 4096) && !alone(T::TriangleList, 3, 4097));
     }
 
     /// Every value of every converted format comes back from its widened form exactly.

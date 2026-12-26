@@ -3566,32 +3566,409 @@ struct V {
     ok(&mut b);
 }
 
-/// A pass that only reads its depth tests its draws against it and lets their program load it too: over depths of 0.25 and 0.75 a
-/// quad at 0.5 passes the second alone, where it draws the depth it loads.
+/// The levels and layers of the texture attached in the tests of a pass that only reads an aspect, and a side of its level 0: its
+/// second level is as large as [`APART`] by [`APART`] texels, one for each level and layer.
+const APART: u32 = 3;
+const APART_SIDE: u32 = 2 * APART;
+/// The level and the layer attached there: neither the first nor the last of either.
+const ATTACHED: (u32, u32) = (1, 1);
+
+/// What the draws of those tests load: `aspect(at)` is a level's last texel of the layer `at.y` and the level `at.x`, and
+/// `beside()` the reds of colour textures bound before, between and after what the pass attaches, in its set and in others.
+const APART_WGSL: &str = "
+@group(0) @binding(33) var c0: texture_2d<f32>;
+@group(1) @binding(32) var c1: texture_2d<f32>;
+@group(1) @binding(33) var d: texture_depth_2d_array;
+@group(1) @binding(34) var s: texture_2d_array<u32>;
+@group(1) @binding(35) var c2: texture_2d<f32>;
+@group(2) @binding(33) var c3: texture_2d<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+fn beside() -> f32 {
+    let at = vec2<i32>(0);
+    return textureLoad(c0, at, 0).r + textureLoad(c1, at, 0).r + textureLoad(c2, at, 0).r + textureLoad(c3, at, 0).r;
+}
+@fragment fn depth(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(p.xy);
+    let end = vec2<i32>((6 >> u32(at.x)) - 1);
+    return vec4<f32>(textureLoad(d, end, at.y, at.x) * 0.5, 0.0, beside(), 1.0);
+}
+@fragment fn stencil(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(p.xy);
+    let end = vec2<i32>((6 >> u32(at.x)) - 1);
+    return vec4<f32>(0.0, f32(textureLoad(s, end, at.y, at.x).r) / 255.0, beside(), 1.0);
+}";
+
+/// The entry binding `view` for the fragment stage at `binding`.
+fn loaded<B: Gpu>(binding: u32, view: &B::TextureView) -> BindingEntry<'_, B> {
+    BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(view),
+    }
+}
+
+/// What one level and layer holds: depth and stencil.
+type Held = (f32, u8);
+
+/// A pass that only reads one aspect of what it attaches, or both, lets its draws load it from every level and layer of the
+/// texture, whatever they do to the other aspect, and wherever it stands among what they bind. Each level and layer holds a depth
+/// and a stencil of its own. The pass draws, writes anew the level and layer it attaches and another one, and draws again: its
+/// first draws load what was there, the second what is there since. After it the other aspect holds what the draws wrote, and a
+/// pass that attaches nothing loads what was cleared into the texture after that; and all of it once more.
+pub fn each_aspect_a_pass_only_reads_is_loaded_in_it<B: Gpu>(mut b: B) {
+    let quad = vertex_buffer(&mut b, &QUAD);
+    let programs = ["depth", "stencil"].map(|entry| program(&mut b, APART_WGSL, "vs", entry));
+    let part = |dst| BlendComponent {
+        src: BlendFactor::One,
+        dst,
+        op: BlendOp::Add,
+    };
+    let added = RenderTargetBlend {
+        blend: Some((part(BlendFactor::One), part(BlendFactor::Zero))),
+        writes: ColorWrites::all(),
+    };
+    let bl = blend(&mut b, added);
+    let untested = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(APART, APART);
+    let streams = [Some(VertexBinding {
+        buffer: &quad,
+        offset: 0,
+    })];
+    // Their reds add up to 15 in every draw.
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let colours = [1u8, 2, 4, 8].map(|red| {
+        let t = texture(&mut b, Format::Rgba8Unorm, (1, 1), 1, 1, usage);
+        let whole = region(&t, 0, 0, 0, 0);
+        let texel = [red, 100, 100, 255];
+        b.write_texture(&whole, extent(1, 1, 1), &texel, 4, 1, WriteMode::Ordered);
+        view(&mut b, &t, Format::Rgba8Unorm)
+    });
+    let [first, third] = [0, 3].map(|c| {
+        b.create_binding_set(&[loaded::<B>(33, &colours[c])])
+            .expect("create_binding_set")
+    });
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (APART, APART), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    for format in [
+        Format::Depth32Float,
+        Format::Depth24PlusStencil8,
+        Format::Depth32FloatStencil8,
+    ] {
+        let uses = b.caps().formats.uses[format as usize];
+        if !uses.contains(FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE | FormatUse::COPY_OUT) {
+            continue;
+        }
+        let stencils = FORMAT_FACTS[format as usize].kind == FormatKind::DepthStencil;
+        for (writes_depth, writes_stencil) in [(false, false), (false, true), (true, false)] {
+            if !stencils && (writes_depth || writes_stencil) {
+                continue;
+            }
+            let copies = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | copies;
+            let side = (APART_SIDE, APART_SIDE);
+            let both = texture(&mut b, format, side, APART, APART, usage);
+            let desc = |dimension, (mip, mips), (layer, layers), stencil| TextureViewDesc {
+                format,
+                dimension,
+                base_mip: mip,
+                mip_count: mips,
+                base_layer: layer,
+                layer_count: layers,
+                stencil,
+            };
+            // Level by level of each layer, as the target's rows hold them.
+            let places: Vec<(u32, u32)> = (0..APART)
+                .flat_map(|layer| (0..APART).map(move |mip| (mip, layer)))
+                .collect();
+            let at = |place| places.iter().position(|p| *p == place).expect("a place");
+            let one: Vec<B::TextureView> = places
+                .iter()
+                .map(|&(mip, layer)| {
+                    let desc = desc(ViewDimension::D2, (mip, 1), (layer, 1), false);
+                    b.create_view(&both, &desc).expect("create_view")
+                })
+                .collect();
+            let mut held: Vec<Held> = (0..9u8)
+                .map(|i| (0.5 + f32::from(i) / 32.0, 10 + i))
+                .collect();
+            let clear = |b: &mut B, place, (depth, stencil): Held| {
+                let mut pass = PassDesc {
+                    colors: Default::default(),
+                    depth: None,
+                    empty: None,
+                    occlusion: None,
+                };
+                pass.depth = Some(DepthAttachment {
+                    view: &one[at(place)],
+                    depth: Some(AspectOps {
+                        load: LoadOp::Clear(depth.to_bits()),
+                        store: StoreOp::Store,
+                        read_only: false,
+                    }),
+                    stencil: stencils.then_some(AspectOps {
+                        load: LoadOp::Clear(stencil),
+                        store: StoreOp::Store,
+                        read_only: false,
+                    }),
+                });
+                pass_of(b, &pass, &[]);
+            };
+            for (place, held) in places.iter().zip(&held) {
+                clear(&mut b, *place, *held);
+            }
+            let aspects = if stencils { 2 } else { 1 };
+            let all = [false, true][..aspects]
+                .iter()
+                .map(|stencil| {
+                    let desc = desc(ViewDimension::D2Array, (0, APART), (0, APART), *stencil);
+                    b.create_view(&both, &desc).expect("create_view")
+                })
+                .collect::<Vec<_>>();
+            let sets: Vec<B::BindingSet> = (33..)
+                .zip(&all)
+                .map(|(binding, view)| {
+                    let entries = [
+                        loaded::<B>(32, &colours[1]),
+                        loaded::<B>(binding, view),
+                        loaded::<B>(35, &colours[2]),
+                    ];
+                    b.create_binding_set(&entries).expect("create_binding_set")
+                })
+                .collect();
+            let face = StencilFace {
+                compare: CompareFn::Always,
+                fail: StencilOp::Keep,
+                depth_fail: StencilOp::Keep,
+                pass: if writes_stencil {
+                    StencilOp::Replace
+                } else {
+                    StencilOp::Keep
+                },
+            };
+            let tested = b
+                .create_depth_stencil(&DepthStencilDesc {
+                    depth_compare: Some(CompareFn::LessEqual),
+                    depth_write: writes_depth,
+                    stencil: stencils.then_some((face, face)),
+                    stencil_read_mask: [0xff; 2],
+                    stencil_write_mask: [0xff; 2],
+                    depth_bounds: None,
+                })
+                .expect("create_depth_stencil");
+            let draw = |aspect: usize, ds| DrawCall {
+                bindings: [Some(&first), Some(&sets[aspect]), Some(&third), None],
+                stencil_reference: [9; 2],
+                ..call(
+                    &programs[aspect],
+                    &bl,
+                    ds,
+                    &rs,
+                    &vl,
+                    &streams,
+                    &vp,
+                    Topology::TriangleStrip,
+                    vertices(0, 4),
+                )
+            };
+            let read = [!writes_depth, stencils && !writes_stencil];
+            for round in 0..2u8 {
+                let what = format!(
+                    "{format:?}, depth written {writes_depth}, stencil {writes_stencil}, round {round}"
+                );
+                let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+                pass.depth = Some(DepthAttachment {
+                    view: &one[at(ATTACHED)],
+                    depth: Some(AspectOps {
+                        load: LoadOp::Load,
+                        store: StoreOp::Store,
+                        read_only: !writes_depth,
+                    }),
+                    stencil: stencils.then_some(AspectOps {
+                        load: LoadOp::Load,
+                        store: StoreOp::Store,
+                        read_only: !writes_stencil,
+                    }),
+                });
+                // Two draws of each aspect read add up.
+                let mut sums = vec![[0.0, 0.0, 0.0]; 9];
+                b.begin_pass(&pass);
+                for written in [false, true] {
+                    for (place, depth, stencil) in [(ATTACHED, 0.9375f32, 3u8), ((0, 2), 0.25, 5)] {
+                        if !written {
+                            continue;
+                        }
+                        let (depth, stencil) = (depth - f32::from(round) / 16.0, stencil + round);
+                        let side = APART_SIDE >> place.0;
+                        let texels = (side * side) as usize;
+                        if read[0] {
+                            let word = match FORMAT_FACTS[format as usize].kind {
+                                FormatKind::DepthStencil
+                                    if format == Format::Depth24PlusStencil8 =>
+                                {
+                                    ((f64::from(depth) * f64::from(0xff_ffff)).round() as u32)
+                                        .to_le_bytes()
+                                }
+                                _ => depth.to_le_bytes(),
+                            };
+                            b.write_texture(
+                                &region(&both, place.0, place.1, 0, 0),
+                                extent(side, side, 1),
+                                &word.repeat(texels),
+                                4 * side,
+                                side,
+                                WriteMode::Ordered,
+                            );
+                            held[at(place)].0 = depth;
+                        }
+                        if read[1] {
+                            b.write_texture(
+                                &TextureRegion {
+                                    stencil: true,
+                                    ..region(&both, place.0, place.1, 0, 0)
+                                },
+                                extent(side, side, 1),
+                                &vec![stencil; texels],
+                                side,
+                                side,
+                                WriteMode::Ordered,
+                            );
+                            held[at(place)].1 = stencil;
+                        }
+                    }
+                    for aspect in (0..2).filter(|aspect| read[*aspect]) {
+                        b.draw(&draw(aspect, &tested));
+                        for (sum, held) in sums.iter_mut().zip(&held) {
+                            sum[aspect] += [held.0 * 127.5, f32::from(held.1)][aspect];
+                            sum[2] += 15.0;
+                        }
+                    }
+                }
+                b.end_pass();
+                let reads = |b: &mut B, sums: &[[f32; 3]], what: &str| {
+                    let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(APART, APART, 1), 4);
+                    for ((got, sum), place) in got.chunks(4).zip(sums).zip(&places) {
+                        let near = got
+                            .iter()
+                            .zip(sum)
+                            .all(|(g, s)| (f32::from(*g) - s).abs() < 2.0);
+                        assert!(
+                            near,
+                            "{what}, level and layer {place:?}: {got:?}, not {sum:?}"
+                        );
+                    }
+                };
+                reads(&mut b, &sums, &what);
+                if writes_depth {
+                    held[at(ATTACHED)].0 = 0.5;
+                }
+                if writes_stencil {
+                    held[at(ATTACHED)].1 = 9;
+                }
+                for (&(mip, layer), held) in places.iter().zip(&held) {
+                    let side = APART_SIDE >> mip;
+                    let of = |stencil| TextureRegion {
+                        stencil,
+                        ..region(&both, mip, layer, 0, 0)
+                    };
+                    let texels = (side * side) as usize;
+                    let depths = read_texture(&mut b, of(false), extent(side, side, 1), 4);
+                    let depth = u32::from_le_bytes(depths[..4].try_into().expect("four bytes"));
+                    let depth = match format {
+                        Format::Depth24PlusStencil8 => {
+                            f64::from(depth & 0xff_ffff) / f64::from(0xff_ffff)
+                        }
+                        _ => f64::from(f32::from_bits(depth)),
+                    };
+                    let near = (depth - f64::from(held.0)).abs() < 1e-6;
+                    assert!(near, "{what}, level {mip} of layer {layer}: {depth}");
+                    if stencils {
+                        let got = read_texture(&mut b, of(true), extent(side, side, 1), 1);
+                        assert_eq!(got, vec![held.1; texels], "{what}, level {mip} of {layer}");
+                    }
+                }
+                // The next pass attaches nothing, and loads what was cleared there since by the same sets.
+                let since = (0.5625 + f32::from(round) / 8.0, 21 + round);
+                clear(&mut b, ATTACHED, since);
+                held[at(ATTACHED)] = since;
+                let drawn: Vec<_> = (0..aspects).map(|a| draw(a, &untested)).collect();
+                pass_of(&mut b, &color_pass::<B>(&v, LoadOp::Clear([0; 4])), &drawn);
+                let sums: Vec<[f32; 3]> = held
+                    .iter()
+                    .map(|(depth, stencil)| match stencils {
+                        true => [depth * 127.5, f32::from(*stencil), 30.0],
+                        false => [depth * 127.5, 0.0, 15.0],
+                    })
+                    .collect();
+                reads(&mut b, &sums, &format!("after {what}"));
+                ok(&mut b);
+            }
+        }
+    }
+}
+
+/// A pass that only reads its depth tests its draws against it while their program loads it from a view of its level and the
+/// next one alone: over depths of 0.25 and 0.75 a quad at 0.5 passes the second alone, where it draws the depths it
+/// loads.
 pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
     const LOADED: &str = "
-@group(0) @binding(32) var depth: texture_depth_2d;
+@group(0) @binding(32) var plain: texture_2d<f32>;
+@group(0) @binding(33) var depth: texture_depth_2d_array;
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
 @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(depth, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+    let p = vec2<i32>(at.xy);
+    let near = textureLoad(depth, p, 1, 0);
+    let far = textureLoad(depth, vec2<i32>(p.x / 2, 0), 2, 1);
+    return vec4<f32>(near, far, textureLoad(plain, vec2<i32>(0), 0).r, 1.0);
 }";
     let format = Format::Depth32Float;
     needs(&b, format, FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE);
     let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
-    let d = texture(&mut b, format, (2, 1), 1, 1, usage);
-    let whole = region(&d, 0, 0, 0, 0);
-    let depths = floats(&[0.25, 0.75]);
-    b.write_texture(&whole, extent(2, 1, 1), &depths, 8, 1, WriteMode::Ordered);
-    let dv = view(&mut b, &d, format);
-    let set = b
-        .create_binding_set(&[BindingEntry {
-            binding: 32,
-            stages: StageSet::FRAGMENT,
-            resource: BindingResource::Texture(&dv),
-        }])
-        .expect("create_binding_set");
+    let d = texture(&mut b, format, (8, 8), 3, 4, usage);
+    // Level 2 of layer 1 is attached, of 2 by 2 texels; level 3 of layer 2, of one, is the last loaded.
+    for layer in 0..3 {
+        for mip in 0..4 {
+            let side = 8u32 >> mip;
+            let depths = match (mip, layer) {
+                (2, 1) => [0.25f32, 0.75].repeat(2),
+                (3, 2) => vec![0.4],
+                _ => vec![0.1; (side * side) as usize],
+            };
+            b.write_texture(
+                &region(&d, mip, layer, 0, 0),
+                extent(side, side, 1),
+                &floats(&depths),
+                4 * side,
+                side,
+                WriteMode::Ordered,
+            );
+        }
+    }
+    let part = |dimension, mip_count, (base_layer, layer_count)| TextureViewDesc {
+        format,
+        dimension,
+        base_mip: 2,
+        mip_count,
+        base_layer,
+        layer_count,
+        stencil: false,
+    };
+    let attached = part(ViewDimension::D2, 1, (1, 1));
+    let attached = b.create_view(&d, &attached).expect("create_view");
+    let arrayed = part(ViewDimension::D2Array, 2, (0, 3));
+    let arrayed = b.create_view(&d, &arrayed).expect("create_view");
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let plain = texture(&mut b, Format::Rgba8Unorm, (1, 1), 1, 1, usage);
+    let whole = region(&plain, 0, 0, 0, 0);
+    let texel = [40, 0, 0, 255];
+    b.write_texture(&whole, extent(1, 1, 1), &texel, 4, 1, WriteMode::Ordered);
+    let plain = view(&mut b, &plain, Format::Rgba8Unorm);
+    let entries = [loaded::<B>(32, &plain), loaded::<B>(33, &arrayed)];
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let t = texture(&mut b, Format::Rgba8Unorm, (2, 1), 1, 1, usage);
+    let t = texture(&mut b, Format::Rgba8Unorm, (2, 2), 1, 1, usage);
     let v = view(&mut b, &t, Format::Rgba8Unorm);
     let quad = vertex_buffer(&mut b, &QUAD);
     let p = program(&mut b, LOADED, "vs", "fs");
@@ -3599,7 +3976,7 @@ pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
     let ds = depth_test(&mut b, Some(CompareFn::Less), false);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions(&mut b);
-    let vp = viewport(2, 1);
+    let vp = viewport(2, 2);
     let streams = [Some(VertexBinding {
         buffer: &quad,
         offset: 0,
@@ -3620,7 +3997,7 @@ pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
     };
     let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
     pass.depth = Some(DepthAttachment {
-        view: &dv,
+        view: &attached,
         depth: Some(AspectOps {
             load: LoadOp::Load,
             store: StoreOp::Store,
@@ -3629,199 +4006,101 @@ pub fn a_pass_that_only_reads_depth_lets_a_program_load_it<B: Gpu>(mut b: B) {
         stencil: None,
     });
     pass_of(&mut b, &pass, &[drawn]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 1, 1), 4);
-    assert_close(&got, &[0, 0, 0, 0, 191, 0, 0, 255], 1, 4, 2);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 2, 1), 4);
+    let row = [0, 0, 0, 0, 191, 102, 40, 255];
+    assert_close(&got, &row.repeat(2), 1, 4, 2);
     ok(&mut b);
 }
 
-/// Each aspect a pass only reads is loaded by its draws, whatever they do to the other: over depth 0.75 and stencil 7 a pass
-/// reads both, reads the depth and writes the stencil, or reads the stencil and writes the depth. Its first draw loads what
-/// was there before the pass, and its second what was written over it since, depth 0.625 or stencil 3; after it the other
-/// aspect holds what the draws wrote.
-pub fn each_aspect_a_pass_only_reads_is_loaded_in_it<B: Gpu>(mut b: B) {
-    const ASPECTS: &str = "
-@group(0) @binding(32) var d: texture_depth_2d;
-@group(0) @binding(33) var s: texture_2d<u32>;
-@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
-@fragment fn depth(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(d, vec2<i32>(at.xy), 0) * 0.25, 0.0, 0.0, 1.0);
+/// Each primitive blends into a 16-bit packed target over the bits its format holds after the one before, however many the draw
+/// has: a red of 0.4 of its step, added by each, leaves none, where the sum of 5,000 of them rounded once would fill it. A step of
+/// blue, added by the 4,096th, the 4,097th and the last of 5,000 alone, tells that each was drawn: from a list, from a list
+/// of instances, and into the second of two targets.
+pub fn each_of_many_primitives_blends_over_the_bits_a_packed_target_holds<B: Gpu>(mut b: B) {
+    const FAINT: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) @interpolate(flat, either) id: u32 }
+struct F { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> V {
+    let k = v % 3u;
+    let at = vec4<f32>(select(-1.0, 3.0, k == 1u), select(-1.0, 3.0, k == 2u), 0.5, 1.0);
+    return V(at, v / 3u + 2500u * i);
 }
-@fragment fn stencil(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, f32(textureLoad(s, vec2<i32>(at.xy), 0).r) / 255.0, 0.0, 1.0);
-}";
-    let quad = vertex_buffer(&mut b, &QUAD);
-    let programs = ["depth", "stencil"].map(|entry| program(&mut b, ASPECTS, "vs", entry));
-    let part = |dst| BlendComponent {
+fn faint(v: V) -> vec4<f32> {
+    let marked = v.id == 4095u || v.id == 4096u || v.id == 4999u;
+    return vec4<f32>(0.4 / 31.0, 0.0, select(0.0, 1.0 / 31.0, marked), 1.0);
+}
+@fragment fn one(v: V) -> @location(0) vec4<f32> { return faint(v); }
+@fragment fn two(v: V) -> F { return F(vec4<f32>(0.0), faint(v)); }";
+    let vl = b
+        .create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        })
+        .expect("create_vertex_layout");
+    let programs = ["one", "two"].map(|entry| program(&mut b, FAINT, "vs", entry));
+    let one = BlendComponent {
         src: BlendFactor::One,
-        dst,
+        dst: BlendFactor::One,
         op: BlendOp::Add,
     };
     let added = RenderTargetBlend {
-        blend: Some((part(BlendFactor::One), part(BlendFactor::Zero))),
+        blend: Some((one, one)),
         writes: ColorWrites::all(),
     };
     let bl = blend(&mut b, added);
+    let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
-    let vl = positions(&mut b);
-    let vp = viewport(2, 1);
-    let streams = [Some(VertexBinding {
-        buffer: &quad,
-        offset: 0,
-    })];
-    for format in [Format::Depth24PlusStencil8, Format::Depth32FloatStencil8] {
-        let uses = b.caps().formats.uses[format as usize];
-        if !uses.contains(FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE | FormatUse::COPY_OUT) {
+    let vp = viewport(1, 1);
+    let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::COPY_OUT;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    for (format, slot, triangles, instances, marked) in [
+        (Format::B5g6r5Unorm, 0, 4096, 1, 1),
+        (Format::B5g6r5Unorm, 1, 4097, 1, 2),
+        (Format::B5g6r5Unorm, 0, 5000, 1, 3),
+        (Format::Bgr5a1Unorm, 0, 2500, 2, 3),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(uses) {
             continue;
         }
-        for (writes_depth, writes_stencil) in [(false, false), (false, true), (true, false)] {
-            let what =
-                format!("{format:?}, depth written {writes_depth}, stencil {writes_stencil}");
-            let copies = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-            let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | copies;
-            let both = texture(&mut b, format, (2, 1), 1, 1, usage);
-            let whole = view(&mut b, &both, format);
-            let views = [false, true].map(|stencil| {
-                let desc = TextureViewDesc {
-                    format,
-                    dimension: ViewDimension::D2,
-                    base_mip: 0,
-                    mip_count: 1,
-                    base_layer: 0,
-                    layer_count: 1,
-                    stencil,
-                };
-                b.create_view(&both, &desc).expect("create_view")
-            });
-            let sets = [0, 1].map(|i| {
-                b.create_binding_set(&[BindingEntry {
-                    binding: 32 + i as u32,
-                    stages: StageSet::FRAGMENT,
-                    resource: BindingResource::Texture(&views[i]),
-                }])
-                .expect("create_binding_set")
-            });
-            let attached = |clears: bool| DepthAttachment::<B> {
-                view: &whole,
-                depth: Some(AspectOps {
-                    load: match clears {
-                        true => LoadOp::Clear(0.75f32.to_bits()),
-                        false => LoadOp::Load,
-                    },
-                    store: StoreOp::Store,
-                    read_only: !clears && !writes_depth,
-                }),
-                stencil: Some(AspectOps {
-                    load: if clears {
-                        LoadOp::Clear(7)
-                    } else {
-                        LoadOp::Load
-                    },
-                    store: StoreOp::Store,
-                    read_only: !clears && !writes_stencil,
-                }),
-            };
-            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-            let t = texture(&mut b, Format::Rgba8Unorm, (2, 1), 1, 1, usage);
-            let v = view(&mut b, &t, Format::Rgba8Unorm);
-            let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
-            pass.depth = Some(attached(true));
-            pass_of(&mut b, &pass, &[]);
-            let face = StencilFace {
-                compare: CompareFn::Always,
-                fail: StencilOp::Keep,
-                depth_fail: StencilOp::Keep,
-                pass: if writes_stencil {
-                    StencilOp::Replace
-                } else {
-                    StencilOp::Keep
-                },
-            };
-            let ds = b
-                .create_depth_stencil(&DepthStencilDesc {
-                    depth_compare: Some(CompareFn::LessEqual),
-                    depth_write: writes_depth,
-                    stencil: Some((face, face)),
-                    stencil_read_mask: [0xff; 2],
-                    stencil_write_mask: [0xff; 2],
-                    depth_bounds: None,
-                })
-                .expect("create_depth_stencil");
-            let draw = |aspect: usize| DrawCall {
-                bindings: [Some(&sets[aspect]), None, None, None],
-                stencil_reference: [9; 2],
-                ..call(
-                    &programs[aspect],
-                    &bl,
-                    &ds,
-                    &rs,
-                    &vl,
-                    &streams,
-                    &vp,
-                    Topology::TriangleStrip,
-                    vertices(0, 4),
-                )
-            };
-            let aspect = |stencil| TextureRegion {
-                stencil,
-                ..region(&both, 0, 0, 0, 0)
-            };
-            let later = match format {
-                Format::Depth32FloatStencil8 => 0.625f32.to_le_bytes(),
-                _ => 0x9f_ffffu32.to_le_bytes(),
-            };
-            pass.depth = Some(attached(false));
-            b.begin_pass(&pass);
-            for written in [false, true] {
-                if written && !writes_depth {
-                    let bytes = later.repeat(2);
-                    b.write_texture(
-                        &aspect(false),
-                        extent(2, 1, 1),
-                        &bytes,
-                        8,
-                        1,
-                        WriteMode::Ordered,
-                    );
-                }
-                if written && !writes_stencil {
-                    b.write_texture(
-                        &aspect(true),
-                        extent(2, 1, 1),
-                        &[3; 2],
-                        2,
-                        1,
-                        WriteMode::Ordered,
-                    );
-                }
-                if !writes_depth {
-                    b.draw(&draw(0));
-                }
-                if !writes_stencil {
-                    b.draw(&draw(1));
-                }
-            }
-            b.end_pass();
-            // A quarter of 0.75 and of 0.625, and 7 and 3, each added to the target.
-            let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 1, 1), 4);
-            let red = if writes_depth { 0 } else { 88 };
-            let green = if writes_stencil { 0 } else { 10 };
-            let near = got.iter().zip([red, green, 0, 255].repeat(2));
-            assert!(
-                near.clone().all(|(g, w)| g.abs_diff(w) < 2),
-                "{what}: {got:?}"
-            );
-            let stencil = read_texture(&mut b, aspect(true), extent(2, 1, 1), 1);
-            assert_eq!(stencil, [if writes_stencil { 9 } else { 3 }; 2], "{what}");
-            let depth = read_texture(&mut b, aspect(false), extent(2, 1, 1), 4);
-            let depth = u32::from_le_bytes(depth[..4].try_into().expect("four bytes"));
-            let depth = match format {
-                Format::Depth32FloatStencil8 => f64::from(f32::from_bits(depth)),
-                _ => f64::from(depth & 0xff_ffff) / f64::from(0xff_ffff),
-            };
-            let want = if writes_depth { 0.5 } else { 0.625 };
-            assert!((depth - want).abs() < 1e-6, "{what}: {depth}");
-            ok(&mut b);
+        let made = [Format::Rgba8Unorm, format].map(|format| {
+            let t = texture(&mut b, format, (1, 1), 1, 1, usage);
+            let v = view(&mut b, &t, format);
+            (t, v)
+        });
+        let clear = LoadOp::Clear([0; 4]);
+        let mut pass = color_pass::<B>(&made[1 - slot].1, clear);
+        if slot == 1 {
+            pass.colors[1] = color_pass::<B>(&made[1].1, clear).colors[0].take();
         }
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3 * triangles,
+            first_instance: 0,
+            instances,
+        };
+        let topology = Topology::TriangleList;
+        let drawn = call(
+            &programs[slot],
+            &bl,
+            &ds,
+            &rs,
+            &vl,
+            &[],
+            &vp,
+            topology,
+            range,
+        );
+        pass_of(&mut b, &pass, &[drawn]);
+        let whole = region(&made[1].0, 0, 0, 0, 0);
+        let bytes = read_texture(&mut b, whole, extent(1, 1, 1), 2);
+        let bits = u16::from_le_bytes([bytes[0], bytes[1]]);
+        let red = match format {
+            Format::B5g6r5Unorm => bits >> 11,
+            _ => bits >> 10 & 31,
+        };
+        let what = format!("{triangles} triangles of {instances} instances, slot {slot}");
+        assert_eq!((red, bits & 31), (0, marked), "{format:?}, {what}");
+        ok(&mut b);
     }
 }
 
@@ -21109,6 +21388,11 @@ macro_rules! tests {
         #[test]
         fn a_pass_that_only_reads_depth_lets_a_program_load_it() {
             $crate::a_pass_that_only_reads_depth_lets_a_program_load_it($value);
+        }
+
+        #[test]
+        fn each_of_many_primitives_blends_over_the_bits_a_packed_target_holds() {
+            $crate::each_of_many_primitives_blends_over_the_bits_a_packed_target_holds($value);
         }
 
         #[test]

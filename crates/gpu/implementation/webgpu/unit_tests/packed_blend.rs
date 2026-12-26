@@ -739,7 +739,8 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec2
 
 /// A draw blending into a packed target that ends where its buffers do draws its triangles. Past them an indirect draw, whose
 /// arguments a guest writes, draws nothing and keeps the device: one whose indices or instances reach past them, or whose
-/// vertices do without indices, however many they are. A direct draw there is refused, as every draw past its buffers is.
+/// vertices do without indices, however many they are. A direct draw there is refused, as every draw past its buffers is. Each
+/// stream's element ends with the attribute that reaches farthest, declared before one that ends earlier and after another.
 #[test]
 fn a_draw_past_its_buffers_draws_nothing_or_is_refused() {
     use wcontainers_gpu::MAX_VERTEX_STREAMS;
@@ -772,21 +773,33 @@ fn a_draw_past_its_buffers_draws_nothing_or_is_refused() {
     };
     for (slot, stride, step) in [(0, 12, StepMode::Vertex), (1, 16, StepMode::Instance(1))] {
         layout.streams[slot] = Some(VertexStream { stride, step });
-        layout.attributes[slot] = Some(VertexAttribute {
-            location: slot as u32,
-            stream: slot as u8,
-            offset: 4,
-            format: VertexFormat::Float32x2,
+    }
+    // The second and the last end after four bytes of their elements, the others after twelve.
+    let (word, corner) = (VertexFormat::Float32x1, VertexFormat::Float32x2);
+    for (at, (location, stream, offset, format)) in [
+        (0, 0, 4, corner),
+        (2, 1, 0, word),
+        (1, 1, 4, corner),
+        (3, 0, 0, word),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        layout.attributes[at] = Some(VertexAttribute {
+            location,
+            stream,
+            offset,
+            format,
         });
     }
     let layout = b.create_vertex_layout(&layout).unwrap();
     // A corner is eight bytes, four into its element of twelve: the last element ends with its corner.
     let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
     let element = |[x, y]: [f32; 2]| [0.0, x, y].map(f32::to_le_bytes).concat();
-    // Each stream is bound past an element that is none of it.
-    let vertices = [element([9.0; 2]), corners.map(element).concat()].concat();
+    // Each stream is bound past an element that is none of it, and ends with the first words of one it does not hold whole.
+    let vertices = [element([9.0; 2]), corners.map(element).concat(), vec![0; 4]].concat();
     let place = [element([0.0; 2]), vec![0; 4]].concat();
-    let places = [place.clone(), place, element([0.0; 2])].concat();
+    let places = [place.clone(), place, element([0.0; 2]), vec![0; 8]].concat();
     let indices = [9u16, 0, 1, 2].map(u16::to_le_bytes).concat();
     let usage = BufferUsage::VERTEX | BufferUsage::COPY_SRC;
     let vertices = draw::buffer(&mut b, &vertices, usage).unwrap();
@@ -1022,12 +1035,9 @@ fn indirect_arguments_past_every_number_draw_nothing() {
     }
 }
 
-/// More triangles than are drawn alone are drawn together: the pass is not split, and the device goes on.
-#[test]
-fn a_draw_of_many_primitives_splits_no_pass() {
-    let most = crate::packed::MOST_ALONE as u32;
-    let mut b = device();
-    let program = draw::program(&mut b, &program_text(0)).unwrap();
+/// Draws `range` as covering triangles adding to every target of `pass`.
+fn add_triangles(b: &mut WebGpu, pass: &PassDesc<'_, WebGpu>, range: DrawRange<'_, WebGpu>) {
+    let program = draw::program(b, &program_text(0)).unwrap();
     let mut desc = draw::opaque();
     let add = BlendComponent {
         src: BlendFactor::One,
@@ -1039,23 +1049,7 @@ fn a_draw_of_many_primitives_splits_no_pass() {
     let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
     let raster = b.create_raster(&draw::solid()).unwrap();
     let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
-    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let (_target, view) = draw::texture_2d(&mut b, Format::B5g6r5Unorm, 1, 1, usage).unwrap();
-    let mut pass = PassDesc {
-        colors: Default::default(),
-        depth: None,
-        empty: None,
-        occlusion: None,
-    };
-    pass.colors[0] = Some(ColorAttachment {
-        view: &view,
-        depth_slice: 0,
-        resolve: None,
-        load: LoadOp::Clear([0; 4]),
-        store: StoreOp::Store,
-    });
-    let before = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
-    b.begin_pass(&pass);
+    b.begin_pass(pass);
     b.draw(&DrawCall {
         program: &program,
         blend: &blend,
@@ -1072,15 +1066,134 @@ fn a_draw_of_many_primitives_splits_no_pass() {
         blend_constant: [0; 4],
         stencil_reference: [0; 2],
         immediates: &[],
-        range: DrawRange::Vertices {
-            first: 0,
-            count: 3 * (most + 1),
-            first_instance: 0,
-            instances: 1,
-        },
+        range,
     });
     b.end_pass();
-    b.submit();
-    let after = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
-    assert_eq!((after - before, b.status()), (0, DeviceStatus::Ok));
+}
+
+/// A pass clearing `views`, its colour targets.
+fn cleared<'a>(views: &[&'a <WebGpu as Gpu>::TextureView]) -> PassDesc<'a, WebGpu> {
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    for (colour, &view) in pass.colors.iter_mut().zip(views) {
+        *colour = Some(ColorAttachment {
+            view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+    }
+    pass
+}
+
+/// A draw of more primitives than a part holds submits each part once the next begins, and the last with what follows it; each
+/// primitive after the first is drawn after a split. On a lost device it ends with its first part, however many a guest names.
+#[test]
+fn a_draw_of_many_primitives_is_submitted_a_part_at_a_time() {
+    let part = crate::draw::PART as u32;
+    let mut b = device();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (_target, view) = draw::texture_2d(&mut b, Format::B5g6r5Unorm, 1, 1, usage).unwrap();
+    let far = u32::MAX / 3;
+    for (triangles, instances, lost, parts, drawn) in [
+        (part, 1, false, 0, part),
+        (part + 1, 1, false, 1, part + 1),
+        (part, 2, false, 1, 2 * part),
+        (part, 3, false, 2, 3 * part),
+        (far, 1, true, 1, part),
+        (1, u32::MAX, true, 1, part),
+    ] {
+        let what = format!("{triangles} triangles of {instances} instances, lost {lost}");
+        *b.lost.lock().unwrap() = lost.then_some(LossReason::Error);
+        let counted = |b: &mut WebGpu| {
+            let splits = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+            (b.serial, splits)
+        };
+        let before = counted(&mut b);
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3 * triangles,
+            first_instance: 0,
+            instances,
+        };
+        add_triangles(&mut b, &cleared(&[&view]), range);
+        let after = counted(&mut b);
+        // The split a lost device's draw ends at was made.
+        let splits = if lost { drawn } else { drawn - 1 };
+        assert_eq!(
+            (after.0 - before.0, after.1 - before.1),
+            (parts, u64::from(splits)),
+            "{what}"
+        );
+        b.submit();
+        let want = match lost {
+            true => DeviceStatus::Lost(LossReason::Error),
+            false => DeviceStatus::Ok,
+        };
+        assert_eq!(b.status(), want, "{what}");
+    }
+}
+
+/// A pass whose draw submits what was recorded before it, to read its arguments, still draws into its targets after that: a
+/// write into any of them once the pass ends lands after what it drew, and one destroyed then is destroyed after it.
+#[test]
+fn a_target_drawn_into_across_a_submit_is_still_in_use() {
+    use wcontainers_gpu::{Object, resource::WriteMode};
+    let mut b = device();
+    let words = [3u32, 1, 0, 0].map(u32::to_le_bytes).concat();
+    let args = draw::buffer(&mut b, &words, BufferUsage::INDIRECT).unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let formats = [
+        Format::B5g6r5Unorm,
+        Format::Bgr5a1Unorm,
+        Format::B5g6r5Unorm,
+    ];
+    for destroyed in [false, true] {
+        let made = formats.map(|format| draw::texture_2d(&mut b, format, 1, 1, usage).unwrap());
+        let pass = cleared(&[&made[0].1, &made[1].1, &made[2].1]);
+        let before = b.serial;
+        let range = DrawRange::Indirect {
+            args: &args,
+            offset: 0,
+        };
+        add_triangles(&mut b, &pass, range);
+        assert_eq!(b.serial - before, 1, "the arguments are read back");
+        let extent = Extent {
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        let texel = |i: usize| [0x5a, 0x21 + i as u8];
+        let region = |i: usize| TextureRegion {
+            texture: &made[i].0,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        for i in 0..3 {
+            match destroyed {
+                true => b.destroy(Object::Texture(made[i].0.clone())),
+                false => {
+                    b.write_texture(&region(i), extent, &texel(i), 2, 1, WriteMode::Ordered);
+                }
+            }
+        }
+        for i in (0..3).filter(|_| !destroyed) {
+            let source = ReadSource::Texture {
+                region: region(i),
+                extent,
+            };
+            let mut got = [0; 2];
+            b.read_back_now(&source, &mut got).unwrap();
+            assert_eq!(got, texel(i), "target {i}");
+        }
+        b.submit();
+        assert_eq!(b.status(), DeviceStatus::Ok, "destroyed: {destroyed}");
+    }
 }

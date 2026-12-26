@@ -99,6 +99,7 @@ shared!(
     a_linear_value_crosses_the_screen_evenly,
     a_pass_that_only_reads_depth_lets_a_program_load_it,
     each_aspect_a_pass_only_reads_is_loaded_in_it,
+    each_of_many_primitives_blends_over_the_bits_a_packed_target_holds,
     a_target_of_stencil_alone_takes_a_block_that_writes_depth,
     every_way_to_read_an_array_takes_its_layer,
     indexed_strips_restart_and_add_the_base_vertex,
