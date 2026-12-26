@@ -213,7 +213,8 @@ fn pulled_because<B: Gpu>(backend: &B, element: &VertexElement) -> Option<SlowPa
     let bytes = if packed_format(format).is_some() {
         u32::BITS / u8::BITS
     } else {
-        crate::format::block_bytes(format)
+        // One the interface does not read is refused where its layout is made (`elements`).
+        crate::format::vertex_format(format).map_or(1, |f| f.bytes())
     };
     let unaligned = !stride.is_multiple_of(VERTEX_ALIGNMENT)
         || !offset.is_multiple_of(bytes.min(VERTEX_ALIGNMENT))
