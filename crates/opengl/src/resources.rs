@@ -1118,4 +1118,207 @@ pub(crate) mod tests {
             assert_eq!(got, want, "layer {n}");
         }
     }
+
+    /// A write waits for the work before it, unless its map says that nothing reads the bytes it writes; one that gives up the
+    /// whole resource does so once, and what is written after it is kept.
+    #[test]
+    fn a_map_says_how_its_writes_treat_what_is_there() {
+        let (whole, free) = (PIPE_MAP_DISCARD_WHOLE_RESOURCE, PIPE_MAP_UNSYNCHRONIZED);
+        for (usage, mode, next) in [
+            (PIPE_MAP_WRITE, WriteMode::Ordered, WriteMode::Ordered),
+            (
+                PIPE_MAP_WRITE | PIPE_MAP_DISCARD_RANGE,
+                WriteMode::Ordered,
+                WriteMode::Ordered,
+            ),
+            (
+                PIPE_MAP_WRITE | free,
+                WriteMode::NoOverwrite,
+                WriteMode::NoOverwrite,
+            ),
+            (
+                PIPE_MAP_WRITE | whole,
+                WriteMode::Discard,
+                WriteMode::NoOverwrite,
+            ),
+            (
+                PIPE_MAP_WRITE | whole | free,
+                WriteMode::Discard,
+                WriteMode::NoOverwrite,
+            ),
+        ] {
+            assert_eq!(write_mode(usage), mode, "{usage:#x}");
+            let mut device = Device::new();
+            let map = |usage| Mapping {
+                resource: Arc::new(device.texture(0, PIPE_TEXTURE_2D, [4, 4, 1], 1)),
+                level: 0,
+                usage,
+                area: pipe_box([1, 2, 0, 2, 1, 1]),
+                mode: Cell::new(mode),
+            };
+            let mut map = map;
+            let mapped = map(usage);
+            mapped.wrote();
+            assert_eq!(mapped.mode.get(), next, "{usage:#x}");
+            assert!(mapped.unmap_writes());
+            assert!(!map(usage | PIPE_MAP_FLUSH_EXPLICIT).unmap_writes());
+            assert!(!map(PIPE_MAP_READ).unmap_writes());
+            let whole = mapped.whole();
+            let place = (whole.x, whole.y, whole.z);
+            assert_eq!((place, whole.width, whole.height), ((0, 0, 0), 2, 1));
+        }
+    }
+
+    /// Texels are taken from the caller's bytes at the pitches it names, or packed where it names none, layer after layer, and
+    /// the last row needs no bytes past its own; fewer are refused.
+    #[test]
+    fn texels_are_taken_at_the_pitches_named() {
+        let mut device = Device::new();
+        let (retired, target) = (Arc::clone(&device.retired), PIPE_TEXTURE_2D_ARRAY);
+        // A box of 2 by 3 texels of layers 1 and 2, from (1, 0).
+        let area = pipe_box([1, 0, 1, 2, 3, 2]);
+        for (stride, layer_stride, row, rows) in
+            [(0, 0, 8, 3), (12, 0, 12, 3), (12, 60, 12, 5), (8, 32, 8, 4)]
+        {
+            let to = device.texture(0, target, [4, 4, 4], 1);
+            let size = (rows + 2) * row + 8;
+            let bytes: Vec<u8> = (0..size).map(|n| n as u8 + 1).collect();
+            let backend = &mut device.backend;
+            let write = |backend: &mut Recorder, bytes: &[u8]| {
+                let usage = PIPE_MAP_WRITE;
+                subdata(
+                    backend,
+                    &retired,
+                    &to,
+                    0,
+                    usage,
+                    &area,
+                    bytes,
+                    stride,
+                    layer_stride,
+                );
+            };
+            write(backend, &bytes);
+            for layer in 0..2usize {
+                let region = TextureRegion {
+                    texture: to.texture().expect("a texture").0,
+                    mip: 0,
+                    layer: layer as u32 + 1,
+                    origin: Origin { x: 1, y: 0, z: 0 },
+                    stencil: false,
+                };
+                let extent = Extent {
+                    width: 2,
+                    height: 3,
+                    depth_or_layers: 1,
+                };
+                let got = read(backend, &ReadSource::Texture { region, extent }, 24);
+                let taken = (0..3).flat_map(|y| {
+                    let at = (layer * rows + y) * row;
+                    bytes[at..at + 8].to_vec()
+                });
+                let what = format!("{stride} and {layer_stride}, layer {layer}");
+                assert_eq!(got, taken.collect::<Vec<u8>>(), "{what}");
+            }
+            let short = &bytes[..size - 1];
+            let refused = crate::guest::guest_call(usize::MAX - 7, false, || {
+                write(&mut device.backend, short);
+                true
+            });
+            assert!(!refused, "{stride} and {layer_stride}, a byte short");
+        }
+    }
+
+    /// Part of a level of depth, of stencil or of both is written, each corner of it apart, and what is beside it is kept, as
+    /// a part of a colour level is.
+    #[test]
+    fn a_part_of_a_level_of_depth_keeps_the_rest() {
+        for (format, bytes, stencil) in [
+            (Format::R32Float, 4usize, false),
+            (Format::Depth32Float, 4, false),
+            (Format::Depth32FloatStencil8, 4, false),
+            (Format::Depth32FloatStencil8, 1, true),
+            (Format::Stencil8, 1, true),
+        ] {
+            for (x, y, width, height) in [
+                (0, 0, 4, 4),
+                (1, 0, 3, 4),
+                (0, 1, 4, 3),
+                (0, 0, 3, 4),
+                (0, 0, 4, 3),
+                (2, 3, 1, 1),
+            ] {
+                let mut device = Device::new();
+                let desc = TextureDesc {
+                    dimension: TextureDimension::D2,
+                    format,
+                    width: 8,
+                    height: 8,
+                    depth_or_layers: 1,
+                    mip_levels: 2,
+                    samples: 1,
+                    usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER,
+                    cube: false,
+                    reinterpret: false,
+                };
+                let texture = device.backend.create_texture(&desc).expect("a texture");
+                let region = |x, y| TextureRegion {
+                    texture: &texture,
+                    mip: 1,
+                    layer: 0,
+                    origin: Origin { x, y, z: 0 },
+                    stencil,
+                };
+                let extent = |width, height| Extent {
+                    width,
+                    height,
+                    depth_or_layers: 1,
+                };
+                let texels = |first: usize, count: usize| -> Vec<u8> {
+                    let each = |n: usize| match bytes {
+                        1 => vec![(first + n) as u8],
+                        _ => (((first + n) as f32) / 256.0).to_le_bytes().to_vec(),
+                    };
+                    (0..count).flat_map(each).collect()
+                };
+                let mut write = |at: (u32, u32), size: (u32, u32), data: &[u8]| {
+                    write_aspect(
+                        &mut device.backend,
+                        &device.retired,
+                        &desc,
+                        &region(at.0, at.1),
+                        extent(size.0, size.1),
+                        data,
+                        size.0 * bytes as u32,
+                        size.1,
+                        WriteMode::Ordered,
+                    );
+                };
+                write((0, 0), (4, 4), &texels(1, 16));
+                write(
+                    (x, y),
+                    (width, height),
+                    &texels(100, (width * height) as usize),
+                );
+                let mut want = texels(1, 16);
+                let given = texels(100, 16);
+                for (n, to) in (0..height)
+                    .flat_map(|v| (0..width).map(move |u| 4 * (y + v) + x + u))
+                    .enumerate()
+                {
+                    let to = to as usize * bytes;
+                    want[to..to + bytes].copy_from_slice(&given[n * bytes..][..bytes]);
+                }
+                let source = ReadSource::Texture {
+                    region: region(0, 0),
+                    extent: extent(4, 4),
+                };
+                let got = read(&mut device.backend, &source, 16 * bytes);
+                assert_eq!(
+                    got, want,
+                    "{format:?}, stencil {stencil}, {width} by {height} at ({x}, {y})"
+                );
+            }
+        }
+    }
 }

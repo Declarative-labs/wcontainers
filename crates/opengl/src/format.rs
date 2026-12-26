@@ -296,3 +296,162 @@ pub fn supported(
         && sampled == storage_samples.max(1)
         && (sampled == 1 || caps.takes_samples(ours, sampled))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device that does everything with 8-bit colours of four samples, samples whole blocks and depth, and draws and samples
+    /// nothing of 32-bit floats.
+    fn caps() -> FormatCaps {
+        let mut caps = FormatCaps {
+            uses: [FormatUse::empty(); wcontainers_gpu::format::FORMAT_COUNT],
+            samples: [1; wcontainers_gpu::format::FORMAT_COUNT],
+        };
+        let mut give = |format: Format, uses: FormatUse, samples: u8| {
+            caps.uses[format as usize] = uses;
+            caps.samples[format as usize] = samples;
+        };
+        give(Format::Rgba8Unorm, FormatUse::all(), 0b101);
+        give(Format::Bc1RgbaUnorm, FormatUse::SAMPLE, 1);
+        give(
+            Format::Depth24PlusStencil8,
+            FormatUse::SAMPLE | FormatUse::DEPTH_STENCIL,
+            0b101,
+        );
+        give(Format::Rgba32Float, FormatUse::VERTEX, 1);
+        give(Format::R8Unorm, FormatUse::RENDER, 0b101);
+        caps
+    }
+
+    /// A texture is supported where the device does all it is bound for with its format, in the dimensions and the sample
+    /// counts it has: blocks and depth are no 1D and no volume texture's, one of several samples is a single 2D layer or an
+    /// array of them and no image, and samples are stored as they are counted.
+    #[test]
+    fn a_texture_is_supported_for_all_it_is_bound_for() {
+        let (colour, block, depth, float) = (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            PIPE_FORMAT_DXT1_RGBA,
+            PIPE_FORMAT_Z24_UNORM_S8_UINT,
+            PIPE_FORMAT_R32G32B32A32_FLOAT,
+        );
+        let (target, view, tests) = (
+            PIPE_BIND_RENDER_TARGET,
+            PIPE_BIND_SAMPLER_VIEW,
+            PIPE_BIND_DEPTH_STENCIL,
+        );
+        let both = target | view | PIPE_BIND_BLENDABLE;
+        let caps = caps();
+        let flat = PIPE_TEXTURE_2D;
+        for (format, texture, samples, stored, bindings, held) in [
+            (colour, flat, 0, 0, both, true),
+            (colour, flat, 1, 1, both | PIPE_BIND_SHADER_IMAGE, true),
+            (colour, flat, 0, 0, both | PIPE_BIND_DISPLAY_TARGET, true),
+            (colour, flat, 0, 0, both | PIPE_BIND_LINEAR, false),
+            (colour, PIPE_TEXTURE_1D, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_1D_ARRAY, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_3D, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_2D_ARRAY, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_CUBE, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_CUBE_ARRAY, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_RECT, 0, 0, both, true),
+            (colour, PIPE_TEXTURE_CUBE_ARRAY + 1, 0, 0, both, false),
+            // Of samples.
+            (colour, flat, 4, 4, both, true),
+            (colour, PIPE_TEXTURE_2D_ARRAY, 4, 4, both, true),
+            (colour, PIPE_TEXTURE_3D, 4, 4, both, false),
+            (colour, PIPE_TEXTURE_CUBE, 4, 4, both, false),
+            (colour, flat, 2, 2, both, false),
+            (colour, flat, 4, 1, both, false),
+            (colour, flat, 1, 4, both, false),
+            (colour, flat, 4, 4, both | PIPE_BIND_SHADER_IMAGE, false),
+            // Of blocks.
+            (block, flat, 0, 0, view, true),
+            (block, flat, 0, 0, view | target, false),
+            (block, PIPE_TEXTURE_1D, 0, 0, view, false),
+            (block, PIPE_TEXTURE_1D_ARRAY, 0, 0, view, false),
+            (block, PIPE_TEXTURE_3D, 0, 0, view, true),
+            // Of depth and stencil, and the stencil of one.
+            (depth, flat, 0, 0, view | tests, true),
+            (depth, flat, 4, 4, view | tests, true),
+            (depth, PIPE_TEXTURE_3D, 0, 0, view | tests, false),
+            (depth, flat, 0, 0, view | target, false),
+            (PIPE_FORMAT_X24S8_UINT, flat, 0, 0, view, true),
+            (PIPE_FORMAT_X24S8_UINT, flat, 4, 4, view, false),
+            (PIPE_FORMAT_X24S8_UINT, flat, 0, 0, view | tests, false),
+            (PIPE_FORMAT_X32_S8X24_UINT, flat, 0, 0, view, false),
+            // What the device does nothing with, what the interface lacks, and a framebuffer without textures.
+            (float, flat, 0, 0, view, false),
+            (PIPE_FORMAT_R64_FLOAT, flat, 0, 0, view, false),
+            (PIPE_FORMAT_NONE, flat, 0, 0, target, true),
+            (PIPE_FORMAT_NONE, flat, 4, 4, target, true),
+            (PIPE_FORMAT_NONE, flat, 2, 2, target, false),
+            (PIPE_FORMAT_NONE, flat, 0, 0, view, false),
+        ] {
+            let got = supported(&caps, format, texture, samples, stored, bindings);
+            assert_eq!(
+                got, held,
+                "{format} in {texture}, {samples} of {stored} samples, {bindings:#x}"
+            );
+        }
+    }
+
+    /// A buffer is supported for every use of plain bytes, as attributes of the formats the interface reads or the driver
+    /// unpacks, as texels of the colours the device samples and as an image of any colour, but never of blocks or depth.
+    #[test]
+    fn a_buffer_is_supported_for_the_formats_each_use_reads() {
+        let (attributes, texels, image) = (
+            PIPE_BIND_VERTEX_BUFFER,
+            PIPE_BIND_SAMPLER_VIEW,
+            PIPE_BIND_SHADER_IMAGE,
+        );
+        let plain = PIPE_BIND_INDEX_BUFFER
+            | PIPE_BIND_CONSTANT_BUFFER
+            | PIPE_BIND_STREAM_OUTPUT
+            | PIPE_BIND_SHADER_BUFFER
+            | PIPE_BIND_COMMAND_ARGS_BUFFER;
+        let caps = caps();
+        for (format, bindings, held) in [
+            (
+                PIPE_FORMAT_R8G8B8A8_UNORM,
+                plain | attributes | texels | image,
+                true,
+            ),
+            (PIPE_FORMAT_NONE, plain, true),
+            (PIPE_FORMAT_NONE, plain | attributes, false),
+            (PIPE_FORMAT_NONE, plain | texels, false),
+            (PIPE_FORMAT_NONE, plain | image, false),
+            (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_BIND_RENDER_TARGET, false),
+            (
+                PIPE_FORMAT_R8G8B8A8_UNORM,
+                attributes | PIPE_BIND_LINEAR,
+                false,
+            ),
+            (PIPE_FORMAT_R32G32B32A32_FLOAT, attributes, true),
+            (PIPE_FORMAT_R32G32B32A32_FLOAT, texels, false),
+            (PIPE_FORMAT_R32G32B32A32_FLOAT, image, true),
+            (PIPE_FORMAT_R10G10B10A2_SNORM, attributes, true),
+            (PIPE_FORMAT_R64_FLOAT, attributes, false),
+            (PIPE_FORMAT_DXT1_RGBA, texels, false),
+            (PIPE_FORMAT_DXT1_RGBA, image, false),
+            (PIPE_FORMAT_Z24_UNORM_S8_UINT, texels, false),
+            (PIPE_FORMAT_Z24_UNORM_S8_UINT, image, false),
+        ] {
+            let got = supported(&caps, format, PIPE_BUFFER, 0, 0, bindings);
+            assert_eq!(got, held, "{format} for {bindings:#x}");
+        }
+    }
+
+    /// Blocks of BC1 without alpha are held as those with it, and read as opaque; no other format is.
+    #[test]
+    fn bc1_without_alpha_alone_is_read_as_opaque() {
+        for (format, opaque) in [
+            (PIPE_FORMAT_DXT1_RGB, true),
+            (PIPE_FORMAT_DXT1_SRGB, true),
+            (PIPE_FORMAT_DXT1_RGBA, false),
+            (PIPE_FORMAT_R8G8B8A8_UNORM, false),
+        ] {
+            assert_eq!(opaque_in_alpha(format), opaque, "{format}");
+        }
+    }
+}

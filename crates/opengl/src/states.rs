@@ -722,3 +722,67 @@ pub fn elements<B: Gpu>(
         retired: retired.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wcontainers_gpu::StandaloneGpu;
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    /// An attribute is read by the device where its stride and its place in it are multiples WebGPU takes, up to four, and it
+    /// ends within its stride, or every vertex reads one; by the program otherwise, and where it steps by several instances on
+    /// a device that does not.
+    #[test]
+    fn an_attribute_is_read_in_the_program_only_where_the_device_cannot() {
+        let made = |caps| <Recorder as StandaloneGpu>::new(RecorderConfig { caps });
+        let full = made(None).expect("a recorder");
+        let devices = [false, true].map(|rates| {
+            let mut caps = full.caps().clone();
+            caps.features.set(Features::INSTANCE_STEP_RATE, rates);
+            (rates, made(Some(caps)).expect("a recorder"))
+        });
+        let (floats, bytes, halves) = (
+            PIPE_FORMAT_R32G32_FLOAT,
+            PIPE_FORMAT_R8_UNORM,
+            PIPE_FORMAT_R16G16_SNORM,
+        );
+        let packed = PIPE_FORMAT_R10G10B10A2_SNORM;
+        let pulled = Some(SlowPath::VertexPulledInShader);
+        for (format, stride, offset, divisor, because) in [
+            (floats, 8, 0, 0, None),
+            (floats, 12, 4, 0, None),
+            (floats, 12, 8, 0, pulled),
+            (floats, 10, 0, 0, pulled),
+            (floats, 16, 2, 0, pulled),
+            (floats, 0, 0, 0, None),
+            (floats, 0, 4, 0, None),
+            (bytes, 4, 3, 0, None),
+            (bytes, 4, 4, 0, pulled),
+            (bytes, 3, 0, 0, pulled),
+            (halves, 8, 4, 0, None),
+            (halves, 8, 2, 0, pulled),
+            (halves, 8, 6, 0, pulled),
+            (packed, 4, 0, 0, None),
+            (packed, 8, 4, 0, None),
+            (packed, 8, 6, 0, pulled),
+            (packed, 6, 0, 0, pulled),
+            (floats, 8, 0, 1, None),
+            (floats, 8, 0, 2, Some(SlowPath::InstanceRateInShader)),
+            (floats, 10, 0, 2, pulled),
+        ] {
+            let element = VertexElement {
+                src_offset: offset,
+                vertex_buffer_index: 0,
+                dual_slot: false,
+                src_format: format as u8,
+                src_stride: stride,
+                instance_divisor: divisor,
+            };
+            let what = format!("{format} at {offset} by {stride}, every {divisor}");
+            for (rates, device) in &devices {
+                let want = because.filter(|b| !*rates || *b != SlowPath::InstanceRateInShader);
+                assert_eq!(pulled_because(device, &element), want, "{what}");
+            }
+        }
+    }
+}
