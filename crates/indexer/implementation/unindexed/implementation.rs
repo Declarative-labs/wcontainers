@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 use wcontainers_byte_source::ByteSource;
-use wcontainers_indexer::{Indexer, Tags};
+use wcontainers_indexer::Indexer;
 use wcontainers_message::Message;
 
 verus! {
@@ -13,23 +13,10 @@ pub struct Unindexed<M> {
     malformed: Ghost<Seq<Seq<u8>>>,
 }
 
-/// The one tag that every message has.
-pub struct OnlyTag;
-
-impl Tags<()> for OnlyTag {
-    open spec fn order(&self) -> Seq<()> {
-        seq![()]
-    }
-
-    fn as_slice(&self) -> &[()] {
-        (&[()]).as_slice()
-    }
-}
-
 impl<M: Message> Indexer<M> for Unindexed<M> {
     type Tag = ();
 
-    type Tags = OnlyTag;
+    type Tags = Option<()>;
 
     type Config = ();
 
@@ -49,7 +36,7 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
         assert(Self::tags(config, message).contains(()));
     }
 
-    fn compute_tags<Source: ByteSource>(&self, _source: Source, _length: usize) -> OnlyTag {
+    fn compute_tags<Source: ByteSource>(&self, _source: Source, _length: usize) -> Option<()> {
         proof {
             let bytes = choose|bytes: Seq<u8>|
                 wcontainers_byte_source::are_expected(_source.will_produce(), bytes);
@@ -59,7 +46,7 @@ impl<M: Message> Indexer<M> for Unindexed<M> {
             }
             assert(Self::tags((), M::deserialize(bytes)->0[0]) == set![()]);
         }
-        OnlyTag
+        Some(())
     }
 
     open spec fn reads_without_view(message: M, tag: ()) -> bool {

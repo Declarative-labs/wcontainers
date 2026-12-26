@@ -2,8 +2,16 @@
 //!
 //! `Eq` on the architecture is what the derives of `ExecutionState` require of it to compare two states.
 
+use std::iter;
+
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_instruction_input_domain::InstructionInputDomain;
 use wcontainers_processor_architecture::ProcessorArchitecture;
+
+/// Returns the items of an infallible iterator as a standard iterator.
+fn items<Item>(mut iterator: impl InfallibleIterator<Item = Item>) -> impl Iterator<Item = Item> {
+    iter::from_fn(move || iterator.next())
+}
 
 /// Every operand type an instruction lists has at least one critical value, or the instruction would get no state.
 pub fn lists_a_critical_value_for_every_operand_type<T, Architecture>(value: (T, Architecture))
@@ -12,7 +20,7 @@ where
     Architecture: ProcessorArchitecture + Eq,
 {
     let (domain, _) = value;
-    for instruction in Architecture::list_instructions() {
+    for instruction in items(Architecture::list_instructions()) {
         for operand_type in domain.list_operand_types(instruction) {
             assert!(
                 domain
@@ -32,7 +40,7 @@ where
     Architecture: ProcessorArchitecture + Eq,
 {
     let (domain, _) = value;
-    for instruction in Architecture::list_instructions() {
+    for instruction in items(Architecture::list_instructions()) {
         let combinations: usize = domain
             .list_operand_types(instruction)
             .map(|operand_type| domain.generate_critical_values(operand_type).count())
@@ -51,7 +59,7 @@ where
     Architecture: ProcessorArchitecture + Eq,
 {
     let (domain, _) = value;
-    for instruction in Architecture::list_instructions() {
+    for instruction in items(Architecture::list_instructions()) {
         let first_values: Option<Vec<T::OperandValue>> = domain
             .list_operand_types(instruction)
             .map(|operand_type| domain.generate_critical_values(operand_type).next())

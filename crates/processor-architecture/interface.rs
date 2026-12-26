@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
 use wcontainers_sink::Sink;
 
@@ -40,9 +41,9 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     type PreciseInstruction: Copy + Eq;
 
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
-    type Instructions: Iterator<Item = Self::Instruction>;
+    type Instructions: InfallibleIterator<Item = Self::Instruction>;
 
-    type KnownBehaviors: Iterator<Item = Self::PreciseInstruction>;
+    type KnownBehaviors: InfallibleIterator<Item = Self::PreciseInstruction>;
 
     /// The addresses a program can use.
     const ADDRESSABLE: Range<u64>;

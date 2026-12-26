@@ -1,14 +1,12 @@
 #![no_std]
 
-extern crate alloc;
-
-use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability as _, AddressSpaceSource};
 use wcontainers_capability_table::CapabilityTable as _;
 use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount as _};
 use wcontainers_core_preempter::CorePreempter;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_infallible_waker::InfallibleWaker;
 use wcontainers_interrupter::Interrupter;
 use wcontainers_logical_core::LogicalCore as _;
@@ -35,9 +33,12 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
         >>::Core,
     > + Send;
 
+    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    type TaskRunners: InfallibleIterator<Item = Self::TaskRunner>;
+
     /// Makes a task runner for each logical core of the machine's processor.
     fn make_task_runners(machine: Machine) -> (made: Result<
-        Vec<Self::TaskRunner>,
+        Self::TaskRunners,
         MakeTaskRunnersError<
             <Machine::Processor as wcontainers_processor::Processor<
                 Machine::Memory,
@@ -47,21 +48,22 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
     >)
         ensures
             made matches Ok(runners) ==> {
-                &&& runners@.map_values(
+                &&& runners.remaining().map_values(
                     |runner: Self::TaskRunner| runner.logical_core().index(),
                 ).to_set() == machine.processor().core_indices()
                 &&& forall|position: int|
-                    0 <= position < runners@.len() ==> {
-                        &&& (#[trigger] runners@[position]).logical_core().machine()
-                            == machine.machine()
-                        &&& runners@[position].logical_core().allocation_log_sequence().len() == 0
-                        &&& runners@[position].logical_core().preempter().bound_core_index()
-                            == runners@[position].logical_core().index()
-                        &&& runners@[position].address_space_source().machine() == machine.machine()
+                    0 <= position < runners.remaining().len() ==> {
+                        let runner = #[trigger] runners.remaining()[position];
+
+                        &&& runner.logical_core().machine() == machine.machine()
+                        &&& runner.logical_core().allocation_log_sequence().len() == 0
+                        &&& runner.logical_core().preempter().bound_core_index()
+                            == runner.logical_core().index()
+                        &&& runner.address_space_source().machine() == machine.machine()
                         &&& wcontainers_core_account::is_new_core_account(
-                            runners@[position].address_space_source().core_account(),
+                            runner.address_space_source().core_account(),
                             machine.memory().allocation_accounting(),
-                            runners@[position].logical_core().index(),
+                            runner.logical_core().index(),
                         )
                     }
             },
