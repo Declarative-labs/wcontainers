@@ -100,7 +100,9 @@ pub fn destruction_notifier_interfaces<V: direct3d_common::DestructionNotifier>(
     unsafe_code,
     reason = "ID3DBlob::GetBufferSize, which the C side calls"
 )]
-pub unsafe extern "system" fn blob_get_buffer_size<V: direct3d_common::Blob>(this: Raw) -> usize {
+pub(crate) unsafe extern "system" fn blob_get_buffer_size<V: direct3d_common::Blob>(
+    this: Raw,
+) -> usize {
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {

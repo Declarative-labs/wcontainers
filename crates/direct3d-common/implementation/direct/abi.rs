@@ -6,10 +6,10 @@ use wcontainers_component_object_model_direct::{Interface, Raw, UnknownTable};
 
 /// `ID3DBlob`'s table of entry points, in the metadata's order; every entry is a function (none is null).
 #[repr(C)]
-pub struct BlobTable {
-    pub unknown: UnknownTable,
-    pub blob_get_buffer_pointer: unsafe extern "system" fn(Raw) -> *mut u8,
-    pub blob_get_buffer_size: unsafe extern "system" fn(Raw) -> usize,
+pub(crate) struct BlobTable {
+    pub(crate) unknown: UnknownTable,
+    pub(crate) blob_get_buffer_pointer: unsafe extern "system" fn(Raw) -> *mut u8,
+    pub(crate) blob_get_buffer_size: unsafe extern "system" fn(Raw) -> usize,
 }
 
 // SAFETY: `BlobTable` lays out `ID3DBlob` as the metadata orders its methods, after IUnknown's three; its objects
@@ -46,33 +46,22 @@ unsafe impl Interface for DestructionNotifierTable {
     }
 }
 
+/// Writes down where each entry of each table lies.
+macro_rules! entries {
+    ($($table:ident of $interface:literal { $($method:literal is $entry:ident,)* })*) => {
+        &[$($(($interface, $method, core::mem::offset_of!($table, $entry)),)*)*]
+    };
+}
+
 /// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.
 /// The C between the glues (tests/documented) says where the header puts each.
-pub const ENTRIES: &[(&str, &str, usize)] = &[
-    (
-        "ID3DBlob",
-        "ID3DBlob::GetBufferPointer",
-        core::mem::offset_of!(BlobTable, blob_get_buffer_pointer),
-    ),
-    (
-        "ID3DBlob",
-        "ID3DBlob::GetBufferSize",
-        core::mem::offset_of!(BlobTable, blob_get_buffer_size),
-    ),
-    (
-        "ID3DDestructionNotifier",
-        "ID3DDestructionNotifier::RegisterDestructionCallback",
-        core::mem::offset_of!(
-            DestructionNotifierTable,
-            destruction_notifier_register_destruction_callback
-        ),
-    ),
-    (
-        "ID3DDestructionNotifier",
-        "ID3DDestructionNotifier::UnregisterDestructionCallback",
-        core::mem::offset_of!(
-            DestructionNotifierTable,
-            destruction_notifier_unregister_destruction_callback
-        ),
-    ),
-];
+pub const ENTRIES: &[(&str, &str, usize)] = entries! {
+    BlobTable of "ID3DBlob" {
+        "ID3DBlob::GetBufferPointer" is blob_get_buffer_pointer,
+        "ID3DBlob::GetBufferSize" is blob_get_buffer_size,
+    }
+    DestructionNotifierTable of "ID3DDestructionNotifier" {
+        "ID3DDestructionNotifier::RegisterDestructionCallback" is destruction_notifier_register_destruction_callback,
+        "ID3DDestructionNotifier::UnregisterDestructionCallback" is destruction_notifier_unregister_destruction_callback,
+    }
+};

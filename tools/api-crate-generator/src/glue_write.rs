@@ -1537,6 +1537,18 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
     format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, true))
 }
 
+/// What stands before the places of the tables' entries: the form they are written in, and what they are for.
+const ENTRIES_OF_TABLES: &str = "/// Writes down where each entry of each table lies.
+macro_rules! entries {
+    ($($table:ident of $interface:literal { $($method:literal is $entry:ident,)* })*) => {
+        &[$($(($interface, $method, core::mem::offset_of!($table, $entry)),)*)*]
+    };
+}
+
+/// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.
+/// The C between the glues (tests/documented) says where the header puts each.
+";
+
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
@@ -1560,10 +1572,12 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let slots = writer.slots(interface_key);
         let _ = writeln!(abi, "/// `{}`'s table of entry points, in the metadata's order; every entry is a function (none is null).", interface_key.1);
         let _ = writeln!(abi, "#[repr(C)]\npub struct {table} {{\n    pub unknown: UnknownTable,");
+        let _ = writeln!(entries_laid_out, "    {table} of \"{}\" {{", interface_key.1);
         for slot in &slots {
             abi.push_str(&table_entry(writer, slot));
-            let _ = writeln!(entries_laid_out, "    (\"{}\", \"{}\", core::mem::offset_of!({table}, {})),", interface_key.1, names::path(&slot.interface.1, &slot.method.name), slot.name);
+            let _ = writeln!(entries_laid_out, "        \"{}\" is {},", names::path(&slot.interface.1, &slot.method.name), slot.name);
         }
+        entries_laid_out.push_str("    }\n");
         let _ = writeln!(abi, "}}\n");
         let _ = writeln!(abi, "// SAFETY: `{table}` lays out `{}` as the metadata orders its methods, after IUnknown's three; its objects", interface_key.1);
         let _ = writeln!(abi, "// may be called and released from any thread (COM's free threading), except where a kind's glue says otherwise.");
@@ -1660,7 +1674,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         let _ = writeln!(tables, "    }};\n}}\n");
     }
-    let _ = writeln!(abi, "/// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.\n/// The C between the glues (tests/documented) says where the header puts each.\npub const ENTRIES: &[(&str, &str, usize)] = &[\n{entries_laid_out}];\n");
+    let _ = writeln!(abi, "{ENTRIES_OF_TABLES}pub const ENTRIES: &[(&str, &str, usize)] = entries! {{\n{entries_laid_out}}};\n");
     // Interfaces each kind answers.
     let mut kinds_text = String::new();
     for kind in g.kinds.iter().filter(|kind| kind.api == api) {

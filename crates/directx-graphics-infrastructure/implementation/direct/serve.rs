@@ -1969,7 +1969,9 @@ impl crate::SystemDirectXGraphicsInfrastructure {
     unsafe_code,
     reason = "IDXGIAdapter::EnumOutputs, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastructure::Adapter>(
+pub(crate) unsafe extern "system" fn adapter_enum_outputs<
+    V: directx_graphics_infrastructure::Adapter,
+>(
     this: Raw,
     output: u32,
     output_: *mut Raw,
@@ -2011,7 +2013,9 @@ pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastru
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "IDXGIAdapter::GetDesc, which the C side calls")]
-pub unsafe extern "system" fn adapter_get_desc<V: directx_graphics_infrastructure::Adapter>(
+pub(crate) unsafe extern "system" fn adapter_get_desc<
+    V: directx_graphics_infrastructure::Adapter,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2052,7 +2056,7 @@ pub unsafe extern "system" fn adapter_get_desc<V: directx_graphics_infrastructur
     unsafe_code,
     reason = "IDXGIAdapter::CheckInterfaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter_check_interface_support<
+pub(crate) unsafe extern "system" fn adapter_check_interface_support<
     V: directx_graphics_infrastructure::Adapter,
 >(
     this: Raw,
@@ -2105,7 +2109,9 @@ pub unsafe extern "system" fn adapter_check_interface_support<
     unsafe_code,
     reason = "IDXGIAdapter1::GetDesc1, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter1_get_desc1<V: directx_graphics_infrastructure::Adapter1>(
+pub(crate) unsafe extern "system" fn adapter1_get_desc1<
+    V: directx_graphics_infrastructure::Adapter1,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2146,7 +2152,9 @@ pub unsafe extern "system" fn adapter1_get_desc1<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGIAdapter2::GetDesc2, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter2_get_desc2<V: directx_graphics_infrastructure::Adapter2>(
+pub(crate) unsafe extern "system" fn adapter2_get_desc2<
+    V: directx_graphics_infrastructure::Adapter2,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2187,7 +2195,7 @@ pub unsafe extern "system" fn adapter2_get_desc2<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_register_hardware_content_protection_teardown_status_event<
+pub(crate) unsafe extern "system" fn adapter3_register_hardware_content_protection_teardown_status_event<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2233,7 +2241,7 @@ pub unsafe extern "system" fn adapter3_register_hardware_content_protection_tear
     unsafe_code,
     reason = "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_unregister_hardware_content_protection_teardown_status<
+pub(crate) unsafe extern "system" fn adapter3_unregister_hardware_content_protection_teardown_status<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2263,7 +2271,7 @@ pub unsafe extern "system" fn adapter3_unregister_hardware_content_protection_te
     unsafe_code,
     reason = "IDXGIAdapter3::QueryVideoMemoryInfo, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_query_video_memory_info<
+pub(crate) unsafe extern "system" fn adapter3_query_video_memory_info<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2318,7 +2326,7 @@ pub unsafe extern "system" fn adapter3_query_video_memory_info<
     unsafe_code,
     reason = "IDXGIAdapter3::SetVideoMemoryReservation, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_set_video_memory_reservation<
+pub(crate) unsafe extern "system" fn adapter3_set_video_memory_reservation<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2357,7 +2365,7 @@ pub unsafe extern "system" fn adapter3_set_video_memory_reservation<
     unsafe_code,
     reason = "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notification_event<
+pub(crate) unsafe extern "system" fn adapter3_register_video_memory_budget_change_notification_event<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2403,7 +2411,7 @@ pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notif
     unsafe_code,
     reason = "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_unregister_video_memory_budget_change_notification<
+pub(crate) unsafe extern "system" fn adapter3_unregister_video_memory_budget_change_notification<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2433,7 +2441,9 @@ pub unsafe extern "system" fn adapter3_unregister_video_memory_budget_change_not
     unsafe_code,
     reason = "IDXGIAdapter4::GetDesc3, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter4_get_desc3<V: directx_graphics_infrastructure::Adapter4>(
+pub(crate) unsafe extern "system" fn adapter4_get_desc3<
+    V: directx_graphics_infrastructure::Adapter4,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2474,7 +2484,7 @@ pub unsafe extern "system" fn adapter4_get_desc3<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGIDebug::ReportLiveObjects, which the C side calls"
 )]
-pub unsafe extern "system" fn debug_report_live_objects<
+pub(crate) unsafe extern "system" fn debug_report_live_objects<
     V: directx_graphics_infrastructure::Debug,
 >(
     this: Raw,
@@ -2504,7 +2514,7 @@ pub unsafe extern "system" fn debug_report_live_objects<
     unsafe_code,
     reason = "IDXGIDebug1::EnableLeakTrackingForThread, which the C side calls"
 )]
-pub unsafe extern "system" fn debug1_enable_leak_tracking_for_thread<
+pub(crate) unsafe extern "system" fn debug1_enable_leak_tracking_for_thread<
     V: directx_graphics_infrastructure::Debug1,
 >(
     this: Raw,
@@ -2530,7 +2540,7 @@ pub unsafe extern "system" fn debug1_enable_leak_tracking_for_thread<
     unsafe_code,
     reason = "IDXGIDebug1::DisableLeakTrackingForThread, which the C side calls"
 )]
-pub unsafe extern "system" fn debug1_disable_leak_tracking_for_thread<
+pub(crate) unsafe extern "system" fn debug1_disable_leak_tracking_for_thread<
     V: directx_graphics_infrastructure::Debug1,
 >(
     this: Raw,
@@ -2556,7 +2566,7 @@ pub unsafe extern "system" fn debug1_disable_leak_tracking_for_thread<
     unsafe_code,
     reason = "IDXGIDebug1::IsLeakTrackingEnabledForThread, which the C side calls"
 )]
-pub unsafe extern "system" fn debug1_is_leak_tracking_enabled_for_thread<
+pub(crate) unsafe extern "system" fn debug1_is_leak_tracking_enabled_for_thread<
     V: directx_graphics_infrastructure::Debug1,
 >(
     this: Raw,
@@ -2582,7 +2592,7 @@ pub unsafe extern "system" fn debug1_is_leak_tracking_enabled_for_thread<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::PresentBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_present_buffer<
+pub(crate) unsafe extern "system" fn decode_swap_chain_present_buffer<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2616,7 +2626,7 @@ pub unsafe extern "system" fn decode_swap_chain_present_buffer<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::SetSourceRect, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_set_source_rect<
+pub(crate) unsafe extern "system" fn decode_swap_chain_set_source_rect<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2652,7 +2662,7 @@ pub unsafe extern "system" fn decode_swap_chain_set_source_rect<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::SetTargetRect, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_set_target_rect<
+pub(crate) unsafe extern "system" fn decode_swap_chain_set_target_rect<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2688,7 +2698,7 @@ pub unsafe extern "system" fn decode_swap_chain_set_target_rect<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::SetDestSize, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_set_dest_size<
+pub(crate) unsafe extern "system" fn decode_swap_chain_set_dest_size<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2718,7 +2728,7 @@ pub unsafe extern "system" fn decode_swap_chain_set_dest_size<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::GetSourceRect, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_get_source_rect<
+pub(crate) unsafe extern "system" fn decode_swap_chain_get_source_rect<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2760,7 +2770,7 @@ pub unsafe extern "system" fn decode_swap_chain_get_source_rect<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::GetTargetRect, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_get_target_rect<
+pub(crate) unsafe extern "system" fn decode_swap_chain_get_target_rect<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2802,7 +2812,7 @@ pub unsafe extern "system" fn decode_swap_chain_get_target_rect<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::GetDestSize, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_get_dest_size<
+pub(crate) unsafe extern "system" fn decode_swap_chain_get_dest_size<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2860,7 +2870,7 @@ pub unsafe extern "system" fn decode_swap_chain_get_dest_size<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::SetColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_set_color_space<
+pub(crate) unsafe extern "system" fn decode_swap_chain_set_color_space<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -2891,7 +2901,7 @@ pub unsafe extern "system" fn decode_swap_chain_set_color_space<
     unsafe_code,
     reason = "IDXGIDecodeSwapChain::GetColorSpace, which the C side calls"
 )]
-pub unsafe extern "system" fn decode_swap_chain_get_color_space<
+pub(crate) unsafe extern "system" fn decode_swap_chain_get_color_space<
     V: directx_graphics_infrastructure::DecodeSwapChain,
 >(
     this: Raw,
@@ -3669,7 +3679,7 @@ pub unsafe extern "system" fn device_sub_object_get_device<
     unsafe_code,
     reason = "IDXGIDisplayControl::IsStereoEnabled, which the C side calls"
 )]
-pub unsafe extern "system" fn display_control_is_stereo_enabled<
+pub(crate) unsafe extern "system" fn display_control_is_stereo_enabled<
     V: directx_graphics_infrastructure::DisplayControl,
 >(
     this: Raw,
@@ -3695,7 +3705,7 @@ pub unsafe extern "system" fn display_control_is_stereo_enabled<
     unsafe_code,
     reason = "IDXGIDisplayControl::SetStereoEnabled, which the C side calls"
 )]
-pub unsafe extern "system" fn display_control_set_stereo_enabled<
+pub(crate) unsafe extern "system" fn display_control_set_stereo_enabled<
     V: directx_graphics_infrastructure::DisplayControl,
 >(
     this: Raw,
@@ -3723,7 +3733,9 @@ pub unsafe extern "system" fn display_control_set_stereo_enabled<
     unsafe_code,
     reason = "IDXGIFactory::EnumAdapters, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastructure::Factory>(
+pub(crate) unsafe extern "system" fn factory_enum_adapters<
+    V: directx_graphics_infrastructure::Factory,
+>(
     this: Raw,
     adapter: u32,
     adapter_: *mut Raw,
@@ -3768,7 +3780,7 @@ pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastr
     unsafe_code,
     reason = "IDXGIFactory::MakeWindowAssociation, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_make_window_association<
+pub(crate) unsafe extern "system" fn factory_make_window_association<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3800,7 +3812,7 @@ pub unsafe extern "system" fn factory_make_window_association<
     unsafe_code,
     reason = "IDXGIFactory::GetWindowAssociation, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_get_window_association<
+pub(crate) unsafe extern "system" fn factory_get_window_association<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3842,7 +3854,7 @@ pub unsafe extern "system" fn factory_get_window_association<
     unsafe_code,
     reason = "IDXGIFactory::CreateSwapChain, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_create_swap_chain<
+pub(crate) unsafe extern "system" fn factory_create_swap_chain<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3907,7 +3919,7 @@ pub unsafe extern "system" fn factory_create_swap_chain<
     unsafe_code,
     reason = "IDXGIFactory::CreateSoftwareAdapter, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_create_software_adapter<
+pub(crate) unsafe extern "system" fn factory_create_software_adapter<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3954,7 +3966,7 @@ pub unsafe extern "system" fn factory_create_software_adapter<
     unsafe_code,
     reason = "IDXGIFactory1::EnumAdapters1, which the C side calls"
 )]
-pub unsafe extern "system" fn factory1_enum_adapters1<
+pub(crate) unsafe extern "system" fn factory1_enum_adapters1<
     V: directx_graphics_infrastructure::Factory1,
 >(
     this: Raw,
@@ -4001,7 +4013,9 @@ pub unsafe extern "system" fn factory1_enum_adapters1<
     unsafe_code,
     reason = "IDXGIFactory1::IsCurrent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory1_is_current<V: directx_graphics_infrastructure::Factory1>(
+pub(crate) unsafe extern "system" fn factory1_is_current<
+    V: directx_graphics_infrastructure::Factory1,
+>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -4025,7 +4039,7 @@ pub unsafe extern "system" fn factory1_is_current<V: directx_graphics_infrastruc
     unsafe_code,
     reason = "IDXGIFactory2::IsWindowedStereoEnabled, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
+pub(crate) unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4051,7 +4065,7 @@ pub unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForHwnd, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4145,7 +4159,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForCoreWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4229,7 +4243,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
     unsafe_code,
     reason = "IDXGIFactory2::GetSharedResourceAdapterLuid, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
+pub(crate) unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4273,7 +4287,7 @@ pub unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterStereoStatusWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_stereo_status_window<
+pub(crate) unsafe extern "system" fn factory2_register_stereo_status_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4321,7 +4335,7 @@ pub unsafe extern "system" fn factory2_register_stereo_status_window<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterStereoStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_stereo_status_event<
+pub(crate) unsafe extern "system" fn factory2_register_stereo_status_event<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4365,7 +4379,7 @@ pub unsafe extern "system" fn factory2_register_stereo_status_event<
     unsafe_code,
     reason = "IDXGIFactory2::UnregisterStereoStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_unregister_stereo_status<
+pub(crate) unsafe extern "system" fn factory2_unregister_stereo_status<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4393,7 +4407,7 @@ pub unsafe extern "system" fn factory2_unregister_stereo_status<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterOcclusionStatusWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_occlusion_status_window<
+pub(crate) unsafe extern "system" fn factory2_register_occlusion_status_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4441,7 +4455,7 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_window<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterOcclusionStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_occlusion_status_event<
+pub(crate) unsafe extern "system" fn factory2_register_occlusion_status_event<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4485,7 +4499,7 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_event<
     unsafe_code,
     reason = "IDXGIFactory2::UnregisterOcclusionStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_unregister_occlusion_status<
+pub(crate) unsafe extern "system" fn factory2_unregister_occlusion_status<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4513,7 +4527,7 @@ pub unsafe extern "system" fn factory2_unregister_occlusion_status<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForComposition, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_composition<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4588,7 +4602,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
     unsafe_code,
     reason = "IDXGIFactory3::GetCreationFlags, which the C side calls"
 )]
-pub unsafe extern "system" fn factory3_get_creation_flags<
+pub(crate) unsafe extern "system" fn factory3_get_creation_flags<
     V: directx_graphics_infrastructure::Factory3,
 >(
     this: Raw,
@@ -4614,7 +4628,7 @@ pub unsafe extern "system" fn factory3_get_creation_flags<
     unsafe_code,
     reason = "IDXGIFactory4::EnumWarpAdapter, which the C side calls"
 )]
-pub unsafe extern "system" fn factory4_enum_warp_adapter<
+pub(crate) unsafe extern "system" fn factory4_enum_warp_adapter<
     V: directx_graphics_infrastructure::Factory4,
 >(
     this: Raw,
@@ -4759,7 +4773,7 @@ pub(crate) unsafe extern "system" fn factory4_enum_adapter_by_luid_refused(
     unsafe_code,
     reason = "IDXGIFactory5::CheckFeatureSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn factory5_check_feature_support<
+pub(crate) unsafe extern "system" fn factory5_check_feature_support<
     V: directx_graphics_infrastructure::Factory5,
 >(
     this: Raw,
@@ -4807,7 +4821,7 @@ pub unsafe extern "system" fn factory5_check_feature_support<
     unsafe_code,
     reason = "IDXGIFactory6::EnumAdapterByGpuPreference, which the C side calls"
 )]
-pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
+pub(crate) unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
     V: directx_graphics_infrastructure::Factory6,
 >(
     this: Raw,
@@ -4935,7 +4949,7 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
     unsafe_code,
     reason = "IDXGIFactory7::RegisterAdaptersChangedEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory7_register_adapters_changed_event<
+pub(crate) unsafe extern "system" fn factory7_register_adapters_changed_event<
     V: directx_graphics_infrastructure::Factory7,
 >(
     this: Raw,
@@ -4979,7 +4993,7 @@ pub unsafe extern "system" fn factory7_register_adapters_changed_event<
     unsafe_code,
     reason = "IDXGIFactory7::UnregisterAdaptersChangedEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory7_unregister_adapters_changed_event<
+pub(crate) unsafe extern "system" fn factory7_unregister_adapters_changed_event<
     V: directx_graphics_infrastructure::Factory7,
 >(
     this: Raw,
@@ -5007,7 +5021,7 @@ pub unsafe extern "system" fn factory7_unregister_adapters_changed_event<
     unsafe_code,
     reason = "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_media_create_swap_chain_for_composition_surface_handle<
+pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composition_surface_handle<
     V: directx_graphics_infrastructure::FactoryMedia,
 >(
     this: Raw,
@@ -5087,7 +5101,7 @@ pub unsafe extern "system" fn factory_media_create_swap_chain_for_composition_su
     unsafe_code,
     reason = "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_media_create_decode_swap_chain_for_composition_surface_handle<
+pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_composition_surface_handle<
     V: directx_graphics_infrastructure::FactoryMedia,
 >(
     this: Raw,
@@ -5171,7 +5185,7 @@ pub unsafe extern "system" fn factory_media_create_decode_swap_chain_for_composi
     unsafe_code,
     reason = "IDXGIInfoQueue::SetMessageCountLimit, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_set_message_count_limit<
+pub(crate) unsafe extern "system" fn info_queue_set_message_count_limit<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5203,7 +5217,7 @@ pub unsafe extern "system" fn info_queue_set_message_count_limit<
     unsafe_code,
     reason = "IDXGIInfoQueue::ClearStoredMessages, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_clear_stored_messages<
+pub(crate) unsafe extern "system" fn info_queue_clear_stored_messages<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5231,7 +5245,7 @@ pub unsafe extern "system" fn info_queue_clear_stored_messages<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_num_stored_messages_allowed_by_retrieval_filters<
+pub(crate) unsafe extern "system" fn info_queue_get_num_stored_messages_allowed_by_retrieval_filters<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5261,7 +5275,7 @@ pub unsafe extern "system" fn info_queue_get_num_stored_messages_allowed_by_retr
     unsafe_code,
     reason = "IDXGIInfoQueue::GetNumStoredMessages, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_num_stored_messages<
+pub(crate) unsafe extern "system" fn info_queue_get_num_stored_messages<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5289,7 +5303,7 @@ pub unsafe extern "system" fn info_queue_get_num_stored_messages<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_num_messages_discarded_by_message_count_limit<
+pub(crate) unsafe extern "system" fn info_queue_get_num_messages_discarded_by_message_count_limit<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5319,7 +5333,7 @@ pub unsafe extern "system" fn info_queue_get_num_messages_discarded_by_message_c
     unsafe_code,
     reason = "IDXGIInfoQueue::GetMessageCountLimit, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_message_count_limit<
+pub(crate) unsafe extern "system" fn info_queue_get_message_count_limit<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5347,7 +5361,7 @@ pub unsafe extern "system" fn info_queue_get_message_count_limit<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_num_messages_allowed_by_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_get_num_messages_allowed_by_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5377,7 +5391,7 @@ pub unsafe extern "system" fn info_queue_get_num_messages_allowed_by_storage_fil
     unsafe_code,
     reason = "IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_num_messages_denied_by_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_get_num_messages_denied_by_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5407,7 +5421,7 @@ pub unsafe extern "system" fn info_queue_get_num_messages_denied_by_storage_filt
     unsafe_code,
     reason = "IDXGIInfoQueue::ClearStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_clear_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_clear_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5435,7 +5449,7 @@ pub unsafe extern "system" fn info_queue_clear_storage_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushEmptyStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_empty_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_empty_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5463,7 +5477,7 @@ pub unsafe extern "system" fn info_queue_push_empty_storage_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushDenyAllStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_deny_all_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_deny_all_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5491,7 +5505,7 @@ pub unsafe extern "system" fn info_queue_push_deny_all_storage_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushCopyOfStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_copy_of_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_copy_of_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5519,7 +5533,7 @@ pub unsafe extern "system" fn info_queue_push_copy_of_storage_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PopStorageFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_pop_storage_filter<
+pub(crate) unsafe extern "system" fn info_queue_pop_storage_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5547,7 +5561,7 @@ pub unsafe extern "system" fn info_queue_pop_storage_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetStorageFilterStackSize, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_storage_filter_stack_size<
+pub(crate) unsafe extern "system" fn info_queue_get_storage_filter_stack_size<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5575,7 +5589,7 @@ pub unsafe extern "system" fn info_queue_get_storage_filter_stack_size<
     unsafe_code,
     reason = "IDXGIInfoQueue::ClearRetrievalFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_clear_retrieval_filter<
+pub(crate) unsafe extern "system" fn info_queue_clear_retrieval_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5603,7 +5617,7 @@ pub unsafe extern "system" fn info_queue_clear_retrieval_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushEmptyRetrievalFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_empty_retrieval_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_empty_retrieval_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5631,7 +5645,7 @@ pub unsafe extern "system" fn info_queue_push_empty_retrieval_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushDenyAllRetrievalFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_deny_all_retrieval_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_deny_all_retrieval_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5659,7 +5673,7 @@ pub unsafe extern "system" fn info_queue_push_deny_all_retrieval_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PushCopyOfRetrievalFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_push_copy_of_retrieval_filter<
+pub(crate) unsafe extern "system" fn info_queue_push_copy_of_retrieval_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5687,7 +5701,7 @@ pub unsafe extern "system" fn info_queue_push_copy_of_retrieval_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::PopRetrievalFilter, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_pop_retrieval_filter<
+pub(crate) unsafe extern "system" fn info_queue_pop_retrieval_filter<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5715,7 +5729,7 @@ pub unsafe extern "system" fn info_queue_pop_retrieval_filter<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetRetrievalFilterStackSize, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_retrieval_filter_stack_size<
+pub(crate) unsafe extern "system" fn info_queue_get_retrieval_filter_stack_size<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5743,7 +5757,7 @@ pub unsafe extern "system" fn info_queue_get_retrieval_filter_stack_size<
     unsafe_code,
     reason = "IDXGIInfoQueue::AddMessage, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_add_message<
+pub(crate) unsafe extern "system" fn info_queue_add_message<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5791,7 +5805,7 @@ pub unsafe extern "system" fn info_queue_add_message<
     unsafe_code,
     reason = "IDXGIInfoQueue::AddApplicationMessage, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_add_application_message<
+pub(crate) unsafe extern "system" fn info_queue_add_application_message<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5832,7 +5846,7 @@ pub unsafe extern "system" fn info_queue_add_application_message<
     unsafe_code,
     reason = "IDXGIInfoQueue::SetBreakOnCategory, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_set_break_on_category<
+pub(crate) unsafe extern "system" fn info_queue_set_break_on_category<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5867,7 +5881,7 @@ pub unsafe extern "system" fn info_queue_set_break_on_category<
     unsafe_code,
     reason = "IDXGIInfoQueue::SetBreakOnSeverity, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_set_break_on_severity<
+pub(crate) unsafe extern "system" fn info_queue_set_break_on_severity<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5902,7 +5916,7 @@ pub unsafe extern "system" fn info_queue_set_break_on_severity<
     unsafe_code,
     reason = "IDXGIInfoQueue::SetBreakOnID, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_set_break_on_id<
+pub(crate) unsafe extern "system" fn info_queue_set_break_on_id<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5934,7 +5948,7 @@ pub unsafe extern "system" fn info_queue_set_break_on_id<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetBreakOnCategory, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_break_on_category<
+pub(crate) unsafe extern "system" fn info_queue_get_break_on_category<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5965,7 +5979,7 @@ pub unsafe extern "system" fn info_queue_get_break_on_category<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetBreakOnSeverity, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_break_on_severity<
+pub(crate) unsafe extern "system" fn info_queue_get_break_on_severity<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -5996,7 +6010,7 @@ pub unsafe extern "system" fn info_queue_get_break_on_severity<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetBreakOnID, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_break_on_id<
+pub(crate) unsafe extern "system" fn info_queue_get_break_on_id<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -6026,7 +6040,7 @@ pub unsafe extern "system" fn info_queue_get_break_on_id<
     unsafe_code,
     reason = "IDXGIInfoQueue::SetMuteDebugOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_set_mute_debug_output<
+pub(crate) unsafe extern "system" fn info_queue_set_mute_debug_output<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -6056,7 +6070,7 @@ pub unsafe extern "system" fn info_queue_set_mute_debug_output<
     unsafe_code,
     reason = "IDXGIInfoQueue::GetMuteDebugOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn info_queue_get_mute_debug_output<
+pub(crate) unsafe extern "system" fn info_queue_get_mute_debug_output<
     V: directx_graphics_infrastructure::InfoQueue,
 >(
     this: Raw,
@@ -6165,7 +6179,7 @@ pub(crate) extern "system" fn info_queue_push_retrieval_filter_refused(
     unsafe_code,
     reason = "IDXGIKeyedMutex::AcquireSync, which the C side calls"
 )]
-pub unsafe extern "system" fn keyed_mutex_acquire_sync<
+pub(crate) unsafe extern "system" fn keyed_mutex_acquire_sync<
     V: directx_graphics_infrastructure::KeyedMutex,
 >(
     this: Raw,
@@ -6195,7 +6209,7 @@ pub unsafe extern "system" fn keyed_mutex_acquire_sync<
     unsafe_code,
     reason = "IDXGIKeyedMutex::ReleaseSync, which the C side calls"
 )]
-pub unsafe extern "system" fn keyed_mutex_release_sync<
+pub(crate) unsafe extern "system" fn keyed_mutex_release_sync<
     V: directx_graphics_infrastructure::KeyedMutex,
 >(
     this: Raw,
@@ -6454,7 +6468,7 @@ pub(crate) extern "system" fn object_get_private_data_refused(
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "IDXGIOutput::GetDesc, which the C side calls")]
-pub unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure::Output>(
+pub(crate) unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure::Output>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -6495,7 +6509,7 @@ pub unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure
     unsafe_code,
     reason = "IDXGIOutput::GetDisplayModeList, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_display_mode_list<
+pub(crate) unsafe extern "system" fn output_get_display_mode_list<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6578,7 +6592,7 @@ pub unsafe extern "system" fn output_get_display_mode_list<
     unsafe_code,
     reason = "IDXGIOutput::FindClosestMatchingMode, which the C side calls"
 )]
-pub unsafe extern "system" fn output_find_closest_matching_mode<
+pub(crate) unsafe extern "system" fn output_find_closest_matching_mode<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6647,7 +6661,7 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
     unsafe_code,
     reason = "IDXGIOutput::WaitForVBlank, which the C side calls"
 )]
-pub unsafe extern "system" fn output_wait_for_v_blank<
+pub(crate) unsafe extern "system" fn output_wait_for_v_blank<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6673,7 +6687,9 @@ pub unsafe extern "system" fn output_wait_for_v_blank<
     unsafe_code,
     reason = "IDXGIOutput::TakeOwnership, which the C side calls"
 )]
-pub unsafe extern "system" fn output_take_ownership<V: directx_graphics_infrastructure::Output>(
+pub(crate) unsafe extern "system" fn output_take_ownership<
+    V: directx_graphics_infrastructure::Output,
+>(
     this: Raw,
     device: Raw,
     exclusive: i32,
@@ -6709,7 +6725,7 @@ pub unsafe extern "system" fn output_take_ownership<V: directx_graphics_infrastr
     unsafe_code,
     reason = "IDXGIOutput::ReleaseOwnership, which the C side calls"
 )]
-pub unsafe extern "system" fn output_release_ownership<
+pub(crate) unsafe extern "system" fn output_release_ownership<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6735,7 +6751,7 @@ pub unsafe extern "system" fn output_release_ownership<
     unsafe_code,
     reason = "IDXGIOutput::GetGammaControlCapabilities, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_gamma_control_capabilities<
+pub(crate) unsafe extern "system" fn output_get_gamma_control_capabilities<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6782,7 +6798,7 @@ pub unsafe extern "system" fn output_get_gamma_control_capabilities<
     unsafe_code,
     reason = "IDXGIOutput::SetGammaControl, which the C side calls"
 )]
-pub unsafe extern "system" fn output_set_gamma_control<
+pub(crate) unsafe extern "system" fn output_set_gamma_control<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6821,7 +6837,7 @@ pub unsafe extern "system" fn output_set_gamma_control<
     unsafe_code,
     reason = "IDXGIOutput::GetGammaControl, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_gamma_control<
+pub(crate) unsafe extern "system" fn output_get_gamma_control<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6867,7 +6883,7 @@ pub unsafe extern "system" fn output_get_gamma_control<
     unsafe_code,
     reason = "IDXGIOutput::SetDisplaySurface, which the C side calls"
 )]
-pub unsafe extern "system" fn output_set_display_surface<
+pub(crate) unsafe extern "system" fn output_set_display_surface<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6900,7 +6916,7 @@ pub unsafe extern "system" fn output_set_display_surface<
     unsafe_code,
     reason = "IDXGIOutput::GetDisplaySurfaceData, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_display_surface_data<
+pub(crate) unsafe extern "system" fn output_get_display_surface_data<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6933,7 +6949,7 @@ pub unsafe extern "system" fn output_get_display_surface_data<
     unsafe_code,
     reason = "IDXGIOutput::GetFrameStatistics, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_frame_statistics<
+pub(crate) unsafe extern "system" fn output_get_frame_statistics<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6979,7 +6995,7 @@ pub unsafe extern "system" fn output_get_frame_statistics<
     unsafe_code,
     reason = "IDXGIOutput1::GetDisplayModeList1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_get_display_mode_list1<
+pub(crate) unsafe extern "system" fn output1_get_display_mode_list1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7069,7 +7085,7 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
     unsafe_code,
     reason = "IDXGIOutput1::FindClosestMatchingMode1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_find_closest_matching_mode1<
+pub(crate) unsafe extern "system" fn output1_find_closest_matching_mode1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7137,7 +7153,7 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
     unsafe_code,
     reason = "IDXGIOutput1::GetDisplaySurfaceData1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_get_display_surface_data1<
+pub(crate) unsafe extern "system" fn output1_get_display_surface_data1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7167,7 +7183,7 @@ pub unsafe extern "system" fn output1_get_display_surface_data1<
     unsafe_code,
     reason = "IDXGIOutput1::DuplicateOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_duplicate_output<
+pub(crate) unsafe extern "system" fn output1_duplicate_output<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7221,7 +7237,7 @@ pub unsafe extern "system" fn output1_duplicate_output<
     unsafe_code,
     reason = "IDXGIOutput2::SupportsOverlays, which the C side calls"
 )]
-pub unsafe extern "system" fn output2_supports_overlays<
+pub(crate) unsafe extern "system" fn output2_supports_overlays<
     V: directx_graphics_infrastructure::Output2,
 >(
     this: Raw,
@@ -7247,7 +7263,7 @@ pub unsafe extern "system" fn output2_supports_overlays<
     unsafe_code,
     reason = "IDXGIOutput3::CheckOverlaySupport, which the C side calls"
 )]
-pub unsafe extern "system" fn output3_check_overlay_support<
+pub(crate) unsafe extern "system" fn output3_check_overlay_support<
     V: directx_graphics_infrastructure::Output3,
 >(
     this: Raw,
@@ -7301,7 +7317,7 @@ pub unsafe extern "system" fn output3_check_overlay_support<
     unsafe_code,
     reason = "IDXGIOutput4::CheckOverlayColorSpaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn output4_check_overlay_color_space_support<
+pub(crate) unsafe extern "system" fn output4_check_overlay_color_space_support<
     V: directx_graphics_infrastructure::Output4,
 >(
     this: Raw,
@@ -7360,7 +7376,7 @@ pub unsafe extern "system" fn output4_check_overlay_color_space_support<
     unsafe_code,
     reason = "IDXGIOutput5::DuplicateOutput1, which the C side calls"
 )]
-pub unsafe extern "system" fn output5_duplicate_output1<
+pub(crate) unsafe extern "system" fn output5_duplicate_output1<
     V: directx_graphics_infrastructure::Output5,
 >(
     this: Raw,
@@ -7450,7 +7466,9 @@ pub unsafe extern "system" fn output5_duplicate_output1<
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "IDXGIOutput6::GetDesc1, which the C side calls")]
-pub unsafe extern "system" fn output6_get_desc1<V: directx_graphics_infrastructure::Output6>(
+pub(crate) unsafe extern "system" fn output6_get_desc1<
+    V: directx_graphics_infrastructure::Output6,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -7491,7 +7509,7 @@ pub unsafe extern "system" fn output6_get_desc1<V: directx_graphics_infrastructu
     unsafe_code,
     reason = "IDXGIOutput6::CheckHardwareCompositionSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn output6_check_hardware_composition_support<
+pub(crate) unsafe extern "system" fn output6_check_hardware_composition_support<
     V: directx_graphics_infrastructure::Output6,
 >(
     this: Raw,
@@ -7533,7 +7551,7 @@ pub unsafe extern "system" fn output6_check_hardware_composition_support<
     unsafe_code,
     reason = "IDXGIOutputDuplication::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_get_desc<
+pub(crate) unsafe extern "system" fn output_duplication_get_desc<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7573,7 +7591,7 @@ pub unsafe extern "system" fn output_duplication_get_desc<
     unsafe_code,
     reason = "IDXGIOutputDuplication::AcquireNextFrame, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_acquire_next_frame<
+pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7644,7 +7662,7 @@ pub unsafe extern "system" fn output_duplication_acquire_next_frame<
     unsafe_code,
     reason = "IDXGIOutputDuplication::GetFrameDirtyRects, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
+pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7714,7 +7732,7 @@ pub unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
     unsafe_code,
     reason = "IDXGIOutputDuplication::GetFrameMoveRects, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_get_frame_move_rects<
+pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7784,7 +7802,7 @@ pub unsafe extern "system" fn output_duplication_get_frame_move_rects<
     unsafe_code,
     reason = "IDXGIOutputDuplication::GetFramePointerShape, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
+pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7878,7 +7896,7 @@ pub unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
     unsafe_code,
     reason = "IDXGIOutputDuplication::UnMapDesktopSurface, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_un_map_desktop_surface<
+pub(crate) unsafe extern "system" fn output_duplication_un_map_desktop_surface<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -7904,7 +7922,7 @@ pub unsafe extern "system" fn output_duplication_un_map_desktop_surface<
     unsafe_code,
     reason = "IDXGIOutputDuplication::ReleaseFrame, which the C side calls"
 )]
-pub unsafe extern "system" fn output_duplication_release_frame<
+pub(crate) unsafe extern "system" fn output_duplication_release_frame<
     V: directx_graphics_infrastructure::OutputDuplication,
 >(
     this: Raw,
@@ -8484,7 +8502,9 @@ pub unsafe extern "system" fn surface2_get_resource<
     unsafe_code,
     reason = "IDXGISwapChain::Present, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_present<V: directx_graphics_infrastructure::SwapChain>(
+pub(crate) unsafe extern "system" fn swap_chain_present<
+    V: directx_graphics_infrastructure::SwapChain,
+>(
     this: Raw,
     sync_interval: u32,
     flags: u32,
@@ -8512,7 +8532,7 @@ pub unsafe extern "system" fn swap_chain_present<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGISwapChain::GetBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_buffer<
+pub(crate) unsafe extern "system" fn swap_chain_get_buffer<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8588,7 +8608,7 @@ pub unsafe extern "system" fn swap_chain_get_buffer<
     unsafe_code,
     reason = "IDXGISwapChain::SetFullscreenState, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_set_fullscreen_state<
+pub(crate) unsafe extern "system" fn swap_chain_set_fullscreen_state<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8624,7 +8644,7 @@ pub unsafe extern "system" fn swap_chain_set_fullscreen_state<
     unsafe_code,
     reason = "IDXGISwapChain::GetFullscreenState, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
+pub(crate) unsafe extern "system" fn swap_chain_get_fullscreen_state<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8691,7 +8711,9 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
     unsafe_code,
     reason = "IDXGISwapChain::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_desc<V: directx_graphics_infrastructure::SwapChain>(
+pub(crate) unsafe extern "system" fn swap_chain_get_desc<
+    V: directx_graphics_infrastructure::SwapChain,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -8740,7 +8762,7 @@ pub unsafe extern "system" fn swap_chain_get_desc<V: directx_graphics_infrastruc
     unsafe_code,
     reason = "IDXGISwapChain::ResizeBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_resize_buffers<
+pub(crate) unsafe extern "system" fn swap_chain_resize_buffers<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8782,7 +8804,7 @@ pub unsafe extern "system" fn swap_chain_resize_buffers<
     unsafe_code,
     reason = "IDXGISwapChain::ResizeTarget, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_resize_target<
+pub(crate) unsafe extern "system" fn swap_chain_resize_target<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8824,7 +8846,7 @@ pub unsafe extern "system" fn swap_chain_resize_target<
     unsafe_code,
     reason = "IDXGISwapChain::GetContainingOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_containing_output<
+pub(crate) unsafe extern "system" fn swap_chain_get_containing_output<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8869,7 +8891,7 @@ pub unsafe extern "system" fn swap_chain_get_containing_output<
     unsafe_code,
     reason = "IDXGISwapChain::GetFrameStatistics, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_frame_statistics<
+pub(crate) unsafe extern "system" fn swap_chain_get_frame_statistics<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8915,7 +8937,7 @@ pub unsafe extern "system" fn swap_chain_get_frame_statistics<
     unsafe_code,
     reason = "IDXGISwapChain::GetLastPresentCount, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_last_present_count<
+pub(crate) unsafe extern "system" fn swap_chain_get_last_present_count<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8962,7 +8984,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
     unsafe_code,
     reason = "IDXGISwapChain1::GetDesc1, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_desc1<
+pub(crate) unsafe extern "system" fn swap_chain1_get_desc1<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9005,7 +9027,7 @@ pub unsafe extern "system" fn swap_chain1_get_desc1<
     unsafe_code,
     reason = "IDXGISwapChain1::GetFullscreenDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
+pub(crate) unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9051,7 +9073,7 @@ pub unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
     unsafe_code,
     reason = "IDXGISwapChain1::GetHwnd, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_hwnd<
+pub(crate) unsafe extern "system" fn swap_chain1_get_hwnd<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9093,7 +9115,7 @@ pub unsafe extern "system" fn swap_chain1_get_hwnd<
     unsafe_code,
     reason = "IDXGISwapChain1::GetCoreWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_core_window<
+pub(crate) unsafe extern "system" fn swap_chain1_get_core_window<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9213,7 +9235,7 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
     unsafe_code,
     reason = "IDXGISwapChain1::IsTemporaryMonoSupported, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
+pub(crate) unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9239,7 +9261,7 @@ pub unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
     unsafe_code,
     reason = "IDXGISwapChain1::GetRestrictToOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
+pub(crate) unsafe extern "system" fn swap_chain1_get_restrict_to_output<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9284,7 +9306,7 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
     unsafe_code,
     reason = "IDXGISwapChain1::SetBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_set_background_color<
+pub(crate) unsafe extern "system" fn swap_chain1_set_background_color<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9321,7 +9343,7 @@ pub unsafe extern "system" fn swap_chain1_set_background_color<
     unsafe_code,
     reason = "IDXGISwapChain1::GetBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_background_color<
+pub(crate) unsafe extern "system" fn swap_chain1_get_background_color<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9363,7 +9385,7 @@ pub unsafe extern "system" fn swap_chain1_get_background_color<
     unsafe_code,
     reason = "IDXGISwapChain1::SetRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_set_rotation<
+pub(crate) unsafe extern "system" fn swap_chain1_set_rotation<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9391,7 +9413,7 @@ pub unsafe extern "system" fn swap_chain1_set_rotation<
     unsafe_code,
     reason = "IDXGISwapChain1::GetRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_rotation<
+pub(crate) unsafe extern "system" fn swap_chain1_get_rotation<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9445,7 +9467,7 @@ pub(crate) extern "system" fn swap_chain1_present1_refused(
     unsafe_code,
     reason = "IDXGISwapChain2::SetSourceSize, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_source_size<
+pub(crate) unsafe extern "system" fn swap_chain2_set_source_size<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9475,7 +9497,7 @@ pub unsafe extern "system" fn swap_chain2_set_source_size<
     unsafe_code,
     reason = "IDXGISwapChain2::GetSourceSize, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_source_size<
+pub(crate) unsafe extern "system" fn swap_chain2_get_source_size<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9533,7 +9555,7 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
     unsafe_code,
     reason = "IDXGISwapChain2::SetMaximumFrameLatency, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
+pub(crate) unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9561,7 +9583,7 @@ pub unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
     unsafe_code,
     reason = "IDXGISwapChain2::GetMaximumFrameLatency, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
+pub(crate) unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9603,7 +9625,7 @@ pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
     unsafe_code,
     reason = "IDXGISwapChain2::GetFrameLatencyWaitableObject, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
+pub(crate) unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9629,7 +9651,7 @@ pub unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
     unsafe_code,
     reason = "IDXGISwapChain2::SetMatrixTransform, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
+pub(crate) unsafe extern "system" fn swap_chain2_set_matrix_transform<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9667,7 +9689,7 @@ pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
     unsafe_code,
     reason = "IDXGISwapChain2::GetMatrixTransform, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_matrix_transform<
+pub(crate) unsafe extern "system" fn swap_chain2_get_matrix_transform<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9710,7 +9732,7 @@ pub unsafe extern "system" fn swap_chain2_get_matrix_transform<
     unsafe_code,
     reason = "IDXGISwapChain3::GetCurrentBackBufferIndex, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
+pub(crate) unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9736,7 +9758,7 @@ pub unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
     unsafe_code,
     reason = "IDXGISwapChain3::CheckColorSpaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_check_color_space_support<
+pub(crate) unsafe extern "system" fn swap_chain3_check_color_space_support<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9790,7 +9812,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
     unsafe_code,
     reason = "IDXGISwapChain3::SetColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_set_color_space1<
+pub(crate) unsafe extern "system" fn swap_chain3_set_color_space1<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9835,7 +9857,7 @@ pub(crate) extern "system" fn swap_chain3_resize_buffers1_refused(
     unsafe_code,
     reason = "IDXGISwapChain4::SetHDRMetaData, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
+pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
     V: directx_graphics_infrastructure::SwapChain4,
 >(
     this: Raw,
@@ -9892,7 +9914,7 @@ pub unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
     unsafe_code,
     reason = "IDXGISwapChainMedia::GetFrameStatisticsMedia, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_media_get_frame_statistics_media<
+pub(crate) unsafe extern "system" fn swap_chain_media_get_frame_statistics_media<
     V: directx_graphics_infrastructure::SwapChainMedia,
 >(
     this: Raw,
@@ -9938,7 +9960,7 @@ pub unsafe extern "system" fn swap_chain_media_get_frame_statistics_media<
     unsafe_code,
     reason = "IDXGISwapChainMedia::SetPresentDuration, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_media_set_present_duration<
+pub(crate) unsafe extern "system" fn swap_chain_media_set_present_duration<
     V: directx_graphics_infrastructure::SwapChainMedia,
 >(
     this: Raw,
@@ -9966,7 +9988,7 @@ pub unsafe extern "system" fn swap_chain_media_set_present_duration<
     unsafe_code,
     reason = "IDXGISwapChainMedia::CheckPresentDurationSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_media_check_present_duration_support<
+pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_support<
     V: directx_graphics_infrastructure::SwapChainMedia,
 >(
     this: Raw,
@@ -10050,7 +10072,7 @@ pub unsafe extern "system" fn swap_chain_media_check_present_duration_support<
     unsafe_code,
     reason = "IDXGraphicsAnalysis::BeginCapture, which the C side calls"
 )]
-pub unsafe extern "system" fn graphics_analysis_begin_capture<
+pub(crate) unsafe extern "system" fn graphics_analysis_begin_capture<
     V: directx_graphics_infrastructure::GraphicsAnalysis,
 >(
     this: Raw,
@@ -10076,7 +10098,7 @@ pub unsafe extern "system" fn graphics_analysis_begin_capture<
     unsafe_code,
     reason = "IDXGraphicsAnalysis::EndCapture, which the C side calls"
 )]
-pub unsafe extern "system" fn graphics_analysis_end_capture<
+pub(crate) unsafe extern "system" fn graphics_analysis_end_capture<
     V: directx_graphics_infrastructure::GraphicsAnalysis,
 >(
     this: Raw,
