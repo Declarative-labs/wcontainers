@@ -307,7 +307,9 @@ struct TextureObj {
     blocks: Option<RefCell<Vec<Vec<u8>>>>,
     /// The GPU texture holding its texels, replaced when a `Discard` write renames it.
     raw: RefCell<wgpu::Texture>,
-    /// Bumped whenever `raw` is replaced, so views made from the old one are made again.
+    /// What bindings read in its place: a copy, while the open pass writes one of its two aspects and only reads the other.
+    read_from: RefCell<Option<wgpu::Texture>>,
+    /// Bumped whenever `raw` or `read_from` is replaced, so views made from the old one are made again.
     generation: Cell<u64>,
     used_in: Cell<u64>,
     /// GPU textures its renames made, destroyed from the pool when it is destroyed.
@@ -1017,7 +1019,7 @@ impl WebGpu {
 }
 
 /// The view a pass draws into (every aspect) and the view a binding reads (the aspect `stencil`
-/// names, in that aspect's own format); one view where the two are the same. `format_usages` are
+/// names, in that aspect's own format, of `read_from` where the texture has one); one view where the two are the same. `format_usages` are
 /// the usages the view's format allows on the device.
 fn raw_views(
     texture: &TextureObj,
@@ -1032,8 +1034,8 @@ fn raw_views(
     let aspect = convert::aspect(desc.stencil, desc.format);
     let raw = texture.raw.borrow().clone();
     let usage = convert::view_usage(&raw, format, format_usages);
-    let view = |aspect, format| {
-        raw.create_view(&wgpu::TextureViewDescriptor {
+    let view = |of: &wgpu::Texture, aspect, format| {
+        of.create_view(&wgpu::TextureViewDescriptor {
             label: None,
             format: Some(format),
             dimension: Some(convert::view_dimension(desc.dimension)),
@@ -1045,11 +1047,16 @@ fn raw_views(
             array_layer_count: Some(desc.layer_count),
         })
     };
-    let whole = view(wgpu::TextureAspect::All, format);
+    let whole = view(&raw, wgpu::TextureAspect::All, format);
     if aspect == wgpu::TextureAspect::All {
         return Some((whole.clone(), whole));
     }
-    let read = view(aspect, format.aspect_specific_format(aspect)?);
+    let read_from = texture.read_from.borrow();
+    let read = view(
+        read_from.as_ref().unwrap_or(&raw),
+        aspect,
+        format.aspect_specific_format(aspect)?,
+    );
     Some((whole, read))
 }
 
@@ -1642,6 +1649,7 @@ impl Gpu for WebGpu {
             held,
             blocks: decoded.then(|| RefCell::new(blocks::zeroed(desc))),
             raw: RefCell::new(raw),
+            read_from: RefCell::new(None),
             generation: Cell::new(0),
             used_in: Cell::new(0),
             spares: Cell::new(0),

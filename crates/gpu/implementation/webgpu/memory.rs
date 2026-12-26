@@ -534,9 +534,55 @@ fn rename(gpu: &mut WebGpu, b: &BufferObj) {
 /// Gives a texture fresh storage for a `Discard` write, as `rename` does for buffers; views and
 /// bind groups naming the old storage are made again at their next use.
 fn rename_texture(gpu: &mut WebGpu, t: &TextureObj) {
+    let old = t.raw.replace(storage_like(gpu, t));
+    gpu.texture_pool.retire(gpu.serial, Spare::Texture(old));
+    made_again(gpu, t);
+    gpu.counters.texture_renames += 1;
+}
+
+/// The views and bind groups of `t` are made again at their next use.
+fn made_again(gpu: &mut WebGpu, t: &TextureObj) {
+    t.generation.set(t.generation.get() + 1);
+    gpu.bind_epoch += 1;
+}
+
+/// Copies `t`, one of whose aspects the open pass writes, for the pass's bindings to read the other from, once until
+/// [`read_itself`]: wgpu lets no binding read a texture a pass writes either aspect of.
+pub(crate) fn copy_for_reading(gpu: &mut WebGpu, t: &TextureObj) {
+    if t.read_from.borrow().is_some() {
+        return;
+    }
+    crate::draw::split_pass(gpu, SlowPath::UsageScopeCopied, |gpu| {
+        let (from, to) = (t.raw(), storage_like(gpu, t));
+        for mip_level in 0..t.desc.mip_levels {
+            let whole = |texture| wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            };
+            let level = extent3d(t.desc.level(mip_level), t.held);
+            gpu.encoder()
+                .copy_texture_to_texture(whole(&from), whole(&to), level);
+        }
+        t.read_from.replace(Some(to));
+        made_again(gpu, t);
+    });
+}
+
+/// Has the bindings of `t` read its own texels again where they read a copy: the pass ended, or its texels were written.
+pub(crate) fn read_itself(gpu: &mut WebGpu, t: &TextureObj) {
+    if let Some(copy) = t.read_from.take() {
+        gpu.texture_pool.retire(gpu.serial, Spare::Texture(copy));
+        made_again(gpu, t);
+    }
+}
+
+/// A GPU texture like the one `t` has: one an earlier use is done with, or a new one.
+fn storage_like(gpu: &mut WebGpu, t: &TextureObj) -> wgpu::Texture {
     let old = t.raw();
     reclaim_spares(gpu);
-    let fresh = match gpu.texture_pool.take(texture_key(&old)) {
+    match gpu.texture_pool.take(texture_key(&old)) {
         Some(Spare::Texture(spare)) => {
             gpu.counters.spares_reused += 1;
             spare
@@ -555,12 +601,7 @@ fn rename_texture(gpu: &mut WebGpu, t: &TextureObj) {
                 view_formats: twin.as_slice(),
             })
         }
-    };
-    t.raw.replace(fresh);
-    t.generation.set(t.generation.get() + 1);
-    gpu.texture_pool.retire(gpu.serial, Spare::Texture(old));
-    gpu.bind_epoch += 1;
-    gpu.counters.texture_renames += 1;
+    }
 }
 
 /// Frees renamed storage the GPU has finished with.
@@ -884,6 +925,8 @@ pub(crate) fn write_texels(
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
+    // Draws after the write read what it wrote.
+    read_itself(gpu, &t);
     if !region.stencil && filled_by_draw(t.desc.format) {
         let Some((staged, sf, how)) = depth_staging(gpu, t.desc.format, extent) else {
             return;

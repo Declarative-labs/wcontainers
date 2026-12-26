@@ -16,11 +16,12 @@ use wcontainers_gpu::{
     resource::BindingResource, resource::BorderColor, resource::BufferDesc, resource::BufferRange,
     resource::BufferUsage, resource::CompareFn, resource::Extent, resource::Filter,
     resource::MapIntent, resource::Origin, resource::ReadSource, resource::SamplerDesc,
-    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
-    resource::ViewDimension, resource::WriteMode, shader::Program, shader::ShaderModule,
-    shader::ShaderStage, shader::StageSet, state::BlendComponent, state::BlendFactor,
-    state::BlendOp, state::DepthStencilDesc, state::StepMode, state::Topology,
-    state::VertexAttribute, state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
+    shader::StageSet, state::BlendComponent, state::BlendFactor, state::BlendOp,
+    state::DepthStencilDesc, state::StepMode, state::Topology, state::VertexAttribute,
+    state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -487,6 +488,253 @@ fn combined_depth_stencil_views_draw_and_read_each_aspect() {
         ran += 1;
     }
     assert!(ran > 0, "every device holds depth24plus-stencil8");
+}
+
+/// A pass that writes one aspect of its texture and only reads the other has the whole texture copied once, before the first
+/// draw that reads it, whichever level and layer that draw reads, and again after a write into the texture, not into another.
+/// One that only reads both, that writes both, or whose draws read another texture, copies nothing: WebGPU lets a draw read
+/// what a pass does not write. After the pass the texture is read itself, and the copy serves the next pass.
+#[test]
+fn what_a_pass_half_reads_is_copied_once_where_a_draw_reads_it() {
+    use wcontainers_gpu::slow::SlowPath;
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        /// Loads the depth, or the stencil, of a view.
+        Depth(usize),
+        Stencil(usize),
+        /// Depth 0.75 into the attached level, or into the other texture.
+        Write(usize),
+    }
+    use Step::{Depth, Stencil, Write};
+    // The attached level 1 of layer 1 of a texture, level 0 of layer 0 of it, and another texture.
+    const NEAR: usize = 0;
+    const FAR: usize = 1;
+    const OTHER: usize = 2;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque());
+    let head = &ASPECTS_WGSL[..ASPECTS_WGSL
+        .find("    let stencil")
+        .expect("the program's body")];
+    let [depth, stencil] = [
+        "textureLoad(d, vec2i(0), 0).r, 0.0",
+        "0.0, f32(textureLoad(s, vec2i(0), 0).r) / 255.0",
+    ]
+    .map(|value| Kit {
+        program: draw::program(
+            &mut b,
+            &format!("{head} return vec4f({value}, 0.0, 1.0); }}"),
+        )
+        .unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque())
+    });
+    let format = Format::Depth24PlusStencil8;
+    let made = |b: &mut WebGpu, width, height, levels, layers| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width,
+            height,
+            depth_or_layers: layers,
+            mip_levels: levels,
+            samples: 1,
+            usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap()
+    };
+    let textures = [made(&mut b, 4, 2, 2, 2), made(&mut b, 2, 1, 1, 1)];
+    let places = [(0, 1), (0, 0), (1, 0)];
+    let views = places.map(|(texture, level)| {
+        [false, true].map(|stencil| {
+            let desc = TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip: level,
+                mip_count: 1,
+                base_layer: level,
+                layer_count: 1,
+                stencil,
+            };
+            b.create_view(&textures[texture], &desc).unwrap()
+        })
+    });
+    let sets = views.each_ref().map(|views| {
+        [0, 1].map(|aspect| {
+            b.create_binding_set(&[BindingEntry {
+                binding: 32 + aspect as u32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&views[aspect]),
+            }])
+            .unwrap()
+        })
+    });
+    // Both aspects of a view, each cleared where it has a value; one without is only read.
+    fn attached(
+        view: &<WebGpu as Gpu>::TextureView,
+        depth: Option<f32>,
+        stencil: Option<u8>,
+    ) -> DepthAttachment<'_, WebGpu> {
+        fn ops<V>(value: Option<V>) -> AspectOps<V> {
+            AspectOps {
+                read_only: value.is_none(),
+                load: value.map_or(LoadOp::Load, LoadOp::Clear),
+                store: StoreOp::Store,
+            }
+        }
+        DepthAttachment {
+            view,
+            depth: Some(ops(depth.map(f32::to_bits))),
+            stencil: Some(ops(stencil)),
+        }
+    }
+    let clear = |b: &mut WebGpu, of: usize, depth, stencil| {
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: Some(attached(&views[of][0], Some(depth), Some(stencil))),
+            empty: None,
+            occlusion: None,
+        });
+        b.end_pass();
+    };
+    clear(&mut b, FAR, 0.5, 3);
+    // What the pass clears the depth and the stencil to, or None where it only reads it; its draws; the copies made; the
+    // last draw's colour; then the depth and the stencil the attached level holds.
+    type Case<'a> = (Option<f32>, Option<u8>, &'a [Step], u64, [u8; 2], [u8; 2]);
+    let cases: [Case<'_>; 11] = [
+        (
+            None,
+            Some(100),
+            &[Depth(NEAR), Depth(NEAR)],
+            1,
+            [64, 0],
+            [64, 100],
+        ),
+        (
+            Some(1.0),
+            None,
+            &[Stencil(NEAR), Stencil(NEAR)],
+            1,
+            [0, 7],
+            [255, 7],
+        ),
+        (None, Some(100), &[Depth(FAR)], 1, [128, 0], [64, 100]),
+        (
+            Some(1.0),
+            None,
+            &[Stencil(FAR), Stencil(NEAR)],
+            1,
+            [0, 7],
+            [255, 7],
+        ),
+        (
+            None,
+            None,
+            &[Stencil(NEAR), Depth(NEAR)],
+            0,
+            [64, 0],
+            [64, 7],
+        ),
+        (
+            Some(1.0),
+            Some(100),
+            &[Depth(OTHER)],
+            0,
+            [191, 0],
+            [255, 100],
+        ),
+        (None, Some(100), &[Depth(OTHER)], 0, [191, 0], [64, 100]),
+        (
+            None,
+            Some(100),
+            &[Depth(OTHER), Depth(NEAR)],
+            1,
+            [64, 0],
+            [64, 100],
+        ),
+        (
+            None,
+            Some(100),
+            &[Depth(NEAR), Depth(OTHER)],
+            1,
+            [191, 0],
+            [64, 100],
+        ),
+        (
+            None,
+            Some(100),
+            &[Depth(NEAR), Write(OTHER), Depth(NEAR)],
+            1,
+            [64, 0],
+            [64, 100],
+        ),
+        (
+            None,
+            Some(100),
+            &[Depth(NEAR), Write(NEAR), Depth(NEAR)],
+            2,
+            [191, 0],
+            [191, 100],
+        ),
+    ];
+    let copied = SlowPath::UsageScopeCopied as usize;
+    for (clears_depth, clears_stencil, steps, copies, color, after) in cases {
+        let what = format!("clears {clears_depth:?} and {clears_stencil:?}, {steps:?}");
+        clear(&mut b, NEAR, 0.25, 7);
+        clear(&mut b, OTHER, 0.75, 9);
+        let before = b.slow_paths().counts[copied];
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: Some(attached(&views[NEAR][0], clears_depth, clears_stencil)),
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &k.view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        b.begin_pass(&pass);
+        for step in steps {
+            match *step {
+                Depth(of) => draw_at(&mut b, &depth, &sets[of][0], None),
+                Stencil(of) => draw_at(&mut b, &stencil, &sets[of][1], None),
+                Write(of) => b.write_texture(
+                    &TextureRegion {
+                        texture: &textures[places[of].0],
+                        mip: places[of].1,
+                        layer: places[of].1,
+                        origin: Origin::default(),
+                        stencil: false,
+                    },
+                    Extent {
+                        width: 2,
+                        height: 1,
+                        depth_or_layers: 1,
+                    },
+                    &0xc0_0000u32.to_le_bytes().repeat(2),
+                    8,
+                    1,
+                    WriteMode::Ordered,
+                ),
+            }
+        }
+        let got = finish(&mut b, &k, 4);
+        assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+        assert_eq!(got, [color[0], color[1], 0, 255].repeat(2), "{what}");
+        assert_eq!(b.slow_paths().counts[copied] - before, copies, "{what}");
+        let left = [(&depth, 0), (&stencil, 1)].map(|(k, aspect)| {
+            begin(&mut b, k, [0.0; 4]);
+            draw_at(&mut b, k, &sets[NEAR][aspect], None);
+            finish(&mut b, k, 4)[aspect]
+        });
+        assert_eq!(left, after, "{what}: what the pass leaves");
+    }
+    // The pass written into took two copies; every other took one of those from the pool.
+    let t = crate::texture_of(&b, &textures[0]).expect("not destroyed");
+    assert_eq!(t.spares.get(), 2);
 }
 
 /// Pixels of the row the stencil alone is read into.

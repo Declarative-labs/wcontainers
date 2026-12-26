@@ -460,6 +460,8 @@ pub(crate) struct Pass {
     last: Last,
     /// The textures it draws or resolves into, which a write may not rename while it is open.
     pub(crate) attached: Vec<crate::HeldTexture>,
+    /// Its depth and stencil texture where it writes one of the two and only reads the other, which draws read from a copy.
+    half_read: Option<crate::HeldTexture>,
     /// Its targets of 16-bit packed formats, rounded to their bits whenever a part of it ends.
     packed: Vec<crate::fill::PackedTarget>,
     /// The colour slots drawing into a packed format, a bit each.
@@ -1157,10 +1159,15 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
         },
         None => None,
     };
+    let mut half_read = None;
     let depth = pass.depth.as_ref().zip(depth_view).map(|(d, v)| {
         if let Some(t) = &v.texture {
             t.0.used_in.set(serial);
             attached.push(t.clone());
+        }
+        let read_only = (d.depth.map(|a| a.read_only), d.stencil.map(|a| a.read_only));
+        if matches!(read_only, (Some(depth), Some(stencil)) if depth != stencil) {
+            half_read = v.texture.clone();
         }
         targets.depth_stencil = Some(v.format);
         targets.samples = v.samples;
@@ -1248,6 +1255,7 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
         page: 0,
         last: Last::default(),
         attached,
+        half_read,
         packed,
         packed_slots,
         packed_unrounded: false,
@@ -1256,10 +1264,18 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
 
 /// Ends `pass`, rounding its packed targets to their bits (`PackedTargetQuantised`).
 pub(crate) fn close_pass(gpu: &mut WebGpu, pass: Pass) {
-    let Pass { rp, packed, .. } = pass;
+    let Pass {
+        rp,
+        packed,
+        half_read,
+        ..
+    } = pass;
     drop(rp);
     for t in &packed {
         quantise(gpu, t);
+    }
+    if let Some(t) = half_read {
+        crate::memory::read_itself(gpu, &t.0);
     }
 }
 
@@ -1386,6 +1402,16 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         Ok(false) => return,
         Ok(true) => {}
     }
+    let half_read = gpu.pass.as_ref().and_then(|p| p.half_read.clone());
+    if let Some(t) = half_read
+        && call
+            .bindings
+            .iter()
+            .flatten()
+            .any(|s| set_reads(gpu, s, &t))
+    {
+        crate::memory::copy_for_reading(gpu, &t.0);
+    }
     let Some(shadows) = vertex_shadows(gpu, call) else {
         return;
     };
@@ -1425,6 +1451,12 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
             return;
         }
     }
+}
+
+/// Whether a view of `set` is of `t`.
+fn set_reads(gpu: &WebGpu, set: &crate::BindingSet, t: &crate::HeldTexture) -> bool {
+    let of = |r: &SetRes| matches!(r, SetRes::View(v) if v.0.texture.as_ref().is_some_and(|of| Rc::ptr_eq(&of.0, &t.0)));
+    set_of(gpu, set).is_some_and(|s| s.entries.iter().any(|(_, r)| of(r)))
 }
 
 /// Whether a draw has anything to draw. Refuses one whose vertex or index buffer is bound past its end, before anything reads

@@ -249,8 +249,9 @@ pub enum SlowPath {
     /// A pass ended and resumed with `Load` because a draw used a resource another way than an earlier
     /// draw of the pass wrote it as storage (WebGPU makes one pass one usage scope).
     UsageScopeSplit,
-    /// A buffer one draw uses both as writable storage and another way, or depth and stencil a pass has attached only to
-    /// read, where the API reads no attached texture (WebGL 2): the other use reads a copy.
+    /// A buffer one draw uses both as writable storage and another way, or the depth or stencil a pass has attached only to
+    /// read, where the API reads no attached texture (WebGL 2) or none whose other aspect the pass writes (WebGPU): the other
+    /// use reads a copy.
     UsageScopeCopied,
     /// Clip distances applied by the program: interpolated as ordinary perspective-correct values, the
     /// fragment discarded or its samples masked where one is negative.
