@@ -639,7 +639,7 @@ struct Pass {
 #[derive(Debug)]
 struct OnlyRead {
     texture: TextureRef,
-    /// Made before the first draw that reads the texture, and let go with the pass.
+    /// Made before the first draw that reads the texture, and let go with the pass or where the texture is written.
     copy: Option<TextureRef>,
 }
 
@@ -6128,6 +6128,14 @@ fn write_texture_held<O: OpenGlEs>(
     fresh(gpu, &region.texture);
     written(&region.texture);
     let t = &region.texture;
+    // Draws of the open pass read what is written now, so a copy they read of the texture before is let go.
+    let read = gpu.pass.as_mut().and_then(|p| p.read.as_mut());
+    if let Some(copy) = read
+        .filter(|read| read.texture.id == t.id)
+        .and_then(|read| read.copy.take())
+    {
+        destroy_held(gpu, Held::Texture(copy));
+    }
     let (corner, size) = (
         corner(region),
         [extent.width, extent.height, extent.depth_or_layers],

@@ -6700,90 +6700,176 @@ fn a_clear_says_where_the_largest_index_may_lie() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A pass that only reads its depth has it copied once, before the first draw that reads it, whatever draws do after; one
-/// whose draws read another texture, or that writes its depth, has no copy made. No draw has the attached texture itself bound,
-/// which a browser would refuse, and the copy goes with the pass.
+/// A pass that only reads its depth, or its stencil, has the texture copied once, before the first draw that reads it,
+/// whatever draws do after, and again after a write into it, not into another; one whose draws read another texture, or
+/// that writes both, has no copy made, nor has one whose draws read the stencil where WEBGL_stencil_texturing is absent: they
+/// read it from a texture of its own. No draw has the attached texture itself bound, which a browser would refuse, and the
+/// copy goes with the pass.
 #[test]
-fn depth_a_pass_only_reads_is_copied_once_where_a_draw_reads_it() {
+fn what_a_pass_only_reads_is_copied_once_where_a_draw_reads_it() {
+    for stencil_texturing in [true, false] {
+        only_reads(stencil_texturing);
+    }
+}
+
+fn only_reads(stencil_texturing: bool) {
     use wcontainers_gpu::slow::SlowPath;
     const LOADED: &str = "
-@group(0) @binding(32) var depth: texture_depth_2d;
+@group(0) @binding(32) var d: texture_depth_2d;
+@group(0) @binding(33) var s: texture_2d<u32>;
 @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
-@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(depth, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+@fragment fn depth(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(d, vec2<i32>(at.xy), 0), 0.0, 0.0, 1.0);
+}
+@fragment fn stencil(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, f32(textureLoad(s, vec2<i32>(at.xy), 0).r) / 255.0, 0.0, 1.0);
 }";
+    /// The first texture is the attached one, the second another.
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        DrawDepth(usize),
+        DrawStencil(usize),
+        /// Depth 0.75.
+        Write(usize),
+    }
+    use Step::{DrawDepth, DrawStencil, Write};
     let mut b = recorded();
+    match stencil_texturing {
+        true => b.extensions.insert("WEBGL_stencil_texturing"),
+        false => b.extensions.remove("WEBGL_stencil_texturing"),
+    };
     let vs = shader(&mut b, LOADED, "vs", ShaderStage::Vertex);
-    let fs = shader(&mut b, LOADED, "fs", ShaderStage::Fragment);
-    let p = program(&mut b, &vs, &fs);
+    let programs = ["depth", "stencil"].map(|entry| {
+        let fs = shader(&mut b, LOADED, entry, ShaderStage::Fragment);
+        program(&mut b, &vs, &fs)
+    });
     let blocks = blocks(&mut b);
     let layout = positions(&mut b, 8);
     let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
-    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
-    let format = Format::Depth32Float;
-    let made = [0.25f32, 0.75].map(|depth| {
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let format = Format::Depth24PlusStencil8;
+    let made = [(0.25f32, 7u8), (0.75, 9)].map(|(depth, stencil)| {
         let t = texture(&mut b, format, 1, 1, 1, usage);
         let v = view(&mut b, &t, format, (0, 1));
-        let cleared = Some(LoadOp::Clear(depth.to_bits()));
-        b.begin_pass(&depth_pass(&v, cleared, None));
+        let cleared = LoadOp::Clear(depth.to_bits());
+        b.begin_pass(&depth_pass(&v, Some(cleared), Some(LoadOp::Clear(stencil))));
         b.end_pass();
-        let entry = BindingEntry {
-            binding: 32,
-            stages: StageSet::FRAGMENT,
-            resource: BindingResource::Texture(&v),
-        };
-        let set = b.create_binding_set(&[entry]).expect("create_binding_set");
-        let held = crate::held(&b.objects.textures, t.0).expect("not destroyed");
-        (v, set, held.tex().expect("a texture"))
+        let sets = [false, true].map(|stencil| {
+            let desc = TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil,
+            };
+            let v = b.create_view(&t, &desc).expect("create_view");
+            let entry = BindingEntry {
+                binding: 32 + u32::from(stencil),
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&v),
+            };
+            b.create_binding_set(&[entry]).expect("create_binding_set")
+        });
+        (t, v, sets)
     });
+    let held = crate::held(&b.objects.textures, made[0].0.0).expect("not destroyed");
+    let attached_name = f64::from(held.tex().expect("a texture"));
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
     let target = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, usage);
     let tv = view(&mut b, &target, Format::Rgba8Unorm, (0, 1));
-    let [(attached, own, attached_name), (_, other, _)] = &made;
-    for (read_only, sets, copies, red) in [
-        (true, vec![own, own], 1, 64),
-        (true, vec![other, own], 1, 64),
-        (true, vec![own, other], 1, 191),
-        (true, vec![other], 0, 191),
-        (false, vec![other], 0, 191),
-    ] {
+    let stencil_copies = u64::from(stencil_texturing);
+    // Whether the pass only reads the depth, and the stencil; what it does; the copies made; the last draw's colour.
+    let cases: [([bool; 2], &[Step], u64, [u8; 2]); 8] = [
+        ([true, false], &[DrawDepth(0), DrawDepth(0)], 1, [64, 0]),
+        (
+            [false, true],
+            &[DrawStencil(0), DrawStencil(0)],
+            stencil_copies,
+            [0, 7],
+        ),
+        ([true, true], &[DrawDepth(1), DrawDepth(0)], 1, [64, 0]),
+        (
+            [true, true],
+            &[DrawStencil(0), DrawDepth(1)],
+            stencil_copies,
+            [191, 0],
+        ),
+        ([true, true], &[DrawDepth(1)], 0, [191, 0]),
+        ([false, false], &[DrawStencil(1)], 0, [0, 9]),
+        (
+            [true, true],
+            &[DrawDepth(0), Write(1), DrawDepth(0)],
+            1,
+            [64, 0],
+        ),
+        (
+            [true, true],
+            &[DrawDepth(0), Write(0), DrawDepth(0)],
+            2,
+            [191, 0],
+        ),
+    ];
+    for (read_only, steps, copies, [red, green]) in cases {
+        let what = format!("{stencil_texturing}, only read: {read_only:?}, {steps:?}");
         let before = b.slow_paths().counts[SlowPath::UsageScopeCopied as usize];
         let mut pass = colour_pass(&tv, None);
         pass.depth = Some(DepthAttachment {
-            view: attached,
+            view: &made[0].1,
             depth: Some(AspectOps {
                 load: LoadOp::Load,
                 store: StoreOp::Store,
-                read_only,
+                read_only: read_only[0],
             }),
-            stencil: None,
+            stencil: Some(AspectOps {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+                read_only: read_only[1],
+            }),
         });
         b.begin_pass(&pass);
-        for set in &sets {
+        let mut gone = 0;
+        for step in steps {
+            let (of, aspect) = match *step {
+                DrawDepth(of) => (of, 0),
+                DrawStencil(of) => (of, 1),
+                Write(of) => {
+                    let depth = 0xc0_0000u32.to_le_bytes();
+                    let one = Extent {
+                        width: 1,
+                        height: 1,
+                        depth_or_layers: 1,
+                    };
+                    let region = region_at(&made[of].0, 0, 0);
+                    let calls = calls_of(&mut b, |b| {
+                        b.write_texture(&region, one, &depth, 4, 1, WriteMode::Ordered);
+                    });
+                    // One of them is the texture the depth written goes through.
+                    gone += count(&calls, "delete_textures(") - 1;
+                    continue;
+                }
+            };
             let drawn = crate::kept::Draw {
-                program: &p,
+                program: &programs[aspect],
                 blocks: &blocks,
                 layout: &layout,
                 vertices: &vertices,
-                set: Some(set),
+                set: Some(&made[of].2[aspect]),
                 size: 1,
             };
             let calls = calls_of(&mut b, |b| crate::kept::draw(b, &drawn));
             let bound = calls.iter().filter(|c| c.starts_with("bind_texture("));
             let bound: Vec<f64> = bound.map(|c| numbers(c)[1]).collect();
-            assert!(!bound.contains(&f64::from(*attached_name)), "{calls:?}");
+            assert!(!bound.contains(&attached_name), "{what}: {calls:?}");
         }
         let ended = calls_of(&mut b, |b| b.end_pass());
-        let what = format!(
-            "read-only {read_only}, {} draws, {copies} copies",
-            sets.len()
-        );
-        assert_eq!(count(&ended, "delete_textures("), copies, "{what}");
+        gone += count(&ended, "delete_textures(");
         let made = b.slow_paths().counts[SlowPath::UsageScopeCopied as usize] - before;
-        assert_eq!(made, copies as u64, "{what}");
+        assert_eq!((made, gone as u64), (copies, copies), "{what}");
         assert_eq!(
             texel(&mut b, &target, 0, false, 4),
-            [red, 0, 0, 255],
+            [red, green, 0, 255],
             "{what}"
         );
         assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
