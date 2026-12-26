@@ -1305,7 +1305,7 @@ pub(crate) fn copy_texture_impl(
         // Depth WebGPU cannot copy out (part of a level, 24-bit) is drawn into a colour
         // texture of its bytes first (`DepthReadByDraw`).
         let drawn = match FORMAT_FACTS[sf as usize].depth_stencil {
-            true => match aspect_as_colour(gpu, src, extent) {
+            true => match aspect_as_colour(gpu, s, src, extent) {
                 Ok(drawn) => drawn,
                 Err(()) => return,
             },
@@ -1431,16 +1431,14 @@ fn stencil_copy(
 
 /// The texels of a depth or stencil region WebGPU cannot copy out (24-bit depth, or part of a
 /// level), drawn into a colour texture of the extent's size whose texels are the bytes a copy
-/// of that aspect holds (`DepthReadByDraw`). `Ok(None)` where WebGPU copies the region itself.
+/// of that aspect holds (`DepthReadByDraw`), from `t`, the region's texture. `Ok(None)` where WebGPU copies the region
+/// itself.
 fn aspect_as_colour(
     gpu: &mut WebGpu,
+    t: &TextureObj,
     region: &TextureRegion<'_, WebGpu>,
     extent: Extent,
 ) -> Result<Option<Texture>, ()> {
-    let Some(t) = texture_of(gpu, region.texture) else {
-        gpu.fail(GpuError::GONE);
-        return Err(());
-    };
     let format = t.desc.format;
     let stencil = region.stencil || FORMAT_FACTS[format as usize].kind == FormatKind::Stencil;
     let Some((read, colour)) = AspectRead::of(format, stencil) else {
@@ -1594,7 +1592,7 @@ pub(crate) fn copy_rows(
         region.stencil || FORMAT_FACTS[t.desc.format as usize].kind == FormatKind::Stencil;
     let whole = as_wide_and_high(&t.desc, region.mip, extent);
     if !to_texture {
-        match aspect_as_colour(gpu, region, extent) {
+        match aspect_as_colour(gpu, &t, region, extent) {
             Err(()) => return,
             Ok(Some(drawn)) => {
                 copy_rows(gpu, buffer, &at_origin(&drawn), extent, false);
@@ -1911,7 +1909,7 @@ pub(crate) fn read_back_impl(
                     "a read back outside the texture's blocks",
                 ));
             }
-            let drawn = match aspect_as_colour(gpu, region, *extent) {
+            let drawn = match aspect_as_colour(gpu, &texture, region, *extent) {
                 Err(()) => return Err(GpuError::DeviceLost),
                 Ok(drawn) => drawn,
             };
