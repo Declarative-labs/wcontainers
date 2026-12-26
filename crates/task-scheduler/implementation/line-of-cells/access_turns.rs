@@ -108,7 +108,7 @@ pub(crate) fn index_of_turn(
 #[derive(Clone, Copy)]
 pub(crate) struct MadeTurn {
     /// Whether the access ordering of the turn is `Serial`.
-    pub(crate) is_exclusive: bool,
+    pub(crate) is_serial: bool,
     /// Whether a given task has all of the turn's ownership.
     pub(crate) is_given_whole: bool,
     /// Whether the turn is serial while given tasks still have parts of its ownership from before.
@@ -137,7 +137,7 @@ impl MadeTurn {
         serial_turns: Set<AccessTurnLoc>,
         kept_turns: Map<AccessTurnLoc, real>,
     ) -> bool {
-        &&& self.is_exclusive == serial_turns.contains(turn)
+        &&& self.is_serial == serial_turns.contains(turn)
         &&& self.is_given_whole == !kept_turns.contains_key(turn)
         &&& self.awaits_parts == (serial_turns.contains(turn) && kept_turns.contains_key(turn)
             && kept_turns.index(turn) < 1real)
@@ -154,9 +154,8 @@ pub(crate) fn give_serial_turns(turns: &mut Vec<MadeTurn>, indices: &TurnIndices
         final(turns)@.len() == old(turns)@.len(),
         forall|index: int|
             0 <= index < old(turns)@.len() ==> #[trigger] final(turns)@[index] == (MadeTurn {
-                is_given_whole: old(turns)@[index].is_given_whole || (old(
-                    turns,
-                )@[index].is_exclusive && indices@.contains(index as u64)),
+                is_given_whole: old(turns)@[index].is_given_whole || (old(turns)@[index].is_serial
+                    && indices@.contains(index as u64)),
                 ..old(turns)@[index]
             }),
     no_unwind
@@ -172,14 +171,14 @@ pub(crate) fn give_serial_turns(turns: &mut Vec<MadeTurn>, indices: &TurnIndices
             forall|at: int| 0 <= at < indices@.len() ==> #[trigger] indices@[at] < before.len(),
             forall|index: int|
                 0 <= index < before.len() ==> #[trigger] turns@[index] == (MadeTurn {
-                    is_given_whole: before[index].is_given_whole || (before[index].is_exclusive
+                    is_given_whole: before[index].is_given_whole || (before[index].is_serial
                         && indices@.take(at as int).contains(index as u64)),
                     ..before[index]
                 }),
         decreases indices@.len() - at,
     {
         let index = indices.get(at) as usize;
-        if turns[index].is_exclusive {
+        if turns[index].is_serial {
             turns[index].is_given_whole = true;
         }
         proof {

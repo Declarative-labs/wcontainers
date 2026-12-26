@@ -294,22 +294,17 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
         tracked ownership: OwnershipFractionToken,
-        tracked address_space: &AddressSpaceToken,
+        address_space: AddressSpaceLoc,
         coherence: Coherence,
     ) -> (tracked attachment: AttachmentFractionToken) {
         use_type_invariant(&logs.central);
-        use_type_invariant(&address_space.kept);
         let tracked OwnershipFractionToken { token } = ownership;
-        let tracked needed = address_space.kept.anchor.show_relevant_turn(
-            token@.allocation.policy.access_turn,
-        );
         AttachmentFractionToken {
             token: self.state.borrow_mut().attach_first(
                 &mut logs.central.record,
                 token,
-                AddressSpaceLoc(address_space.kept.anchor.address_space()),
+                address_space,
                 coherence,
-                needed,
             ),
         }
     }

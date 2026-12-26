@@ -7,7 +7,7 @@ use wcontainers_core_account::{AllocationAccountingLoc, CoreAccount};
 use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory_write_logs::allocation_ownership::{
-    AddressSpaceToken, AllocationAttachment, AllocationOwnershipFraction,
+    AddressSpaceLoc, AllocationAttachment, AllocationOwnershipFraction,
     AllocationOwnershipFractionToken,
 };
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
@@ -75,20 +75,18 @@ pub trait UnattachedAllocation: Sized {
     /// Attaches the allocation to the address space for the first time and returns a view of all of it.
     #[allow(
         reviewable::proof_only_argument,
-        reason = "the token of an address space exists only in proofs"
+        reason = "the identity of an address space exists only in proofs"
     )]
     fn attach(
         self,
         memory_writer: &mut <Self::View as VolatileBytes>::MemoryWriter,
-        address_space: Tracked<
-            &<<Self::View as VolatileBytes>::MemoryWriter as MemoryWriter>::AddressSpaceToken,
-        >,
+        address_space: Ghost<AddressSpaceLoc>,
     ) -> (view: Self::View)
         requires
             self.ownership().is_whole_and_never_attached(),
             self.ownership().destroyed == ISet::<AllocationAttachment>::empty(),
-            old(memory_writer).writer_state().belongs_to(address_space@.identity()),
-            address_space@.relevant_turns().contains(
+            old(memory_writer).writer_state().belongs_to(address_space@),
+            old(memory_writer).writer_state().membership(address_space@).relevant_turns.contains(
                 self.ownership().allocation.policy.access_turn,
             ),
         ensures
@@ -100,7 +98,7 @@ pub trait UnattachedAllocation: Sized {
                 &&& target.start == 0
                 &&& target.length == allocation.identifier.length
                 &&& attachment.attachment_fraction == 1real
-                &&& attachment.identifier.address_space == address_space@.identity()
+                &&& attachment.identifier.address_space == address_space@
                 &&& attachment.ownership == (AllocationOwnershipFraction {
                     attachments: ISet::<AllocationAttachment>::empty().insert(
                         attachment.identifier,

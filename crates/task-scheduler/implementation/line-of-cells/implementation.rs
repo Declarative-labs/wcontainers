@@ -75,7 +75,7 @@ use crate::kernel_task::*;
 use crate::log::*;
 use crate::memory_writer::*;
 use crate::model::*;
-use crate::spin_lock::{AnyValue, SpinLock};
+use crate::spin_lock::{AnyValue, SpinLock, SpinLockGuard};
 use crate::turns::*;
 use crate::waiting::{SharedFlag, WaitingCores};
 use crate::walk::*;
@@ -142,7 +142,7 @@ struct Line<
     /// The index of the only access turn that each given task with an entry needs, or nothing when it needs more, in the order of `given_cells`.
     ///
     /// Every walk reads it, so it is not behind a pointer.
-    turn_lease: Vec<Option<u64>>,
+    leased_turns: Vec<Option<u64>>,
     /// For the cell of each given task with an entry: where in `given_cells` it is.
     given_index: Vec<usize>,
     given_count: usize,
@@ -228,7 +228,7 @@ impl<
         &&& self.turns@.len() <= usize::MAX
         &&& are_indexed(self.made_turns@@, self.turns@.len())
         &&& self.relevant_indices@.len() == self.cells@.len()
-        &&& self.turn_lease@.len() == self.cells@.len()
+        &&& self.leased_turns@.len() == self.cells@.len()
         &&& forall|cell: int|
             0 <= cell < self.cells_made ==> {
                 &&& are_indices_of(
@@ -242,7 +242,7 @@ impl<
                 ).list_capacity
             }
         &&& forall|entry: int|
-            0 <= entry < self.given_count ==> ((#[trigger] self.turn_lease@[entry]) matches Some(
+            0 <= entry < self.given_count ==> ((#[trigger] self.leased_turns@[entry]) matches Some(
                 index,
             ) ==> self.relevant_indices@[self.given_cells@[entry] as int]@ == seq![index])
     }
@@ -257,7 +257,7 @@ impl<
             )
     }
 
-    spec fn has_consistent_modes(self) -> bool {
+    spec fn has_consistent_access_orderings(self) -> bool {
         self.knows_each_turn(self.kept_turns())
     }
 
@@ -322,7 +322,7 @@ impl<
     spec fn is_consistent(self) -> bool {
         &&& self.model().is_consistent()
         &&& self.has_consistent_indices()
-        &&& self.has_consistent_modes()
+        &&& self.has_consistent_access_orderings()
         &&& self.has_consistent_free_cells()
         &&& self.has_consistent_turns()
         &&& self.has_consistent_tried_tasks()
@@ -529,14 +529,14 @@ impl<
     }
 
     /// Shows that what the line has of the given tasks' turns stays true while no given task's turns change.
-    proof fn lemma_given_turns_stay(self, before: Self)
+    proof fn lemma_leased_turns_stay(self, before: Self)
         requires
             before.model().is_consistent(),
             before.has_consistent_indices(),
             self.given_count == before.given_count,
             forall|entry: int|
-                0 <= entry < before.given_count ==> #[trigger] self.turn_lease@[entry]
-                    == before.turn_lease@[entry] && self.given_cells@[entry]
+                0 <= entry < before.given_count ==> #[trigger] self.leased_turns@[entry]
+                    == before.leased_turns@[entry] && self.given_cells@[entry]
                     == before.given_cells@[entry],
             forall|cell: int|
                 0 <= cell < before.cells_made && before.credits@@.index(
@@ -546,15 +546,15 @@ impl<
         ensures
             forall|entry: int|
                 0 <= entry < self.given_count ==> ((
-                #[trigger] self.turn_lease@[entry]) matches Some(index)
+                #[trigger] self.leased_turns@[entry]) matches Some(index)
                     ==> self.relevant_indices@[self.given_cells@[entry] as int]@ == seq![index]),
     {
         assert forall|entry: int| 0 <= entry < self.given_count implies ((
-        #[trigger] self.turn_lease@[entry]) matches Some(index)
+        #[trigger] self.leased_turns@[entry]) matches Some(index)
             ==> self.relevant_indices@[self.given_cells@[entry] as int]@ == seq![index]) by {
             assert(before.model().has_consistent_given_tasks());
             assert(before.model().is_given_in_entry(entry));
-            assert(before.turn_lease@[entry] == self.turn_lease@[entry]);
+            assert(before.leased_turns@[entry] == self.leased_turns@[entry]);
         }
     }
 
@@ -574,7 +574,7 @@ impl<
             assert(self.model().is_given_in_entry(entry as int));
         }
         let cell = self.given_cells[entry];
-        if let Some(only) = self.turn_lease[entry] {
+        if let Some(only) = self.leased_turns[entry] {
             proof {
                 assert(self.relevant_indices@[cell as int]@[0] == only);
             }
@@ -672,9 +672,9 @@ impl<
         }
     }
 
-    /// Updates what the line knows of the access turns of a cell whose given task gives them back.
+    /// Updates what the line knows of the access turns of a cell whose given task gives them back, and returns whether a waiting task may have lacked one.
     #[verifier::spinoff_prover]
-    fn receive_modes(&mut self, cell: usize)
+    fn update_turns_after_receive(&mut self, cell: usize) -> (returned: ReturnedTurns)
         requires
             old(self).is_consistent(),
             cell < old(self).cells_made,
@@ -704,6 +704,8 @@ impl<
                 before.turns@.len(),
             );
         }
+        let mut is_one_lacked = false;
+        let mut is_parallel_one_lacked = false;
         let mut at: usize = usize::MIN;
         while at < self.relevant_indices[cell].len()
             invariant
@@ -723,6 +725,10 @@ impl<
         {
             let turn = self.relevant_indices[cell].get(at);
             let known = self.turns[turn as usize];
+            if known.check_kept_away() {
+                is_one_lacked = true;
+                is_parallel_one_lacked = is_parallel_one_lacked || !known.is_serial;
+            }
             proof {
                 assert(self.model() =~= before.model());
                 assert(listed[at as int] == turn);
@@ -737,7 +743,12 @@ impl<
         }
         proof {
             assert(listed.take(at as int) =~= listed);
-            self.lemma_modes_after_receive(before, cell);
+            self.lemma_access_orderings_after_receive(before, cell);
+        }
+        if is_one_lacked {
+            ReturnedTurns::Listed { is_parallel_one_lacked }
+        } else {
+            ReturnedTurns::NoneLacked
         }
     }
 
@@ -757,7 +768,7 @@ impl<
 
     /// Shows that the line knows each access turn as it is once the cell's given task gave its turns back.
     #[verifier::spinoff_prover]
-    proof fn lemma_modes_after_receive(self, before: Self, cell: usize)
+    proof fn lemma_access_orderings_after_receive(self, before: Self, cell: usize)
         requires
             before.is_consistent(),
             cell < before.cells_made,
@@ -911,7 +922,7 @@ impl<
         requires
             self.model().is_consistent(),
             self.has_consistent_indices(),
-            self.has_consistent_modes(),
+            self.has_consistent_access_orderings(),
             self.has_consistent_turns(),
             cell < self.cells_made,
             self.model().cells[cell as int] is Some,
@@ -963,7 +974,7 @@ impl<
         requires
             self.model().is_consistent(),
             self.has_consistent_indices(),
-            self.has_consistent_modes(),
+            self.has_consistent_access_orderings(),
             self.has_consistent_turns(),
             0 <= cell < self.cells_made,
             self.model().cells[cell] is Some,
@@ -1029,7 +1040,7 @@ impl<
         requires
             self.model().is_consistent(),
             self.has_consistent_indices(),
-            self.has_consistent_modes(),
+            self.has_consistent_access_orderings(),
             self.has_consistent_turns(),
             0 <= cell < self.cells@.len(),
             self.model().cells[cell] is Some,
@@ -1173,13 +1184,13 @@ impl<
         }
     }
 
-    /// Receives the access turns of a given task and removes its entry.
+    /// Receives the access turns of a given task, removes its entry, and returns whether a waiting task may have lacked one of them.
     fn receive_turns_of_given_task(
         &mut self,
         log: &LineLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
         call_log: &mut LineCallLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
         task: &mut LineTask<Memory, Tables, ProcessorState, Preempter>,
-    )
+    ) -> (returned: ReturnedTurns)
         requires
             old(self).is_consistent(),
             is_call_log_of_line(*log, *old(call_log), *old(self)),
@@ -1235,15 +1246,15 @@ impl<
             before.model().lemma_given_cell_is_at_its_dequeue(index as int);
             assert(before.model().is_given_in_entry(before.given_count - 1));
         }
-        self.receive_modes(index);
+        let returned = self.update_turns_after_receive(index);
         {
             let entry = self.given_index[index];
             let last = self.given_count - 1;
             // The last entry takes the place of the task's entry, unless that is the last one.
             if entry != last {
                 let moved_cell = self.given_cells[last];
-                let moved_turn = self.turn_lease[last];
-                self.turn_lease[entry] = moved_turn;
+                let moved_turn = self.leased_turns[last];
+                self.leased_turns[entry] = moved_turn;
                 self.given_cells[entry] = moved_cell;
                 self.given_index[moved_cell] = entry;
             }
@@ -1304,6 +1315,78 @@ impl<
             assert(self.model() =~= expected);
             self.lemma_groups_after_receive(before, index as int);
         }
+        returned
+    }
+
+    /// Receives the access turns that the task still has, and adds the task at the end of the line.
+    fn enqueue_task(
+        &mut self,
+        log: &LineLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
+        call_log: &mut LineCallLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
+        task: LineTask<Memory, Tables, ProcessorState, Preempter>,
+    ) -> (enqueued: (
+        EnqueuedTask,
+        Ghost<LineCallLog<LineTask<Memory, Tables, ProcessorState, Preempter>>>,
+    ))
+        requires
+            old(self).is_consistent(),
+            is_call_log_of_line(*log, *old(call_log), *old(self)),
+            is_of_line(task.scheduling_parameters, old(self).constant@),
+            has_every_leased_turn(
+                task.scheduling_parameters.state().turn_lease,
+                task.kernel_task.memory_writer,
+            ),
+            can_run::<Memory, _>(task.kernel_task, old(self).constant@.machine),
+            has_every_relevant_turn::<Memory, _, _, _>(task),
+        ensures
+            final(self).is_consistent(),
+            final(self).constant@ == old(self).constant@,
+            match task.scheduling_parameters.state().turn_lease {
+                Some(TurnLease { dequeued_position, .. }) => is_event_added(
+                    enqueued.1@,
+                    *old(call_log),
+                    SchedulerEvent::TurnsReceived { dequeued_position },
+                ),
+                None => enqueued.1@ == *old(call_log),
+            },
+            is_event_added(*final(call_log), enqueued.1@, SchedulerEvent::Enqueued { task }),
+        no_unwind
+    {
+        let ghost enqueued = task;
+        let mut task = task;
+        proof {
+            lemma_is_same_as_itself::<Memory, _>(enqueued.kernel_task);
+            lemma_turns_are_no_joins::<Memory, _, _>(enqueued.kernel_task, enqueued.kernel_task);
+        }
+        let cores = task.scheduling_parameters.cores;
+        let cell = task.scheduling_parameters.cell.index;
+        let mut returned_turns = ReturnedTurns::NoneLacked;
+        // A task that needs no access turn was given none.
+        if task.scheduling_parameters.needed.has_list() {
+            if self.is_given_task(&task.scheduling_parameters) {
+                returned_turns = self.receive_turns_of_given_task(log, call_log, &mut task);
+                proof {
+                    lemma_same_but_turns::<Memory, _, _>(
+                        task.kernel_task,
+                        enqueued.kernel_task,
+                        enqueued.kernel_task,
+                    );
+                }
+            }
+            if task.scheduling_parameters.needed.check_to_be_given() {
+                self.update_relevant_turns(&mut task.scheduling_parameters);
+                if let ReturnedTurns::Listed { .. } = returned_turns {
+                    returned_turns = ReturnedTurns::Former;
+                }
+            }
+        }
+        let ghost turns_received = *call_log;
+        self.add_task(log, call_log, task, Ghost(enqueued));
+        proof {
+            assert(self.model().has_consistent_sizes());
+        }
+        let ticket = self.tickets[cell];
+        (EnqueuedTask { cell, ticket, cores, returned_turns }, Ghost(turns_received))
     }
 
     /// Adds the event that nothing was dequeued, when each task of the line that is runnable on the logical core is a skipped one.
@@ -1556,7 +1639,7 @@ impl<
                         );
                     }
                     give_serial_turns(&mut self.turns, indices);
-                    self.turn_lease[entry] = if indices.len() == ONE_TURN {
+                    self.leased_turns[entry] = if indices.len() == ONE_TURN {
                         assert(indices@ =~= seq![indices@[0]]);
                         Some(indices.get(usize::MIN))
                     } else {
@@ -1668,7 +1751,7 @@ impl<
     )
         requires
             before.has_consistent_indices(),
-            before.has_consistent_modes(),
+            before.has_consistent_access_orderings(),
             0 <= cell < before.cells_made,
             before.credits@@.index(cell as nat).relevant_turns
                 == scheduled.scheduling_parameters.state().relevant_turns,
@@ -1692,13 +1775,14 @@ impl<
                     0 <= index < before.turns@.len() ==> #[trigger] self.turns@[index] == (
                     MadeTurn {
                         is_given_whole: before.turns@[index].is_given_whole || (
-                        before.turns@[index].is_exclusive
-                            && before.relevant_indices@[cell]@.contains(index as u64)),
+                        before.turns@[index].is_serial && before.relevant_indices@[cell]@.contains(
+                            index as u64,
+                        )),
                         ..before.turns@[index]
                     })
             },
         ensures
-            self.has_consistent_modes(),
+            self.has_consistent_access_orderings(),
             forall|turn: u64| #[trigger] before.is_kept_away(turn) ==> self.is_kept_away(turn),
     {
         broadcast use vstd::set::group_set_lemmas;
@@ -1942,7 +2026,7 @@ impl<
             ONE_CELL,
         ).is_err() || try_reserve_vector(&mut self.tickets, ONE_CELL).is_err()
             || try_reserve_vector(&mut self.given_cells, ONE_CELL).is_err() || try_reserve_vector(
-            &mut self.turn_lease,
+            &mut self.leased_turns,
             ONE_CELL,
         ).is_err() || try_reserve_vector(&mut self.given_index, ONE_CELL).is_err()
             || try_reserve_vector(&mut self.relevant_indices, ONE_CELL).is_err()
@@ -1961,7 +2045,7 @@ impl<
         insert_within_capacity_vector(&mut self.keys, length, None);
         insert_within_capacity_vector(&mut self.tickets, length, u64::MIN);
         insert_within_capacity_vector(&mut self.given_cells, length, usize::MIN);
-        insert_within_capacity_vector(&mut self.turn_lease, length, None);
+        insert_within_capacity_vector(&mut self.leased_turns, length, None);
         insert_within_capacity_vector(&mut self.given_index, length, usize::MIN);
         insert_within_capacity_vector(&mut self.relevant_indices, length, TurnIndices::for_none());
         insert_within_capacity_vector(&mut self.changes, length, AwaitedChanges::none());
@@ -1982,14 +2066,14 @@ impl<
             assert(self.model() =~= expected);
             assert forall|cell: int| 0 <= cell < length implies #[trigger] self.cells@[cell]
                 == before.cells@[cell] && self.changes@[cell] == before.changes@[cell] by {}
-            assert(self.turn_lease@ =~= before.turn_lease@.push(None));
+            assert(self.leased_turns@ =~= before.leased_turns@.push(None));
             assert(self.free_cells@ =~= before.free_cells@.push(usize::MIN));
             assert forall|cell: int|
                 0 <= cell < length implies #[trigger] self.relevant_indices@[cell]
                 == before.relevant_indices@[cell] by {}
             assert(self.keys@ =~= before.keys@.push(None));
             self.lemma_groups_after_growth(before);
-            self.lemma_given_turns_stay(before);
+            self.lemma_leased_turns_stay(before);
         }
         Ok(())
     }
@@ -2049,7 +2133,7 @@ impl<
                 Set::empty(),
             ));
             self.lemma_groups_stay_without_cell(before, index as int);
-            self.lemma_given_turns_stay(before);
+            self.lemma_leased_turns_stay(before);
         }
         Some(LineCell { index, credit: Tracked(credit) })
     }
@@ -2106,7 +2190,7 @@ impl<
                 before.kept_turns(),
             );
             self.lemma_groups_stay_without_cell(before, index as int);
-            self.lemma_given_turns_stay(before);
+            self.lemma_leased_turns_stay(before);
         }
         cell
     }
@@ -2174,7 +2258,7 @@ impl<
                 }
             }
             self.lemma_groups_stay_without_cell(before, index as int);
-            self.lemma_given_turns_stay(before);
+            self.lemma_leased_turns_stay(before);
         }
     }
 
@@ -2242,7 +2326,7 @@ impl<
                 before.kept_turns(),
             );
             self.lemma_groups_stay_without_cell(before, index as int);
-            self.lemma_given_turns_stay(before);
+            self.lemma_leased_turns_stay(before);
         }
     }
 
@@ -2285,7 +2369,7 @@ impl<
         insert_within_capacity_vector(
             &mut self.turns,
             index,
-            MadeTurn { is_exclusive: false, is_given_whole: false, awaits_parts: false },
+            MadeTurn { is_serial: false, is_given_whole: false, awaits_parts: false },
         );
         let count = self.turns.len();
         let tracked entry;
@@ -2301,7 +2385,7 @@ impl<
             assert(!made_before.values().contains(turn));
             lemma_values_with_made_turn(made_before, index as nat, turn);
             assert(self.turns@ =~= before.turns@.push(
-                MadeTurn { is_exclusive: false, is_given_whole: false, awaits_parts: false },
+                MadeTurn { is_serial: false, is_given_whole: false, awaits_parts: false },
             ));
             assert(count == self.turns@.len());
             assert(are_indexed(self.made_turns@@, self.turns@.len())) by {
@@ -2353,7 +2437,7 @@ impl<
             assert(self.model().made_turns =~= expected.made_turns);
             assert(self.model() =~= expected);
             assert(!before.serial_turns@.contains(turn)) by {
-                assert(before.model().has_consistent_modes());
+                assert(before.model().has_consistent_access_orderings());
             }
             assert forall|made: nat| #[trigger]
                 self.made_turns@@.contains_key(made) implies self.turns@[made as int].is_known_of(
@@ -2431,12 +2515,12 @@ impl<
     /// Sets the access ordering of the access turn with the index, and returns whether a task may be runnable now that was not.
     #[allow(reviewable::proof_only_argument, reason = "which access turn has the index is known only to proofs")]
     #[verifier::spinoff_prover]
-    fn set_turn_mode(
+    fn set_turn_access_ordering(
         &mut self,
         log: &LineLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
         call_log: &mut LineCallLog<LineTask<Memory, Tables, ProcessorState, Preempter>>,
         index: u64,
-        mode: AccessOrdering,
+        access_ordering: AccessOrdering,
         turn: Ghost<AccessTurnLoc>,
     ) -> (is_one_released: bool)
         requires
@@ -2450,29 +2534,29 @@ impl<
             is_event_added(
                 *final(call_log),
                 *old(call_log),
-                SchedulerEvent::AccessOrderingSet { turn: turn@, access_ordering: mode },
+                SchedulerEvent::AccessOrderingSet { turn: turn@, access_ordering },
             ),
         no_unwind
     {
-        let is_exclusive = match mode {
+        let is_serial = match access_ordering {
             AccessOrdering::Serial => true,
             AccessOrdering::Parallel => false,
         };
         let known = self.turns[index as usize];
         // A given task with a part of the turn keeps others waiting only while the turn is serial.
-        let is_one_released = !is_exclusive && known.awaits_parts;
+        let is_one_released = !is_serial && known.awaits_parts;
         if is_one_released {
             self.release_groups_of_turn(index);
         }
         let ghost before = *self;
-        let awaits_parts = is_exclusive && !known.is_given_whole && self.check_given_besides(
+        let awaits_parts = is_serial && !known.is_given_whole && self.check_given_besides(
             index,
             None,
         );
         let ghost event = SchedulerEvent::<
             LineTask<Memory, Tables, ProcessorState, Preempter>,
-        >::AccessOrderingSet { turn: turn@, access_ordering: mode };
-        self.turns[index as usize] = MadeTurn { is_exclusive, awaits_parts, ..known };
+        >::AccessOrderingSet { turn: turn@, access_ordering };
+        self.turns[index as usize] = MadeTurn { is_serial, awaits_parts, ..known };
         self.serial_turns = Ghost(serial_turns_after(before.serial_turns@, event));
         let tracked credit = vstd::invariant::create_open_invariant_credit();
         proof {
@@ -2480,7 +2564,7 @@ impl<
 
             let turn = turn@;
             assert(before.model().made_turns.contains(turn));
-            before.model().lemma_mode_set_is_possible(turn, mode);
+            before.model().lemma_set_access_ordering_is_possible(turn, access_ordering);
             before.model().lemma_model_with_event(event);
             vstd::invariant::open_atomic_invariant_in_proof!(credit => log.invariant.borrow() => state => {
                 state.line_copy.agree(self.log.borrow());
@@ -2651,6 +2735,18 @@ impl<
         }
     }
 
+    /// Wakes the logical cores that a step called while it had the lock, and those that await access turns when one may be free now.
+    fn wake_cores(&self, is_one_called: bool, may_have_turns: bool)
+        no_unwind
+    {
+        if is_one_called {
+            self.waiting_cores.wake_cores_that_are_called();
+        }
+        if may_have_turns {
+            self.waiting_cores.wake_cores_that_await_turns();
+        }
+    }
+
     /// Locks the line, and hints whether a task in it is runnable on the logical core.
     fn look_for_task(&self, core_index: u64) -> Look
         no_unwind
@@ -2721,6 +2817,35 @@ impl<
             == self.tried_tasks@@.contains_key(other) by {
             assert(before.credits@@.contains_key(other));
         }
+    }
+}
+
+/// Shows that the scheduling parameters of a task that has exactly the access turns that they say are bound to their cell.
+proof fn show_parameters_are_bound<
+    Memory: wcontainers_memory::Memory,
+    Tables: MemoryCapabilityTable<Memory>,
+    ProcessorState,
+    Preempter,
+>(tracked task: &mut LineTask<Memory, Tables, ProcessorState, Preempter>)
+    requires
+        has_every_leased_turn(
+            old(task).scheduling_parameters.state().turn_lease,
+            old(task).kernel_task.memory_writer,
+        ),
+    ensures
+        *final(task) == *old(task),
+        is_bound(old(task).scheduling_parameters),
+{
+    if !is_bound(task.scheduling_parameters) {
+        // Parameters with another scheduler's cell say that a task with less than nothing of a turn is given, and no memory writer has that.
+        let had = task.kernel_task.memory_writer.writer_state().owned_turns;
+        let turn = no_such_fraction().dom().choose();
+        assert(no_such_fraction().dom().contains(arbitrary::<AccessTurnLoc>()));
+        assert(no_such_fraction().contains_key(turn));
+        assert(had.contains_key(turn) && had.index(turn) == -1real);
+        let tracked token = task.kernel_task.memory_writer.give_turn(turn, -1real);
+        token.bounded();
+        assert(false);
     }
 }
 
@@ -3032,6 +3157,8 @@ spec fn is_answer_to_core<
 }
 
 /// Dequeues a task for the logical core once the core has joined its address spaces, or none when it can be sure of no task.
+///
+/// Before it unlocks the line for good, it calls the waiting logical cores that the enqueued task concerns.
 fn dequeue_and_join<
     Machine: wcontainers_machine::Machine<Tables>,
     Tables: MemoryCapabilityTable<Machine::Memory> + Send,
@@ -3040,6 +3167,8 @@ fn dequeue_and_join<
     Preempter: Send,
 >(
     shared: &SharedLine<Machine::Memory, Tables, ProcessorState, Preempter>,
+    guard: SpinLockGuard<Line<Machine::Memory, Tables, ProcessorState, Preempter>>,
+    enqueued: Option<EnqueuedTask>,
     call_log: &mut LineCallLog<LineTask<Machine::Memory, Tables, ProcessorState, Preempter>>,
     task_runner: &mut Runner,
     place: &mut Option<LineTask<Machine::Memory, Tables, ProcessorState, Preempter>>,
@@ -3049,6 +3178,8 @@ fn dequeue_and_join<
 
     requires
         *old(place) is None,
+        shared.line.is_guard_of(guard),
+        shared.constant().predicate(guard.value()),
         old(call_log).constant() == shared.constant().log(),
         old(task_runner).logical_core().machine() == shared.constant().machine,
     ensures
@@ -3083,7 +3214,7 @@ fn dequeue_and_join<
     let mut tries_left = u64::MAX;
     // Whether a sleeping logical core has to look at a task that a walk along the line finds only from now on.
     let mut is_one_called = false;
-    let mut guard = shared.line.lock();
+    let mut guard = guard;
     loop
         invariant
             shared.is_well_formed(),
@@ -3127,10 +3258,17 @@ fn dequeue_and_join<
                     &shared.waiting_cores,
                     &mut is_one_called,
                 );
+                let may_have_turns = match &enqueued {
+                    Some(enqueued) => line.call_cores_after_enqueue(
+                        enqueued,
+                        Some(cell),
+                        &shared.waiting_cores,
+                        &mut is_one_called,
+                    ),
+                    None => false,
+                };
                 shared.line.unlock(guard);
-                if is_one_called {
-                    shared.waiting_cores.wake_cores_that_are_called();
-                }
+                shared.wake_cores(is_one_called, may_have_turns);
                 proof {
                     reveal(is_same_but_turns);
                     assert(place->0.kernel_task.memory_capabilities
@@ -3158,10 +3296,17 @@ fn dequeue_and_join<
                         Ghost(core_index as CoreIndex),
                         Ghost(skipped_tasks),
                     );
+                    let may_have_turns = match &enqueued {
+                        Some(enqueued) => line.call_cores_after_enqueue(
+                            enqueued,
+                            None,
+                            &shared.waiting_cores,
+                            &mut is_one_called,
+                        ),
+                        None => false,
+                    };
                     shared.line.unlock(guard);
-                    if is_one_called {
-                        shared.waiting_cores.wake_cores_that_are_called();
-                    }
+                    shared.wake_cores(is_one_called, may_have_turns);
                     return Dequeue {
                         enqueued_position: Ghost(0),
                         dequeued_position: Ghost(0),
@@ -3337,30 +3482,19 @@ impl<
             self.caller.shared.lemma_parameters_are_of_line(&task.scheduling_parameters);
             reveal(can_run);
         }
-        let ghost scheduled = task;
-        let mut task = task;
-        proof {
-            assert(is_bound(scheduled.scheduling_parameters));
-            assert(is_of_line(scheduled.scheduling_parameters, self.caller.shared.constant()));
-            assert(has_every_relevant_turn::<Memory, _, _, _>(scheduled));
-            lemma_is_same_as_itself::<Memory, _>(scheduled.kernel_task);
-            lemma_turns_are_no_joins::<Memory, _, _>(scheduled.kernel_task, scheduled.kernel_task);
-        }
-        let cores = task.scheduling_parameters.cores;
-        let cell = task.scheduling_parameters.cell.index;
         let shared = &*self.caller.shared;
         let mut guard = shared.line.lock();
         let line = shared.line.value_mut(&mut guard);
-        if task.scheduling_parameters.needed.check_to_be_given() {
-            line.update_relevant_turns(&mut task.scheduling_parameters);
-        }
-        line.add_task(&shared.log, &mut self.caller.call_log, task, Ghost(scheduled));
-        // Only the logical cores that may run the task are woken for it, and none that would only find that another task still changes an address space of it.
-        let is_one_called = shared.waiting_cores.call(cores, &line.changes[cell], &line.keys[cell]);
+        let (enqueued, _) = line.enqueue_task(&shared.log, &mut self.caller.call_log, task);
+        let mut is_one_called = false;
+        let may_have_turns = line.call_cores_after_enqueue(
+            &enqueued,
+            None,
+            &shared.waiting_cores,
+            &mut is_one_called,
+        );
         shared.line.unlock(guard);
-        if is_one_called {
-            shared.waiting_cores.wake_cores_that_are_called();
-        }
+        shared.wake_cores(is_one_called, may_have_turns);
     }
 
     fn run_next(
@@ -3368,6 +3502,7 @@ impl<
         task_runner: &mut KernelCore::TaskRunner,
         guest_executor: &mut impl GuestExecutor<Architecture, Memory, Preempter::Interrupter>,
         precise_instruction_set: &impl PreciseInstructionSet<Architecture>,
+        task_to_requeue: Option<LineTask<Memory, Tables, ProcessorState, Preempter>>,
     ) -> (next: RunNextOutcome<
         LineTask<Memory, Tables, ProcessorState, Preempter>,
         Preempter::Interrupter,
@@ -3383,10 +3518,49 @@ impl<
         }
         let ghost constant = self.caller.shared.constant();
         let ghost runner_before = *task_runner;
+        let ghost at_start = self.caller.call_log;
+        let shared = &*self.caller.shared;
+        let mut task_to_requeue = task_to_requeue;
+        proof {
+            if let Some(task) = &mut task_to_requeue {
+                shared.lemma_parameters_are_of_line(&task.scheduling_parameters);
+                show_parameters_are_bound::<Memory, _, _, _>(task);
+            }
+            reveal(can_run);
+        }
+        let mut guard = shared.line.lock();
+        let mut enqueued = None;
+        let ghost mut turns_received = at_start;
+        if let Some(task) = task_to_requeue {
+            let line = shared.line.value_mut(&mut guard);
+            let (task, Ghost(call_log)) = line.enqueue_task(
+                &shared.log,
+                &mut self.caller.call_log,
+                task,
+            );
+            enqueued = Some(task);
+            proof {
+                turns_received = call_log;
+            }
+        }
+        let ghost with_task = self.caller.call_log;
+        proof {
+            // The states between the steps, as the interface names them.
+            if task_to_requeue is Some {
+                assert(with_task.events().drop_last() =~= turns_received.events());
+            }
+            assert forall|after: LineCallLog<_>, event: SchedulerEvent<_>| #[trigger]
+                is_event_added(after, with_task, event) implies after.events().drop_last()
+                == with_task.events() by {
+                assert(after.events().drop_last() =~= with_task.events());
+            }
+        }
         // The task is moved from its cell to here and then to the caller, and nowhere else.
         let mut place = None;
         let dequeued = dequeue_and_join::<Machine, Tables, _, _, _>(
-            &self.caller.shared,
+            shared,
+            guard,
+            enqueued,
             &mut self.caller.call_log,
             task_runner,
             &mut place,
@@ -3550,16 +3724,7 @@ impl<
         let ghost before = *task;
         let ghost had = task.kernel_task.memory_writer.writer_state().owned_turns;
         proof {
-            if !is_bound(before.scheduling_parameters) {
-                // Parameters with another scheduler's cell say that a task with less than nothing of a turn is given, and no memory writer has that.
-                let turn = no_such_fraction().dom().choose();
-                assert(no_such_fraction().dom().contains(arbitrary::<AccessTurnLoc>()));
-                assert(no_such_fraction().contains_key(turn));
-                assert(had.contains_key(turn) && had.index(turn) == -1real);
-                let tracked token = task.kernel_task.memory_writer.give_turn(turn, -1real);
-                token.bounded();
-                assert(false);
-            }
+            show_parameters_are_bound::<Memory, _, _, _>(&mut *task);
             assert(had
                 =~= match before.scheduling_parameters.cell.credit@.value().dequeued_position {
                 Some(_) => before.scheduling_parameters.cell.credit@.value().owned_turns,
@@ -3567,13 +3732,13 @@ impl<
             });
         }
         // A task that needs no access turn was given none, and nothing is executed for it.
-        let mut is_given = false;
+        let mut returned_turns = ReturnedTurns::NoneLacked;
         if task.scheduling_parameters.needed.has_list() {
             let shared = &*self.caller.shared;
             let mut guard = shared.line.lock();
             let line = shared.line.value_mut(&mut guard);
-            is_given = line.is_given_task(&task.scheduling_parameters);
-            if is_given {
+            if line.is_given_task(&task.scheduling_parameters) {
+                returned_turns =
                 line.receive_turns_of_given_task(&shared.log, &mut self.caller.call_log, task);
             }
             shared.line.unlock(guard);
@@ -3588,7 +3753,7 @@ impl<
             assert(without_turns(before.kernel_task.memory_writer.writer_state()).owned_turns
                 =~= Map::<AccessTurnLoc, real>::empty());
         }
-        if is_given {
+        if let ReturnedTurns::Listed { .. } = returned_turns {
             // Each task that needs an access turn which this one had may be runnable now, on each core that found such a task.
             self.caller.shared.waiting_cores.wake_cores_that_await_turns();
         }
@@ -3669,7 +3834,7 @@ impl<
             next_ticket: u64::MIN,
             cells_made: usize::MIN,
             given_cells: new_vector(),
-            turn_lease: new_vector(),
+            leased_turns: new_vector(),
             given_index: new_vector(),
             given_count: usize::MIN,
             relevant_indices: new_vector(),
@@ -3801,7 +3966,7 @@ impl<
         Ok(make_turn_identifier(index, entry, Tracked(identity_token)))
     }
 
-    fn set_access_ordering(&mut self, turn: AccessTurnIndex, mode: AccessOrdering) {
+    fn set_access_ordering(&mut self, turn: AccessTurnIndex, access_ordering: AccessOrdering) {
         proof {
             use_type_invariant(&self.caller);
             use_type_invariant(&*self.caller.shared);
@@ -3814,11 +3979,11 @@ impl<
             Tracked(shared.identity_token.borrow()),
             Tracked(line.made_turns.borrow()),
         );
-        let is_one_released = line.set_turn_mode(
+        let is_one_released = line.set_turn_access_ordering(
             &shared.log,
             &mut self.caller.call_log,
             index,
-            mode,
+            access_ordering,
             Ghost(turn.turn()),
         );
         shared.line.unlock(guard);

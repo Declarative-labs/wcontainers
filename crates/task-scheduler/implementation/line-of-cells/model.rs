@@ -1,5 +1,5 @@
 // The line of cells as the proofs read it, what is true of it whenever no thread has the lock, and how each step changes it.
-// A given task is one that a dequeue gave its access turns, which the scheduler has yet to receive.
+// A given task is one with a turn lease: a dequeue gave it its access turns, which the scheduler has yet to receive.
 // A tried task is out of its cell for a moment while a logical core joins an address space of it.
 use vstd::prelude::*;
 use vstd::resource::Loc;
@@ -531,7 +531,7 @@ impl<
     }
 
     /// Whether the serial access turns are those that the log says are, each of which the scheduler made.
-    pub(crate) open spec fn has_consistent_modes(self) -> bool {
+    pub(crate) open spec fn has_consistent_access_orderings(self) -> bool {
         &&& self.serial_turns.subset_of(self.made_turns)
         &&& forall|turn: AccessTurnLoc|
             #![trigger self.serial_turns.contains(turn)]
@@ -558,7 +558,7 @@ impl<
         &&& self.has_consistent_given_tasks()
         &&& self.has_every_relevant_turn_in_log()
         &&& self.has_every_made_turn_of_log()
-        &&& self.has_consistent_modes()
+        &&& self.has_consistent_access_orderings()
         &&& is_possible_log(self.log)
     }
 
@@ -939,7 +939,7 @@ impl<
                 self.serial_turns,
                 event,
             ).contains(turn) by {
-            lemma_mode_after_event(log, event, turn);
+            lemma_access_ordering_after_event(log, event, turn);
             assert(self.serial_turns.contains(turn) == is_serial_turn_at(log, turn, end));
         }
         assert forall|turn: AccessTurnLoc| #[trigger]
@@ -1783,19 +1783,23 @@ impl<
     }
 
     /// Shows that the log allows that a caller sets the access ordering of an access turn which the scheduler made.
-    pub(crate) proof fn lemma_mode_set_is_possible(self, turn: AccessTurnLoc, mode: AccessOrdering)
+    pub(crate) proof fn lemma_set_access_ordering_is_possible(
+        self,
+        turn: AccessTurnLoc,
+        access_ordering: AccessOrdering,
+    )
         requires
             self.is_consistent(),
             self.made_turns.contains(turn),
         ensures
             is_possible_event_at(
-                self.log.push(SchedulerEvent::AccessOrderingSet { turn, access_ordering: mode }),
+                self.log.push(SchedulerEvent::AccessOrderingSet { turn, access_ordering }),
                 self.log.len() as int,
             ),
     {
         let event = SchedulerEvent::<
             LineTask<Memory, Tables, ProcessorState, Preempter>,
-        >::AccessOrderingSet { turn, access_ordering: mode };
+        >::AccessOrderingSet { turn, access_ordering };
         let pushed = self.log.push(event);
         assert(pushed.take(self.log.len() as int) =~= self.log);
         assert(pushed[self.log.len() as int] == event);

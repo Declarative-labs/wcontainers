@@ -1392,6 +1392,18 @@ impl MemoryWriter {
         lemma_shares_agree(piece.value(), anchor.anchor.value(), both.value());
     }
 
+    /// Makes the proof that an access turn is among the relevant turns of the memory writer's address space.
+    pub(crate) proof fn show_relevant_turn(tracked &self, turn: AccessTurnLoc) -> (tracked needed:
+        RelevantTurn)
+        requires
+            self.is_kept(),
+            self.relevant_turns().contains(turn),
+        ensures
+            needed.shows(turn, self.address_space()),
+    {
+        RelevantTurn::new(&self.bundles.tracked_borrow(self.home).piece, turn)
+    }
+
     /// Shows that the turn is among those that the memory writer knows as needed, by the evidence of it in the memory writer's address space.
     pub(crate) proof fn lemma_turn_is_needed(
         tracked &self,
@@ -4982,12 +4994,7 @@ impl AllocationLogs {
                 },
             ),
         };
-        ownership.needed = Some(
-            RelevantTurn::new(
-                &writer.bundles.tracked_borrow(writer.home).piece,
-                policy.access_turn,
-            ),
-        );
+        ownership.needed = Some(writer.show_relevant_turn(policy.access_turn));
         ownership.destroyed_before_policy = copy_destroyed(&ownership.ended, ownership.ended());
         // All of the ownership resource is in one hand for this step: the half of the logs and the caller's half.
         let tracked mut anchor = Resource::create_unit(self.anchor.loc());

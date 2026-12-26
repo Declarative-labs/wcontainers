@@ -310,7 +310,13 @@ impl<
         let ghost core_allocated = self.core;
         let ghost allocated = unattached;
         let ghost allocation = unattached.ownership().allocation.identifier;
-        let view = unattached.attach(memory_writer, Tracked(address_space.borrow_token()));
+        proof {
+            memory_writer.lemma_relevant_turns_agree(address_space.borrow_token());
+        }
+        let view = unattached.attach(
+            memory_writer,
+            Ghost(address_space.capability().identity()),
+        );
         let ghost attached = view;
         proof {
             assert(wcontainers_kernel_core::allocates(

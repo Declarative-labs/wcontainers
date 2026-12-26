@@ -15,7 +15,6 @@ use wcontainers_logical_core::LogicalCore as _;
 use wcontainers_machine_owned::MachineOwned as _;
 use wcontainers_memory::{Memory as _, MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceToken as _;
 use wcontainers_memory_write_logs::memory_allocation::{AccessTurnLoc, MemoryAllocationIdentifier};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor as _;
@@ -566,25 +565,14 @@ pub open spec fn attaches<
     address_space: MemoryCapabilities::AddressSpace,
     view: Memory::View,
 ) -> bool {
-    exists|
-        memory_writer: &mut MemoryWriterOf<Memory>,
-        token: Tracked<
-            &<MemoryWriterOf<
-                Memory,
-            > as wcontainers_memory_write_logs::memory_writer::MemoryWriter>::AddressSpaceToken,
-        >,
-    |
-        #![trigger call_ensures(<Memory::UnattachedAllocation as wcontainers_memory::UnattachedAllocation>::attach, (unattached, memory_writer, token), view)]
-        {
-            &&& *memory_writer == writer_before
-            &&& *final(memory_writer) == writer_after
-            &&& token@.identity() == address_space.capability().identity()
-            &&& call_ensures(
-                <Memory::UnattachedAllocation as wcontainers_memory::UnattachedAllocation>::attach,
-                (unattached, memory_writer, token),
-                view,
-            )
-        }
+    let identity = Ghost(address_space.capability().identity());
+    exists|memory_writer: &mut MemoryWriterOf<Memory>|
+        #![trigger call_ensures(<Memory::UnattachedAllocation as wcontainers_memory::UnattachedAllocation>::attach, (unattached, memory_writer, identity), view)]
+        *memory_writer == writer_before && *final(memory_writer) == writer_after && call_ensures(
+            <Memory::UnattachedAllocation as wcontainers_memory::UnattachedAllocation>::attach,
+            (unattached, memory_writer, identity),
+            view,
+        )
 }
 
 /// Whether a call of the logical core's `deallocate` on the allocation took it from `before` to `after`.

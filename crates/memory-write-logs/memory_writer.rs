@@ -778,14 +778,14 @@ pub trait MemoryWriter: Sized {
         tracked &mut self,
         tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
-        tracked address_space: &Self::AddressSpaceToken,
+        address_space: AddressSpaceLoc,
         coherence: Coherence,
     ) -> (tracked attachment: Self::AllocationAttachmentFractionToken)
         requires
             old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             ownership.ownership().is_whole_and_never_attached(),
-            old(self).writer_state().belongs_to(address_space.identity()),
-            address_space.relevant_turns().contains(
+            old(self).writer_state().belongs_to(address_space),
+            old(self).writer_state().membership(address_space).relevant_turns.contains(
                 ownership.ownership().allocation.policy.access_turn,
             ),
         ensures
@@ -794,7 +794,7 @@ pub trait MemoryWriter: Sized {
             attachment.attachment().attachment_fraction == 1real,
             attachment.attachment().identifier.allocation
                 == ownership.ownership().allocation.identifier,
-            attachment.attachment().identifier.address_space == address_space.identity(),
+            attachment.attachment().identifier.address_space == address_space,
             attachment.attachment().identifier.coherence == coherence,
             attachment.attachment().ownership == (AllocationOwnershipFraction {
                 attachments: ISet::<AllocationAttachment>::empty().insert(
@@ -802,7 +802,7 @@ pub trait MemoryWriter: Sized {
                 ),
                 ..ownership.ownership()
             }),
-            !old(self).writer_state().membership(address_space.identity()).logs.contains_key(
+            !old(self).writer_state().membership(address_space).logs.contains_key(
                 ownership.ownership().allocation.identifier.location,
             ),
             adds_non_exclusive_checkpoints(
@@ -818,10 +818,10 @@ pub trait MemoryWriter: Sized {
                 attachment.attachment(),
             ),
             forall|other: MemoryWriterIdentifier|
-                other != final(self).writer_state().membership(address_space.identity()).identifier(
+                other != final(self).writer_state().membership(address_space).identifier(
                     ownership.ownership().allocation.identifier.location,
                 ) ==> #[trigger] count(
-                    final(self).writer_state().membership(address_space.identity()).log(
+                    final(self).writer_state().membership(address_space).log(
                         ownership.ownership().allocation.identifier.location,
                     ).counts(),
                     other,
