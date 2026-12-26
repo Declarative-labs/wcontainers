@@ -1185,4 +1185,91 @@ mod tests {
         }
         assert_eq!(signature_elements(&[0u8; 4], *b"SHEX").count(), 0);
     }
+
+    /// What a chunk holds is read wherever the chunk stands and however little follows: a header with no chunk says its size,
+    /// a program chunk of its version token alone its model, a pipeline state its first fields, a signature of no element
+    /// nothing, and a program chunk of nothing is held.
+    #[test]
+    fn a_chunks_fields_are_read_to_its_last_byte() {
+        let empty = container(OSGN, &[]);
+        let header = &empty[..size_of::<Header>()];
+        assert_eq!(declared_size(header), Some(empty.len() as u32));
+        let words = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|w| w.to_le_bytes()).collect() };
+        for tag in [SHEX, SHDR] {
+            let version = container(tag, &words(&[0x0001_0051]));
+            assert_eq!(shader_model(&version), Some((5, 1)));
+        }
+        let state = container(PIPELINE_STATE_TAG, &words(&[24, 9]));
+        assert_eq!(geometry_input_primitive(&state), Some(9));
+        assert_eq!(patch_input_points(&state), Some(9));
+        for tag in [ISGN, OSGN, OSG5, ISG1, OSG1] {
+            let none = words(&[0, size_of::<SignatureHeader>() as u32]);
+            assert_eq!(signature_elements(&none, tag).count(), 0, "{tag:?}");
+        }
+        assert!(holds_dxil(&container(DXIL, &[])));
+        assert!(!holds_dxil(&container(SHEX, &[])));
+    }
+
+    /// `whole`'s chunks in one container again, as `order` puts them, with its size and checksum.
+    fn repacked(whole: &[u8], order: impl Fn(&mut Vec<(Tag, Vec<u8>)>)) -> Vec<u8> {
+        let mut held: Vec<(Tag, Vec<u8>)> = chunk_list(whole)
+            .expect("a container")
+            .map(|c| {
+                let c = c.expect("a chunk");
+                let contents = c.contents().expect("its contents").to_vec();
+                (c.tag().expect("its tag"), contents)
+            })
+            .collect();
+        order(&mut held);
+        let mut out = whole[..size_of::<Header>()].to_vec();
+        let mut at = size_of::<Header>() + held.len() * TOKEN_BYTES;
+        for (_, contents) in &held {
+            out.extend((at as u32).to_le_bytes());
+            at += size_of::<ChunkHeader>() + contents.len();
+        }
+        for (tag, contents) in &held {
+            out.extend(tag);
+            out.extend((contents.len() as u32).to_le_bytes());
+            out.extend(contents);
+        }
+        let size = (out.len() as u32).to_le_bytes();
+        out[offset_of!(Header, size)..][..TOKEN_BYTES].copy_from_slice(&size);
+        let digest = checksum(&out);
+        out[offset_of!(Header, digest)..][..size_of::<Checksum>()].copy_from_slice(&digest);
+        out
+    }
+
+    /// A program converts to the same modules and reflection whichever order its container's chunks stand in: a compiler puts
+    /// the program last, and here the signatures and the pipeline state come after it.
+    #[test]
+    fn a_programs_chunks_are_read_in_any_order() {
+        let own = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own");
+        let mut read = 0;
+        for name in ["vs_patch", "gs_lines", "hs_quad_even_cw", "ds_quad"] {
+            for form in ["dxbc", "dxil"] {
+                let path = own.join(alloc::format!("{name}.{form}"));
+                let whole = std::fs::read(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+                let made = |bytes: &[u8]| {
+                    let source = match form {
+                        "dxbc" => crate::Source::Dxbc(bytes),
+                        _ => crate::Source::Dxil(bytes),
+                    };
+                    let made = crate::convert(source, &Default::default(), None)
+                        .unwrap_or_else(|e| panic!("{name}.{form}: {e}"));
+                    let modules = made.modules.iter().map(|m| &m.module);
+                    let modules: Vec<_> = modules.map(|m| alloc::format!("{m:?}")).collect();
+                    (modules, made.reflection)
+                };
+                let same = repacked(&whole, |_| {});
+                let turned = repacked(&whole, |held| held.reverse());
+                assert_ne!(same, turned, "{name}.{form} has several chunks");
+                let (want, got) = (made(&whole), made(&turned));
+                assert_eq!(made(&same).1, want.1, "{name}.{form} packed again");
+                assert_eq!(got.1, want.1, "{name}.{form}");
+                assert!(got.0 == want.0, "{name}.{form}: another module");
+                read += got.1.inputs.len();
+            }
+        }
+        assert!(read > 0, "a program that reads something");
+    }
 }

@@ -10,10 +10,10 @@ pub fn to_ir(dxbc: &[u8]) -> Result<Ir, ConvertError> {
         |(Failure::Refused(reason) | Failure::Ended(reason))| ConvertError::Rejected(reason),
     )?;
     let declared = converters::words(&declared);
-    let ir = Ir::decode(&ir);
+    let spaces = crate::container::shader_model(dxbc) >= Some(DIRECT3D_12_NUMBERING);
+    let ir = Ir::decode(&ir, spaces);
     let mut ir = ir.ok_or_else(|| ConvertError::Malformed("the IR did not decode".into()))?;
     declared_sizes(&mut ir, &declared);
-    ir.spaces = crate::container::shader_model(dxbc) >= Some(DIRECT3D_12_NUMBERING);
     Ok(ir)
 }
 

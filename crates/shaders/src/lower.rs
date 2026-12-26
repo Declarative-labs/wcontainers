@@ -1989,6 +1989,16 @@ fn system_value(b: u64) -> Option<SystemValue> {
     })
 }
 
+/// The components of a vector of four from the one numbered `first` on, then its first again for those it does not have.
+fn components_from(first: u32) -> [SwizzleComponent; 4] {
+    let mut pattern = [SwizzleComponent::X; 4];
+    let held = SwizzleComponent::XYZW.into_iter().skip(first as usize);
+    for (p, component) in pattern.iter_mut().zip(held) {
+        *p = component;
+    }
+    pattern
+}
+
 fn vector_size(n: u8) -> Result<VectorSize> {
     Ok(match n {
         2 => VectorSize::Bi,
@@ -2255,17 +2265,13 @@ impl Emit {
                 },
             ));
         }
-        let mut pattern = [SwizzleComponent::X; 4];
-        for (i, p) in pattern.iter_mut().enumerate().take(n as usize) {
-            *p = SwizzleComponent::XYZW[(first as usize + i).min(3)];
-        }
         Ok(self.add(
             f,
             block,
             Expression::Swizzle {
                 size: vector_size(n)?,
                 vector: v,
-                pattern,
+                pattern: components_from(first),
             },
         ))
     }
@@ -5277,9 +5283,6 @@ impl Lowering<'_> {
         for chunk in lits.chunks(m.size as usize) {
             let mut comps = Vec::new();
             for &l in chunk {
-                if s == Scalar::F32 && !f32::from_bits(l as u32).is_finite() {
-                    return Err(unsupported(crate::refusal::NON_FINITE_CONSTANT_ARRAY));
-                }
                 comps.push(
                     self.module
                         .global_expressions

@@ -983,3 +983,106 @@ fn a_hull_program_writes_no_location_past_the_headers() {
         }
     }
 }
+
+/// A value of a type no register holds, or of a kind its stage does not have, is refused by the stage's own name for it,
+/// before or after one that is taken.
+#[test]
+fn a_value_its_stage_does_not_have_is_refused_by_name() {
+    use crate::refusal::*;
+    let text = "var<private> good: array<vec4<f32>, 3>;
+         var<private> squares: array<mat2x2<f32>, 3>;
+         var<private> flags: array<bool, 3>;
+         var<private> grids: array<array<array<f32, 2>, 2>, 3>;
+         var<private> number: u32;
+         fn main() {}
+         fn emit() {}
+         fn cut() {}
+         @vertex fn own() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }";
+    let made = |stage: SourceStage, wrong: Option<(&str, bool, Place)>, last: bool| {
+        let mut m = naga::front::wgsl::parse_str(text).expect("parses");
+        let mut values = Values(&m, Vec::new()).at(false, false, &[("good", 1, 0)]).1;
+        if let Some((name, output, place)) = wrong {
+            let value = StageVariable {
+                variable: variable(&m, name),
+                output,
+                place,
+                stream: 0,
+                patch: name == "number",
+            };
+            values.insert(usize::from(last), value);
+        }
+        let (route, plain, key) = (bare(stage), VariantKey::default(), [1; 32]);
+        let main = function(&m, "main");
+        let done = match stage {
+            SourceStage::Geometry => {
+                let program = GeometryProgram {
+                    main,
+                    emit: vec![function(&m, "emit")],
+                    cut: function(&m, "cut"),
+                    input: GeometryInput::Triangles,
+                    output: GeometryOutput::Points,
+                    max_vertices: 1,
+                    instances: 1,
+                    values,
+                };
+                m.entry_points.clear();
+                geometry(m, &program, route, &plain, &key)
+            }
+            SourceStage::Hull => {
+                let program = HullProgram {
+                    control_point: main,
+                    patch_constant: None,
+                    domain: TessellationDomain::Triangle,
+                    partitioning: Partitioning::Integer,
+                    output: TessellatorOutput::Points,
+                    input_points: 3,
+                    output_points: 3,
+                    values,
+                };
+                m.entry_points.clear();
+                hull(m, &program, route, &plain, &key)
+            }
+            _ => {
+                let program = DomainProgram {
+                    domain: TessellationDomain::Triangle,
+                    input_points: 3,
+                    values,
+                };
+                domain(m, &program, route, &plain, &key)
+            }
+        };
+        done.map(|_| ())
+    };
+    use SourceStage::{Domain, Geometry, Hull};
+    let at = Place::Location {
+        location: 2,
+        component: 0,
+    };
+    let (layer, corner) = (
+        Place::BuiltIn(BuiltIn::Layer),
+        Place::BuiltIn(BuiltIn::TessellationCoordinate),
+    );
+    for stage in [Geometry, Hull, Domain] {
+        assert_eq!(made(stage, None, true), Ok(()), "{stage:?}");
+    }
+    for (stage, name, output, place, refused) in [
+        (Geometry, "squares", false, at, GEOMETRY_INPUT_SHAPE),
+        (Geometry, "flags", false, at, GEOMETRY_INPUT_SHAPE),
+        (Geometry, "number", false, corner, GEOMETRY_INPUT),
+        (Hull, "squares", false, at, HULL_INPUT_SHAPE),
+        (Hull, "number", false, layer, HULL_INPUT),
+        (Hull, "number", true, layer, HULL_OUTPUT),
+        (Domain, "squares", false, at, DOMAIN_INPUT_SHAPE),
+        (Domain, "flags", false, at, DOMAIN_INPUT_SHAPE),
+        (Domain, "grids", false, at, DOMAIN_INPUT_SHAPE),
+        (Domain, "number", false, layer, DOMAIN_INPUT),
+    ] {
+        for last in [false, true] {
+            assert_eq!(
+                made(stage, Some((name, output, place)), last),
+                Err(ConvertError::Unsupported(refused)),
+                "{stage:?} {name}, last {last}"
+            );
+        }
+    }
+}

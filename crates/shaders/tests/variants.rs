@@ -3406,3 +3406,37 @@ fn a_level_of_detail_is_asked_of_the_texture_named() {
         "ps_depth_clamp"
     );
 }
+
+/// A storage texture whose bound view has a format no storage has is refused by name by both routes, as a texture and as a
+/// buffer of its texels, whichever of the program's textures it is.
+#[test]
+fn a_storage_texture_of_a_format_no_storage_has_is_refused() {
+    let code = own_pair("cs_one_d");
+    let good = [Format::R32Float, Format::R32Uint];
+    for through in [0, 0b11] {
+        for wrong in [None, Some(0), Some(1)] {
+            let mut formats = good;
+            if let Some(slot) = wrong {
+                formats[slot] = Format::Bc1RgbaUnorm;
+            }
+            let key = VariantKey {
+                storage_formats: (0..).zip(formats).collect(),
+                texels_through_buffer: through,
+                ..Default::default()
+            };
+            let made = [
+                convert(Source::Dxbc(&code[0]), &key, None),
+                convert(Source::Dxil(&code[1]), &key, None),
+            ];
+            let refused =
+                ConvertError::Unsupported(wcontainers_shaders::refusal::STORAGE_FORMAT_ABSENT);
+            for (route, made) in ["dxbc", "dxil"].into_iter().zip(made) {
+                assert_eq!(
+                    made.err(),
+                    wrong.map(|_| refused.clone()),
+                    "{route} through {through}, {wrong:?}"
+                );
+            }
+        }
+    }
+}

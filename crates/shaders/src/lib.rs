@@ -520,10 +520,10 @@ fn own_program(module: naga::Module, stage: ShaderStage) -> Result<ShaderModule,
     })
 }
 
-/// [`own_program`] of a program's WGSL, `what` naming it where it does not parse.
-fn own_text(what: &str, text: &str, stage: ShaderStage) -> Result<ShaderModule, ConvertError> {
+/// [`own_program`] of a program's WGSL.
+fn own_text(text: &str, stage: ShaderStage) -> Result<ShaderModule, ConvertError> {
     let module = naga::front::wgsl::parse_str(text)
-        .map_err(|e| ConvertError::Malformed(format!("{what}: {e}")))?;
+        .map_err(|e| ConvertError::Malformed(format!("a program of the crate's own: {e}")))?;
     own_program(module, stage)
 }
 
@@ -877,5 +877,30 @@ mod tests {
                 "{wgsl}"
             );
         }
+    }
+
+    /// A program handed over as SPIR-V is the OpenGL route's, which gives a module: here it is refused by name.
+    #[test]
+    fn spir_v_is_refused_by_name() {
+        let made = convert(Source::SpirV(&[0x0723_0203]), &VariantKey::default(), None);
+        let refused = ConvertError::Unsupported(refusal::SPIR_V);
+        assert_eq!(made.map(|_| ()), Err(refused));
+    }
+
+    /// A panic in a conversion is told with its own text, one written out and one put together.
+    #[test]
+    fn a_panic_in_a_conversion_is_told_with_its_text() {
+        let told = |f: fn() -> Result<(), ConvertError>| contained(f);
+        let said = |text: &str| {
+            let text = format!("the conversion panicked: {text}");
+            Err(ConvertError::Malformed(text))
+        };
+        assert_eq!(told(|| Ok(())), Ok(()));
+        assert_eq!(told(|| panic!("a text")), said("a text"));
+        let made = told(|| {
+            let n = core::hint::black_box(7);
+            panic!("put together of {n}")
+        });
+        assert_eq!(made, said("put together of 7"));
     }
 }

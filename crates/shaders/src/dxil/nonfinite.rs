@@ -675,4 +675,34 @@ mod tests {
         let (_, table) = module.global_variables.iter().next().expect("the variable");
         assert_eq!(table.init, None);
     }
+
+    /// A constant holding an infinity is made of literals, zeros, other constants, splats and vectors: beside any other
+    /// expression, a sum here, it is refused by name, whichever comes first.
+    #[test]
+    fn an_infinity_beside_a_sum_is_refused() {
+        for sum_first in [false, true] {
+            let mut module = starting_at(vector(VectorSize::Bi, Scalar::F32), |exprs, ty| {
+                let mut put = |e| exprs.append(e, Span::UNDEFINED);
+                let one = put(Expression::Literal(Literal::F32(1.0)));
+                let infinity = put(Expression::Literal(Literal::F32(f32::INFINITY)));
+                let sum = put(Expression::Binary {
+                    op: naga::BinaryOperator::Add,
+                    left: one,
+                    right: one,
+                });
+                let mut components = alloc::vec![infinity, sum];
+                if sum_first {
+                    components.reverse();
+                }
+                Expression::Compose { ty, components }
+            });
+            assert_eq!(
+                calls(&mut module),
+                Err(ConvertError::Unsupported(
+                    crate::refusal::NON_FINITE_CONSTANT
+                )),
+                "the sum first {sum_first}"
+            );
+        }
+    }
 }

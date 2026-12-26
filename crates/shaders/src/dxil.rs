@@ -2701,4 +2701,80 @@ mod tests {
         }
         Ok(())
     }
+
+    /// A type LLVM has and DXIL has not is refused by name, whatever ends the line the converter gives; any other reason is
+    /// the converter's own.
+    #[test]
+    fn a_type_outside_dxil_is_refused_by_name() {
+        let refused = ConvertError::Unsupported(crate::refusal::TYPE_OUTSIDE_DXIL);
+        for text in ["LLVM type outside DXIL", "LLVM type outside DXIL\r\n"] {
+            assert_eq!(rejected(Failure::Refused(text.into())), refused);
+            assert_eq!(rejected(Failure::Ended(text.into())), refused);
+        }
+        let other = rejected(Failure::Refused("LLVM type outside\n".into()));
+        assert_eq!(other, ConvertError::Rejected("LLVM type outside".into()));
+    }
+
+    /// The pairs a program samples with are of textures and samplers it lists: one passed to a function is refused by name,
+    /// though another call before it is of listed ones.
+    #[test]
+    fn a_sample_through_a_functions_argument_is_refused() {
+        let pairs = |given: &str| {
+            let text = alloc::format!(
+                "@group(0) @binding(0) var first: texture_2d<f32>;
+                 @group(0) @binding(1) var second: texture_2d<f32>;
+                 @group(0) @binding(2) var filtering: sampler;
+                 fn taken(t: texture_2d<f32>, s: sampler) -> vec4f {{
+                     return textureSampleLevel({given}, vec2f(), 0.0);
+                 }}
+                 @fragment fn main() -> @location(0) vec4f {{
+                     return textureSampleLevel(second, filtering, vec2f(), 0.0);
+                 }}"
+            );
+            let m = naga::front::wgsl::parse_str(&text).expect("parses");
+            let globals: Vec<_> = m.global_variables.iter().map(|(h, _)| h).collect();
+            let listed = [(globals[0], 5), (globals[1], 3), (globals[2], 1)];
+            sampled_pairs(&m, &listed)
+        };
+        assert_eq!(pairs("first, filtering"), Ok(alloc::vec![(3, 1), (5, 1)]));
+        let refused = crate::refusal::SAMPLED_THROUGH_ARGUMENT;
+        for given in ["t, filtering", "first, s", "t, s"] {
+            assert_eq!(
+                pairs(given),
+                Err(ConvertError::Unsupported(refused)),
+                "{given}"
+            );
+        }
+    }
+
+    /// Every array of resources is split before each is bound at its slot: one left whole, after a resource alone, is
+    /// refused by name.
+    #[test]
+    fn an_array_of_resources_left_whole_is_not_bound() {
+        let bound = |second: &str| {
+            let text = alloc::format!(
+                "enable wgpu_binding_array;
+                 @group({VIEW}) @binding(0) var first: texture_2d<f32>;
+                 @group({VIEW}) @binding(1) var second: {second};"
+            );
+            let mut m = naga::front::wgsl::parse_str(&text).expect("parses");
+            let listed: Resources = alloc::vec![[VIEW, 0, 0], [VIEW, 0, 7]];
+            let mut reflection = Reflection {
+                stage: SourceStage::Compute,
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                bindings: Vec::new(),
+                helpers: Vec::new(),
+                helper_size: 0,
+                sampled_pairs: Vec::new(),
+                extras: StageExtras::None,
+                slow_paths: Vec::new(),
+            };
+            bindings(&mut m, &listed, &listed, 0, &mut reflection)
+                .map(|slots| slots.iter().map(|s| s.1).collect::<Vec<_>>())
+        };
+        assert_eq!(bound("texture_2d<f32>"), Ok(alloc::vec![0, 1]));
+        let refused = ConvertError::Unsupported(crate::refusal::RESOURCE_ARRAY);
+        assert_eq!(bound("binding_array<texture_2d<f32>, 2>"), Err(refused));
+    }
 }

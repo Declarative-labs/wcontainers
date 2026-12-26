@@ -120,7 +120,7 @@ pub fn storage_clear(
          \x20   textureStore(view, {coordinates}, {value});\n\
          }}\n"
     );
-    crate::own_text("the clear program", &text, ShaderStage::Compute)
+    crate::own_text(&text, ShaderStage::Compute)
 }
 
 /// The clear program's parameters: the value as [`storage_clear_value`] gives it, and the texels from

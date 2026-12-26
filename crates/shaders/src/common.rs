@@ -286,3 +286,110 @@ pub(crate) fn storage_textures(
         .collect();
     finish(module, variant, &globals, &mut [], stage, reflection)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(text: &str) -> Module {
+        naga::front::wgsl::parse_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
+    }
+
+    /// An array of resources is split into its elements where it says how many it has: one that does not is refused by name,
+    /// after one that does.
+    #[test]
+    fn an_array_of_resources_without_a_length_is_refused() {
+        let [textures, samplers] =
+            [SlotKind::Texture, SlotKind::Sampler].map(|k| SLOT_KINDS[k as usize].first_binding);
+        let split = |length: &str| {
+            let mut m = parsed(&alloc::format!(
+                "enable wgpu_binding_array;
+                 @group(0) @binding({textures}) var pictures: binding_array<texture_2d<f32>, 2>;
+                 @group(0) @binding({samplers}) var filtering: binding_array<sampler{length}>;"
+            ));
+            split_arrays(&mut m)
+        };
+        assert_eq!(split(", 3"), Ok(true));
+        let refused = crate::refusal::UNBOUNDED_RESOURCE_ARRAY;
+        assert_eq!(split(""), Err(ConvertError::Unsupported(refused)));
+    }
+
+    /// Two textures and a sampler, a function sampling `given` and one gathering from `gathered`.
+    fn sampling(given: &str, gathered: &str) -> Module {
+        let [textures, samplers] =
+            [SlotKind::Texture, SlotKind::Sampler].map(|k| SLOT_KINDS[k as usize].first_binding);
+        parsed(&alloc::format!(
+            "@group(0) @binding({textures}) var first: texture_2d<f32>;
+             @group(0) @binding({}) var second: texture_2d<f32>;
+             @group(0) @binding({}) var around: texture_cube<f32>;
+             @group(0) @binding({}) var depths: texture_depth_2d;
+             @group(0) @binding({samplers}) var filtering: sampler;
+             fn sampled(t: texture_2d<f32>, s: sampler) -> vec4f {{
+                 return textureSampleLevel({given}, vec2f(), 0.0);
+             }}
+             fn gathered(moved: vec2<i32>, t: texture_2d<f32>) -> vec4f {{
+                 let at = vec3f();
+                 return {gathered};
+             }}
+             @fragment fn main() -> @location(0) vec4f {{
+                 return textureSampleLevel(second, filtering, vec2f(), 0.0);
+             }}",
+            textures + 1,
+            textures + 2,
+            textures + 3,
+        ))
+    }
+
+    /// The pairs a program samples with are of its own textures and samplers: one passed to a function is refused by name.
+    #[test]
+    fn a_pair_through_a_functions_argument_is_refused() {
+        let pairs = |given| sampled_pairs(&sampling(given, "vec4f(at, 0.0)"));
+        assert_eq!(pairs("first, filtering"), Ok(alloc::vec![(0, 0), (1, 0)]));
+        let refused = crate::refusal::SAMPLED_THROUGH_ARGUMENT;
+        for given in ["t, filtering", "second, s", "t, s"] {
+            assert_eq!(
+                pairs(given),
+                Err(ConvertError::Unsupported(refused)),
+                "{given}"
+            );
+        }
+    }
+
+    /// A gather moved by an offset known at run time is made again as a gather elsewhere in a texture of two axes the program
+    /// names: of a cube, or of a texture passed to a function, it is refused by name.
+    #[test]
+    fn a_gather_moved_at_run_time_is_of_a_named_flat_texture() {
+        let moved = |gathered: &str| {
+            let mut m = sampling("first, filtering", gathered);
+            for (_, f) in m.functions.iter_mut() {
+                let mut all = f.expressions.iter();
+                let argument = all.find(|(_, e)| **e == Expression::FunctionArgument(0));
+                let argument = argument.expect("an argument").0;
+                drop(all);
+                for (_, e) in f.expressions.iter_mut() {
+                    if let Expression::ImageSample {
+                        gather: Some(_),
+                        offset,
+                        ..
+                    } = e
+                    {
+                        *offset = Some(argument);
+                    }
+                }
+            }
+            gather_offsets(&mut m).map(|()| crate::validate(&m).map(|_| ()))
+        };
+        for flat in [
+            "textureGather(1, second, filtering, at.xy)",
+            "textureGather(depths, filtering, at.xy)",
+        ] {
+            assert_eq!(moved(flat), Ok(Ok(())), "{flat}");
+        }
+        let cube = moved("textureGather(1, around, filtering, at)");
+        let refused = ConvertError::Unsupported(crate::refusal::DYNAMIC_OFFSET);
+        assert_eq!(cube, Err(refused));
+        let passed = moved("textureGather(1, t, filtering, at.xy)");
+        let refused = ConvertError::Unsupported(crate::refusal::SAMPLED_THROUGH_ARGUMENT);
+        assert_eq!(passed, Err(refused));
+    }
+}

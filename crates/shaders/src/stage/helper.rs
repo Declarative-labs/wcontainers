@@ -1876,8 +1876,7 @@ impl<B: Gpu> Stages<B> {
                         && u32::from(declared.buffer_streams[b]) == stream
                     {
                         so[at(offset_of!(StreamValues, strides)) + b] = declared.strides[b];
-                        so[at(offset_of!(StreamValues, sizes)) + b] =
-                            u32::try_from(t.size).unwrap_or(u32::MAX);
+                        so[at(offset_of!(StreamValues, sizes)) + b] = room(t.size);
                     }
                 }
                 let bytes = words_as_bytes(&so);
@@ -1993,6 +1992,11 @@ fn stand_in_range<H>(buffer: H, stride: u64, i: u64) -> BufferRange<H> {
 pub(super) fn stand_in_layout(alignment: u32) -> (u64, u64) {
     let stride = u64::from(alignment).max(UNUSED_RANGE_BYTES);
     (stride, UNUSED_RANGES * stride)
+}
+
+/// What a stream output program is told a buffer holds, in bytes: a size past its 32 bits is the most they say.
+pub(super) fn room(size: u64) -> u32 {
+    u32::try_from(size).unwrap_or(u32::MAX)
 }
 
 /// The ranges a stream output dispatch binds as its buffers: each bound buffer's target, and for

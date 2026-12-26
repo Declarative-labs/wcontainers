@@ -131,7 +131,7 @@ pub(super) fn inputs(
     for f in functions(module) {
         let mut at_samples = Vec::new();
         for (value, place) in calls(f, &stand_ins) {
-            let g = evaluated_global(f, value)?;
+            let (_, g) = evaluated_global(f, value)?;
             let &(_, argument) = stored
                 .iter()
                 .find(|(s, _)| *s == g)
@@ -290,12 +290,15 @@ fn calls(f: &Function, stand_ins: &[StandIn]) -> Vec<(Handle<Expression>, Place)
     found
 }
 
-/// The input an evaluation's value is loaded from.
-fn evaluated_global(f: &Function, value: Handle<Expression>) -> Result<Handle<GlobalVariable>> {
+/// The pointer an evaluation's value is loaded through, and the input it points into.
+fn evaluated_global(
+    f: &Function,
+    value: Handle<Expression>,
+) -> Result<(Handle<Expression>, Handle<GlobalVariable>)> {
     match f.expressions[value] {
-        Expression::Load { pointer } => {
-            global_of(f, pointer).ok_or(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT))
-        }
+        Expression::Load { pointer } => global_of(f, pointer)
+            .map(|g| (pointer, g))
+            .ok_or(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT)),
         _ => Err(malformed(NOT_LOADED)),
     }
 }
@@ -1131,11 +1134,7 @@ fn evaluation_arguments(
     if !float(module, s.ty) {
         return Ok(alloc::vec![value]);
     }
-    let Expression::Load { pointer } = f.expressions[value] else {
-        return Err(malformed(NOT_LOADED));
-    };
-    let g =
-        global_of(f, pointer).ok_or(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT))?;
+    let (pointer, g) = evaluated_global(f, value)?;
     let input = inputs
         .iter()
         .find(|i| i.global == g)
@@ -1761,6 +1760,46 @@ mod tests {
                     assert!((got - want).abs() < 1e-4, "{call} {how}: {got}, not {want}");
                 }
             }
+        }
+    }
+
+    /// An evaluation of what is loaded from no input is refused by name: from a variable of the function's own, as the
+    /// first or the second of two.
+    #[test]
+    fn an_evaluation_of_a_variable_of_its_own_is_refused() {
+        let made = |body: &str| {
+            let text = program("@location(0) a: vec4f", "v = a;", body);
+            run(&text, 1).map(|_| ())
+        };
+        let (own, input) = (
+            "var o = v; r = interpolate_at_centroid(o);",
+            "r = interpolate_at_centroid(v);",
+        );
+        let refused = Err(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT));
+        assert_eq!(made(input), Ok(()));
+        assert_eq!(made(&format!("{own} {input}")), refused);
+        assert_eq!(made(&format!("{input} {own}")), refused);
+    }
+
+    /// An evaluation is made ready before the call of the program: an entry point that calls none is malformed, whether an
+    /// input or the position is evaluated at the centroid.
+    #[test]
+    fn an_entry_point_that_calls_no_program_is_malformed() {
+        let made = |samples, call: &str| {
+            let stand_ins = stand_ins_of("interpolate_at_centroid(v)");
+            let text = format!(
+                "{stand_ins}
+                 var<private> v: vec4f; var<private> r: vec4f;
+                 fn shader() {{ r = interpolate_at_centroid(v); }}
+                 @fragment fn main(@location(0) a: vec4f) -> @location(0) vec4f {{
+                     v = a; {call} return r; }}"
+            );
+            run(&text, samples).map(|_| ())
+        };
+        for samples in [1, 4] {
+            assert_eq!(made(samples, "shader();"), Ok(()), "{samples}");
+            let refused = Err(malformed(NO_PROGRAM));
+            assert_eq!(made(samples, ""), refused, "{samples}");
         }
     }
 }

@@ -70,8 +70,8 @@ impl Ir {
             .ok_or_else(|| crate::ConvertError::Malformed(alloc::format!("no instruction {id}")))
     }
 
-    /// Reads the serialised token form.
-    pub fn decode(data: &[u8]) -> Option<Ir> {
+    /// Reads the serialised token form, of a program whose resources are numbered by [`Ir::spaces`]' rule or not.
+    pub fn decode(data: &[u8], spaces: bool) -> Option<Ir> {
         let mut r = Reader { data, at: 0 };
         let count = r.vle()? as usize;
         let mut ops = Vec::new();
@@ -104,7 +104,7 @@ impl Ir {
                 lits,
             });
         }
-        (ops.len() == count).then_some(Ir { ops, spaces: false })
+        (ops.len() == count).then_some(Ir { ops, spaces })
     }
 }
 
@@ -268,7 +268,8 @@ mod tests {
     /// with flags 0x81 (a three-byte token, 0x207ff) returning a 4-vector of scalar type 18.
     #[test]
     fn an_instructions_tokens_give_their_fields_where_dxbc_spirv_puts_them() {
-        let ir = Ir::decode(&[0x01, 0xc2, 0x07, 0xff, 0x00, 0x04, 0x72]).expect("one instruction");
+        let ir = Ir::decode(&[0x01, 0xc2, 0x07, 0xff, 0x00, 0x04, 0x72], false)
+            .expect("one instruction");
         assert_eq!(ir.ops.len(), 1);
         let op = &ir.ops[0];
         assert_eq!((op.code, op.flags), (0x3ff, 0x81));
@@ -290,7 +291,7 @@ mod tests {
         for (count, whole) in [(0, false), (1, true), (2, false)] {
             let mut bytes = alloc::vec![count];
             bytes.extend(one);
-            assert_eq!(Ir::decode(&bytes).is_some(), whole, "{count}");
+            assert_eq!(Ir::decode(&bytes, false).is_some(), whole, "{count}");
         }
     }
 
@@ -302,11 +303,11 @@ mod tests {
         let one = [0xc2, 0x07, 0xff, 0x00, 0x04, 0x72];
         let mut bytes = huge.to_vec();
         bytes.extend(one);
-        assert!(Ir::decode(&bytes).is_none());
+        assert!(Ir::decode(&bytes, false).is_none());
         let mut bytes = alloc::vec![0x01, 0xc2, 0x07, 0xff];
         bytes.extend(huge);
         bytes.extend([0x00, 0x00]);
-        assert!(Ir::decode(&bytes).is_none());
+        assert!(Ir::decode(&bytes, false).is_none());
     }
 
     /// A non-negative token in the fewest bytes of the variable-length form.
@@ -335,7 +336,7 @@ mod tests {
             bytes.extend(token(0));
             bytes.extend((0..references).flat_map(|_| token(0)));
             bytes.extend(token(4));
-            let ir = Ir::decode(&bytes).expect("one instruction");
+            let ir = Ir::decode(&bytes, false).expect("one instruction");
             let op = &ir.ops[0];
             assert_eq!(op.code, op_code);
             assert_eq!(op.refs, alloc::vec![0; references as usize], "{op_code}");

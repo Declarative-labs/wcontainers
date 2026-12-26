@@ -744,7 +744,9 @@ mod tests {
             ),
         ];
         for (what, mut module) in cases {
-            assert_eq!(rows(&mut module), Err(refused()), "{what}");
+            let refused = crate::refusal::CONSTANT_COMPONENT_INDEXING;
+            let refused = Err(ConvertError::Unsupported(refused));
+            assert_eq!(rows(&mut module), refused, "{what}");
         }
     }
 }

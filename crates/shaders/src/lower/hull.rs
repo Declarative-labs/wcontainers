@@ -107,7 +107,7 @@ impl TessellationValue {
     fn within(&self) -> &[u32] {
         let dims = &self.ty.dims[..];
         match self.per_point {
-            true => dims.split_last().map_or(dims, |(_, rest)| rest),
+            true => dims.split_last().map_or(&[], |(_, rest)| rest),
             false => dims,
         }
     }
@@ -541,14 +541,14 @@ impl HullPass<'_> {
                     self.reflected
                         .push(reflect(None, 0, Some(SystemValue::Position)));
                 }
-                (None, Some(which)) => {
+                (None, which) => {
                     if !value.ty.dims.is_empty() || member.size != 1 || to == Scalar::BOOL {
                         return Err(unsupported(crate::refusal::HULL_INPUT_SHAPE));
                     }
                     let read = match which {
-                        builtin::PRIMITIVE_ID => x,
-                        builtin::TESS_CONTROL_POINT_COUNT_IN => b.u32(points_in),
-                        builtin::TESS_CONTROL_POINT_ID => {
+                        Some(builtin::PRIMITIVE_ID) => x,
+                        Some(builtin::TESS_CONTROL_POINT_COUNT_IN) => b.u32(points_in),
+                        Some(builtin::TESS_CONTROL_POINT_ID) => {
                             point_id = Some((var, to));
                             continue;
                         }
@@ -557,12 +557,11 @@ impl HullPass<'_> {
                     let read = from_u32(&mut b, read, to);
                     let p = b.global(var);
                     b.store(p, read);
-                    if which == builtin::PRIMITIVE_ID {
+                    if which == Some(builtin::PRIMITIVE_ID) {
                         self.reflected
                             .push(reflect(None, 0, Some(SystemValue::PrimitiveId)));
                     }
                 }
-                _ => return Err(unsupported(crate::refusal::HULL_INPUT)),
             }
         }
 

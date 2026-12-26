@@ -471,11 +471,7 @@ fn as_slot(b: &mut Builder, uvec4: Handle<Type>, v: Expr, kind: ScalarKind, size
 
 /// The stream output program (`stream_out.wgsl`), which [`Stages`] runs after the last stage.
 pub fn stream_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text(
-        "the stream output program",
-        include_str!("stage/stream_out.wgsl"),
-        ShaderStage::Compute,
-    )
+    crate::own_text(include_str!("stage/stream_out.wgsl"), ShaderStage::Compute)
 }
 
 const STRIP_PROGRAM: &str = include_str!("stage/strips.wgsl");
@@ -483,7 +479,7 @@ const STRIP_PROGRAM: &str = include_str!("stage/strips.wgsl");
 /// The program listing an indexed strip's primitives (`strips.wgsl`), which [`Stages`] runs before the
 /// vertex stage of an indexed strip.
 pub fn strip_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text("the strip program", STRIP_PROGRAM, ShaderStage::Compute)
+    crate::own_text(STRIP_PROGRAM, ShaderStage::Compute)
 }
 
 /// The cull program's source: one invocation per API primitive writes its vertices' record numbers
@@ -493,7 +489,7 @@ const CULL_PROGRAM: &str = include_str!("stage/cull.wgsl");
 /// The cull program (`CULL_PROGRAM`), which [`Stages`] runs after a vertex stage writing cull
 /// distances.
 pub fn cull_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text("the cull program", CULL_PROGRAM, ShaderStage::Compute)
+    crate::own_text(CULL_PROGRAM, ShaderStage::Compute)
 }
 
 const GEOMETRY_CULL_PROGRAM: &str = include_str!("stage/geometry_cull.wgsl");
@@ -501,11 +497,7 @@ const GEOMETRY_CULL_PROGRAM: &str = include_str!("stage/geometry_cull.wgsl");
 /// The program listing a geometry stage's primitives its cull distances keep (`geometry_cull.wgsl`),
 /// which [`Stages`] runs after a geometry stage writing cull distances.
 pub fn geometry_cull_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text(
-        "the geometry cull program",
-        GEOMETRY_CULL_PROGRAM,
-        ShaderStage::Compute,
-    )
+    crate::own_text(GEOMETRY_CULL_PROGRAM, ShaderStage::Compute)
 }
 
 /// A vertex program writing cull distances, drawn through the stage helper
@@ -965,11 +957,7 @@ const PRIMITIVE_PROGRAM: &str = include_str!("stage/primitives.wgsl");
 /// The primitive program (`PRIMITIVE_PROGRAM`), which [`Stages`] runs after the vertex stage on the
 /// primitive route.
 pub fn primitive_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text(
-        "the primitive program",
-        PRIMITIVE_PROGRAM,
-        ShaderStage::Compute,
-    )
+    crate::own_text(PRIMITIVE_PROGRAM, ShaderStage::Compute)
 }
 
 /// The line program's source: one invocation per API line writes the four corners of a rectangle
@@ -979,21 +967,19 @@ const LINE_PROGRAM: &str = include_str!("stage/lines.wgsl");
 /// The line program (`LINE_PROGRAM`), which [`Stages`] runs after the vertex stage on the line
 /// route.
 pub fn line_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text("the line program", LINE_PROGRAM, ShaderStage::Compute)
+    crate::own_text(LINE_PROGRAM, ShaderStage::Compute)
 }
 
 /// The line replay program's body: one invocation per corner of each line's two triangles, its
 /// record for capture.
 const LINE_REPLAY_PROGRAM: &str = include_str!("stage/line_replay.wgsl");
-/// What it is, in its errors, and its function giving a vertex's record.
-const LINE_REPLAY: &str = "the line replay program";
+/// Its function giving a vertex's record.
 const LINE_REPLAY_FUNCTION: &str = "line_corner";
 
 /// The line replay program ([`LINE_REPLAY_PROGRAM`]) writing corner records of `slots` four-word
 /// slots, which [`replay::GeometryReplay::antialiased_lines`] captures after the vertex stage.
 pub(crate) fn line_replay_program(slots: u32) -> Result<wcontainers_gpu::shader::ShaderModule> {
     replay_program(
-        LINE_REPLAY,
         &format!("const SLOTS: u32 = {slots}u;\n{LINE_REPLAY_PROGRAM}"),
         slots,
         LINE_REPLAY_FUNCTION,
@@ -1003,8 +989,7 @@ pub(crate) fn line_replay_program(slots: u32) -> Result<wcontainers_gpu::shader:
 /// The primitive replay program's body: one invocation per vertex of each primitive, its record (or
 /// the empty record) and its primitive's number for capture.
 const PRIMITIVE_REPLAY_PROGRAM: &str = include_str!("stage/primitive_replay.wgsl");
-/// What it is, in its errors, and its function giving a vertex's record.
-const PRIMITIVE_REPLAY: &str = "the primitive replay program";
+/// Its function giving a vertex's record.
 const PRIMITIVE_REPLAY_FUNCTION: &str = "replayed";
 
 /// The primitive replay program ([`PRIMITIVE_REPLAY_PROGRAM`]) writing records of `slots` four-word
@@ -1015,7 +1000,6 @@ pub(crate) fn primitive_replay_program(
     record_slots: u32,
 ) -> Result<wcontainers_gpu::shader::ShaderModule> {
     replay_program(
-        PRIMITIVE_REPLAY,
         &format!(
             "const SLOTS: u32 = {slots}u;\nconst RECORD_SLOTS: u32 = {record_slots}u;\n\
              {PRIMITIVE_REPLAY_PROGRAM}"
@@ -1028,7 +1012,6 @@ pub(crate) fn primitive_replay_program(
 /// A vertex program for capture of `body`, whose `function` gives vertex `v`'s record of `slots`
 /// four-word slots, written as flat values from location 0.
 fn replay_program(
-    what: &str,
     body: &str,
     slots: u32,
     function: &str,
@@ -1047,16 +1030,12 @@ fn replay_program(
          out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);\n{written}    return out;\n}}\n",
         entry = crate::ENTRY_POINT,
     );
-    crate::own_text(what, &text, ShaderStage::Vertex)
+    crate::own_text(&text, ShaderStage::Vertex)
 }
 
 /// The tessellator program (`tessellator.wgsl`), which [`Stages`] runs after the hull stage.
 pub fn tessellator_program() -> Result<wcontainers_gpu::shader::ShaderModule> {
-    crate::own_text(
-        "the tessellator program",
-        include_str!("stage/tessellator.wgsl"),
-        ShaderStage::Compute,
-    )
+    crate::own_text(include_str!("stage/tessellator.wgsl"), ShaderStage::Compute)
 }
 
 /// The hull stage's output, which the tessellator and the domain program read: a header of

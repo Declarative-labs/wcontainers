@@ -1196,3 +1196,26 @@ fn a_geometry_programs_declarations_are_whole() {
         assert_eq!(refused, refusal(crate::refusal::BUILT_IN_ARRAY), "{which}");
     }
 }
+
+/// A geometry program gives one position a vertex: one of two is refused by name.
+#[test]
+fn a_geometry_program_gives_one_position() {
+    let made = |held| {
+        geometry(
+            (primitive::LINES, primitive::POINTS),
+            (1, 1),
+            1,
+            &[declared(
+                "p",
+                code::DCL_OUTPUT_BUILT_IN,
+                held,
+                &[builtin::POSITION, 0],
+            )],
+            &[returns()],
+        )
+        .refused(&VariantKey::default())
+    };
+    assert_eq!(made(ty(F32, 4)), None);
+    let two = made(array(F32, 4, &[2]));
+    assert_eq!(two, refusal(crate::refusal::BUILT_IN_ARRAY));
+}

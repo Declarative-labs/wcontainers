@@ -22,9 +22,6 @@ const COORDINATE: &str = "a query's coordinate";
 const CALL: &str = "a call";
 const IMAGE: &str = "an image";
 
-/// The arguments every stand-in's call begins with: the image, the sampler and the coordinate.
-const LEADING: usize = 3;
-
 /// A reader's stand-in: its function, its coordinate's size, and whether it is a sample's clamp.
 #[derive(Clone, Copy)]
 struct StandIn {
@@ -172,23 +169,21 @@ fn query(
     s: StandIn,
     slots: &[(Handle<GlobalVariable>, u32)],
 ) -> Result<(Query, Clamp)> {
-    let Some((&[image, sampler, coordinate], rest)) = arguments.split_at_checked(LEADING) else {
-        return Err(malformed(CALL));
-    };
-    let (gradients, clamp) = match (s.clamp, rest) {
-        (false, []) => (None, None),
-        (true, &[clamp]) => (None, Some((None, clamp))),
-        (true, &[bias, clamp]) => (None, Some((Some(bias), clamp))),
-        (true, &[x, y, clamp]) => (Some([x, y]), Some((None, clamp))),
+    let (image, sampler, coordinate, gradients, clamp) = match (s.clamp, arguments) {
+        (false, &[i, s, at]) => (i, s, at, None, None),
+        (true, &[i, s, at, clamp]) => (i, s, at, None, Some((None, clamp))),
+        (true, &[i, s, at, bias, clamp]) => (i, s, at, None, Some((Some(bias), clamp))),
+        (true, &[i, s, at, x, y, clamp]) => (i, s, at, Some([x, y]), Some((None, clamp))),
         _ => return Err(malformed(CALL)),
     };
-    let slot = |e: Handle<Expression>, refusal: &'static str| match f.expressions[e] {
-        Expression::GlobalVariable(g) => slots
-            .iter()
-            .find(|(h, _)| *h == g)
-            .map(|&(_, s)| (g, s))
-            .ok_or(ConvertError::Unsupported(refusal)),
-        _ => Err(ConvertError::Unsupported(refusal)),
+    let slot = |e: Handle<Expression>, refusal: &'static str| {
+        match f.expressions[e] {
+            Expression::GlobalVariable(g) => {
+                slots.iter().find(|(h, _)| *h == g).map(|&(_, s)| (g, s))
+            }
+            _ => None,
+        }
+        .ok_or(ConvertError::Unsupported(refusal))
     };
     let (g, texture) = slot(image, crate::refusal::TEXTURE_ARGUMENT)?;
     let (_, sampler) = slot(sampler, crate::refusal::SAMPLER_ARGUMENT)?;
@@ -230,6 +225,7 @@ fn query(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::borrow::ToOwned;
     use naga::{FunctionArgument, ImageClass, Scalar, Span, Type};
     use wcontainers_gpu::reflect::{SourceStage, StageExtras};
 
@@ -301,5 +297,106 @@ mod tests {
                 assert_eq!(done, Err(ConvertError::Unsupported(refusal)), "{name}");
             }
         }
+    }
+
+    /// What [`queries`] says of a pixel program of two textures and a sampler, at slots 0, 1 and 0, whose function `shader`
+    /// calls the stand-in `name`, a function taking `takes`, with `given`; it takes a texture and a sampler itself.
+    fn asked(picture: &str, name: &str, takes: &str, given: &str) -> Result<()> {
+        let gives = match name {
+            IMAGE_QUERY_LOD => "vec2f",
+            _ => "vec4f",
+        };
+        let text = alloc::format!(
+            "@group(0) @binding(0) var first: texture_2d<f32>;
+             @group(0) @binding(1) var picture: {picture};
+             @group(0) @binding(2) var filtering: sampler;
+             @group(0) @binding(3) var unlisted: texture_2d<f32>;
+             fn {name}({takes}) -> {gives} {{ return {gives}(); }}
+             fn shader(t: texture_2d<f32>, s: sampler, at: vec2f, k: f32) -> {gives} {{
+                 return {name}({given});
+             }}
+             @fragment fn main() -> @location(0) vec4f {{ return vec4f(); }}"
+        );
+        let mut m = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let globals: Vec<_> = m.global_variables.iter().map(|(h, _)| h).collect();
+        let slots = [(globals[0], 0), (globals[1], 1), (globals[2], 0)];
+        let mut reflection = Reflection {
+            stage: SourceStage::Pixel,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        let variant = VariantKey::default();
+        queries(
+            &mut m,
+            ShaderStage::Fragment,
+            &variant,
+            &slots,
+            &mut reflection,
+        )
+    }
+
+    /// The reader's stand-in takes an image, a sampler and a coordinate: one of another type is malformed, and so is a call
+    /// with more than a query takes, or fewer or more than a clamped sample.
+    #[test]
+    fn a_stand_in_takes_what_the_reader_gives_it() {
+        let flat = "texture_2d<f32>";
+        let three = "t: texture_2d<f32>, s: sampler, c: vec2f";
+        let query = |takes: &str, given: &str| asked(flat, IMAGE_QUERY_LOD, takes, given);
+        assert_eq!(query(three, "picture, filtering, at"), Ok(()));
+        let square = "t: texture_2d<f32>, s: sampler, c: mat2x2f";
+        let refused = Err(malformed(COORDINATE));
+        assert_eq!(
+            query(square, "picture, filtering, mat2x2f(at, at)"),
+            refused
+        );
+        let two = "t: texture_2d<f32>, s: sampler";
+        assert_eq!(query(two, "picture, filtering"), refused);
+        let four = alloc::format!("{three}, k: f32");
+        let refused = Err(malformed(CALL));
+        assert_eq!(query(&four, "picture, filtering, at, k"), refused);
+        for more in [0, 1, 4] {
+            let (mut takes, mut given) = (three.to_owned(), "picture, filtering, at".to_owned());
+            for n in 0..more {
+                takes.push_str(&alloc::format!(", k{n}: f32"));
+                given.push_str(", k");
+            }
+            let got = asked(flat, IMAGE_SAMPLE_CLAMP, &takes, &given);
+            let want = if more == 1 { Ok(()) } else { refused.clone() };
+            assert_eq!(got, want, "{more} after the coordinate");
+        }
+    }
+
+    /// A query names a texture and a sampler the program declares and lists: one passed to a function, or not listed, is
+    /// refused by name, the texture's before the sampler's.
+    #[test]
+    fn a_query_of_a_texture_or_sampler_passed_on_is_refused() {
+        let three = "t: texture_2d<f32>, s: sampler, c: vec2f";
+        let query = |given: &str| asked("texture_2d<f32>", IMAGE_QUERY_LOD, three, given);
+        let texture = Err(ConvertError::Unsupported(crate::refusal::TEXTURE_ARGUMENT));
+        let sampler = Err(ConvertError::Unsupported(crate::refusal::SAMPLER_ARGUMENT));
+        assert_eq!(query("first, filtering, at"), Ok(()));
+        assert_eq!(query("t, filtering, at"), texture);
+        assert_eq!(query("unlisted, filtering, at"), texture);
+        assert_eq!(query("picture, s, at"), sampler);
+        assert_eq!(query("t, s, at"), texture);
+    }
+
+    /// A query's texture has two axes or three: one of a single axis, which the route makes one of two before, is malformed.
+    #[test]
+    fn a_query_of_a_texture_of_one_axis_is_malformed() {
+        let query = |kind: &str, c: &str, at: &str| {
+            let takes = alloc::format!("t: {kind}, s: sampler, c: {c}");
+            let given = alloc::format!("picture, filtering, {at}");
+            asked(kind, IMAGE_QUERY_LOD, &takes, &given)
+        };
+        assert_eq!(query("texture_3d<f32>", "vec3f", "vec3f(at, k)"), Ok(()));
+        let refused = Err(malformed(IMAGE));
+        assert_eq!(query("texture_1d<f32>", "f32", "k"), refused);
     }
 }

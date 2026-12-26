@@ -99,7 +99,7 @@ impl GeometryValue {
     fn within(&self) -> &[u32] {
         let dims = &self.ty.dims[..];
         match self.side {
-            Side::Input => dims.split_last().map_or(dims, |(_, rest)| rest),
+            Side::Input => dims.split_last().map_or(&[], |(_, rest)| rest),
             Side::Output => dims,
         }
     }
@@ -1563,14 +1563,10 @@ pub(super) fn swizzle(b: &mut Builder, v: Expr, first: u32, n: u8) -> Result<Exp
     if n == 1 {
         return Ok(b.field(v, first));
     }
-    let mut pattern = [naga::SwizzleComponent::X; 4];
-    for (i, p) in pattern.iter_mut().enumerate().take(n as usize) {
-        *p = naga::SwizzleComponent::XYZW[(first as usize + i).min(3)];
-    }
     Ok(b.expr(naga::Expression::Swizzle {
         size: super::vector_size(n)?,
         vector: v,
-        pattern,
+        pattern: super::components_from(first),
     }))
 }
 

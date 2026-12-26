@@ -282,4 +282,22 @@ mod tests {
         }
         assert_eq!(widened, 1);
     }
+
+    /// The comparing gathers of a program all name one of a texture's four channels: two of them, or a fifth, are refused by
+    /// name, and none names nothing.
+    #[test]
+    fn comparing_gathers_of_more_than_one_channel_are_refused() {
+        let of = |channels: &[u32]| compared_gathers(&mut Module::default(), channels);
+        for one in [&[][..], &[0], &[3, 3, 3]] {
+            assert_eq!(of(one), Ok(()), "{one:?}");
+        }
+        for wrong in [&[4][..], &[0, 1], &[1, 0], &[2, 2, 0]] {
+            let refused = crate::refusal::DEPTH_GATHER_COMPONENT;
+            assert_eq!(
+                of(wrong),
+                Err(ConvertError::Unsupported(refused)),
+                "{wrong:?}"
+            );
+        }
+    }
 }

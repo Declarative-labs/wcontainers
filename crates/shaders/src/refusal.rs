@@ -86,7 +86,6 @@ pub const MUL_EXTENDED: &str = "MulExtended";
 pub const NESTED_ARRAY_CONSTANT: &str = "NestedArrayConstant";
 pub const NESTING_BEYOND_LIMIT: &str = "NestingBeyondLimit";
 pub const NON_FINITE_CONSTANT: &str = "NonFiniteConstant";
-pub const NON_FINITE_CONSTANT_ARRAY: &str = "NonFiniteConstantArray";
 pub const NORM_AS_INTEGER: &str = "NormAsInteger";
 pub const OUTPUT_ARRAY: &str = "OutputArray";
 pub const PACKED_VERTEX_INPUT: &str = "PackedVertexInput";

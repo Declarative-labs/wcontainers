@@ -566,6 +566,18 @@ fn each_buffer_holds_its_layout() {
     );
 }
 
+/// A stream output program counts bytes in 32 bits: a buffer of more is said to hold the most of them, each smaller one what it
+/// holds.
+#[test]
+fn a_buffer_past_32_bits_is_said_to_hold_the_most_they_count() {
+    let most = u64::from(u32::MAX);
+    let sizes = [0, 28, most - 1, most, most + 1, 1 << 40];
+    assert_eq!(
+        sizes.map(room),
+        [0, 28, u32::MAX - 1, u32::MAX, u32::MAX, u32::MAX]
+    );
+}
+
 /// The stand-in buffer's four ranges of 16 bytes lie at multiples of the storage offset alignment and
 /// apart: 16 bytes apart where the alignment is 16 or less, the alignment apart above it.
 #[test]

@@ -1103,4 +1103,35 @@ mod tests {
         let order: Vec<_> = members.iter().map(|o| place(&o.binding)).collect();
         assert_eq!(order, ["position", "0", "1", "other"]);
     }
+
+    /// A stage value is a number, a vector, or an array of either, which takes as many registers as it has rows: a
+    /// structure or a matrix is refused by name.
+    #[test]
+    fn a_stage_value_is_a_number_a_vector_or_rows_of_either() {
+        let m = naga::front::wgsl::parse_str(
+            "struct Two { a: vec4f, b: f32 }
+             var<private> number: i32; var<private> vector: vec3f; var<private> rows: array<vec2u, 3>;
+             var<private> two: Two; var<private> square: mat2x2f;",
+        )
+        .expect("parses");
+        let of = |name: &str| {
+            let mut all = m.global_variables.iter();
+            let found = all.find(|(_, g)| g.name.as_deref() == Some(name));
+            element_of(&m, found.expect(name).1.ty)
+                .map(|(ty, rows)| (m.types[ty].inner.clone(), rows))
+        };
+        let vector = |size, scalar| TypeInner::Vector { size, scalar };
+        assert_eq!(of("number"), Ok((TypeInner::Scalar(naga::Scalar::I32), 1)));
+        assert_eq!(
+            of("vector"),
+            Ok((vector(VectorSize::Tri, naga::Scalar::F32), 1))
+        );
+        assert_eq!(
+            of("rows"),
+            Ok((vector(VectorSize::Bi, naga::Scalar::U32), 3))
+        );
+        let refused = ConvertError::Unsupported(crate::refusal::STAGE_VALUE_TYPE);
+        assert_eq!(of("two"), Err(refused.clone()));
+        assert_eq!(of("square"), Err(refused));
+    }
 }
