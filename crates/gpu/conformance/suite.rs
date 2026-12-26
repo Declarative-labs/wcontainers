@@ -295,6 +295,24 @@ fn positions_by<B: Gpu>(b: &mut B, step: StepMode) -> B::VertexLayout {
     b.create_vertex_layout(&desc).expect("create_vertex_layout")
 }
 
+/// A layout of two streams of `vec2<f32>`, one element each `step`, at locations 0 and 1.
+fn two_streams<B: Gpu>(b: &mut B, step: StepMode) -> B::VertexLayout {
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    for stream in 0..2 {
+        desc.streams[stream] = Some(VertexStream { stride: 8, step });
+        desc.attributes[stream] = Some(VertexAttribute {
+            location: stream as u32,
+            stream: stream as u8,
+            offset: 0,
+            format: VertexFormat::Float32x2,
+        });
+    }
+    b.create_vertex_layout(&desc).expect("create_vertex_layout")
+}
+
 fn viewport(width: u32, height: u32) -> [Viewport; 1] {
     [Viewport {
         x: 0.0f32.to_bits(),
@@ -4492,12 +4510,18 @@ pub fn an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows<B: 
     }
 }
 
-/// A stream or an index buffer bound at its buffer's end holds nothing: a draw of no vertex, index or instance takes either,
+/// Either of two streams or an index buffer bound at its buffer's end holds nothing: a draw of no vertex, index or instance takes either,
 /// and fetches nothing wherever its range lies; an indexed draw that fetches from the stream reads zeros (its buffer holds
 /// nothing else) or is dropped, and one whose arguments come from a buffer draws nothing without an index. A draw after them
 /// all covers the target. The stream bound before each is of another buffer or place.
 pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
     const N: u32 = 4;
+    // Each of the two streams holds the places of the vertices in its turn, the other zeros.
+    const SUM: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>, @location(1) by: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p + by, 0.0, 1.0);
+    }
+    ";
     let zeros = vertex_buffer(&mut b, &[0.0; 6]);
     let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
     let mut indices = |numbers: [u32; 3]| {
@@ -4519,12 +4543,18 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         b.write_buffer(&ab, 0, &args, WriteMode::Discard);
         ab
     });
-    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let vertex = shader(&mut b, SUM, "vs", ShaderStage::Vertex);
+    let fragment = shader(&mut b, CONSTANT, "fs", ShaderStage::Fragment);
+    let p = Program::Render {
+        vertex: &vertex,
+        fragment: Some(&fragment),
+    };
+    let p = b.create_program(&p).expect("create_program");
     let bl = blend(&mut b, opaque());
     let ds = depth_test(&mut b, None, false);
     let rs = raster(&mut b, CullMode::None);
-    let vl = positions(&mut b);
-    let by_instance = positions_by(&mut b, StepMode::Instance(1));
+    let [vl, by_instance] =
+        [StepMode::Vertex, StepMode::Instance(1)].map(|step| two_streams(&mut b, step));
     let vp = viewport(N, N);
     let (t, v) = rgba8_target(&mut b, N);
     let vertices = |first, count, instances| DrawRange::Vertices {
@@ -4540,41 +4570,48 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         first_instance: 0,
         instances,
     };
-    let mut draws = vec![
-        (&vl, &zeros, 24, None, vertices(0, 0, 1)),
-        (&vl, &zeros, 24, None, vertices(0, 3, 0)),
-        (&vl, &zeros, 0, None, vertices(9, 3, 0)),
-        (&vl, &zeros, 0, None, vertices(9, 0, 1)),
-        (&vl, &zeros, 0, None, vertices(u32::MAX, 3, 0)),
-        (&vl, &covering, 0, Some((&ib, 0)), indexed(u32::MAX, 3, 0)),
-        (&vl, &covering, 0, Some((&ib, 0)), indexed(0, 1, 1)),
-        (&vl, &zeros, 24, Some((&ib, 0)), indexed(0, 3, 1)),
-        (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 0, 1)),
-        (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 3, 0)),
-        (&vl, &covering, 0, Some((&ib, 4)), indexed(0, 3, 0)),
-        (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 0, 1)),
-        (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 3, 0)),
-        (&vl, &covering, 0, Some((&largest, 0)), indexed(1, 3, 0)),
-        (&by_instance, &zeros, 24, None, vertices(0, 0, 1)),
-        (&by_instance, &zeros, 24, Some((&ib, 0)), indexed(0, 0, 1)),
-        (&by_instance, &zeros, 24, None, vertices(0, 3, 0)),
-    ];
-    if let Some(args) = &ab {
-        draws.push((
-            &vl,
-            &covering,
-            0,
-            Some((&ib, 12)),
-            DrawRange::IndexedIndirect { args, offset: 0 },
-        ));
-    }
-    for after in [false, true] {
+    let draws = || {
+        let mut draws = vec![
+            (&vl, &zeros, 24, None, vertices(0, 0, 1)),
+            (&vl, &zeros, 24, None, vertices(0, 3, 0)),
+            (&vl, &zeros, 0, None, vertices(9, 3, 0)),
+            (&vl, &zeros, 0, None, vertices(9, 0, 1)),
+            (&vl, &zeros, 0, None, vertices(u32::MAX, 3, 0)),
+            (&vl, &covering, 0, Some((&ib, 0)), indexed(u32::MAX, 3, 0)),
+            (&vl, &covering, 0, Some((&ib, 0)), indexed(0, 1, 1)),
+            (&vl, &zeros, 24, Some((&ib, 0)), indexed(0, 3, 1)),
+            (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 0, 1)),
+            (&vl, &covering, 0, Some((&ib, 12)), indexed(0, 3, 0)),
+            (&vl, &covering, 0, Some((&ib, 4)), indexed(0, 3, 0)),
+            (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 0, 1)),
+            (&vl, &covering, 0, Some((&ib, 0)), indexed(9, 3, 0)),
+            (&vl, &covering, 0, Some((&largest, 0)), indexed(1, 3, 0)),
+            (&by_instance, &zeros, 24, None, vertices(0, 0, 1)),
+            (&by_instance, &zeros, 24, Some((&ib, 0)), indexed(0, 0, 1)),
+            (&by_instance, &zeros, 24, None, vertices(0, 3, 0)),
+        ];
+        if let Some(args) = &ab {
+            draws.push((
+                &vl,
+                &covering,
+                0,
+                Some((&ib, 12)),
+                DrawRange::IndexedIndirect { args, offset: 0 },
+            ));
+        }
+        draws
+    };
+    for (after, placed) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
         b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
         let last = after.then_some((&vl, &covering, 0, None, vertices(0, 3, 1)));
-        for (layout, buffer, offset, index, range) in
-            std::mem::take(&mut draws).into_iter().chain(last)
-        {
-            let streams = [Some(VertexBinding { buffer, offset })];
+        for (layout, buffer, offset, index, range) in draws().into_iter().chain(last) {
+            let streams = [0, 1].map(|n| {
+                let (buffer, offset) = match n == placed {
+                    true => (buffer, offset),
+                    false => (&zeros, 0),
+                };
+                Some(VertexBinding { buffer, offset })
+            });
             b.draw(&DrawCall {
                 index: index.map(|(buffer, offset)| IndexBinding {
                     buffer,
@@ -4597,7 +4634,11 @@ pub fn draws_over_buffers_bound_at_their_end_draw_nothing<B: Gpu>(mut b: B) {
         b.end_pass();
         let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
         let want = if after { ROUNDED_BYTES } else { [0; 4] };
-        assert_eq!(got, want.repeat((N * N) as usize), "a draw after: {after}");
+        assert_eq!(
+            got,
+            want.repeat((N * N) as usize),
+            "a draw after: {after}, stream {placed}"
+        );
     }
     ok(&mut b);
 }
@@ -18669,12 +18710,76 @@ struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
     ok(&mut b);
 }
 
+/// A program reads the streams of the locations it names: a stream of the layout it reads nothing from needs no buffer, the
+/// first or the second of two, or neither of them where it reads none.
+pub fn a_stream_no_program_reads_may_go_unbound<B: Gpu>(mut b: B) {
+    const READS: &str = "
+    fn over(i: u32) -> vec2<f32> { return vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 4.0 - 1.0; }
+    @vertex fn first(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.0, 1.0);
+    }
+    @vertex fn second(@location(1) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.0, 1.0);
+    }
+    @vertex fn neither(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(over(i), 0.0, 1.0);
+    }
+    ";
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let fragment = shader(&mut b, CONSTANT, "fs", ShaderStage::Fragment);
+    let layout = two_streams(&mut b, StepMode::Vertex);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vp = viewport(2, 2);
+    let (t, v) = rgba8_target(&mut b, 2);
+    for (entry, bound) in [
+        ("first", [true, false]),
+        ("second", [false, true]),
+        ("neither", [false, false]),
+        ("neither", [true, false]),
+        ("first", [true, true]),
+    ] {
+        let vertex = shader(&mut b, READS, entry, ShaderStage::Vertex);
+        let p = Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        };
+        let p = b.create_program(&p).expect("create_program");
+        let streams = bound.map(|bound| {
+            bound.then_some(VertexBinding {
+                buffer: &covering,
+                offset: 0,
+            })
+        });
+        let topology = Topology::TriangleList;
+        let drawn = call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &layout,
+            &streams,
+            &vp,
+            topology,
+            vertices(0, 3),
+        );
+        let cleared = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+        pass_of(&mut b, &cleared, &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(2, 2, 1), 4);
+        assert_eq!(got, ROUNDED_BYTES.repeat(4), "{entry} of {bound:?}");
+    }
+    ok(&mut b);
+}
+
 /// A blend into a normalised target takes the colour drawn and the blend constant clamped to the target's range before it
 /// scales them, and one into a float target takes both as they are (WebGPU and Direct3D): over 0.5, a colour of (2, -1, 0.5)
 /// scaled by a constant of (0.25, 0.5, 2) and added.
 pub fn a_blend_clamps_what_a_normalised_target_cannot_hold<B: Gpu>(mut b: B) {
-    const FAR: &str =
-        "@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(2.0, -1.0, 0.25, 4.0); }";
+    const FAR: &str = "
+    struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+    @fragment fn fs() -> Two { return Two(vec4<f32>(2.0, -1.0, 0.25, 4.0), vec4<f32>(2.0, -1.0, 0.25, 4.0)); }
+    ";
     let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
     let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
     let fragment = shader(&mut b, FAR, "fs", ShaderStage::Fragment);
@@ -18709,18 +18814,33 @@ pub fn a_blend_clamps_what_a_normalised_target_cannot_hold<B: Gpu>(mut b: B) {
     // 0.5 + 1 * 0.25, 0.5 + 0 * 0.5 and 0.5 + 0.25 * 1; and 0.5 + 2 * 0.25, 0.5 - 1 * 0.5 and 0.5 + 0.25 * 2.
     let half = half::f16::from_f32;
     let halves = [1.0, 0.0, 1.0, 1.0].map(|v| half(v).to_le_bytes()).concat();
-    for (format, want) in [
+    let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::COPY_OUT;
+    let held = [
         (Format::Rgba8Unorm, vec![191, 128, 191, 255]),
         (Format::Rgba16Float, halves),
-    ] {
-        let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::COPY_OUT;
-        if !b.caps().formats.uses[format as usize].contains(uses) {
-            continue;
-        }
-        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-        let t = texture(&mut b, format, (1, 1), 1, 1, usage);
-        let v = view(&mut b, &t, format);
+    ];
+    let held = held
+        .iter()
+        .filter(|(format, _)| b.caps().formats.uses[*format as usize].contains(uses));
+    let held: Vec<_> = held.collect();
+    // The two in one pass, in either order; where a device blends one of them alone, that one twice.
+    for order in [[0, 1], [1, 0]] {
+        let targets = order.map(|n| {
+            let (format, want) = held[n % held.len()];
+            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+            let t = texture(&mut b, *format, (1, 1), 1, 1, usage);
+            let v = view(&mut b, &t, *format);
+            (t, v, want)
+        });
         let clear = LoadOp::Clear(f32_bits([0.5, 0.5, 0.5, 1.0]));
+        let mut pass = color_pass::<B>(&targets[0].1, clear);
+        pass.colors[1] = Some(ColorAttachment {
+            view: &targets[1].1,
+            depth_slice: 0,
+            resolve: None,
+            load: clear,
+            store: StoreOp::Store,
+        });
         let topology = Topology::TriangleList;
         let drawn = DrawCall {
             blend_constant: f32_bits([0.25, 0.5, 2.0, 1.0]),
@@ -18736,9 +18856,11 @@ pub fn a_blend_clamps_what_a_normalised_target_cannot_hold<B: Gpu>(mut b: B) {
                 vertices(0, 3),
             )
         };
-        pass_of(&mut b, &color_pass::<B>(&v, clear), &[drawn]);
-        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(1, 1, 1), want.len());
-        assert_close(&got, &want, 1, want.len(), 1);
+        pass_of(&mut b, &pass, &[drawn]);
+        for (t, _, want) in &targets {
+            let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(1, 1, 1), want.len());
+            assert_close(&got, want, 1, want.len(), 1);
+        }
     }
     ok(&mut b);
 }
@@ -21370,6 +21492,10 @@ macro_rules! tests {
             $crate::a_blend_the_same_for_all_is_the_first_targets($value);
         }
 
+        #[test]
+        fn a_stream_no_program_reads_may_go_unbound() {
+            $crate::a_stream_no_program_reads_may_go_unbound($value);
+        }
         #[test]
         fn a_blend_clamps_what_a_normalised_target_cannot_hold() {
             $crate::a_blend_clamps_what_a_normalised_target_cannot_hold($value);

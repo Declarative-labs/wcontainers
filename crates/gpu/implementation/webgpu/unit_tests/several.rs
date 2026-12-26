@@ -15,7 +15,7 @@ use wcontainers_gpu::{
         ColorAttachment, DrawCall, DrawRange, IndexBinding, LoadOp, PassDesc, StoreOp,
         VertexBinding,
     },
-    error::{DeviceStatus, GpuError},
+    error::{DeviceStatus, GpuError, LossReason},
     format::Format,
     resource::{
         AddressMode, BindingEntry, BindingResource, BorderColor, BufferRange, BufferUsage, Extent,
@@ -25,7 +25,7 @@ use wcontainers_gpu::{
     shader::{Program, ShaderStage, StageSet},
     state::{
         BlendComponent, BlendFactor, BlendOp, IndexFormat, StepMode, TargetLayout, Topology,
-        VertexFormat,
+        VertexAttribute, VertexFormat,
     },
 };
 use wcontainers_gpu_webgpu::WebGpu;
@@ -754,5 +754,62 @@ fn a_converted_stream_too_short_is_judged_by_its_own_step() {
             let by_instance = matches!(steps[short], StepMode::Instance(_));
             assert_eq!(refused, by_instance, "slot {short} of {steps:?}");
         }
+    }
+}
+
+/// A program reads each of its locations from a stream a buffer is bound to: a draw that gives it none for one of them, no
+/// buffer or no attribute, loses the device, whichever of two it is.
+#[test]
+fn a_draw_without_a_stream_its_program_reads_is_refused() {
+    const SUM: &str = "
+@vertex fn vs(@location(0) p: vec2f, @location(1) by: vec2f) -> @builtin(position) vec4f {
+    return vec4f(p + by, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f { return vec4f(1.0); }
+";
+    let whole = [Some(0), Some(1)];
+    for (locations, bound, made) in [
+        (whole, [true, true], true),
+        (whole, [false, true], false),
+        (whole, [true, false], false),
+        (whole, [false, false], false),
+        ([Some(0), None], [true, true], false),
+        ([None, Some(1)], [true, true], false),
+    ] {
+        let mut b = device();
+        let (t, v) = target(&mut b, Format::Rgba8Unorm);
+        let mut k = kit(&mut b, SUM);
+        let mut desc = draw::layout(&[(8, StepMode::Vertex); 2], &[]);
+        for (n, location) in locations.into_iter().enumerate() {
+            desc.attributes[n] = location.map(|location| VertexAttribute {
+                location,
+                stream: n as u8,
+                offset: 0,
+                format: VertexFormat::Float32x2,
+            });
+        }
+        k.layout = b.create_vertex_layout(&desc).unwrap();
+        let half = [-0.5f32, -0.5, 1.5, -0.5, -0.5, 1.5].map(f32::to_le_bytes);
+        let half = draw::buffer(&mut b, &half.concat(), BufferUsage::VERTEX).unwrap();
+        let streams = bound.map(|bound| {
+            bound.then_some(VertexBinding {
+                buffer: &half,
+                offset: 0,
+            })
+        });
+        b.begin_pass(&pass([(0, &v)]));
+        b.draw(&DrawCall {
+            vertex_buffers: &streams,
+            ..triangle(&k)
+        });
+        b.end_pass();
+        if made {
+            let texels = texels(&mut b, &t, 4);
+            assert_eq!(texels, [255; 4 * (SIDE * SIDE) as usize], "{bound:?}");
+        }
+        b.submit();
+        let refused = DeviceStatus::Lost(LossReason::Error);
+        let want = if made { DeviceStatus::Ok } else { refused };
+        assert_eq!(b.status(), want, "{locations:?} {bound:?}");
     }
 }

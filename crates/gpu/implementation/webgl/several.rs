@@ -1942,3 +1942,150 @@ fn a_pass_of_colours_alone_opens_no_mask_and_a_set_takes_its_queries() {
     assert_eq!(count(&gone, "delete_queries("), 3, "{gone:?}");
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A program reads each of its locations from a stream a buffer is bound to: a draw that gives it none for one of them, no
+/// buffer or no attribute, is refused, whichever of two it is, and one that lacks what the program does not read is not.
+#[test]
+fn a_draw_without_a_stream_its_program_reads_is_refused() {
+    const SUM: &str = "
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) by: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p + by, 0.0, 1.0);
+}
+@fragment fn red() -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }
+";
+    let first = SUM
+        .replace("p + by", "p * 2.0")
+        .replace(", @location(1) by: vec2<f32>", "");
+    let second = SUM
+        .replace("p + by", "by * 2.0")
+        .replace("@location(0) p: vec2<f32>, ", "");
+    let whole = [Some(0), Some(1)];
+    // The locations the layout has, the streams bound, and whether the draw is made.
+    for (source, locations, bound, made_of) in [
+        (SUM, whole, [true, true], true),
+        (SUM, whole, [false, true], false),
+        (SUM, whole, [true, false], false),
+        (SUM, whole, [false, false], false),
+        (SUM, [Some(0), None], [true, true], false),
+        (SUM, [None, Some(1)], [true, true], false),
+        (&first, whole, [true, false], true),
+        (&first, whole, [false, true], false),
+        (&first, [Some(0), None], [true, false], true),
+        (&second, whole, [false, true], true),
+        (&second, whole, [true, false], false),
+        (&second, [None, Some(1)], [false, true], true),
+    ] {
+        let mut b = recorded();
+        let (t, tv) = target(&mut b, Format::Rgba8Unorm);
+        let p = made(&mut b, source, "red");
+        let blocks = blocks(&mut b);
+        let mut desc = described(
+            8,
+            &[(0, VertexFormat::Float32x2), (1, VertexFormat::Float32x2)],
+        );
+        for (n, location) in locations.iter().enumerate() {
+            if location.is_none() {
+                desc.attributes[n] = None;
+            }
+        }
+        let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+        let half = floats(&COVERING.map(|v| v / 2.0));
+        let half = buffer(&mut b, &half, BufferUsage::VERTEX);
+        let streams = bound.map(|bound| {
+            bound.then_some(VertexBinding {
+                buffer: &half,
+                offset: 0,
+            })
+        });
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear([0; 4]);
+        }
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            vertex_buffers: &streams,
+            ..triangle(&p, &blocks, &layout)
+        });
+        let what = format!("{source}: {locations:?} {bound:?}");
+        if made_of {
+            b.end_pass();
+            assert_eq!(texel(&mut b, &t, 0, false, 4), [255, 0, 0, 255], "{what}");
+            assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+        } else {
+            let status = b.status();
+            assert_eq!(status, DeviceStatus::Lost(LossReason::Error), "{what}");
+            let why = "a program reading a location no stream with a buffer gives";
+            assert!(b.last_log().contains(why), "{what}: {}", b.last_log());
+        }
+    }
+}
+
+/// A draw whose program reads a set it was not given, or a binding its set does not hold, loses the device by a name that
+/// says which, whichever of two sets of two it is.
+#[test]
+fn a_draw_without_one_of_its_sets_is_refused_by_name() {
+    const READS: &str = "
+@group(0) @binding(0) var<uniform> a: vec4<f32>;
+@group(0) @binding(3) var<uniform> b: vec4<f32>;
+@group(2) @binding(1) var<uniform> c: vec4<f32>;
+@group(2) @binding(2) var<uniform> d: vec4<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return a + b + c + d; }
+";
+    let held: [&[u32]; 2] = [&[0, 3], &[1, 2]];
+    // What each of the two sets is given, and the binding not found.
+    let cases: [(Option<&[u32]>, Option<&[u32]>, Option<(u32, u32)>); 7] = [
+        (Some(held[0]), Some(held[1]), None),
+        (None, Some(held[1]), Some((0, 0))),
+        (Some(held[0]), None, Some((2, 1))),
+        (Some(&[0]), Some(held[1]), Some((0, 3))),
+        (Some(&[3]), Some(held[1]), Some((0, 0))),
+        (Some(held[0]), Some(&[1]), Some((2, 2))),
+        (Some(held[0]), Some(&[2]), Some((2, 1))),
+    ];
+    for (first, second, missing) in cases {
+        let mut b = recorded();
+        let (t, tv) = target(&mut b, Format::Rgba8Unorm);
+        let p = made(&mut b, READS, "fs");
+        let blocks = blocks(&mut b);
+        let layout = layout(&mut b, 8, &[]);
+        let quarter = buffer(&mut b, &floats(&[0.25; 4]), BufferUsage::UNIFORM);
+        let sets = [first, second].map(|given| {
+            given.map(|bindings| {
+                let entries: Vec<_> = bindings
+                    .iter()
+                    .map(|&binding| BindingEntry {
+                        binding,
+                        stages: StageSet::FRAGMENT,
+                        resource: BindingResource::UniformBuffer(BufferRange {
+                            buffer: &quarter,
+                            offset: 0,
+                            size: 16,
+                        }),
+                    })
+                    .collect();
+                b.create_binding_set(&entries).expect("create_binding_set")
+            })
+        });
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear([0; 4]);
+        }
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            bindings: [sets[0].as_ref(), None, sets[1].as_ref(), None],
+            ..triangle(&p, &blocks, &layout)
+        });
+        let Some((set, binding)) = missing else {
+            b.end_pass();
+            assert_eq!(texel(&mut b, &t, 0, false, 4), [255; 4]);
+            assert_eq!(b.status(), DeviceStatus::Ok);
+            continue;
+        };
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+        let named = format!("no fitting resource at set {set} binding {binding},");
+        assert!(b.last_log().contains(&named), "{named}: {}", b.last_log());
+    }
+}

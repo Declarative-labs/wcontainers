@@ -889,24 +889,27 @@ fn render_pipeline(
                 .collect()
         })
         .collect();
-    let streams = vl
-        .streams
-        .iter()
-        .rposition(Option::is_some)
-        .map_or(0, |i| i + 1);
+    // WebGPU asks a buffer for every stream of a pipeline: one the program reads nothing from is none of it.
+    let reads = |attrs: &Vec<wgpu::VertexAttribute>| {
+        let location =
+            |a: &wgpu::VertexAttribute| vertex.0.attributes >> a.shader_location & 1 == 1;
+        attrs.iter().any(location)
+    };
+    let streams = attributes.iter().rposition(reads).map_or(0, |i| i + 1);
     let buffers: Vec<Option<wgpu::VertexBufferLayout>> = vl.streams[..streams]
         .iter()
         .zip(&attributes)
         .enumerate()
         .map(|(i, (s, attrs))| {
-            s.map(|s| wgpu::VertexBufferLayout {
-                array_stride: shadow(i).map_or(u64::from(s.stride), |p| p.stride()),
-                step_mode: match s.step {
-                    StepMode::Vertex => wgpu::VertexStepMode::Vertex,
-                    StepMode::Instance(_) => wgpu::VertexStepMode::Instance,
-                },
-                attributes: attrs,
-            })
+            s.filter(|_| reads(attrs))
+                .map(|s| wgpu::VertexBufferLayout {
+                    array_stride: shadow(i).map_or(u64::from(s.stride), |p| p.stride()),
+                    step_mode: match s.step {
+                        StepMode::Vertex => wgpu::VertexStepMode::Vertex,
+                        StepMode::Instance(_) => wgpu::VertexStepMode::Instance,
+                    },
+                    attributes: attrs,
+                })
         })
         .collect();
     let blend = &blend.0.desc;

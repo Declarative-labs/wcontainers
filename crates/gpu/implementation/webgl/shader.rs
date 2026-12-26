@@ -46,6 +46,8 @@ pub struct ShaderText {
     pub outputs: Vec<(String, u32)>,
     /// The colour targets a fragment shader has an output for, a bit a slot.
     pub targets: u8,
+    /// The locations a vertex shader reads its attributes from, a bit each.
+    pub attributes: u32,
     pub immediates: Vec<Immediate>,
 }
 
@@ -429,7 +431,7 @@ impl Qualified {
 fn qualified_values(module: &ShaderModule) -> Vec<Qualified> {
     let bindings: Vec<naga::Binding> = match module.stage {
         ShaderStage::Vertex => module.outputs().map(|(b, _)| b).collect(),
-        _ => arguments(module).collect(),
+        _ => module.inputs().map(|(b, _)| b).collect(),
     };
     bindings
         .into_iter()
@@ -1553,27 +1555,9 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         source,
         outputs,
         targets: module.color_targets(),
+        attributes: module.attribute_locations(),
         immediates,
     })
-}
-
-/// The entry point's input bindings.
-fn arguments(module: &ShaderModule) -> impl Iterator<Item = naga::Binding> + '_ {
-    let m = &module.module;
-    module
-        .entry()
-        .into_iter()
-        .flat_map(|i| &m.entry_points[i].function.arguments)
-        .flat_map(move |a| {
-            let fields = match &m.types[a.ty].inner {
-                naga::TypeInner::Struct { members, .. } => &members[..],
-                _ => &[],
-            };
-            a.binding
-                .clone()
-                .into_iter()
-                .chain(fields.iter().filter_map(|f| f.binding.clone()))
-        })
 }
 
 /// How many uniform blocks the GLSL of `module`'s entry point declares: one per uniform buffer it
@@ -1607,7 +1591,7 @@ pub fn needs(module: &ShaderModule) -> Features {
         (false, _) => Features::FRAGMENT_STORAGE_WRITE,
     };
     let mut f = Features::empty();
-    for b in module.outputs().map(|(b, _)| b).chain(arguments(module)) {
+    for (b, _) in module.outputs().chain(module.inputs()) {
         f |= match b {
             Binding::BuiltIn(BuiltIn::ClipDistances) => Features::CLIP_DISTANCE,
             Binding::BuiltIn(BuiltIn::CullDistance) => Features::CULL_DISTANCE,
@@ -3507,6 +3491,7 @@ mod tests {
                 .into(),
             outputs: Vec::new(),
             targets: 0,
+            attributes: 1,
             immediates: Vec::new(),
         };
         let vertex = Rc::new(ShaderObj {

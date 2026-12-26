@@ -105,6 +105,7 @@ shared!(
     indexed_strips_restart_and_add_the_base_vertex,
     an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows,
     draws_over_buffers_bound_at_their_end_draw_nothing,
+    a_stream_no_program_reads_may_go_unbound,
     a_blend_the_same_for_all_is_the_first_targets,
     a_blend_clamps_what_a_normalised_target_cannot_hold,
     a_pixels_samples_take_the_colour_of_its_centre,

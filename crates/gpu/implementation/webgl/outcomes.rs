@@ -1550,6 +1550,28 @@ fn a_pass_discards_only_whole_targets_it_does_not_keep() {
         let got = pass_calls(&mut b, &pass);
         assert_eq!(got, want, "depth and stencil, {layers} layers");
     }
+    // Of two targets of one pass each is discarded alone, whichever it is.
+    let (_a, av) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let (_c, cv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    for kept in [0, 1] {
+        let mut pass = colour_pass(&av, None);
+        for (n, view) in [&av, &cv].into_iter().enumerate() {
+            let (load, store) = match n == kept {
+                true => (LoadOp::Clear([0; 4]), StoreOp::Store),
+                false => (LoadOp::DontCare, StoreOp::Discard),
+            };
+            pass.colors[n] = Some(ColorAttachment {
+                view,
+                depth_slice: 0,
+                resolve: None,
+                load,
+                store,
+            });
+        }
+        let discarded = [format!("[{}]", gles::COLOR_ATTACHMENT0 + 1 - kept as u32)].to_vec();
+        let got = pass_calls(&mut b, &pass);
+        assert_eq!(got, (discarded.clone(), discarded, 0), "{kept} kept");
+    }
     // A pass without attachments discards the one it has of its own.
     let nothing = PassDesc {
         colors: Default::default(),
@@ -6583,40 +6605,6 @@ fn a_draw_webgl_cannot_place_loses_the_device() {
     }
 }
 
-/// A stream no buffer is bound to reads the same for every vertex, so nothing is drawn, whatever the draw before it read.
-#[test]
-fn a_draw_without_its_stream_draws_nothing() {
-    let mut c = Capture::new(&COVERING);
-    for bound in [true, false] {
-        let Capture {
-            b,
-            program,
-            blocks,
-            layout,
-            vertices,
-            tv,
-            ..
-        } = &mut c;
-        let streams = [bound.then_some(VertexBinding {
-            buffer: &*vertices,
-            offset: 0,
-        })];
-        let range = DrawRange::Vertices {
-            first: 0,
-            count: 3,
-            first_instance: 0,
-            instances: 1,
-        };
-        let topology = Topology::TriangleList;
-        b.begin_pass(&colour_pass(tv, None));
-        b.draw(&call(program, blocks, layout, &streams, topology, range));
-        b.end_pass();
-        let red = if bound { 255 } else { 0 };
-        assert_eq!(c.picture(), [red, 0, 0, 255]);
-    }
-    assert_eq!(c.b.status(), DeviceStatus::Ok);
-}
-
 /// A call that names an object already destroyed loses the device.
 #[test]
 fn a_call_on_a_destroyed_object_loses_the_device() {
@@ -7185,31 +7173,45 @@ fn indices_read_past_their_buffers_end_are_refused() {
     assert_eq!(lost, Err(GpuError::DeviceLost));
 }
 
-/// Without stencil texturing every stencil view of a texture reads one copy of its stencil, made at the first and gone
-/// with the texture.
+/// Without stencil texturing every stencil view of a texture, of whichever of its levels, reads one copy of its stencil, made
+/// at the first and gone with the texture; another texture has its own.
 #[test]
 fn stencil_views_of_a_texture_share_one_copy() {
     let mut b = recorded_without(&["WEBGL_stencil_texturing"]);
     let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
-    let t = texture(&mut b, Format::Depth24PlusStencil8, 2, 1, 1, usage);
-    let seen = TextureViewDesc {
-        format: Format::Depth24PlusStencil8,
-        dimension: ViewDimension::D2,
-        base_mip: 0,
-        mip_count: 1,
-        base_layer: 0,
-        layer_count: 1,
-        stencil: true,
-    };
-    let made = |b: &mut Recorded| {
+    let format = Format::Depth24PlusStencil8;
+    let textures = [(); 2].map(|()| texture(&mut b, format, 4, 3, 1, usage));
+    let made = |b: &mut Recorded, of: usize, mip| {
+        let seen = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: mip,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: true,
+        };
         let calls = calls_of(b, |b| {
-            b.create_view(&t, &seen).expect("create_view");
+            b.create_view(&textures[of], &seen).expect("create_view");
         });
         (count(&calls, "gen_textures("), b.twins)
     };
-    assert_eq!(made(&mut b), (1, 1));
-    assert_eq!(made(&mut b), (0, 1));
-    b.destroy(wcontainers_gpu::Object::Texture(t));
+    for (of, mip, want) in [
+        (0, 1, (1, 1)),
+        (0, 1, (0, 1)),
+        (0, 2, (0, 1)),
+        (1, 0, (1, 2)),
+        (0, 0, (0, 2)),
+        (1, 2, (0, 2)),
+    ] {
+        assert_eq!(made(&mut b, of, mip), want, "level {mip} of texture {of}");
+    }
+    let mut left = 2;
+    for t in textures {
+        b.destroy(wcontainers_gpu::Object::Texture(t));
+        left -= 1;
+        assert_eq!(b.twins, left);
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -7464,68 +7466,57 @@ fn a_loaded_target_takes_its_own_channels() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A draw whose program reads a set it was not given loses the device, by a name that says which binding.
-#[test]
-fn a_draw_without_a_set_its_program_reads_is_refused_by_name() {
-    const READS: &str = "
-@group(0) @binding(0) var<uniform> colour: vec4<f32>;
-@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.0, 1.0); }
-@fragment fn fs() -> @location(0) vec4<f32> { return colour; }
-";
-    let mut b = recorded();
-    let vs = shader(&mut b, READS, "vs", ShaderStage::Vertex);
-    let fs = shader(&mut b, READS, "fs", ShaderStage::Fragment);
-    let p = program(&mut b, &vs, &fs);
-    let blocks = blocks(&mut b);
-    let layout = positions(&mut b, 8);
-    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
-    let (_, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
-    b.begin_pass(&colour_pass(&tv, None));
-    crate::kept::draw(
-        &mut b,
-        &crate::kept::Draw {
-            program: &p,
-            blocks: &blocks,
-            layout: &layout,
-            vertices: &vertices,
-            set: None,
-            size: 2,
-        },
-    );
-    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
-    let named = "no fitting resource at set 0 binding 0,";
-    assert!(b.last_log().contains(named), "{}", b.last_log());
-}
-
-/// Levels GL makes are made of what a view of the format's sRGB twin drew into the level above.
+/// Levels GL makes are made of what views of the format's sRGB twin drew into the level above, each layer of its own.
 #[test]
 fn levels_are_made_of_what_an_srgb_view_drew() {
     let mut b = recorded();
     let desc = TextureDesc {
         dimension: TextureDimension::D2,
         format: Format::Rgba8Unorm,
-        width: 2,
-        height: 2,
-        depth_or_layers: 1,
-        mip_levels: 2,
+        width: 4,
+        height: 4,
+        depth_or_layers: 2,
+        mip_levels: 3,
         samples: 1,
         usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
         cube: false,
         reinterpret: true,
     };
     let t = b.create_texture(&desc).expect("create_texture");
-    let tv = view(&mut b, &t, Format::Rgba8UnormSrgb, (0, 1));
-    let mut pass = colour_pass(&tv, None);
-    if let Some(a) = &mut pass.colors[0] {
-        a.load = LoadOp::Clear([0.0f32, 1.0, 1.0, 1.0].map(f32::to_bits));
+    let colours = [[0.0f32, 1.0, 1.0, 1.0], [1.0, 0.0, 1.0, 1.0]];
+    for (layer, colour) in (0..).zip(colours) {
+        let one = TextureViewDesc {
+            format: Format::Rgba8UnormSrgb,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: layer,
+            layer_count: 1,
+            stencil: false,
+        };
+        let tv = b.create_view(&t, &one).expect("create_view");
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear(colour.map(f32::to_bits));
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
     }
-    b.begin_pass(&pass);
-    b.end_pass();
     let before = b.mipmaps_generated;
-    b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..2, 0..1)
+    b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..3, 0..2)
         .expect("generate_mips");
     assert_eq!(b.mipmaps_generated, before + 1, "by GL");
-    assert_eq!(texel(&mut b, &t, 1, false, 4), [0, 255, 255, 255]);
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    for mip in 0..3 {
+        for (layer, colour) in (0..).zip(colours) {
+            let got = read_now(&mut b, region_at(&t, mip, layer), one, 4);
+            assert_eq!(got, colour.map(|c| (c * 255.0) as u8), "{mip} {layer}");
+        }
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

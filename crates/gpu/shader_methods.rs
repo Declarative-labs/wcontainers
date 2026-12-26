@@ -50,31 +50,62 @@ impl ShaderModule {
             .position(|e| e.name == self.entry_point && e.stage == stage)
     }
 
-    /// The entry point's output bindings, each with its array length (1 for what is not an array).
-    pub fn outputs(&self) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
-        let m = &self.module;
-        let result = self
-            .entry()
-            .and_then(|i| m.entry_points[i].function.result.as_ref());
-        let length = |ty: naga::Handle<naga::Type>| match m.types[ty].inner {
+    /// The bindings of a value of type `ty` bound as `whole`, or of its members, each with its array length (1 for what is not
+    /// an array).
+    fn bound<'a>(
+        &'a self,
+        ty: naga::Handle<naga::Type>,
+        whole: Option<&naga::Binding>,
+    ) -> impl Iterator<Item = (naga::Binding, u32)> + use<'a> {
+        let types = &self.module.types;
+        let length = |ty: naga::Handle<naga::Type>| match types[ty].inner {
             naga::TypeInner::Array {
                 size: naga::ArraySize::Constant(n),
                 ..
             } => n.get(),
             _ => 1,
         };
-        result.into_iter().flat_map(move |r| {
-            let single = r.binding.clone().map(|b| (b, length(r.ty)));
-            let fields = match &m.types[r.ty].inner {
-                naga::TypeInner::Struct { members, .. } => &members[..],
-                _ => &[],
-            };
-            single.into_iter().chain(
-                fields
-                    .iter()
-                    .filter_map(move |f| Some((f.binding.clone()?, length(f.ty)))),
-            )
-        })
+        let single = whole.cloned().map(|b| (b, length(ty)));
+        let fields = match &types[ty].inner {
+            naga::TypeInner::Struct { members, .. } => &members[..],
+            _ => &[],
+        };
+        let fields = fields
+            .iter()
+            .filter_map(move |f| Some((f.binding.clone()?, length(f.ty))));
+        single.into_iter().chain(fields)
+    }
+
+    /// The entry point's input bindings, as [`Self::outputs`] gives its outputs'.
+    pub fn inputs(&self) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
+        let arguments = self
+            .entry()
+            .map(|i| &self.module.entry_points[i].function.arguments);
+        let arguments = arguments.into_iter().flatten();
+        arguments.flat_map(|a| self.bound(a.ty, a.binding.as_ref()))
+    }
+
+    /// The entry point's output bindings, each with its array length (1 for what is not an array).
+    pub fn outputs(&self) -> impl Iterator<Item = (naga::Binding, u32)> + '_ {
+        let result = self
+            .entry()
+            .and_then(|i| self.module.entry_points[i].function.result.as_ref());
+        let result = result.into_iter();
+        result.flat_map(|r| self.bound(r.ty, r.binding.as_ref()))
+    }
+
+    /// The locations a vertex shader reads its attributes from, a bit each; none for another stage, whose inputs are those of
+    /// the stage before.
+    pub fn attribute_locations(&self) -> u32 {
+        if self.stage != ShaderStage::Vertex {
+            return 0;
+        }
+        self.inputs()
+            .filter_map(|(b, _)| match b {
+                naga::Binding::Location { location, .. } => 1u32.checked_shl(location),
+                _ => None,
+            })
+            .fold(0, |all, location| all | location)
     }
 
     /// The colour targets a fragment shader has an output for, a bit a slot; none for another stage. WebGPU and WebGL refuse
@@ -119,6 +150,35 @@ mod tests {
         ] {
             let module = ShaderModule::from_wgsl(source, "f", stage).expect("a program");
             assert_eq!(module.color_targets(), targets, "{source}");
+        }
+    }
+
+    /// A vertex program reads the locations its arguments name, alone or in a structure, the first and the last of WebGPU's
+    /// thirty-two too, and no built-in; a fragment program's are what the vertex program gives it.
+    #[test]
+    fn a_vertex_programs_locations_are_its_attributes() {
+        for (stage, source, locations) in [
+            (
+                ShaderStage::Vertex,
+                "struct I { @location(3) a: vec4f, @builtin(instance_index) i: u32, @location(31) b: vec2u }
+                 @vertex fn f(i: I, @builtin(vertex_index) v: u32, @location(0) c: f32) -> @builtin(position) vec4f {
+                     return i.a * c;
+                 }",
+                1 << 31 | 1 << 3 | 1,
+            ),
+            (
+                ShaderStage::Vertex,
+                "@vertex fn f(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f { return vec4f(); }",
+                0,
+            ),
+            (
+                ShaderStage::Fragment,
+                "@fragment fn f(@location(1) c: vec4f) -> @location(0) vec4f { return c; }",
+                0,
+            ),
+        ] {
+            let module = ShaderModule::from_wgsl(source, "f", stage).expect("a program");
+            assert_eq!(module.attribute_locations(), locations, "{source}");
         }
     }
 

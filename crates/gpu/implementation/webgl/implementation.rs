@@ -3532,6 +3532,15 @@ fn apply_bindings<'a, O: OpenGlEs>(
     Ok(())
 }
 
+/// The locations `drawn`'s layout takes from streams a buffer is bound to, a bit each.
+fn fed(drawn: &Drawn) -> u32 {
+    let layout = &drawn.vertex_layout.0.1;
+    let bound =
+        |a: &&state::GlAttribute| matches!(drawn.vertex_buffers.get(a.stream), Some(Some(_)));
+    let fed = layout.attributes.iter().filter(bound);
+    fed.fold(0, |all, a| all | 1 << a.location)
+}
+
 /// Points each attribute at its stream, moved by the draw's base vertex and first instance
 /// (WebGL 2 has no draws with bases: [`SlowPath::BaseVertexRebind`]), and per-instance streams
 /// on by what `later` instances past the first step through at their rate. Err when a stream's
@@ -3767,6 +3776,14 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
                 call.immediates.len(),
                 gpu.caps.limits.immediate_bytes
             ),
+        );
+        return;
+    }
+    if drawn.program.stages.0.attributes & !fed(drawn) != 0 {
+        // GL would read one value for every vertex, its own state's.
+        invalid(
+            gpu,
+            "a program reading a location no stream with a buffer gives".into(),
         );
         return;
     }

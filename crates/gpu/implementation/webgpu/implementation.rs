@@ -394,6 +394,8 @@ struct ShaderObj {
     paired: [u128; MAX_BINDING_SETS],
     /// The colour targets it has an output for, a bit a slot.
     targets: u8,
+    /// The locations a vertex shader reads its attributes from, a bit each.
+    attributes: u32,
 }
 
 #[derive(Debug)]
@@ -1764,6 +1766,7 @@ impl Gpu for WebGpu {
             stage: module.module.entry_points[entry_index].stage,
             raw,
             targets: module.color_targets(),
+            attributes: module.attribute_locations(),
         }));
         self.objects.shaders.insert(number, made);
         Ok(Shader(number))
