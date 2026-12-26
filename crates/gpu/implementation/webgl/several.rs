@@ -1598,3 +1598,270 @@ fn each_format_has_its_own_sample_counts() {
         assert_eq!(crate::format::signed_normalised(format), signed, "{name}");
     }
 }
+
+/// The GL buffers a buffer of the interface has by what it is made for: one for indices, one for everything else, both for
+/// both, and GL's none (0) where it has not that one.
+#[test]
+fn a_buffer_is_named_by_what_it_holds() {
+    let mut b = recorded();
+    let (index, vertex) = (BufferUsage::INDEX, BufferUsage::VERTEX);
+    for (usage, has) in [
+        (index, [false, true]),
+        (vertex, [true, false]),
+        (index | vertex, [true, true]),
+    ] {
+        let calls = calls_of(&mut b, |b| {
+            let made = b
+                .create_buffer(&BufferDesc {
+                    size: 16,
+                    usage,
+                    intent: MapIntent::Rarely,
+                })
+                .expect("create_buffer");
+            let held = b.objects.buffers.get(&made.0).expect("a buffer").clone();
+            let names = [held.data_name(), held.index_name()];
+            assert_eq!(names.map(|n| n != 0), has, "{usage:?}");
+            assert!(names[0] != names[1]);
+        });
+        let made = has.iter().filter(|h| **h).count();
+        assert_eq!(count(&calls, "gen_buffers("), made, "{usage:?}: {calls:?}");
+    }
+}
+
+/// Where GL has no memory for an object a pass needs, the device is lost for that and nothing panics: the framebuffer of a
+/// pass of targets, and each of the two objects of a pass without any. Without a vertex array of its own it draws by GL's.
+#[test]
+fn without_memory_for_an_object_the_device_is_lost_for_it() {
+    let empty = |b: &mut Recorded| {
+        b.begin_pass(&PassDesc {
+            empty: Some(EmptyPass {
+                width: 2,
+                height: 2,
+                samples: 1,
+            }),
+            ..pass(&[])
+        });
+    };
+    let out = DeviceStatus::Lost(LossReason::OutOfMemory);
+    let mut b = recorded();
+    let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+    b.gl.none_of.set(Some("framebuffers"));
+    b.begin_pass(&colour_pass(&tv, None));
+    assert_eq!(b.status(), out);
+    assert!(b.framebuffers.is_empty());
+    b.end_pass();
+    for kind in ["framebuffers", "renderbuffers"] {
+        let mut b = recorded();
+        b.gl.none_of.set(Some(kind));
+        empty(&mut b);
+        assert_eq!(b.status(), out, "{kind}");
+        assert!(b.empty_passes.is_empty(), "{kind}");
+    }
+    // A framebuffer GL has but does not draw into.
+    let mut b = recorded();
+    b.gl.incomplete.set(true);
+    empty(&mut b);
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let (gl, held) =
+        crate::platform::context::<_, Context>(library).expect("an OpenGL ES 3.0 context");
+    let gl = calls::Recorded::new(gl);
+    gl.none_of.set(Some("vertex_arrays"));
+    let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, &[]);
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    let (t, tv) = target(&mut b, Format::Rgba8Unorm);
+    let p = made(&mut b, COVER, "red");
+    let blocks = blocks(&mut b);
+    let layout = layout(&mut b, 8, &[]);
+    b.begin_pass(&colour_pass(&tv, None));
+    b.draw(&triangle(&p, &blocks, &layout));
+    b.end_pass();
+    assert_eq!(texel(&mut b, &t, 0, false, 4), [255, 0, 0, 255]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A colour format is no pass's depth attachment, whatever aspects the pass names.
+#[test]
+fn a_colour_format_is_no_depth_attachment() {
+    for (depth, stencil) in [(false, false), (true, false), (true, true)] {
+        let mut b = recorded();
+        let (_t, view) = target(&mut b, Format::Rgba8Unorm);
+        let mut desc = pass(&[]);
+        desc.depth = Some(DepthAttachment {
+            view: &view,
+            depth: depth.then_some(AspectOps {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: stencil.then_some(AspectOps {
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+        });
+        b.begin_pass(&desc);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+        let why = "webgl: invalid: a colour format as a pass's depth attachment";
+        assert_eq!(b.last_log(), why, "{depth} {stencil}");
+    }
+}
+
+/// A texture read by its depth on a later unit, then by its stencil on the first, is read by its depth again on the later
+/// one, though that unit holds the same view as before and the first another texture.
+#[test]
+fn a_later_unit_takes_its_views_aspect_back() {
+    let mut b = recorded();
+    b.extensions.insert("WEBGL_stencil_texturing");
+    let format = Format::Depth32FloatStencil8;
+    let ds = texture(&mut b, format, SIZE, 1, 1, TARGET);
+    let [depth, stencil] = [false, true].map(|stencil| {
+        b.create_view(
+            &ds,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil,
+            },
+        )
+        .expect("create_view")
+    });
+    let mut clear = pass(&[]);
+    clear.depth = Some(DepthAttachment {
+        view: &depth,
+        depth: Some(AspectOps {
+            load: LoadOp::Clear(0.4f32.to_bits()),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+        stencil: Some(AspectOps {
+            load: LoadOp::Clear(51),
+            store: StoreOp::Store,
+            read_only: false,
+        }),
+    });
+    b.begin_pass(&clear);
+    b.end_pass();
+    let (plain, plain_view) = target(&mut b, Format::Rgba8Unorm);
+    b.write_texture(
+        &region(&plain, 0),
+        WHOLE,
+        &[204; 16],
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let source = format!(
+        "{COVER}
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var d: texture_depth_2d;
+@group(0) @binding(34) var s: texture_2d<u32>;
+@fragment fn by_depth() -> @location(0) vec4<f32> {{
+    let p = vec2<i32>(0);
+    return vec4<f32>(textureLoad(a, p, 0).x, textureLoad(d, p, 0), 0.0, 1.0);
+}}
+@fragment fn by_stencil() -> @location(0) vec4<f32> {{
+    return vec4<f32>(0.0, 0.0, f32(textureLoad(s, vec2<i32>(0), 0).x) / 255.0, 1.0);
+}}"
+    );
+    let programs = ["by_depth", "by_stencil"].map(|entry| made(&mut b, &source, entry));
+    let entries = [(32, &plain_view), (33, &depth), (34, &stencil)]
+        .map(|(n, v)| (n, BindingResource::Texture(v)));
+    let set = set(&mut b, entries).expect("create_binding_set");
+    let blocks = blocks(&mut b);
+    let layout = layout(&mut b, 8, &[]);
+    let (t, tv) = target(&mut b, Format::Rgba8Unorm);
+    for turn in 0..3 {
+        for (p, want) in programs.iter().zip([[204, 102, 0, 255], [0, 0, 51, 255]]) {
+            b.begin_pass(&colour_pass(&tv, None));
+            b.draw(&DrawCall {
+                bindings: [Some(&set), None, None, None],
+                ..triangle(p, &blocks, &layout)
+            });
+            b.end_pass();
+            assert_eq!(texel(&mut b, &t, 0, false, 4), want, "turn {turn}");
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A copy keeps every bit of the texels it moves, between two textures of one format and into the format's twin, and
+/// `copyTexSubImage`, which may take a float through arithmetic and turns a texel into the other format's value (OpenGL ES
+/// 3.0, section 3.8.5), is given only two textures of one format that holds no float and that GL draws into or reads.
+#[test]
+fn copies_keep_every_bit_and_give_gl_only_what_it_copies() {
+    let twins = [
+        (Format::Rgba8Unorm, Format::Rgba8Uint),
+        (Format::Rgba8Uint, Format::Rgba8Unorm),
+        (Format::Rgba8Unorm, Format::Rgba8UnormSrgb),
+        (Format::R32Float, Format::R32Uint),
+        (Format::R32Uint, Format::R32Float),
+    ];
+    let alike = (0..FORMAT_COUNT)
+        .map(crate::caps::format_at)
+        .map(|f| (f, f));
+    let (mut given, mut compared) = (0, 0);
+    for blits in [true, false] {
+        for (from, to) in alike.clone().chain(twins) {
+            let mut b = recorded();
+            b.float_blits &= blits;
+            let all = b.caps().formats.uses;
+            let uses = |f: Format| all[f as usize];
+            let facts = &FORMAT_FACTS[from as usize];
+            let copied = !uses(from).is_empty() && !uses(to).is_empty();
+            if !copied || facts.depth_stencil || facts.block.0 > 1 {
+                continue;
+            }
+            let attachable =
+                uses(from).contains(FormatUse::RENDER) || uses(from).contains(FormatUse::COPY_OUT);
+            let size = facts.block.2 as usize;
+            let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE;
+            let [src, dst] = [from, to].map(|f| texture(&mut b, f, SIZE, 1, 1, usage));
+            // Bits that are a denormal, a payload or a value in every format of floats.
+            let bytes: Vec<u8> = (0..4 * size).map(|n| [1, 0, 0x81, 0x7f][n % 4]).collect();
+            let bytes = match crate::host::kept(from) || crate::format::float_bits(from) {
+                true => bytes,
+                false => bytes.iter().map(|b| b & 0x7f).collect(),
+            };
+            b.write_texture(
+                &region(&src, 0),
+                WHOLE,
+                &bytes,
+                2 * size as u32,
+                2,
+                WriteMode::Ordered,
+            );
+            let calls = calls_of(&mut b, |b| {
+                b.copy_texture(&region(&src, 0), &region(&dst, 0), WHOLE);
+            });
+            let made = count(&calls, "copy_tex_sub_image");
+            given += made;
+            let fits = from == to && attachable && !crate::format::float_bits(from);
+            assert!(made == 0 || fits, "{from:?} into {to:?}: {calls:?}");
+            if uses(from).contains(FormatUse::COPY_OUT) && uses(to).contains(FormatUse::COPY_OUT) {
+                let held = [&src, &dst].map(|t| {
+                    let mut held = vec![0; 4 * size];
+                    let source = ReadSource::Texture {
+                        region: region(t, 0),
+                        extent: WHOLE,
+                    };
+                    b.read_back_now(&source, &mut held).expect("read_back_now");
+                    held
+                });
+                assert_eq!(held[0], held[1], "{from:?} into {to:?}");
+                compared += 1;
+            }
+            assert_eq!(b.status(), DeviceStatus::Ok, "{from:?} into {to:?}");
+        }
+    }
+    assert!(
+        given > 0 && compared > 40,
+        "{given} given, {compared} compared"
+    );
+}

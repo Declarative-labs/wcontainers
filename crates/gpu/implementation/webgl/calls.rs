@@ -53,6 +53,8 @@ pub(crate) struct Recorded<O> {
     pub(crate) unanswered: core::cell::Cell<Option<u32>>,
     /// The internal format GL has no storage of several samples for.
     pub(crate) one_sample: core::cell::Cell<Option<u32>>,
+    /// While set, GL draws into no framebuffer, as it may not into a mix of formats.
+    pub(crate) incomplete: core::cell::Cell<bool>,
     /// While set, GL has no timer queries.
     pub(crate) no_timers: core::cell::Cell<bool>,
     /// Texts replaced in every shader source GL is given, for a device whose draws write something else.
@@ -103,6 +105,7 @@ impl<O> Recorded<O> {
             late_results: core::cell::Cell::new(0),
             unanswered: core::cell::Cell::new(None),
             one_sample: core::cell::Cell::new(None),
+            incomplete: core::cell::Cell::new(false),
             no_timers: core::cell::Cell::new(false),
             sources: RefCell::new(Vec::new()),
             depth24: core::cell::Cell::new(None),
@@ -464,7 +467,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn check_framebuffer_status(&self, target: u32) -> u32 {
         self.note("check_framebuffer_status", vec![format!("{target:?}")]);
-        self.inner.check_framebuffer_status(target)
+        match self.incomplete.get() {
+            true => gles::FRAMEBUFFER_UNSUPPORTED,
+            false => self.inner.check_framebuffer_status(target),
+        }
     }
 
     fn clear_bufferfi(&self, buffer: u32, drawbuffer: i32, depth: f32, stencil: i32) {
@@ -1022,6 +1028,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn gen_vertex_arrays(&self, arrays: &mut [u32]) {
         self.note("gen_vertex_arrays", vec![]);
+        if self.none_of.get() == Some("vertex_arrays") {
+            return arrays.fill(0);
+        }
         self.inner.gen_vertex_arrays(arrays);
         self.given("vertex_arrays", arrays);
     }

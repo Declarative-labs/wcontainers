@@ -84,6 +84,18 @@ struct BufferObj {
     maxima: RefCell<restart::Maxima>,
 }
 
+impl BufferObj {
+    /// The name of the GL buffer of everything but indices, or of none, as GL has it, for a buffer of indices alone.
+    fn data_name(&self) -> u32 {
+        self.data.unwrap_or(0)
+    }
+
+    /// The name of the GL buffer of indices, or of none.
+    fn index_name(&self) -> u32 {
+        self.index.unwrap_or(0)
+    }
+}
+
 /// A stale byte range of the index GL buffer (`index`) or of the data one.
 #[derive(Clone, Copy, Debug)]
 struct Stale {
@@ -905,8 +917,10 @@ impl<O: OpenGlEs> Gl<O> {
         // WebGL 2 always restarts strips at the largest index; GLES has it as a switch.
         #[cfg(not(target_arch = "wasm32"))]
         gl.enable(gles::PRIMITIVE_RESTART_FIXED_INDEX);
-        let vao = platform::one(|n| gl.gen_vertex_arrays(n)).expect("a vertex array object");
-        gl.bind_vertex_array(vao);
+        // Where GL has no memory for one, the one it starts with stays bound.
+        if let Some(vao) = platform::one(|n| gl.gen_vertex_arrays(n)) {
+            gl.bind_vertex_array(vao);
+        }
         // Programs negate y under GL's lower-left origin, with EXT_clip_control too. A probe once
         // chose its upper-left origin where the rasterizer kept Direct3D's top-left rule there; on
         // Mesa, which has the extension, the suite passed with the probe answering either way
@@ -2037,6 +2051,9 @@ fn open_writes<O: OpenGlEs>(gpu: &mut Gl<O>) {
     gpu.applied.raster = 0;
 }
 
+/// The framebuffer drawn into where GL has no memory for one, which has lost the device: GL's own.
+const NO_FRAMEBUFFER: u32 = 0;
+
 /// The framebuffer of `key`, each attachment point's level and layer of the texture at its place
 /// in `textures`, made if new (which binds it for drawing, as `applied` records).
 fn framebuffer<O: OpenGlEs>(
@@ -2047,9 +2064,12 @@ fn framebuffer<O: OpenGlEs>(
     if let Some(fb) = gpu.framebuffers.get(&key) {
         return *fb;
     }
+    let Some(fb) = platform::one(|n| gpu.gl.gen_framebuffers(n)) else {
+        fail(gpu, LossReason::OutOfMemory);
+        return NO_FRAMEBUFFER;
+    };
     let gl = &gpu.gl;
     let fb = {
-        let fb = platform::one(|n| gl.gen_framebuffers(n)).expect("a framebuffer object");
         gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
         let mut draw_buffers = [gles::NONE; MAX_COLOR_TARGETS];
         for (i, texture) in textures.iter().enumerate() {
@@ -2126,13 +2146,17 @@ fn begin_empty_pass<O: OpenGlEs>(
     let fb = match gpu.empty_passes.get(&empty) {
         Some((fb, _)) => *fb,
         None => {
+            let names = platform::one(|n| gl.gen_renderbuffers(n))
+                .zip(platform::one(|n| gl.gen_framebuffers(n)));
+            let Some((rb, fb)) = names else {
+                return fail(gpu, LossReason::OutOfMemory);
+            };
             if gpu.empty_passes.len() == MOST_EMPTY_PASSES {
                 for (_, (fb, rb)) in gpu.empty_passes.drain() {
                     gl.delete_framebuffers(&[fb]);
                     gl.delete_renderbuffers(&[rb]);
                 }
             }
-            let rb = platform::one(|n| gl.gen_renderbuffers(n)).expect("a renderbuffer object");
             gl.bind_renderbuffer(gles::RENDERBUFFER, rb);
             let (w, h) = (empty.width as i32, empty.height as i32);
             if TextureDesc::multisampled(empty.samples) {
@@ -2146,7 +2170,6 @@ fn begin_empty_pass<O: OpenGlEs>(
             } else {
                 gl.renderbuffer_storage(gles::RENDERBUFFER, gles::R8, w, h);
             }
-            let fb = platform::one(|n| gl.gen_framebuffers(n)).expect("a framebuffer object");
             gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
             gl.framebuffer_renderbuffer(
                 gles::DRAW_FRAMEBUFFER,
@@ -2711,12 +2734,13 @@ fn stencil_bits<O: OpenGlEs>(
     layer: u32,
 ) -> Result<TextureRef, GpuError> {
     gpu.record_slow_path(SlowPath::StencilCopiedByDraw);
-    if gpu.bits_program.is_none() {
-        match depth::build_bits(&gpu.gl) {
-            Ok(p) => gpu.bits_program = Some(p),
+    let program = match gpu.bits_program {
+        Some(p) => p,
+        None => match depth::build_bits(&gpu.gl) {
+            Ok(p) => *gpu.bits_program.insert(p),
             Err(log) => return Err(own_program_failed(gpu, log)),
-        }
-    }
+        },
+    };
     let Extent {
         width: w,
         height: h,
@@ -2739,7 +2763,7 @@ fn stencil_bits<O: OpenGlEs>(
     )?;
     let fb = own_framebuffer(gpu, &[(&counted, 0, 0), (src, mip, layer)]);
     gpu.gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
-    gpu.gl.use_program(gpu.bits_program.unwrap_or(0));
+    gpu.gl.use_program(program);
     gpu.applied.draw_framebuffer = Some(fb);
     open_writes(gpu);
     state::plain(&gpu.gl, &mut gpu.values, [0, 0, w as i32, h as i32]);
@@ -3232,7 +3256,11 @@ fn read_layer(region: &Region, i: u32) -> u32 {
 fn any_gl<O: OpenGlEs>(gpu: &mut Gl<O>, buffer: &BufferObj) -> u32 {
     let index = buffer.data.is_none();
     refresh(gpu, buffer, Some(index));
-    if index { buffer.index } else { buffer.data }.expect("every buffer has a GL buffer")
+    if index {
+        buffer.index_name()
+    } else {
+        buffer.data_name()
+    }
 }
 
 /// Brings `buffer`'s stale range up to date from its other GL buffer, if the stale GL buffer is the
@@ -3247,18 +3275,17 @@ fn refresh<O: OpenGlEs>(gpu: &mut Gl<O>, buffer: &BufferObj, which: Option<bool>
     }
     gpu.record_slow_path(SlowPath::IndexTwinReadBack);
     let (from, to) = if stale.index {
-        (buffer.data, buffer.index)
+        (buffer.data_name(), buffer.index_name())
     } else {
-        (buffer.index, buffer.data)
+        (buffer.index_name(), buffer.data_name())
     };
     let mut bytes = vec![0; (stale.end - stale.start) as usize];
-    gpu.gl
-        .bind_buffer(gles::COPY_READ_BUFFER, from.unwrap_or(0));
+    gpu.gl.bind_buffer(gles::COPY_READ_BUFFER, from);
     if !platform::get_buffer_sub_data(&gpu.gl, gles::COPY_READ_BUFFER, stale.start, &mut bytes) {
         read_failed(gpu);
         return;
     }
-    gpu.gl.bind_buffer(gles::COPY_WRITE_BUFFER, to.unwrap_or(0));
+    gpu.gl.bind_buffer(gles::COPY_WRITE_BUFFER, to);
     gpu.gl
         .buffer_sub_data(gles::COPY_WRITE_BUFFER, stale.start as i64, &bytes);
     buffer.stale.set(None);
@@ -3412,14 +3439,7 @@ fn apply_bindings<'a, O: OpenGlEs>(
     gpu.applied.units.resize_with(units, Default::default);
     // Textures read only by loads get the nearest sampler: GLES leaves integer and depth textures
     // incomplete under the texture's own default filters, and loads ignore filters.
-    let point = if linked.units.iter().any(|(_, s, _)| s.is_none()) {
-        match point_sampler(gpu) {
-            Ok(s) => Some(s),
-            Err(_) => return Err(Unbindable::NoSampler),
-        }
-    } else {
-        None
-    };
+    let point = point_sampler(gpu).map_err(|_| Unbindable::NoSampler)?;
     for (unit, (texture, sampler, level_zero)) in linked.units.iter().enumerate() {
         let Some(Bound::Texture(v)) = find(*texture) else {
             return Err(Unbindable::Missing(*texture));
@@ -3473,7 +3493,7 @@ fn apply_bindings<'a, O: OpenGlEs>(
             }
         }
         if gpu.applied.units[unit].1 != ids.1 {
-            gl.bind_sampler(unit as u32, sampler.map(|s| s.1).or(point).unwrap_or(0));
+            gl.bind_sampler(unit as u32, sampler.map_or(point, |s| s.1));
         }
         gpu.applied.units[unit] = ids;
     }
@@ -3504,7 +3524,7 @@ fn apply_bindings<'a, O: OpenGlEs>(
             gpu.gl.bind_buffer_range(
                 gles::UNIFORM_BUFFER,
                 point as u32,
-                buffer.data.unwrap_or(0),
+                buffer.data_name(),
                 *offset as i64,
                 *size as i64,
             );
@@ -3566,7 +3586,7 @@ fn apply_vertices<O: OpenGlEs>(
             .push((buffer.map_or(0, |b| b.id), offset));
         let Some(buffer) = buffer else { continue };
         enabled |= 1 << a.location;
-        gl.bind_buffer(gles::ARRAY_BUFFER, buffer.data.unwrap_or(0));
+        gl.bind_buffer(gles::ARRAY_BUFFER, buffer.data_name());
         let stride = a.stride as i32;
         if a.integer {
             gl.vertex_attrib_i_pointer(a.location, a.components, a.ty, stride, offset);
@@ -3602,10 +3622,9 @@ fn read_indices<O: OpenGlEs>(
     }
     let mut raw = vec![0u8; (range.end - range.start) as usize];
     refresh(gpu, &index.buffer, Some(true));
-    let gl_buffer = index.buffer.index;
     let read = {
         gpu.gl
-            .bind_buffer(gles::COPY_READ_BUFFER, gl_buffer.unwrap_or(0));
+            .bind_buffer(gles::COPY_READ_BUFFER, index.buffer.index_name());
         platform::get_buffer_sub_data(&gpu.gl, gles::COPY_READ_BUFFER, range.start, &mut raw)
     };
     if !read {
@@ -3614,25 +3633,33 @@ fn read_indices<O: OpenGlEs>(
     Ok(raw)
 }
 
+/// The numbers of an indexed draw ([`DrawRange::Indexed`]).
+#[derive(Clone, Copy)]
+struct IndexedRange {
+    first: u32,
+    count: u32,
+    base_vertex: i32,
+    first_instance: u32,
+    instances: u32,
+}
+
 /// An indexed draw that must not restart, whose indices may hold GL's restart value (which WebGL
 /// cannot turn off): they are read back and, where one is there, drawn rewritten as 32-bit indices
 /// from the index ring ([`SlowPath::RestartRewrite`]).
-fn draw_unrestarted<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &Drawn) {
-    let (
-        Some(index),
-        DrawRange::Indexed {
-            first,
-            count,
-            base_vertex,
-            first_instance,
-            instances,
-        },
-    ) = (&drawn.index, &call.range)
-    else {
-        return draw_from(gpu, call, drawn, 0);
-    };
-    let (first, count, base_vertex) = (*first, *count, *base_vertex);
-    let (first_instance, instances) = (*first_instance, *instances);
+fn draw_unrestarted<O: OpenGlEs>(
+    gpu: &mut Gl<O>,
+    call: &DrawCall<'_, Gl<O>>,
+    drawn: &Drawn,
+    index: &Index,
+    of: IndexedRange,
+) {
+    let IndexedRange {
+        first,
+        count,
+        base_vertex,
+        first_instance,
+        instances,
+    } = of;
     gpu.record_slow_path(SlowPath::RestartRewrite);
     let Ok(bytes) = read_indices(gpu, index, first, count) else {
         return invalid(gpu, "indices past the end of the index buffer".into());
@@ -3949,7 +3976,7 @@ fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &D
                 return invalid(gpu, "an indexed draw without an index buffer".into());
             };
             if gpu.applied.index != index.buffer.id {
-                gl.bind_buffer(gles::ELEMENT_ARRAY_BUFFER, index.buffer.index.unwrap_or(0));
+                gl.bind_buffer(gles::ELEMENT_ARRAY_BUFFER, index.buffer.index_name());
                 gpu.applied.index = index.buffer.id;
             }
             let ty = match index.format {
@@ -4506,7 +4533,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 FormatKind::Depth => (true, false),
                 FormatKind::DepthStencil => (true, true),
                 // No stencil-only format is held here (format.rs, as `blit_mask`).
-                _ => (false, false),
+                _ => return invalid(self, "a colour format as a pass's depth attachment".into()),
             };
             if (d.depth.is_some(), d.stencil.is_some()) != has {
                 return invalid(
@@ -4731,15 +4758,28 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             return invalid(self, GpuError::RANGE_OVERFLOWS.into());
         }
         if !call.restart
-            && let (Some(index), DrawRange::Indexed { first, count, .. }) =
-                (&drawn.index, &call.range)
+            && let Some(index) = &drawn.index
+            && let DrawRange::Indexed {
+                first,
+                count,
+                base_vertex,
+                first_instance,
+                instances,
+            } = call.range
             && index
                 .buffer
                 .maxima
                 .borrow()
-                .may_hold(index.format, index_bytes(index, *first, *count))
+                .may_hold(index.format, index_bytes(index, first, count))
         {
-            return draw_unrestarted(self, call, &drawn);
+            let of = IndexedRange {
+                first,
+                count,
+                base_vertex,
+                first_instance,
+                instances,
+            };
+            return draw_unrestarted(self, call, &drawn, index, of);
         }
         draw_from(self, call, &drawn, 0);
     }
@@ -5755,7 +5795,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             gl.bind_buffer_range(
                 gles::TRANSFORM_FEEDBACK_BUFFER,
                 n as u32,
-                t.buffer.data.unwrap_or(0),
+                t.buffer.data_name(),
                 t.offset as i64,
                 t.size as i64,
             );
