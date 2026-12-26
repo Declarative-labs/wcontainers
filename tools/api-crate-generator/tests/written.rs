@@ -12,14 +12,13 @@ use std::process::{Command, Stdio};
 /// The report the generator prints for the Direct3D set, kept in the tree (relative to its root) for review.
 const DIRECT3D_REPORT: &str = "tools/api-crate-generator/tests/report-direct3d-glue.txt";
 /// The report the generator prints for OpenGL ES and EGL, kept in the tree for review.
+/// The stand-in library the OpenGL ES glue is fuzzed over, as the generator writes it.
+const FAKE_EGL: &str = "crates/opengl-es/implementation/direct/fake/fake_egl.c";
 const KHRONOS_REPORT: &str = "tools/api-crate-generator/tests/report-khronos.txt";
-/// The stand-in OpenGL ES and EGL library the generator writes for the Khronos fuzz (fuzz-khronos.sh), kept in the tree
-/// for review.
-const KHRONOS_FAKE: &str = "tools/api-crate-generator/tests/fake-egl-opengl-es.c";
 /// The report the generator prints for the Mesa compiler, kept in the tree for review.
 const MESA_COMPILER_REPORT: &str = "tools/api-crate-generator/tests/report-mesa-compiler.txt";
 /// The files the generator writes for the Mesa compiler, under crates/mesa-compiler; the rest of that crate is hand-written.
-const MESA_COMPILER_FILES: [&str; 5] = ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/implementation.rs", "interface.rs"];
+const MESA_COMPILER_FILES: [&str; 6] = ["Cargo.toml", "conformance/own_process.rs", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/implementation.rs", "interface.rs"];
 
 /// The reports the generator prints for Gallium: its written crate's, its plan's and its census's, kept in the tree for review.
 const GALLIUM_REPORTS: [(&str, &str); 3] = [
@@ -910,7 +909,7 @@ fn galliums_report_counts_what_is_written() {
     let kinds = interface.split("pub trait GalliumContext").next().map_or(0, |screen| lines(screen, "    type "));
     let expected = format!(
         "GALLIUM INTERFACE: {} methods, {} structures, {kinds} kinds; left out {} fields; values: {} enumerations, {} values",
-        lines(&interface, "    fn "),
+        interface.split_once("\npub trait Gallium").map_or(0, |(_, traits)| lines(traits, "    fn ")),
         lines(&interface, "pub struct ") - 1,
         lines(&interface, "    // `"),
         lines(&values, "pub struct "),
@@ -954,8 +953,7 @@ fn declared(text: &str) -> Vec<Declared> {
 
 /// Checks that Gallium's recording logs each argument of each method of both traits as it was received.
 ///
-/// The methods are the written interface.rs's own. Only the Mesa compiler's program is logged by its name alone: its type is the
-/// compiler's, which shows none. It needs `GAC_MESA`.
+/// The methods are the written interface.rs's own. A context is logged by its number, or as none. It needs `GAC_MESA`.
 #[test]
 #[ignore = "needs GAC_MESA"]
 fn galliums_recording_logs_every_argument() {
@@ -969,10 +967,10 @@ fn galliums_recording_logs_every_argument() {
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     let logged = declared(&recording);
-    let methods = declared(&interface);
+    let methods = declared(interface.split_once("\npub trait Gallium").map_or("", |(_, traits)| traits));
     assert!(methods.iter().map(|method| method.parameters.len()).sum::<usize>() > methods.len(), "the parameters are read");
     for Declared { name, parameters, .. } in methods {
-        let shown: String = parameters.iter().map(|(parameter, ty)| if ty.contains("MesaCompiler") { format!(" {parameter} <program>") } else { format!(" {parameter} {{{parameter}:?}}") }).collect();
+        let shown: String = parameters.iter().map(|(parameter, ty)| format!(" {parameter} {{{parameter}{}:?}}", if ty.contains("::Context>") { "_shown" } else { "" })).collect();
         let line = if parameters.is_empty() { format!("self.log.record(\"{name}\".to_string());") } else { format!("self.log.record(format!(\"{name}{shown}\"));") };
         assert!(logged.iter().any(|of| of.name == name && of.body.contains(&line)), "{name} does not log {line}");
     }
@@ -997,7 +995,7 @@ fn galliums_plan_names_each_union() {
 
 /// Checks what the Khronos generation writes, and EGL's lines of its report, each counted by hand from the set (src/khronos/sets.rs).
 ///
-/// EGL offers 15 commands and calls two more itself; eglGetDisplay, eglCreateContext and eglCreatePbufferSurface return a
+/// EGL offers 15 commands and calls three more itself; eglGetDisplay, eglCreateContext and eglCreatePbufferSurface return a
 /// handle, eglQueryString a text and eglGetError a number, and the other ten an EGLBoolean. It needs `GAC_KHRONOS`.
 #[test]
 #[ignore = "needs GAC_KHRONOS"]
@@ -1011,7 +1009,7 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     let mut expected: Vec<String> = ["egl", "opengl-es"].iter().flat_map(|api| ["Cargo.toml", "constants.rs", "implementation/direct/Cargo.toml", "implementation/direct/calls.rs", "implementation/direct/implementation.rs", "interface.rs"].map(|file| format!("crates/{api}/{file}"))).collect();
-    expected.extend(["crates/opengl-es/conformance/Cargo.toml", "crates/opengl-es/conformance/suite.rs", "crates/opengl-es/implementation/direct/tests/conformance.rs", "crates/opengl-es/implementation/direct/tests/kept.rs", "fakes/opengl-es/fake_egl.c"].map(str::to_string));
+    expected.extend(["crates/opengl-es/conformance/Cargo.toml", "crates/opengl-es/conformance/suite.rs", "crates/opengl-es/implementation/direct/tests/conformance.rs", "crates/opengl-es/implementation/direct/tests/kept.rs", "crates/opengl-es/implementation/direct/tests/arguments.rs", "crates/opengl-es/implementation/direct/tests/own_process/mod.rs", FAKE_EGL].map(str::to_string));
     expected.sort();
     let mut sorted = written;
     sorted.sort();
@@ -1050,17 +1048,14 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
         let line = format!("VALUES {api}: {}", text.matches("\npub const ").count());
         assert!(report.lines().any(|told| told == line), "{line}");
     }
-    let egl = section(&report, "CRATE egl: methods 15 (+0 composed), inside 2, marks ", "VALUES opengl-es: ");
+    let egl = section(&report, "CRATE egl: methods 15 (+0 composed), inside 3, marks ", "VALUES opengl-es: ");
     for line in ["  return Handle: 3", "  return Success: 10", "  return Text: 1", "  return Value: 1", "  part HandlesOut: 1", "  part NullOnly: 1"] {
         assert_eq!(egl.iter().filter(|counted| **counted == line).count(), 1, "{line}");
     }
-    assert_eq!(egl.iter().filter(|line| line.starts_with("  NOT OFFERED ")).count(), 4);
+    assert_eq!(egl.iter().filter(|line| line.starts_with("  NOT OFFERED ")).count(), 5);
     assert!(egl.iter().any(|line| line.starts_with("  FORCED eglCreateContext EGL_CONTEXT_OPENGL_ROBUST_ACCESS=EGL_TRUE: ")));
     assert!(report.lines().any(|line| line.starts_with("CRATE opengl-es: methods 156 (+1 composed), inside 2, marks ")));
 }
-
-/// The OpenGL ES commands the suite calls in its scenarios alone, never with a picked argument: each could wait for ever.
-const CALLED_BY_SCENARIOS: [&str; 2] = ["client_wait_sync", "finish"];
 
 /// The pointers of the stand-in's commands it neither reads nor writes, by command and parameter, each with why.
 const NOT_REACHED: [(&str, &str, &str); 5] = [
@@ -1085,7 +1080,7 @@ fn the_khronos_suite_and_stand_in_leave_nothing_out() {
     let _ = std::fs::remove_dir_all(&out);
     let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("khronos").args(&registries).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
     let read = |file: &str| std::fs::read_to_string(out.join(file)).unwrap_or_default();
-    let [egl, opengl_es, suite, fake] = ["crates/egl/interface.rs", "crates/opengl-es/interface.rs", "crates/opengl-es/conformance/suite.rs", "fakes/opengl-es/fake_egl.c"].map(read);
+    let [egl, opengl_es, suite, fake] = ["crates/egl/interface.rs", "crates/opengl-es/interface.rs", "crates/opengl-es/conformance/suite.rs", FAKE_EGL].map(read);
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
     let calls = suite.split("fn call_one<").nth(1).expect("the calls");
@@ -1098,23 +1093,22 @@ fn the_khronos_suite_and_stand_in_leave_nothing_out() {
     assert!(methods.len() > 100, "the trait's methods are read");
     for (name, parameters) in &methods {
         let made: Vec<&str> = calls.split(&format!("gl.{name}(")).skip(1).filter_map(|rest| rest.split(";\n").next()).collect();
-        if CALLED_BY_SCENARIOS.contains(&name.as_str()) {
-            assert!(made.is_empty() && suite.contains(&format!(".{name}(")), "{name} is called by a scenario alone");
-            continue;
-        }
         let [call] = made.as_slice() else { panic!("{name} is called {} times", made.len()) };
         let passed = if call.starts_with(')') { 0 } else { commas(&format!("({call}")) + 1 };
         assert_eq!(passed, *parameters, "{name} is passed {call}");
+        assert!(name != "client_wait_sync" || call.ends_with(", 0)"), "a wait of a picked length could be for ever: {call}");
     }
     let (many, few) = of_many_arguments("opengl-es", &opengl_es);
     assert!(many > 0 && few > 0 && of_many_arguments("egl", &egl).0 == 0, "{many} methods of many arguments, {few} of few");
-    // Each command of an extension answers none where the context names none that has it, as its own summary says.
+    // The suite asks each command of an extension whether it answers, by the extensions its own summary names.
     let mut of_extensions: Vec<String> = Vec::new();
     for (summary, method) in library.lines().zip(library.lines().skip(1)) {
         let Some((_, extensions)) = summary.split_once("; None where the context names none of ") else { continue };
         let name = method.trim_start().trim_start_matches("fn ").split('(').next().unwrap_or_default();
         let names: Vec<String> = extensions.trim_end_matches('.').split(", ").map(|extension| format!("\"{extension}\"")).collect();
-        assert!(suite.contains(&format!("assert!(named(&[{}]) || !answered, \"{name} answered with none of its extensions named\");", names.join(", "))), "{name} is called with none of its extensions named");
+        let row = format!("        calls.push((\"{name}\", &[{}], answered));\n", names.join(", "));
+        let call = suite.split(&row).next().filter(|before| before.len() < suite.len()).and_then(|before| before.trim_end().lines().last());
+        assert!(call.is_some_and(|call| call.starts_with(&format!("        let answered = gl.{name}(")) && call.ends_with(").is_some();")), "{name} is not called for {row}: {call:?}");
         of_extensions.push(extensions.trim_end_matches('.').replace(", ", " "));
     }
     assert!(!of_extensions.is_empty(), "no command of an extension is read");
@@ -1124,8 +1118,8 @@ fn the_khronos_suite_and_stand_in_leave_nothing_out() {
     reported.sort();
     of_extensions.sort();
     assert_eq!(reported, of_extensions, "the report's commands of an extension");
-    // Every method of EGL's trait is one of the suite's numbered calls.
-    let counted = suite.split("const EGL_METHODS: u64 = ").nth(1).and_then(|rest| rest.split(';').next()).and_then(|count| count.parse::<usize>().ok());
+    // Every method of EGL's trait has a place of the suite's counting wrapper.
+    let counted = suite.split("const EGL_TRAIT_METHODS: usize = ").nth(1).and_then(|rest| rest.split(';').next()).and_then(|count| count.parse::<usize>().ok());
     assert_eq!(counted, Some(declared(&egl).len() - 1), "EGL's methods but `load`, which opens the library");
     // Each command is written from the start of a line: its type, `fake_gl`, its name, its parameters and its body.
     let commands = fake.split('\n').scan(0, |at, line| {
@@ -1179,9 +1173,6 @@ fn khronos_written_equals_the_tree() {
     let mut differing = Vec::new();
     if std::fs::read(Path::new(&tree).join(KHRONOS_REPORT)).ok().as_ref() != Some(&run.stdout) {
         differing.push(format!("the report ({KHRONOS_REPORT})"));
-    }
-    if std::fs::read(out.join("fakes").join("opengl-es").join("fake_egl.c")).ok() != std::fs::read(Path::new(&tree).join(KHRONOS_FAKE)).ok() {
-        differing.push(format!("the stand-in library ({KHRONOS_FAKE})"));
     }
     let mut compared = 0;
     for folder in ["egl", "opengl-es"] {

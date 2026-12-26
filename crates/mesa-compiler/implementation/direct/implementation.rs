@@ -89,12 +89,6 @@ impl FlatTypeMirror {
     }
 }
 
-impl From<&FlatType> for FlatTypeMirror {
-    fn from(value: &FlatType) -> FlatTypeMirror {
-        FlatTypeMirror { kind: value.kind, scalar: value.scalar, bits: value.bits, components: value.components, columns: value.columns, length: value.length, element: value.element, stride: value.stride, row_major: value.row_major, dim: value.dim, arrayed: value.arrayed, shadow: value.shadow, multisampled: value.multisampled, sampled: value.sampled }
-    }
-}
-
 /// `struct wc_flat_field` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -107,12 +101,6 @@ impl FlatFieldMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatField {
         FlatField { type_: self.type_, offset: self.offset }
-    }
-}
-
-impl From<&FlatField> for FlatFieldMirror {
-    fn from(value: &FlatField) -> FlatFieldMirror {
-        FlatFieldMirror { type_: value.type_, offset: value.offset }
     }
 }
 
@@ -146,12 +134,6 @@ impl FlatVarMirror {
     }
 }
 
-impl From<&FlatVar> for FlatVarMirror {
-    fn from(value: &FlatVar) -> FlatVarMirror {
-        FlatVarMirror { mode: value.mode, type_: value.type_, builtin: value.builtin, location: value.location, set: value.set, binding: value.binding, interpolation: value.interpolation, centroid: value.centroid, sample: value.sample, readable: value.readable, writable: value.writable, format: value.format, initialised: value.initialised, stream: value.stream, blend_source: value.blend_source, patch: value.patch, invariant: value.invariant }
-    }
-}
-
 /// `struct wc_flat_src` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -164,12 +146,6 @@ impl FlatSrcMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatSrc {
         FlatSrc { def: self.def, swizzle: self.swizzle.each_mut().map(|element| *element) }
-    }
-}
-
-impl From<&FlatSrc> for FlatSrcMirror {
-    fn from(value: &FlatSrc) -> FlatSrcMirror {
-        FlatSrcMirror { def: value.def, swizzle: value.swizzle.each_ref().map(|element| *element) }
     }
 }
 
@@ -226,12 +202,6 @@ impl FlatGeometryMirror {
     }
 }
 
-impl From<&FlatGeometry> for FlatGeometryMirror {
-    fn from(value: &FlatGeometry) -> FlatGeometryMirror {
-        FlatGeometryMirror { input: value.input, output: value.output, vertices_in: value.vertices_in, max_vertices: value.max_vertices, invocations: value.invocations, streams: value.streams }
-    }
-}
-
 /// `struct wc_flat_tessellation` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -248,12 +218,6 @@ impl FlatTessellationMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatTessellation {
         FlatTessellation { points_in: self.points_in, points_out: self.points_out, domain: self.domain, spacing: self.spacing, counter_clockwise: self.counter_clockwise, point_mode: self.point_mode }
-    }
-}
-
-impl From<&FlatTessellation> for FlatTessellationMirror {
-    fn from(value: &FlatTessellation) -> FlatTessellationMirror {
-        FlatTessellationMirror { points_in: value.points_in, points_out: value.points_out, domain: value.domain, spacing: value.spacing, counter_clockwise: value.counter_clockwise, point_mode: value.point_mode }
     }
 }
 
@@ -343,12 +307,6 @@ impl BindingMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> Binding {
         Binding { kind: self.kind, set: self.set, binding: self.binding, count: self.count, new_binding: self.new_binding, stride: self.stride }
-    }
-}
-
-impl From<&Binding> for BindingMirror {
-    fn from(value: &Binding) -> BindingMirror {
-        BindingMirror { kind: value.kind, set: value.set, binding: value.binding, count: value.count, new_binding: value.new_binding, stride: value.stride }
     }
 }
 
@@ -471,7 +429,6 @@ pub(crate) struct StreamOutputMirror {
     pub(crate) buffer: u32,
     pub(crate) offset: u32,
     pub(crate) location: u32,
-    pub(crate) position: u8,
     pub(crate) first_component: u8,
     pub(crate) components: u8,
 }
@@ -479,13 +436,7 @@ pub(crate) struct StreamOutputMirror {
 impl StreamOutputMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> StreamOutput {
-        StreamOutput { buffer: self.buffer, offset: self.offset, location: self.location, position: self.position != 0, first_component: self.first_component, components: self.components }
-    }
-}
-
-impl From<&StreamOutput> for StreamOutputMirror {
-    fn from(value: &StreamOutput) -> StreamOutputMirror {
-        StreamOutputMirror { buffer: value.buffer, offset: value.offset, location: value.location, position: u8::from(value.position), first_component: value.first_component, components: value.components }
+        StreamOutput { buffer: self.buffer, offset: self.offset, location: self.location, first_component: self.first_component, components: self.components }
     }
 }
 
@@ -498,7 +449,6 @@ pub(crate) struct PreparedFormMirror {
     pub(crate) streamed: *mut StreamOutputMirror,
     pub(crate) streamed_count: u32,
     pub(crate) strides: [u32; 4],
-    pub(crate) streams_elsewhere: u8,
     pub(crate) reads_sample_positions: u8,
     pub(crate) writes_sample_mask: u8,
     pub(crate) fetches_target: u8,
@@ -515,14 +465,14 @@ pub(crate) struct PreparedFormMirror {
 
 impl Default for PreparedFormMirror {
     fn default() -> PreparedFormMirror {
-        PreparedFormMirror { shader: core::ptr::null_mut(), key: BytesMirror::default(), streamed: core::ptr::null_mut(), streamed_count: 0, strides: [0; 4], streams_elsewhere: 0, reads_sample_positions: 0, writes_sample_mask: 0, fetches_target: 0, formatless_images: 0, integer_sampled_units: 0, named_layer: 0, passes_through: 0, pass_through: [core::ptr::null_mut(); 5], generic_end: 0, geometry_vertices_out: 0, control_points_out: 0, makes_points: 0 }
+        PreparedFormMirror { shader: core::ptr::null_mut(), key: BytesMirror::default(), streamed: core::ptr::null_mut(), streamed_count: 0, strides: [0; 4], reads_sample_positions: 0, writes_sample_mask: 0, fetches_target: 0, formatless_images: 0, integer_sampled_units: 0, named_layer: 0, passes_through: 0, pass_through: [core::ptr::null_mut(); 5], generic_end: 0, geometry_vertices_out: 0, control_points_out: 0, makes_points: 0 }
     }
 }
 
 impl PreparedFormMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned<Prepared>(&mut self, owning_prepared: fn(*mut c_void) -> Option<Prepared>) -> PreparedForm<Prepared, Made> {
-        PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())), key: self.key.owned(), streamed: array(self.streamed, self.streamed_count).iter_mut().map(|element| element.owned()).collect(), strides: self.strides.each_mut().map(|element| *element), streams_elsewhere: self.streams_elsewhere != 0, reads_sample_positions: self.reads_sample_positions != 0, writes_sample_mask: self.writes_sample_mask != 0, fetches_target: self.fetches_target != 0, formatless_images: self.formatless_images, integer_sampled_units: self.integer_sampled_units, named_layer: self.named_layer, passes_through: self.passes_through != 0, pass_through: self.pass_through.each_mut().map(|element| Made::owning(core::mem::replace(element, core::ptr::null_mut()))), generic_end: self.generic_end, geometry_vertices_out: self.geometry_vertices_out, control_points_out: self.control_points_out, makes_points: self.makes_points != 0 }
+        PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())), key: self.key.owned(), streamed: array(self.streamed, self.streamed_count).iter_mut().map(|element| element.owned()).collect(), strides: self.strides.each_mut().map(|element| *element), reads_sample_positions: self.reads_sample_positions != 0, writes_sample_mask: self.writes_sample_mask != 0, fetches_target: self.fetches_target != 0, formatless_images: self.formatless_images, integer_sampled_units: self.integer_sampled_units, named_layer: self.named_layer, passes_through: self.passes_through != 0, pass_through: self.pass_through.each_mut().map(|element| Made::owning(core::mem::replace(element, core::ptr::null_mut()))), generic_end: self.generic_end, geometry_vertices_out: self.geometry_vertices_out, control_points_out: self.control_points_out, makes_points: self.makes_points != 0 }
     }
 }
 
@@ -791,6 +741,18 @@ impl<S> Received<S> {
     fn into_raw(self) -> *mut c_void {
         let kept = core::mem::ManuallyDrop::new(self);
         kept.nir.as_ptr()
+    }
+
+    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.
+    ///
+    /// p_state.h:300: "the driver takes ownership of the nir_shader"; a `struct wc_received` is that `nir_shader`.
+    ///
+    /// # Safety
+    ///
+    /// `nir` is null or a `nir_shader` of the stage `S` names, owned by the caller and given up here.
+    #[expect(unsafe_code, reason = "p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names")]
+    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {
+        Self::owning(nir)
     }
 }
 

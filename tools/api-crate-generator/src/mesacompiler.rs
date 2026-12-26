@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{BLOCK_COMMENT_END, BLOCK_COMMENT_START, CFunction, COMPILER_OPTIONS, CONST_PREFIX, CParam, ENUM_PREFIX, FREE_SUFFIX, HANDLE_PREFIX, Header, STRUCT_PREFIX, TAKEN};
+use crate::cheader::{BLOCK_COMMENT_END, BLOCK_COMMENT_START, CFunction, COMPILER_OPTIONS, CONST_PREFIX, CParam, ENUM_PREFIX, FREE_SUFFIX, HANDLE_PREFIX, Header, ROW_MEMORY_COPIED_OUT, ROW_PLAIN_DATA, ROW_PLAIN_DATA_ARRAY_READ, ROW_PLAIN_DATA_READ, ROW_PLAIN_DATA_WRITTEN, STRUCT_PREFIX, TAKEN};
 use crate::names::{LINE_END, NAME_LIST_SEPARATOR, WORD_SEPARATOR};
 use crate::rust_types::{self, ANY_POINTER, BLOCK_OPEN, GROUP_OPEN, INDENT, NULL_POINTER, OWN_KIND, RECEIVER, STATEMENT_END, WRITTEN_BYTES};
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, SOURCE_FILE};
@@ -427,6 +427,16 @@ fn reached(header: &Header) -> Vec<String> {
 
 /// Returns the structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside them.
 fn read_out(header: &Header) -> Vec<String> {
+    by_rows(header, &[ROW_MEMORY_COPIED_OUT, ROW_PLAIN_DATA_WRITTEN])
+}
+
+/// Returns the structures the glue passes into the bridge: those of the parameters given by value or read during the call, and every one inside them.
+fn passed_in(header: &Header) -> Vec<String> {
+    by_rows(header, &[ROW_PLAIN_DATA, ROW_PLAIN_DATA_READ, ROW_PLAIN_DATA_ARRAY_READ])
+}
+
+/// Returns the structures of the parameters whose row of the mapping is one of `rows`, and every one inside them.
+fn by_rows(header: &Header, rows: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {
         if out.iter().any(|seen| seen == name) {
@@ -446,9 +456,8 @@ fn read_out(header: &Header) -> Vec<String> {
     for function in &header.functions {
         for param in &function.params {
             let row = crate::cheader::row_of(function, param, header).unwrap_or_default();
-            // Both rows are of a pointer that is not const.
-            if row.starts_with("the bridge's memory, copied out") || row.starts_with("plain data written") {
-                visit(param.base.trim_start_matches(STRUCT_PREFIX), header, &mut out);
+            if rows.contains(&row) {
+                visit(param.base.trim_start_matches(CONST_PREFIX).trim_start_matches(STRUCT_PREFIX), header, &mut out);
             }
         }
     }
@@ -458,6 +467,7 @@ fn read_out(header: &Header) -> Vec<String> {
 /// Writes the owned structures and their mirrors.
 fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interface: &mut String, mirrors: &mut String) -> Result<(), String> {
     let read_out = read_out(header);
+    let passed_in = passed_in(header);
     for name in reached(header) {
         let fields = fields(&name, header)?;
         let owned = type_name(&name);
@@ -525,14 +535,16 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             // A shader by stage held whole (not one a stage) is a type parameter, made by a function the caller gives:
             // its stage is the caller's.
             let staged: Vec<String> = handles(&name, header).into_iter().filter(|handle| by_stage(handle)).collect();
-            if !staged.is_empty() && fields.iter().any(|(_, kind)| matches!(kind, FieldKind::Structure(inner) if handles(inner, header).iter().any(|handle| by_stage(handle)))) {
+            // (A structure held holding a shader by stage makes `staged` hold it too.)
+            if fields.iter().any(|(_, kind)| matches!(kind, FieldKind::Structure(inner) if handles(inner, header).iter().any(|handle| by_stage(handle)))) {
                 return Err(format!("{name}: a structure holding shaders by stage inside another"));
             }
             let generics = if staged.is_empty() { String::new() } else { format!("<{}>", staged.iter().map(|handle| type_name(handle)).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR)) };
             let makers: String = staged.iter().map(|handle| format!(", {}: fn(*mut c_void) -> Option<{}>", owning_parameter(handle), type_name(handle))).collect();
             let _ = writeln!(mirrors, "impl {owned}Mirror {{\n    /// The values read out (the bridge's arrays and texts copied, its shaders taken).\n    pub(crate) fn owned{generics}(&mut self{makers}) -> {owned_ty} {{\n        {body}\n    }}\n}}\n");
         }
-        if fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
+        // (A structure only read out has no way back: nothing would call it.)
+        if passed_in.contains(&name) && fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
             let parts: Vec<String> = fields.iter().map(|(field, kind)| format!("{0}: {1}", crate::names::escaped(field.clone()), back(kind, &format!("value.{}", crate::names::escaped(field.clone()))))).collect();
             let _ = writeln!(mirrors, "impl From<&{owned}> for {owned}Mirror {{\n    fn from(value: &{owned}) -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", parts.join(NAME_LIST_SEPARATOR));
         }
@@ -599,6 +611,11 @@ fn convert(kind: &FieldKind, place: &str) -> String {
     }
 }
 
+/// The bridge's shaders by stage that Mesa's frontend hands a driver (`pipe_shader_state.ir.nir`).
+///
+/// A Mesa driver's serving glue takes them (crates/gallium's direct crate), each by `taking`.
+const GIVEN_TO_DRIVERS: &[&str] = &["wc_received"];
+
 /// Returns the parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
 fn owning_parameter(handle: &str) -> String {
     format!("owning_{}", handle.trim_start_matches(HANDLE_PREFIX))
@@ -660,8 +677,9 @@ struct Param {
     fact: Option<String>,
 }
 
-/// What a function returns, read from its C return and its out parameter.
+/// A function's out parameter: the bridge's memory, copied out whole into owned values, then given back once.
 struct Out {
+    /// The owned type the method returns it as.
     ty: String,
     /// The structure copied out, given back by the bridge's `<structure>_free`.
     structure: String,
@@ -938,6 +956,13 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         } else {
             "\n"
         };
+        // A shader Mesa's frontend hands a driver: one the driver's serving glue takes, unsafe as only its caller knows the
+        // shader is its own and of the stage.
+        let given = if GIVEN_TO_DRIVERS.contains(&handle.as_str()) {
+            format!("\n    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.\n    ///\n    /// p_state.h:300: \"the driver takes ownership of the nir_shader\"; a `struct {handle}` is that `nir_shader`.\n    ///\n    /// # Safety\n    ///\n    /// `nir` is null or a `nir_shader` of the stage `S` names, owned by the caller and given up here.\n    #[expect(unsafe_code, reason = \"p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names\")]\n    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {{\n        Self::owning(nir)\n    }}\n")
+        } else {
+            String::new()
+        };
         let said = comments.get(&format!("struct {handle}")).cloned().unwrap_or_else(|| format!("The bridge's `struct {handle}`, owned"));
         // A shader by stage is one type a stage; any other one type.
         let kinds: Vec<(String, String, String)> = if by_stage(handle) {
@@ -956,7 +981,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             let ty = type_name(handle);
             let _ = writeln!(
                 glue_types,
-                "/// A `struct {handle}` the bridge made, of the stage `S` names, given back by `{handle}_free` when dropped. Not `Send`:\n/// no fact of the bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty}<S> {{\n    nir: NonNull<c_void>,\n    _stage: PhantomData<fn() -> S>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl<S> {ty}<S> {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}<S>> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _stage: PhantomData, _thread: PhantomData }})\n    }}{into_raw}}}\n\nimpl<S> Drop for {ty}<S> {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made, of any stage\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
+                "/// A `struct {handle}` the bridge made, of the stage `S` names, given back by `{handle}_free` when dropped. Not `Send`:\n/// no fact of the bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty}<S> {{\n    nir: NonNull<c_void>,\n    _stage: PhantomData<fn() -> S>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl<S> {ty}<S> {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}<S>> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _stage: PhantomData, _thread: PhantomData }})\n    }}{into_raw}{given}}}\n\nimpl<S> Drop for {ty}<S> {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made, of any stage\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
             );
             for (alias, said, of_stage) in kinds {
                 let stage = alias.trim_start_matches(&ty);
@@ -1160,6 +1185,10 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     let _ = writeln!(report, "MESA COMPILER: functions {}, offered {offered}, marks {}", header.functions.len(), direct_text.matches(crate::undo::MARK).count());
     write(direct.join(SOURCE_FILE), &direct_text)?;
     write(direct.join(MANIFEST_FILE), include_str!("../templates/mesa-compiler/direct.toml"))?;
+    // The runner of a test alone in a process of its own, which the conformance suite (written by hand) runs each test by.
+    let conformance = crate_folder.join("conformance");
+    std::fs::create_dir_all(&conformance).map_err(|error| error.to_string())?;
+    write(conformance.join("own_process.rs"), &format!("{HEADER}{}", include_str!("../templates/own_process.rs")))?;
     Ok(report)
 }
 

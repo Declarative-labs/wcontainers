@@ -33,6 +33,8 @@ const SPIRV_SOURCE: &str = "bridge/spirv.c";
 const BRIDGE_HEADER: &str = "bridge/bridge.h";
 /// Candidate B's flattening of NIR.
 const FLAT_SOURCE: &str = "bridge/flat.c";
+/// The programs of one operation each the operation tests flatten (operations_run.rs), built with the routes.
+const OPERATIONS_SOURCE: &str = "bridge/operations.c";
 const FLAT_HEADER: &str = "bridge/flat.h";
 /// The GLSL front (C++, Mesa's GLSL compiler) and what the bridge's files share.
 const GLSL_SOURCE: &str = "bridge/glsl.cpp";
@@ -137,6 +139,7 @@ fn main() {
     println!("{RERUN_IF_CHANGED}{FLAT_HEADER}");
     println!("{RERUN_IF_CHANGED}{GLSL_SOURCE}");
     println!("{RERUN_IF_CHANGED}{SPIRV_SOURCE}");
+    println!("{RERUN_IF_CHANGED}{OPERATIONS_SOURCE}");
     println!("{RERUN_IF_CHANGED}{PRIVATE_HEADER}");
     println!("{RERUN_IF_CHANGED}{STEPS_HEADER}");
     let roots = [source_folder(build), build.clone()];
@@ -154,7 +157,7 @@ fn main() {
         .includes(&includes)
         .warnings(false);
     if standalone {
-        bridge.file(SPIRV_SOURCE).include(spirv_tools().join(INCLUDE_FOLDER));
+        bridge.file(SPIRV_SOURCE).file(OPERATIONS_SOURCE).include(spirv_tools().join(INCLUDE_FOLDER));
     }
     for flag in mesa_flags(build, FLAGS_FROM) {
         bridge.flag(flag);

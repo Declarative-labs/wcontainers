@@ -20,6 +20,8 @@ const TEMPLATES: write::Templates = write::Templates {
     gl_direct_kept: include_str!("../../templates/khronos/opengl-es-direct-kept.rs"),
     gl_suite: include_str!("../../templates/khronos/opengl-es-suite.rs"),
     gl_suite_manifest: include_str!("../../templates/khronos/opengl-es-suite.toml"),
+    gl_direct_arguments: include_str!("../../templates/khronos/opengl-es-direct-arguments.rs"),
+    own_process: include_str!("../../templates/own_process.rs"),
     fake: include_str!("../../templates/khronos/fake-egl.c"),
 };
 
@@ -58,8 +60,10 @@ pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Resu
     if !failures.is_empty() {
         return Err(format!("CLASSIFY FAILED:\n{}", failures.join(crate::complete::FINDING_SEPARATOR)));
     }
+    // The OpenGL ES suite counts the EGL calls that reach the implementation too: it takes EGL's set.
+    let egl = written.iter().find(|(set, _, _)| set.api == "egl").map(|(set, _, classified)| (*set, classified));
     for (set, registry, classified) in &written {
-        report.push_str(&write::write(registry, &[set], std::slice::from_ref(classified), out, &TEMPLATES)?);
+        report.push_str(&write::write(registry, &[set], std::slice::from_ref(classified), egl, out, &TEMPLATES)?);
     }
     Ok(report)
 }

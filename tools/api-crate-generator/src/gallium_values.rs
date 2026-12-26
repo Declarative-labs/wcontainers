@@ -533,3 +533,57 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod operators_and_limits {
+    use super::{Enumeration, Values, collect, evaluate, rust, rust_list};
+    use crate::cheader::read;
+
+    fn none(_: &str) -> Option<i64> {
+        None
+    }
+
+    /// Each operator of the subset, left to right at its level; a lone `<` is outside it.
+    #[test]
+    fn each_operator() {
+        assert_eq!(evaluate("10 - 3 - 2", &none), Some(5));
+        assert_eq!(evaluate("64 >> 2 >> 1", &none), Some(8));
+        assert_eq!(evaluate("6 ^ 3", &none), Some(5));
+        assert_eq!(evaluate("3 | 1", &none), Some(3));
+        assert_eq!(evaluate("6 & 3", &none), Some(2));
+        assert_eq!(evaluate("1 < 2", &none), None);
+    }
+
+    /// A define naming a define is followed however long the chain, and one naming itself, through another too, has no value.
+    #[test]
+    fn defines_followed_and_cycles_ended() {
+        let chain = |length: usize| (0..length).map(|at| if at + 1 == length { format!("#define D{at} 5\n") } else { format!("#define D{at} (D{})\n", at + 1) }).collect::<String>();
+        let known = |text: String| collect(&read(&[text])).expect("collected").known;
+        assert_eq!([2, 17, 40].map(|length| known(chain(length)).get("D0").copied()), [Some(5); 3]);
+        let cycle = known("#define CYCLE_A (CYCLE_B)\n#define CYCLE_B (CYCLE_A)\n".to_string());
+        assert_eq!(cycle.get("CYCLE_A"), None);
+    }
+
+    /// An enumerator outside the subset fails a kept enumeration (`pipe_*`) and an anonymous one's `PIPE_*`, and is
+    /// passed over in any other.
+    #[test]
+    fn failures_only_where_kept() {
+        let fails = |text: &str| collect(&read(&[text.to_string()])).is_err();
+        assert!(fails("enum pipe_x { PIPE_X_A = sizeof(int) };"));
+        assert!(fails("enum { PIPE_Y = sizeof(int) };"));
+        assert!(!fails("enum other { OTHER_A = sizeof(int) };"));
+        assert!(!fails("enum { Z = sizeof(int) };"));
+    }
+
+    /// A loose value past u32 is a u64, u32::MAX itself a u32; its conversion in flat.rs follows.
+    #[test]
+    fn widths_of_loose_values() {
+        let values = Values { enumerations: Vec::<Enumeration>::new(), loose: vec![("PIPE_MOST".to_string(), i64::from(u32::MAX)), ("PIPE_PAST".to_string(), i64::from(u32::MAX) + 1)], known: Default::default() };
+        let text = rust(&values, "");
+        assert!(text.contains("pub const PIPE_MOST: u32 = 4294967295;"), "{text}");
+        assert!(text.contains("pub const PIPE_PAST: u64 = 4294967296;"), "{text}");
+        let list = rust_list(&values);
+        assert!(list.contains("(\"PIPE_MOST\", i64::from(wcontainers_gallium::values::PIPE_MOST)),"), "{list}");
+        assert!(list.contains("(\"PIPE_PAST\", i64::try_from(wcontainers_gallium::values::PIPE_PAST).unwrap_or(i64::MAX)),"), "{list}");
+    }
+}

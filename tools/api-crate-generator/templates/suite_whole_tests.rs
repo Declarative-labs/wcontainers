@@ -224,7 +224,7 @@ fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
 /// Two values after a C union share no byte of it, nor one of them and a member's.
 #[test]
 fn a_value_after_a_union_is_no_member_of_it() {
-    let interfaces = Interfaces::read([("a", "pub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }")]);
+    let interfaces = Interfaces::read([("a", "\npub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }")]);
     assert_eq!(interfaces.unions, BTreeSet::from(["a::Either".to_string()]), "none declared before it");
     let twins_of = |[small, large, next, last]: [u32; 4]| {
         let text = format!("Whole {{ either: Either {{ small: Pair {{ one: {small}, two: 30 }}, large: Pair {{ one: {large}, two: 30 }} }}, next: {next}, last: {last} }}");

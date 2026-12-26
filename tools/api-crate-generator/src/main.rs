@@ -13,7 +13,6 @@ mod emit;
 mod gallium;
 mod gallium_glue;
 mod gallium_interface;
-mod gallium_layouts;
 mod gallium_recording;
 mod gallium_serve;
 mod gallium_values;
@@ -43,8 +42,6 @@ const C_HEADER: &str = "c-header";
 const GALLIUM_PLAN: &str = "gallium-plan";
 /// The command that writes Gallium's driver interface.
 const GALLIUM: &str = "gallium";
-/// The command that compares clang's record layouts with the glue test's field rows.
-const GALLIUM_LAYOUTS: &str = "gallium-layouts";
 /// The command that prints the census of Gallium's headers.
 const GALLIUM_CENSUS: &str = "gallium-census";
 /// The command that writes the Mesa compiler's crates.
@@ -99,24 +96,6 @@ fn main() -> ExitCode {
             Ok(report) => {
                 print!("{report}");
                 ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("api-crate-generator: {error}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    // The independent count: clang's record layouts of Mesa's headers against the glue test's field rows.
-    if let (GALLIUM_LAYOUTS, [dump, printed]) = (command.as_str(), rest) {
-        let texts: Result<Vec<String>, String> = [dump, printed].iter().map(|path| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))).collect();
-        return match texts.map(|texts| gallium_layouts::compare(&texts[0], &texts[1])) {
-            Ok(Ok(report)) => {
-                print!("{report}");
-                ExitCode::SUCCESS
-            }
-            Ok(Err(report)) => {
-                print!("{report}");
-                ExitCode::FAILURE
             }
             Err(error) => {
                 eprintln!("api-crate-generator: {error}");

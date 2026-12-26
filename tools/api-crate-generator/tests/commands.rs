@@ -31,21 +31,6 @@ fn c_header_prints_an_empty_headers_census() {
 }
 
 #[test]
-fn gallium_layouts_fails_without_the_tests_count() {
-    let folder = folder("gallium-layouts");
-    let empty = folder.join("empty.txt");
-    std::fs::write(&empty, "").expect("the file is written");
-    let empty = empty.to_str().expect("a path of text");
-    let output = run(&["gallium-layouts", empty, empty]);
-    std::fs::remove_dir_all(&folder).expect("the folder is removed");
-    assert!(!output.status.success());
-    assert_eq!(
-        String::from_utf8(output.stdout).expect("text"),
-        "FIELD LAYOUTS: 0 structures, 0 fields carried (0 offsets equal, 0 bit-field widths equal); PROBLEMS 1\n  the test printed None fields, 0 rows read\n"
-    );
-}
-
-#[test]
 #[ignore = "needs GAC_WINMD"]
 fn generate_names_every_set_when_the_name_is_none() {
     let winmd = std::env::var("GAC_WINMD").expect("GAC_WINMD names the pinned metadata");

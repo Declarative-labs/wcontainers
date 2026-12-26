@@ -50,6 +50,7 @@ const WRITTEN_BY: [(&str, &[&str]); 4] = [
         &[
             "Written by tools/api-crate-generator from Khronos's gl.xml (and ANGLE's gl_angle_ext.xml for ANGLE's extensions), pinned in src/khronos/write.rs. Do not edit.",
             "Written by tools/api-crate-generator from Khronos's egl.xml (and ANGLE's gl_angle_ext.xml for ANGLE's extensions), pinned in src/khronos/write.rs. Do not edit.",
+            "Written by tools/api-crate-generator from Khronos's gl.xml and egl.xml, pinned in src/khronos/write.rs, and the template templates/khronos/fake-egl.c. Do not edit.",
         ],
     ),
     ("mesa-compiler", &["Written by tools/api-crate-generator from the Mesa compiler bridge's bridge.h and flat.h (crates/mesa-compiler/implementation/direct/bridge). Do not edit."]),

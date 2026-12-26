@@ -408,7 +408,7 @@ const HANDLES: &[&str] = &[
 
 /// Parameters whose C form says less than what Mesa passes (READ at the caller each names), each with its row.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
-    ("flush_frontbuffer", "subbox", "plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes a box it does not read back)"),
+    ("flush_frontbuffer", "subbox", "plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes nboxes of them, which it does not read back)"),
     ("clear_render_target", "dst", "a surface: plain data naming a resource, read during the call (u_threaded_context.c:5422)"),
     ("clear_depth_stencil", "dst", "a surface: plain data naming a resource, read during the call (u_threaded_context.c:5469)"),
     ("context_create", "priv", "the frontend's own value: carried as a number, never read (st_manager.c:1023 passes its own pointer)"),
@@ -829,7 +829,7 @@ mod made_up_plans {
         assert_eq!(at(plain, "values", crate::c_types::UNSIGNED, 1, false), None);
         assert_eq!(at(plain, "state", "const struct pipe_shader_state", 1, false), Some(super::ROW_PROGRAM));
         assert_eq!(at(plain, "state", super::SHADER_STATE, 1, false), None);
-        assert_eq!(at(plain, "state", crate::gallium_interface::BOX_HANDLE, 0, false), Some(super::ROW_DATA_BY_VALUE));
+        assert_eq!(at(plain, "state", "struct pipe_box", 0, false), Some(super::ROW_DATA_BY_VALUE));
         assert_eq!(at(plain, "state", "struct wc_box", 0, false), None);
         assert_eq!(at(plain, crate::cheader::RETURN, "const char", 1, false), Some(super::ROW_TEXT_OUT));
         assert_eq!(at(plain, "name", "const char", 1, false), None);

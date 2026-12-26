@@ -1,4 +1,7 @@
-GALLIUM INTERFACE: 97 methods, 47 structures, 21 kinds; left out 17 fields; values: 48 enumerations, 1098 values
-GALLIUM GLUE: 47 flat structures (37 with a flattening function), 683 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
-GALLIUM SERVED: 18 pointers of the slice (of 100 planned)
-GALLIUM RECORDING: 97 methods
+GALLIUM INTERFACE: 97 methods, 47 structures, 21 kinds; left out 19 fields; values: 48 enumerations, 1098 values
+FLAT FILLED: 16 plain structures, 10 seeds each; left out 0
+GALLIUM GLUE: 47 flat structures (37 with a flattening function), 681 fields; counted kinds Resource Fence SamplerView StreamOutputTarget
+GALLIUM SERVED: 98 pointers of the slice (of 100 planned): 94 by a trampoline, 4 with Mesa's own function; 2 reached by nothing, left unset
+  u_transfer_vtbl.resource_create: called only from u_transfer_helper_resource_create, which the glue's screen does not use
+  u_transfer_vtbl.resource_destroy: called only from u_transfer_helper_resource_destroy, which the glue's screen does not use
+GALLIUM RECORDING: 97 methods, 5 lent a copy

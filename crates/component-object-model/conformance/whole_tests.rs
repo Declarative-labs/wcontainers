@@ -504,7 +504,7 @@ fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
 fn a_value_after_a_union_is_no_member_of_it() {
     let interfaces = Interfaces::read([(
         "a",
-        "pub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }",
+        "\npub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }",
     )]);
     assert_eq!(
         interfaces.unions,

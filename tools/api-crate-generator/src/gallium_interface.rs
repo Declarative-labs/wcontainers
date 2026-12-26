@@ -9,7 +9,7 @@
 //!
 //! A parameter or a field no rule maps fails the generator, listed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::c_types;
@@ -51,8 +51,8 @@ pub(crate) const COLOR_WORDS: &str = "[u32; 4]";
 /// The structures a method names in place of a handle.
 pub(crate) const RESOURCE_STRUCTURE: &str = "pipe_resource";
 pub(crate) const SAMPLER_VIEW_STRUCTURE: &str = "pipe_sampler_view";
-const BOX_STRUCTURE: &str = "pipe_box";
-pub(crate) const BOX_HANDLE: &str = "struct pipe_box";
+/// The parameter that says how many bytes a pointer reads.
+const BYTES_READ: &str = "size";
 /// The pointers whose `void *` is the frontend's own value, carried as a number (src/gallium.rs `EXCEPTIONS`).
 const CARRIED_AS_A_NUMBER: [&str; 2] = ["context_create", "flush_frontbuffer"];
 /// Client memory in plain data, and a text a method returns.
@@ -109,6 +109,8 @@ const SHADERS: &[(&str, &str)] = &[
 ///
 /// (READ in p_state.h and at the callers the plan names.)
 const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
+    ("pipe_caps", "buffer_map_persistent_coherent", "never reported, Mesa's screen holds false: a mapping lends Mesa a copy of the implementation's bytes, which reach it only at a flush or an unmap (serve.c's wc_lend), so no mapping is persistent or coherent"),
+    ("pipe_caps", "user_vertex_buffers", "never reported, Mesa's screen holds false: client memory as a vertex buffer is not carried (`pipe_vertex_buffer.buffer`'s `user`), so st/mesa uploads it into a buffer first"),
     (crate::gallium_interface::RESOURCE_STRUCTURE, "screen", "the screen that made it: the glue's own, the implementation is the screen"),
     (crate::gallium_interface::RESOURCE_STRUCTURE, "reference", "Mesa's count: the glue's, as every count (Role::Counts)"),
     (crate::gallium_interface::RESOURCE_STRUCTURE, "__cl_space", "the padding of the EXCLUSIVE_CACHELINE macro around the count (util/u_memory.h:103): no value"),
@@ -125,7 +127,7 @@ const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_shader_state", "error_message", "a text the driver allocates for Mesa: the glue writes none"),
     ("pipe_compute_state", "ir_type", "always NIR from st/mesa, the received program's"),
     ("pipe_compute_state", "prog", "the program: the method's received program"),
-    ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer: refused, the driver reports no user vertex buffers"),
+    ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer, never read: the driver reports no user vertex buffers (cso's u_vbuf uploads them first), and a buffer marked `is_user_buffer` reaches the implementation with no resource"),
 ];
 
 /// Fields holding client memory that Mesa may pass whatever the driver reports, each with the reason it is not refused.
@@ -140,7 +142,7 @@ const CLIENT_MEMORY: &[(&str, &str, &str)] = &[
     (
         "pipe_constant_buffer",
         "user_buffer",
-        "the constants in client memory, `buffer_size` bytes from `buffer_offset`. st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939)",
+        "the constants in client memory, `buffer_size` bytes from its start (as Mesa's own reader copies them, u_inlines.h:754; `buffer_offset` is the resource's). st/mesa uploads its own when the driver reports prefer_real_buffer_in_constbuf0 (u_inlines.h:749, st_atom_constbuf.c:124), but Mesa's blitter, a helper the driver calls, passes its clear color so (u_blitter.c:1607, 2501, 2939)",
     ),
 ];
 
@@ -212,10 +214,11 @@ fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
     function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains(c_types::UNSIGNED))
 }
 
-/// Returns whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
+/// Returns whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`): never of the first
+/// parameter, the object the pointer is called on.
 fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
-    param.pointers == 0 && param.name.starts_with(COUNT_PREFIX) && at > 0 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.strip_prefix(CONST_PREFIX).is_some_and(|base| base.starts_with(c_types::UNSIGNED))
+    param.pointers == 0 && param.name.starts_with(COUNT_PREFIX) && at > 1 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.strip_prefix(CONST_PREFIX).is_some_and(|base| base.starts_with(c_types::UNSIGNED))
 }
 
 /// Returns the number type of a C scalar.
@@ -316,10 +319,21 @@ struct Structures<'h> {
     written: BTreeSet<String>,
     text: String,
     unmapped: Vec<String>,
+    filling: Filling,
+}
+
+/// How the structures a C caller passes are filled (`filled_seeded`, `fuzz_filled`).
+#[derive(Debug, Default)]
+struct Filling {
+    /// The seed: 0 the counter's values alone, a later one each narrow field a bit of its own index.
+    seed: u32,
+    /// How many narrow fields were given a value.
+    narrow: u64,
+    /// Whether each field is a value caller.c's fuzzer draws.
+    fuzz: bool,
 }
 
 impl Structures<'_> {
-
     /// Returns the Rust type of one field, writing the structures it holds.
     fn field_type(&mut self, structure: &str, field: &CParam) -> Option<String> {
         let base = declared_type(&field.base);
@@ -331,7 +345,7 @@ impl Structures<'_> {
                 } else if let Some(ty) = number(base) {
                     ty.to_string()
                 } else if let Some(inner) = base.strip_prefix(STRUCT_PREFIX).or_else(|| base.strip_prefix(UNION_PREFIX)) {
-                    if inner == COLOR_UNION || (self.header.unions.iter().any(|union| union == inner) && !inner.contains(NESTED_NAME_SEPARATOR)) {
+                    if inner == COLOR_UNION {
                         // A union of four-byte values (pipe_color_union): its words.
                         COLOR_WORDS.to_string()
                     } else {
@@ -382,12 +396,14 @@ impl Structures<'_> {
         let generics = if kinds.is_empty() { String::new() } else { format!("<'a, {}>", kinds.join(NAME_LIST_SEPARATOR)) };
         let union = self.header.unions.iter().any(|union| union == name);
         let mut body = String::new();
+        let mut carried: Vec<(String, String)> = Vec::new();
         for field in &fields {
             if let Some(reason) = left_out(name, &field.name) {
                 let _ = writeln!(body, "    // `{}` is not carried: {reason}.", field.name);
                 continue;
             }
             let Some(ty) = self.field_type(name, field) else { continue };
+            carried.push((field_name(&field.name), ty.clone()));
             let bits = field.bits.as_ref().map(|bits| format!(" ({bits} bits in C: a value past them is refused)")).unwrap_or_default();
             let memory = client_memory(name, &field.name).map(|reason| format!(": {reason}")).unwrap_or_default();
             let _ = writeln!(body, "    /// The `{}` of `{name}`{bits}{memory}.\n    pub {}: {ty},", field.name, field_name(&field.name));
@@ -401,6 +417,290 @@ impl Structures<'_> {
             if kinds.is_empty() { "" } else { REFERENCES_NOTE },
             type_name(name)
         );
+        if let Some(filled) = crate::gallium::FILLED.iter().find(|filled| filled.structure == name) {
+            self.write_defaults(filled.structure, filled.defaults, &carried);
+        } else if HELD_IN_FILLED.contains(&name) {
+            self.write_defaults(name, "zero (Mesa sets none)", &carried);
+        }
+    }
+
+    /// `impl Default` of a structure the driver fills (G5): Mesa's defaults, from `inputs/gallium/caps-defaults.txt`
+    /// for pipe_caps (u_init_pipe_screen_caps's values), zero for the others (Mesa sets none).
+    fn write_defaults(&mut self, structure: &str, defaults: &str, carried: &[(String, String)]) {
+        let table: BTreeMap<&str, &str> = if structure == "pipe_caps" {
+            CAPS_DEFAULTS.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()).filter_map(|line| line.split_once(" = ")).map(|(field, value)| (field.trim(), value.trim())).collect()
+        } else {
+            BTreeMap::new()
+        };
+        // (A field left out, FIELDS_LEFT_OUT, has its own reason: Mesa's default of it is not carried.)
+        for field in table.keys().filter(|field| left_out(structure, field).is_none()) {
+            if !carried.iter().any(|(name, _)| name == field) {
+                self.unmapped.push(format!("{structure}: the default of {field}, which the structure does not carry"));
+            }
+        }
+        let name = type_name(structure);
+        let mut fields = String::new();
+        for (field, ty) in carried {
+            let value = table.get(field.as_str()).map_or_else(|| zero_of(ty), |value| (*value).to_string());
+            let _ = writeln!(fields, "            {field}: {value},");
+        }
+        let _ = writeln!(self.text, "/// Mesa's defaults of `{structure}`: {defaults}.\nimpl Default for {name} {{\n    fn default() -> {name} {{\n        {name} {{\n{fields}        }}\n    }}\n}}\n");
+    }
+}
+
+/// For the hostile C caller (caller.c) and its test (tests/served.rs): C assignments that set every field of Mesa's
+/// structure `name` the trait carries, through `path` (`blend.`), to a value of its own (each value from its counter's
+/// next, within the field's width and past every narrower C type: a bit-field of one bit is 1), the Debug text of the owned structure the trait must
+/// receive for it, and the owned structure as a Rust expression (in a crate that names the trait's types). The fields
+/// left out are left zero by the caller's memset.
+pub fn filled(header: &Header, name: &str, path: &str, counter: &mut u64) -> Result<(String, String, String), String> {
+    filled_seeded(header, name, path, counter, 0)
+}
+
+/// How many seeds past 0 `filled_seeded` takes: each narrow field (a flag, a bit-field of 8 bits or fewer, a byte) is
+/// numbered from 1 in the order filled, and in seed `s` takes bit `s - 1` of its number, so that any two of up to
+/// 2^NARROW_SEEDS - 2 narrow fields differ in some seed, and each is 0 in one seed and 1 in another.
+pub const NARROW_SEEDS: u32 = 9;
+
+/// `filled` for a seed: seed 0 is `filled`'s values; a later seed (1 to NARROW_SEEDS) gives every narrow field (a flag,
+/// a bit-field of 8 bits or fewer, a byte) bit `seed - 1` of its number, every other field `filled`'s value. A copy that
+/// takes one field's value from another of the same structure shows in some seed.
+pub fn filled_seeded(header: &Header, name: &str, path: &str, counter: &mut u64, seed: u32) -> Result<(String, String, String), String> {
+    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling { seed, ..Filling::default() } };
+    let mut assignments = String::new();
+    let (debug, rust) = structures.filled(name, path, counter, &mut assignments)?;
+    Ok((assignments, debug, rust))
+}
+
+/// The C assignments that fill every field of the structure `name` at `path` with a value caller.c's fuzzer draws from
+/// its state `f` (`struct wc_fuzz`): each number and declared value any bits of its width, each flag either, each float
+/// any of `wc_fuzz_float`'s, and each count of the structure's own array from none to one past the array.
+pub fn fuzz_filled(header: &Header, name: &str, path: &str) -> Result<String, String> {
+    let mut structures = Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling { fuzz: true, ..Filling::default() } };
+    let mut assignments = String::new();
+    let mut counter = 0;
+    structures.filled(name, path, &mut counter, &mut assignments)?;
+    Ok(assignments)
+}
+
+impl Structures<'_> {
+    fn filled(&mut self, name: &str, path: &str, counter: &mut u64, assignments: &mut String) -> Result<(String, String), String> {
+        let fields = self.header.structures.get(name).cloned().ok_or_else(|| format!("{name}: no structure read"))?;
+        let mut parts = Vec::new();
+        let mut rust_parts = Vec::new();
+        for field in &fields {
+            if left_out(name, &field.name).is_some() {
+                continue;
+            }
+            let ty = self.field_type(name, field).ok_or_else(|| format!("{name}.{}: no type", field.name))?;
+            let lengths: Vec<usize> = match &field.array {
+                Some(array) => crate::gallium_glue::array_lengths(self.header, array).ok_or_else(|| format!("{name}.{}: array length {array}", field.name))?,
+                None => Vec::new(),
+            };
+            let element = ty.trim_start_matches('[').split(';').next().unwrap_or_default().trim_start_matches('[').to_string();
+            let base = declared_type(&field.base);
+            let nested = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")).map(str::to_string);
+            // A width may be a define's name (`clip_plane_enable:PIPE_MAX_CLIP_PLANES`).
+            let width: Option<u32> = match &field.bits {
+                Some(bits) => Some(crate::gallium_glue::array_length(self.header, bits.trim()).and_then(|width| u32::try_from(width).ok()).ok_or_else(|| format!("{name}.{}: width {bits}", field.name))?),
+                None => None,
+            };
+            let (debug, rust) = self.filled_value(name, &field.name, &format!("{path}{}", field.name), &lengths, &element, nested.as_deref(), width, counter, assignments)?;
+            parts.push(format!("{}: {debug}", field_name(&field.name)));
+            rust_parts.push(format!("{}: {rust}", field_name(&field.name)));
+        }
+        Ok((format!("{} {{ {} }}", type_name(name), parts.join(", ")), format!("{} {{ {} }}", type_name(name), rust_parts.join(", "))))
+    }
+
+    /// One field (not a structure held by value) filled as the fuzzer draws it (`fuzz_filled`).
+    #[expect(clippy::too_many_arguments, reason = "the field, where it is and its shape, as `filled_value` has them")]
+    fn fuzzed(&self, structure: &str, field: &str, place: &str, element: &str, nested: Option<&str>, width: Option<u32>, assignments: &mut String) {
+        if nested.is_some() {
+            // (The color union, by its four words.)
+            for at in 0..4 {
+                let _ = writeln!(assignments, "    {place}.ui[{at}] = (uint32_t)wc_fuzz_next(f);");
+            }
+            return;
+        }
+        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| crate::gallium_glue::array_length(self.header, length)));
+        let numeric = element.trim();
+        let value = match (length, numeric) {
+            (Some(length), _) => format!("wc_fuzz_below(f, {})", length + 2),
+            (None, "f32" | "f64") => "wc_fuzz_float(f)".to_string(),
+            (None, "bool") => "wc_fuzz_bits(f, 1)".to_string(),
+            (None, _) => format!("wc_fuzz_bits(f, {})", width.or_else(|| number_bits(numeric)).unwrap_or(u8::BITS)),
+        };
+        let _ = writeln!(assignments, "    {place} = {value};");
+    }
+
+    /// The Rust type carrying the declared value a field of a structure holds (`u32` or `i32`), as the header says.
+    fn carrier(&self, structure: &str, field: &str) -> Option<&'static str> {
+        let declared = self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == field)?;
+        self.header.field_value_type(structure, field).or_else(|| self.header.value_type(&declared.base)).map(|(_, rust)| rust)
+    }
+
+    /// One field (an element of it where `lengths` remain): the C assignments, the Debug text and the Rust expression.
+    #[expect(clippy::too_many_arguments, reason = "the field, where it is, its shape and the counter")]
+    fn filled_value(&mut self, structure: &str, field: &str, place: &str, lengths: &[usize], element: &str, nested: Option<&str>, width: Option<u32>, counter: &mut u64, assignments: &mut String) -> Result<(String, String), String> {
+        if let Some((first, rest)) = lengths.split_first() {
+            let mut items = Vec::new();
+            let mut rust_items = Vec::new();
+            for at in 0..*first {
+                let (debug, rust) = self.filled_value(structure, field, &format!("{place}[{at}]"), rest, element, nested, width, counter, assignments)?;
+                items.push(debug);
+                rust_items.push(rust);
+            }
+            return Ok((format!("[{}]", items.join(", ")), format!("[{}]", rust_items.join(", "))));
+        }
+        if self.filling.fuzz && nested.is_none_or(|inner| inner == "pipe_color_union") {
+            self.fuzzed(structure, field, place, element, nested, width, assignments);
+            return Ok((String::new(), String::new()));
+        }
+        if nested == Some("pipe_color_union") {
+            // A union of four words (pipe_color_union): its words, each past every narrower type.
+            let mut words = Vec::new();
+            for at in 0..4 {
+                *counter += 1;
+                let word = past_narrower(u32::BITS) + *counter;
+                let _ = writeln!(assignments, "    {place}.ui[{at}] = {word}u;");
+                words.push(word.to_string());
+            }
+            let words = format!("[{}]", words.join(", "));
+            return Ok((words.clone(), words));
+        }
+        if let Some(inner) = nested {
+            return self.filled(inner, &format!("{place}."), counter, assignments);
+        }
+        *counter += 1;
+        // (A count of the structure's own array counts all of it: COUNTS refuses one past it.)
+        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| crate::gallium_glue::array_length(self.header, length)));
+        let numeric = element.trim();
+        // (A number wider than a byte takes a value past every narrower type, so that a copy through one loses it.)
+        let value = match (length, width.or_else(|| number_bits(numeric))) {
+            (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
+            (None, Some(bits)) => {
+                // (A bit-field's values are all within its width; a whole number's are below its sign bit here, whether
+                // its type is signed or not, as a declared value's may be; the sign bit is given below, by type.)
+                let top = if width.is_some() { bits } else { bits - 1 };
+                let (least, most) = (past_narrower(bits), u64::MAX >> (64 - top.clamp(1, 64)));
+                least + *counter % (most - least + 1)
+            }
+            (None, None) => 1000 + *counter,
+        };
+        // (A later seed gives a narrow field a bit of its own number instead: see `filled_seeded`. A count keeps its array's
+        // length.)
+        let narrow = length.is_none() && (numeric == "bool" || numeric == "u8" || numeric == "i8" || width.is_some_and(|bits| bits <= u8::BITS));
+        if narrow {
+            self.filling.narrow += 1;
+        }
+        if narrow && self.filling.seed > 0 {
+            let bit = (self.filling.narrow >> (self.filling.seed - 1)) & 1;
+            let (c, shown) = match (numeric, values_name(numeric)) {
+                ("bool", _) => (bit.to_string(), (bit == 1).to_string()),
+                (_, Some(name)) => (bit.to_string(), format!("{name}({bit})")),
+                _ => (bit.to_string(), bit.to_string()),
+            };
+            let rust = match values_name(numeric) {
+                Some(_) => format!("{numeric}({bit})"),
+                None => shown.clone(),
+            };
+            let _ = writeln!(assignments, "    {place} = {c};");
+            return Ok((shown, rust));
+        }
+        let (c, debug, rust) = match numeric {
+            "f32" | "f64" => (format!("{value}.25f"), format!("{value}.25"), format!("{value}.25")),
+            // Flags change every second field, so that both values cross the glue (the two vertex elements, six fields
+            // apart, take one each).
+            "bool" if *counter % 4 < 2 => ("0".to_string(), "false".to_string(), "false".to_string()),
+            "bool" => ("1".to_string(), "true".to_string(), "true".to_string()),
+            "u8" | "i8" if width.is_none() => {
+                let small = (1 + *counter % 100).to_string();
+                (small.clone(), small.clone(), small)
+            }
+            "u8" | "i8" => (value.to_string(), value.to_string(), value.to_string()),
+            // (A declared value that is not a bit-field takes its carrier's sign bit as a whole number does.)
+            values if values.starts_with("values::") => {
+                let name = values.trim_start_matches("values::");
+                match self.carrier(structure, field).filter(|_| width.is_none() && length.is_none()) {
+                    Some("u32") => {
+                        let signed = value + (1 << (u32::BITS - 1));
+                        (format!("{signed}u"), format!("{name}({signed})"), format!("{values}({signed})"))
+                    }
+                    Some("i32") => (format!("-{value}"), format!("{name}(-{value})"), format!("{values}(-{value})")),
+                    _ => (value.to_string(), format!("{name}({value})"), format!("{values}({value})")),
+                }
+            }
+            // (A whole number wider than a byte that is not a bit-field nor a count takes its sign bit too: an unsigned
+            // one the value with its top bit set, a signed one the value negated; so a copy or a check wrong only at the
+            // sign bit changes it. Every lower bit still varies with the counter.)
+            "u16" | "u32" | "u64" if width.is_none() && length.is_none() => {
+                let top = number_bits(numeric).map_or(0, |bits| 1_u64 << (bits - 1));
+                let signed = value + top;
+                let suffix = if numeric == "u64" { "ull" } else { "u" };
+                (format!("{signed}{suffix}"), signed.to_string(), signed.to_string())
+            }
+            "i16" | "i32" | "i64" if width.is_none() && length.is_none() => (format!("-{value}"), format!("-{value}"), format!("-{value}")),
+            "u32" | "i32" | "u16" | "i16" | "u64" | "i64" => (value.to_string(), value.to_string(), value.to_string()),
+            other => return Err(format!("{structure}.{field}: no value for a field of {other}")),
+        };
+        let _ = writeln!(assignments, "    {place} = {c};");
+        Ok((debug, rust))
+    }
+}
+
+/// The name of a declared value's type (`Format` of `values::Format`), or none for any other type.
+fn values_name(ty: &str) -> Option<&str> {
+    ty.strip_prefix("values::")
+}
+
+/// The structures a filled structure holds by value, which take defaults too (pipe_caps holds pipe_mesh_caps).
+pub(crate) const HELD_IN_FILLED: &[&str] = &["pipe_mesh_caps"];
+
+/// Mesa's defaults of pipe_caps (u_init_pipe_screen_caps), one field a line.
+const CAPS_DEFAULTS: &str = include_str!("../inputs/gallium/caps-defaults.txt");
+
+/// The bits of a whole number of a Rust type the filling gives a value past a byte: a declared value's are its number's
+/// (every one of values.rs is 32 bits); None for any other type (a byte, which takes small values of its own).
+fn number_bits(ty: &str) -> Option<u32> {
+    match ty {
+        "u16" | "i16" => Some(u16::BITS),
+        "u32" | "i32" => Some(u32::BITS),
+        "u64" | "i64" => Some(u64::BITS),
+        declared if declared.starts_with("values::") => Some(u32::BITS),
+        _ => None,
+    }
+}
+
+/// The least value a number `bits` wide holds that no narrower C type holds (2^8 past 8 bits, 2^16 past 16, 2^32 past
+/// 32); 1 for 8 or fewer, the least value that is not zero.
+fn past_narrower(bits: u32) -> u64 {
+    match bits {
+        0..=8 => 1,
+        9..=16 => 1 << u8::BITS,
+        17..=32 => 1 << u16::BITS,
+        _ => 1 << u32::BITS,
+    }
+}
+
+/// Whether a Rust type is one of the numbers `number` gives.
+fn is_number(ty: &str) -> bool {
+    matches!(ty, "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64")
+}
+
+/// The zero of a field's Rust type.
+fn zero_of(ty: &str) -> String {
+    if let Some(inner) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']'))
+        && let Some((element, length)) = inner.rsplit_once("; ")
+    {
+        return format!("[{}; {length}]", zero_of(element));
+    }
+    match ty {
+        "bool" => "false".to_string(),
+        "f32" | "f64" => "0.0".to_string(),
+        values if values.starts_with("values::") => format!("{values}(0)"),
+        number if is_number(number) => "0".to_string(),
+        // A structure held by value: its own defaults (written with it).
+        structure => format!("{structure}::default()"),
     }
 }
 
@@ -471,7 +771,6 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
     let made_kind = || {
         entry.roles.iter().find_map(|role| match role {
             Role::Makes(kinds) => Some(kind.unwrap_or(kinds[0])),
-            Role::TurnsOrGivesBack(_, to, _) => Some(*to),
             _ => None,
         })
     };
@@ -486,11 +785,13 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         .enumerate()
         .map(|(at, param)| if param.name.is_empty() { format!("arg{at}") } else { field_name(&param.name) })
         .collect();
+    // Bytes read are a slice whose length is the `size` parameter, wherever it stands: no parameter of its own.
+    let reads_bytes = function.params.iter().any(|param| param.pointers == 1 && param.base.strip_prefix(CONST_PREFIX) == Some(c_types::VOID));
     for (at, param) in function.params.iter().enumerate() {
         let base = param.base.trim_start_matches(CONST_PREFIX);
         let is_const = param.base.starts_with(CONST_PREFIX);
         let name = &names[at];
-        if at == 0 {
+        if at == 0 || (reads_bytes && param.name == BYTES_READ) {
             continue;
         }
         // A value: of the enumeration a line names, of a type the header gives, or a number.
@@ -586,10 +887,6 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             (c_types::UNSIGNED, 1) if is_const => format!("{name}: &[u32]"),
             (QUERY_RESULT, 1) => format!("{name}: &mut [u8]"),
             (COLOR_HANDLE, 1) => format!("{name}: &{COLOR_WORDS}"),
-            (BOX_HANDLE, 1) if !is_const => {
-                structures.write(BOX_STRUCTURE);
-                format!("{name}: Option<&PipeBox>")
-            }
             (plain, 1) if is_mesa_data(plain) => {
                 let inner = plain.trim_start_matches(STRUCT_PREFIX).trim_start_matches(UNION_PREFIX);
                 structures.write(inner);
@@ -711,7 +1008,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     header.known_numbers = values.known.clone();
     header.field_value_types = values.field_types(&header.field_families);
     let header = header;
-    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+    let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
     let Methods { screen: mut screen_methods, context: context_methods, mut written, count: mut methods, mut failures } = methods_of(PLAN, &header, &mut structures);
     // The fields the driver fills once (G5), each a method changing Mesa's defaults in place.
     for filled in crate::gallium::FILLED {
@@ -752,7 +1049,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     let crate_folder = out.join(CRATES_FOLDER).join(GALLIUM_FOLDER);
     std::fs::create_dir_all(&crate_folder).map_err(|error| error.to_string())?;
     let glue_report = crate::gallium_glue::generate(&header, &structures.written, &values, &crate_folder)?;
-    let recording_report = crate::gallium_recording::generate(&written, &crate_folder)?;
+    let recording_report = crate::gallium_recording::generate(&written, &header, &crate_folder, &crate::gallium_serve::lending_copies(&header)?)?;
     std::fs::write(crate_folder.join(INTERFACE_FILE), &interface).map_err(|error| error.to_string())?;
     std::fs::write(crate_folder.join(VALUES_FILE), crate::gallium_values::rust(&values, HEADER)).map_err(|error| error.to_string())?;
     std::fs::write(
@@ -860,7 +1157,7 @@ mod written_crate {
     #[ignore = "needs GAC_MESA"]
     fn the_crates_files_are_these_and_no_marker_is_left() {
         let files = written();
-        let direct = [crate::tree::MANIFEST_FILE, "build.rs", "caller.c", crate::gallium_glue::FLAT_C_FILE, crate::gallium_glue::FLAT_H_FILE, crate::gallium_glue::FLAT_RUST_FILE, "held.rs", crate::tree::SOURCE_FILE, "registry.rs", crate::gallium_glue::SERVE_C_FILE, crate::gallium_glue::SERVE_RUST_FILE, "tests/layouts.rs", "tests/served.rs"];
+        let direct = [crate::tree::MANIFEST_FILE, "build.rs", "caller.c", crate::gallium_glue::FLAT_C_FILE, crate::gallium_glue::FLAT_H_FILE, crate::gallium_glue::FLAT_RUST_FILE, "held.rs", crate::tree::SOURCE_FILE, "registry.rs", crate::gallium_glue::SERVE_C_FILE, crate::gallium_glue::SERVE_RUST_FILE, "table.h", "tests/clang_layouts/mod.rs", "tests/layouts.rs", "tests/linked.rs", "tests/own_process/mod.rs", "tests/served.rs"];
         let mut expected: Vec<String> = direct.map(|file| format!("implementation/direct/{file}")).to_vec();
         expected.extend([crate::tree::MANIFEST_FILE, "implementation/recording/Cargo.toml", "implementation/recording/implementation.rs", crate::tree::INTERFACE_FILE, crate::gallium_interface::VALUES_FILE].map(str::to_string));
         expected.sort();
@@ -873,7 +1170,8 @@ mod written_crate {
 
     /// Checks `pipe_constant_buffer` (p_state.h) flat, copied, read for its keys and owned.
     ///
-    /// It holds a resource, an offset, a size and the client memory `user_buffer`, `buffer_size` bytes from `buffer_offset`.
+    /// It holds a resource, an offset, a size and the client memory `user_buffer`, `buffer_size` bytes from its start: `buffer_offset` is
+    /// the resource's (Mesa's own reader copies them so, u_inlines.h:754).
     #[test]
     #[ignore = "needs GAC_MESA"]
     fn a_constant_buffer_is_copied_field_by_field() {
@@ -887,9 +1185,9 @@ mod written_crate {
         assert_eq!(block(direct(crate::gallium_glue::FLAT_H_FILE), "struct pipe_constant_buffer;", &format!("{copier};")), format!("struct pipe_constant_buffer;\n{copier};"));
         assert_eq!(
             block(direct(crate::gallium_glue::FLAT_C_FILE), copier, "}"),
-            format!("{copier}\n{{\n    memset(out, 0, sizeof *out);\n    out->buffer = (uintptr_t)in->buffer;\n    out->buffer_offset = in->buffer_offset;\n    out->buffer_size = in->buffer_size;\n    out->user_buffer = (uintptr_t)in->user_buffer;\n}}")
+            format!("{copier}\n{{\n    memset(out, 0, sizeof *out);\n    out->buffer = wc_key_of_resource(in->buffer);\n    out->buffer_offset = in->buffer_offset;\n    out->buffer_size = in->buffer_size;\n    out->user_buffer = (uintptr_t)in->user_buffer;\n}}")
         );
-        let range = "usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX)";
+        let range = "0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX)";
         let flat = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatConstantBuffer {", "}");
         let code: Vec<&str> = flat.lines().map(str::trim).filter(|line| !line.starts_with("///")).collect();
         assert_eq!(
@@ -951,7 +1249,7 @@ mod written_crate {
     /// Checks how a flat copy holds an array of structures, a structure and a value of a declared width.
     ///
     /// `pipe_framebuffer_state` (p_state.h) holds eight `pipe_surface` colors, a depth one, a resource and `_pad`, a bit-field of 6;
-    /// `pipe_blend_color` holds only four floats, so its copy names no key and holds nothing.
+    /// `pipe_blend_color` holds only four floats, so its copy names no key, holds nothing and is never refused.
     #[test]
     #[ignore = "needs GAC_MESA"]
     fn an_array_of_structures_is_copied_element_by_element() {
@@ -959,7 +1257,7 @@ mod written_crate {
         let files = written();
         let direct = |file: &str| files[&format!("implementation/direct/{file}")].as_str();
         let copy = block(direct(crate::gallium_glue::FLAT_C_FILE), "void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)", "}");
-        for line in ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        out->cbufs[i0].level = in->cbufs[i0].level;", "        out->cbufs[i0].texture = (uintptr_t)in->cbufs[i0].texture;", "    out->zsbuf.texture = (uintptr_t)in->zsbuf.texture;", "    out->viewmask = in->viewmask;"] {
+        for line in ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        out->cbufs[i0].level = in->cbufs[i0].level;", "        out->cbufs[i0].texture = wc_key_of_resource(in->cbufs[i0].texture);", "    out->zsbuf.texture = wc_key_of_resource(in->zsbuf.texture);", "    out->viewmask = in->viewmask;"] {
             assert!(copy.lines().any(|copied| copied == line), "{line}\n{copy}");
         }
         // `pipe_clip_state` (p_state.h) holds `float ucp[PIPE_MAX_CLIP_PLANES][4]`, an array of arrays: a loop inside a loop.
@@ -979,7 +1277,7 @@ mod written_crate {
             assert!(flat.lines().any(|written| written == line), "{line}\n{flat}");
         }
         let color = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatBlendColor {", "}");
-        for line in ["    pub fn keys(&self, _keys: &mut Keys) {", "    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::BlendColor> {", "            color: self.color,"] {
+        for line in ["    pub fn keys(&self, _keys: &mut Keys) {", "    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::BlendColor {", "            color: self.color,"] {
             assert!(color.lines().any(|written| written == line), "{line}\n{color}");
         }
         let index = block(direct(crate::gallium_glue::FLAT_RUST_FILE), "impl FlatDrawInfoIndex {", "}");
@@ -1004,9 +1302,9 @@ mod written_crate {
             // A number whose values Mesa declares apart (p_defines.h `pipe_query_type`, `pipe_flush_flags`) is of their type.
             format!("fn create_query(&self, query_type: values::QueryType, index: u32) -> Option<{query}>"),
             format!("fn flush(&self, flags: values::FlushFlags) -> Option<{}>", of(crate::gallium::FENCE)),
-            // The screen's own: a resource is made from a template of its fields, and `nboxes` counts the boxes, one or none.
+            // The screen's own: a resource is made from a template of its fields, and `nboxes` counts the boxes of `subbox`, none among them.
             "fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource>".to_string(),
-            "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>)".to_string(),
+            "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: &[PipeBox])".to_string(),
         ];
         // Every kind of object but the screen and its context, whose types are its own, is one plain object of the recording.
         let recorded: Vec<&str> = files["implementation/recording/implementation.rs"].lines().filter_map(|line| line.strip_prefix("    type ")?.strip_suffix(" = Object;")).collect();
@@ -1019,7 +1317,7 @@ mod written_crate {
 
     /// Checks a method of each form p_context.h gives a pointer, whole, with what is said before it.
     ///
-    /// A caller's bytes are `const void *` with a size; a `struct pipe_transfer *` is a mapping, given back by an unmap and only read by
+    /// A caller's bytes are `const void *` with a size, which is their length; a `struct pipe_transfer *` is a mapping, given back by an unmap and only read by
     /// a flush; a `struct pipe_query *` is of the kind each caller holds; a shader comes with the compiler's program of its stage; a
     /// `union pipe_color_union` is four words; and more than seven parameters, the context among them, are said to be Mesa's.
     #[test]
@@ -1031,7 +1329,7 @@ mod written_crate {
         let received = |stage: &str| format!("<{} as wcontainers_mesa_compiler::MesaCompiler>::Received{stage}", of(crate::gallium_interface::COMPILER));
         let (resource, query, end_only) = (of(crate::gallium::RESOURCE), of(crate::gallium::QUERY), of("EndOnlyQuery"));
         let methods = [
-            format!("fn buffer_subdata(&self, arg1: &Arc<{resource}>, usage: values::MapFlags, offset: u32, size: u32, data: &[u8])"),
+            format!("fn buffer_subdata(&self, arg1: &Arc<{resource}>, usage: values::MapFlags, offset: u32, data: &[u8])"),
             format!("fn buffer_unmap(&self, transfer: {}, written: &[u8])", of(crate::gallium::MAPPING)),
             format!("fn helper_transfer_flush_region(&self, ptrans: &{}, written: &[u8], box_: &PipeBox)", of(crate::gallium::MAPPING)),
             format!("fn destroy_query(&self, q: {query})"),
@@ -1073,12 +1371,15 @@ mod written_crate {
         assert_eq!(said, ["begin_query", "end_query"]);
         // The report counts the methods written, and every kind (gallium.rs `KINDS`), the screen among them.
         let kinds = interface.lines().filter(|line| line.starts_with("    type ") && !line.starts_with("    type Screen: ")).count();
-        let methods = interface.lines().filter(|line| line.starts_with("    fn ")).count();
+        let traits = interface.split_once("\npub trait Gallium").map_or("", |(_, traits)| traits);
+        let methods = traits.lines().filter(|line| line.starts_with("    fn ")).count();
         assert_eq!(kinds, 21, "each of the twenty kinds but the screen, and Mesa's compiler");
         assert_eq!(methods, 97);
         assert!(interface.contains("    type Context: GalliumContext<Screen = Self>;\n"), "only the context is bound");
-        let (recording, _) = files["implementation/recording/implementation.rs"].split_once("\n#[cfg(test)]\n").expect("its tests stand last");
-        assert_eq!(recording.lines().filter(|line| line.starts_with("    fn ")).count(), methods);
+        // The recording has a method for each, in the implementations of the two traits.
+        let recording = &files["implementation/recording/implementation.rs"];
+        let recorded = |of: &str| block(recording, &format!("impl {of} {{"), "}").lines().filter(|line| line.starts_with("    fn ")).count();
+        assert_eq!(recorded("Gallium for Recording") + recorded("GalliumContext for RecordingContext"), methods);
     }
 
     /// Checks the table's entries in Rust and in C, each with the same parameters in the same order, and who fills them.
@@ -1098,31 +1399,32 @@ mod written_crate {
             "    context_create: extern \"C\" fn(usize, usize, usize, u32) -> usize,",
             "    screen_destroy: extern \"C\" fn(usize, usize) -> u8,",
             "    create_blend_state: extern \"C\" fn(usize, usize, FlatBlendState) -> usize,",
-            "    bind_sampler_states: extern \"C\" fn(usize, usize, i32, u32, KeysList) -> u8,",
-            "    create_vertex_elements_state: extern \"C\" fn(usize, usize, VertexElementsList) -> usize,",
+            "    bind_sampler_states: extern \"C\" fn(usize, usize, i32, u32, *const usize, usize),",
+            "    create_vertex_elements_state: extern \"C\" fn(usize, usize, *const FlatVertexElement, usize) -> usize,",
             "extern \"C\" fn context_create<G: Servable>(screen: usize, _context: usize, private: usize, flags: u32) -> usize {",
             "extern \"C\" fn screen_destroy<G: Servable>(screen: usize, _context: usize) -> u8 {",
             "extern \"C\" fn context_destroy<G: Servable>(screen: usize, context: usize) -> u8 {",
-            "extern \"C\" fn delete_blend_state<G: Servable>(screen: usize, context: usize, state: usize) -> u8 {",
-            "extern \"C\" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, slots: KeysList) -> u8 {",
-            "extern \"C\" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, list: VertexElementsList) -> usize {",
-            "    pub keys: [usize; 32],",
-            "    pub elements: [FlatVertexElement; 32],",
+            "extern \"C\" fn delete_blend_state<G: Servable>(screen: usize, context: usize, state: usize) {",
+            "extern \"C\" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, keys: *const usize, count: usize) {",
+            "extern \"C\" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, elements: *const FlatVertexElement, count: usize) -> usize {",
             "    pub depth_stencil_alpha: Map<G::DepthStencilAlpha>,",
             "            vertex_elements: Map::default(),",
         ]);
-        has(c, &[
-            "    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t private, uint32_t flags);",
+        has(&files["implementation/direct/table.h"], &[
+            "    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);",
             "    uint8_t (*context_destroy)(uintptr_t screen, uintptr_t context);",
             "    uintptr_t (*create_blend_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_state state);",
-            "    uint8_t (*bind_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);",
-            "    uint8_t (*bind_sampler_states)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, struct wc_keys slots);",
-            "    uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, struct wc_vertex_elements list);",
+            "    void (*bind_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);",
+            "    void (*bind_sampler_states)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, const uintptr_t *keys, uintptr_t count);",
+            "    uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, const struct wc_flat_pipe_vertex_element *elements, uintptr_t count);",
+        ]);
+        has(c, &[
             "    pipe->destroy = wc_context_destroy;",
             "    pipe->bind_sampler_states = wc_bind_sampler_states;",
             "    screen->context_create = wc_context_create;",
             "    screen->destroy = wc_screen_destroy;",
-            "    if (count > PIPE_MAX_SAMPLERS)",
+            "    if (count > PIPE_MAX_SAMPLERS || start_slot > PIPE_MAX_SAMPLERS - count)",
+            "    uintptr_t keys[PIPE_MAX_SAMPLERS];",
             "    if (count > PIPE_MAX_ATTRIBS || (count && !elements))",
         ]);
     }
@@ -1157,7 +1459,7 @@ mod pair_lookups {
 mod made_up_structures {
     use std::collections::BTreeSet;
 
-    use super::{Methods, Structures, counted_list, counts_the_list_before, is_count, methods_of, number};
+    use super::{Filling, Methods, Structures, counted_list, counts_the_list_before, is_count, methods_of, number};
     use crate::cheader::{CFunction, CParam};
     use crate::gallium::{Entry, PIPE_CONTEXT, PIPE_SCREEN, Role};
 
@@ -1173,7 +1475,7 @@ mod made_up_structures {
     /// read, const, are a slice.
     ///
     /// A count, a pointer Mesa's own function fills and one the same as another have no method. A counted handle is
-    /// passed as a reference to its `Arc`, and a turn that returns an object returns the kind it turns into.
+    /// passed as a reference to its `Arc`, and a turn returns the kind it turns into, or hands back the one it took.
     ///
     /// A count is no parameter when its list is its length; it is one when its own list may be NULL (another
     /// parameter that may be NULL does not make it one). A structure after a count is a slice.
@@ -1198,14 +1500,14 @@ mod made_up_structures {
         ];
         let header = crate::cheader::read(&[
             "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*odd_value)(struct pipe_context *ctx, struct wc_thing thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); \
-            void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); struct pipe_query *(*turn_it)(struct pipe_context *ctx, struct pipe_query *q); \
+            void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); bool (*turn_it)(struct pipe_context *ctx, struct pipe_query *q); \
             void (*set_shader_buffers)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *buffers); \
             void (*set_constant_buffer)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *list, const struct pipe_constant_buffer *buf); \
             void (*ask_it)(struct pipe_context *ctx, struct pipe_query *asked, const union pipe_any *any); };\n\
             union pipe_any { unsigned a; float b; };\n\
             struct pipe_shader_buffer { unsigned offset; };\nstruct pipe_constant_buffer { unsigned size; };\n".to_string(),
         ]);
-        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
         let Methods { screen, context, written, count, failures } = methods_of(PLAN, &header, &mut structures);
         assert_eq!(screen, "    /// Mesa's `pipe_screen.get_it`, called first at made up.\n    fn get_it(&self) -> u32;\n\n");
         let expected = [
@@ -1214,7 +1516,7 @@ mod made_up_structures {
             "    /// Mesa's `pipe_context.view_it`, called first at made up.\n",
             "    fn view_it(&self, view: &Arc<<Self::Screen as Gallium>::SamplerView>, target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>);\n\n",
             "    /// Mesa's `pipe_context.turn_it`, called first at made up.\n    ///\n    /// A failure hands back what it took: its handle kept.\n",
-            "    fn turn_it(&self, q: <Self::Screen as Gallium>::Query) -> Option<<Self::Screen as Gallium>::ActiveQuery>;\n\n",
+            "    fn turn_it(&self, q: <Self::Screen as Gallium>::Query) -> Result<<Self::Screen as Gallium>::ActiveQuery, <Self::Screen as Gallium>::Query>;\n\n",
             "    /// Mesa's `pipe_context.set_shader_buffers`, called first at made up.\n    fn set_shader_buffers(&self, count: u32, buffers: Option<&[ShaderBuffer]>);\n\n",
             "    /// Mesa's `pipe_context.set_constant_buffer`, called first at made up.\n",
             "    fn set_constant_buffer(&self, list: &[ShaderBuffer], buf: Option<&[ConstantBuffer]>);\n\n",
@@ -1222,7 +1524,7 @@ mod made_up_structures {
         ];
         assert_eq!(context, expected.concat());
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], crate::rust_types::U32), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], ""), (false, "ask_it", vec!["asked: &<Self::Screen as Gallium>::Query", "any: &Any"], "")]);
+        assert_eq!(shown, [(true, "get_it", vec![], crate::rust_types::U32), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Result<<Self::Screen as Gallium>::ActiveQuery, <Self::Screen as Gallium>::Query>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], ""), (false, "ask_it", vec!["asked: &<Self::Screen as Gallium>::Query", "any: &Any"], "")]);
         assert_eq!(count, 8);
         assert_eq!(
             failures,
@@ -1263,7 +1565,7 @@ mod made_up_structures {
     fn each_scalar_has_its_number() {
         let scalars = [
             crate::c_types::UNSIGNED, crate::c_types::U32, crate::c_types::UINT, crate::c_types::UNSIGNED_INT, crate::c_types::INT, crate::c_types::I32, crate::c_types::U8, crate::c_types::UNSIGNED_CHAR, crate::c_types::I8, crate::c_types::U16, crate::c_types::UNSIGNED_SHORT, crate::c_types::I16, crate::c_types::SHORT, crate::c_types::U64, crate::c_types::USIZE, crate::c_types::SIZE,
-            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, crate::rust_types::BOOL, "enum pipe_format", crate::gallium::SHADER_STAGE, super::GL_SHADER_STAGE, crate::c_types::CHAR, crate::gallium_interface::BOX_HANDLE, "pipe_format",
+            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, crate::rust_types::BOOL, "enum pipe_format", crate::gallium::SHADER_STAGE, super::GL_SHADER_STAGE, crate::c_types::CHAR, "struct pipe_box", "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [
@@ -1299,19 +1601,22 @@ mod made_up_structures {
         assert!(!is_count(&function(vec![param("num_out", crate::gallium::QUERY_HANDLE, 2)]), 0));
     }
 
-    /// Checks that Mesa's color union and a union declared on its own are four words.
+    /// Checks that Mesa's color union is four words, and that any other union is an owned structure of its members.
     ///
-    /// A union declared inside a structure and a structure are owned structures of their own.
+    /// One declared on its own is so as one declared inside a structure is, and as a structure.
     #[test]
-    fn a_union_on_its_own_is_four_words() {
+    fn a_union_is_a_structure_of_its_members() {
         let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_box2 { unsigned x; };\nstruct pipe_holder { union pipe_color_union color; union pipe_any any; struct pipe_box2 box; union { unsigned c; float d; } u; };\n".to_string()]);
-        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
         structures.write("pipe_holder");
         assert!(structures.unmapped.is_empty(), "{:?}", structures.unmapped);
         let fields: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("    pub ") || line.starts_with(crate::rust_types::PUBLIC_STRUCT)).collect();
         assert_eq!(
             fields,
             [
+                "pub struct Any {",
+                "    pub a: u32,",
+                "    pub b: f32,",
                 "pub struct Box2 {",
                 "    pub x: u32,",
                 "pub struct HolderU {",
@@ -1319,7 +1624,7 @@ mod made_up_structures {
                 "    pub d: f32,",
                 "pub struct Holder {",
                 "    pub color: [u32; 4],",
-                "    pub any: [u32; 4],",
+                "    pub any: Any,",
                 "    pub box_: Box2,",
                 "    pub u: HolderU,",
             ]
@@ -1329,7 +1634,7 @@ mod made_up_structures {
     #[test]
     fn a_union_is_said_to_be_one() {
         let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_two { unsigned a; };\n".to_string()]);
-        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
         structures.write("pipe_any");
         structures.write("pipe_two");
         let said: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("/// Mesa's `")).collect();
@@ -1341,7 +1646,7 @@ mod made_up_structures {
     #[test]
     fn a_structure_of_two_kinds_is_written_over_both() {
         let header = crate::cheader::read(&["struct pipe_pair { struct pipe_sampler_view *view; struct pipe_resource *held; };\nstruct pipe_outer { struct pipe_pair pair; };\n".to_string()]);
-        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
         structures.write("pipe_outer");
         let written: Vec<&str> = structures.text.lines().filter(|line| line.contains("pub ")).collect();
         let expected = [
@@ -1364,7 +1669,7 @@ mod made_up_structures {
         let header = crate::cheader::read(&[
             "#define WC_ROWS 2\nstruct pipe_inner { unsigned a; };\nstruct pipe_odd { unsigned count; unsigned lengths[WC_UNKNOWN]; struct wc_thing *thing; void **pointers; struct wc_missing whole; wc_mystery value; unsigned grid[WC_ROWS][3]; struct pipe_resource *held; struct pipe_inner inner; };\n".to_string(),
         ]);
-        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() };
         structures.write("pipe_odd");
         assert_eq!(
             structures.unmapped,
@@ -1390,5 +1695,149 @@ mod made_up_structures {
                 "    pub inner: Inner,",
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod filled_structures {
+    use std::collections::BTreeSet;
+
+    use super::{Filling, Structures, filled, filled_seeded, number, signature, zero_of};
+    use crate::cheader::{Header, read};
+    use crate::gallium::{Entry, Role};
+
+    fn structures(header: &Header) -> Structures<'_> {
+        Structures { header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new(), filling: Filling::default() }
+    }
+
+    /// The method of pipe_context's pointer `pointer`, declared `declaration` (a member of the structure), with `roles`.
+    fn signed(pointer: &'static str, roles: &'static [Role], declaration: &str) -> Result<(Vec<String>, String), String> {
+        let header = read(&[format!("struct pipe_context {{ {declaration}; }};")]);
+        let function = header.callbacks["pipe_context"][0].clone();
+        let entry = Entry { structure: "pipe_context", pointer, roles, caller: "" };
+        let mut structures = structures(&header);
+        signature(&entry, &function, None, &header, &mut structures)
+    }
+
+    fn params(list: &[&str]) -> Vec<String> {
+        list.iter().map(|param| (*param).to_string()).collect()
+    }
+
+    const READS: &[Role] = &[Role::Reads(&[])];
+
+    /// Each form of a parameter the rule maps, by its own declaration, and the forms it does not map refused.
+    #[test]
+    fn signatures_of_each_form() {
+        let ok = |pointer, roles, declaration: &str, expected: &[&str], ret: &str| {
+            assert_eq!(signed(pointer, roles, declaration), Ok((params(expected), ret.to_string())), "{declaration}");
+        };
+        let refused = |pointer, roles, declaration: &str, said: &str| {
+            let failed = signed(pointer, roles, declaration).expect_err(declaration);
+            assert!(failed.contains(said), "{declaration}: {failed}");
+        };
+        ok("f", &[Role::Reads(&["StreamOutputTarget"])], "void (*f)(struct pipe_context *ctx, struct pipe_stream_output_target *t)", &["t: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], "");
+        ok("f", &[Role::Reads(&["SamplerView"])], "void (*f)(struct pipe_context *ctx, struct pipe_sampler_view *v)", &["v: &Arc<<Self::Screen as Gallium>::SamplerView>"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, unsigned size, const void *data)", &["data: &[u8]"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, unsigned size, const struct pipe_y *y)", &["size: u32", "y: &Y"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, unsigned x, const struct pipe_y *ys)", &["x: u32", "ys: &Y"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, unsigned num_ys, const struct pipe_y *ys)", &["ys: &[Y]"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, unsigned num_x, enum pipe_y e)", &["num_x: u32", "e: u32"], "");
+        ok("f", READS, "void (*f)(struct pipe_context *ctx, const unsigned *offsets, unsigned num_targets)", &["offsets: &[u32]", "num_targets: u32"], "");
+        let binds: &'static [Role] = &[Role::Binds("SamplerView")];
+        ok("f", binds, "void (*f)(struct pipe_context *ctx, unsigned start, unsigned num_views, struct pipe_sampler_view **views)", &["start: u32", "views: &[Option<&Arc<<Self::Screen as Gallium>::SamplerView>>]"], "");
+        ok(
+            "set_sampler_views",
+            binds,
+            "void (*set_sampler_views)(struct pipe_context *ctx, unsigned start, unsigned num_views, struct pipe_sampler_view **views)",
+            &["start: u32", "num_views: u32", "views: Option<&[Option<&Arc<<Self::Screen as Gallium>::SamplerView>>]>"],
+            "",
+        );
+        refused("f", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "")], "struct pipe_query *(*f)(struct pipe_context *ctx, struct pipe_query *q)", "returns an object of no kind");
+        refused("f", READS, "void (*f)(struct pipe_context *ctx, unsigned *numbers)", "no rule");
+        refused("f", READS, "void (*f)(struct pipe_context *ctx, const struct other *o)", "no rule");
+        refused("f", READS, "void (*f)(struct pipe_context *ctx, struct other o)", "no rule");
+    }
+
+    /// The numbers of C's scalar types, a declared value's among them.
+    #[test]
+    fn numbers_of_declared_values() {
+        for declared in ["enum pipe_format", "mesa_shader_stage", "gl_shader_stage"] {
+            assert_eq!(number(declared), Some("u32"), "{declared}");
+        }
+        assert_eq!(number("struct pipe_box"), None);
+    }
+
+    /// The zero of a declared value's type is that type holding 0.
+    #[test]
+    fn zero_of_a_declared_value() {
+        assert_eq!(zero_of("values::Format"), "values::Format(0)");
+        assert_eq!(zero_of("[values::Format; 2]"), "[values::Format(0); 2]");
+    }
+
+    /// A default of pipe_caps the structure does not carry is reported, one it carries is not.
+    #[test]
+    fn caps_defaults_name_carried_fields() {
+        let header = Header::default();
+        let mut structures = structures(&header);
+        structures.write_defaults("pipe_caps", "Mesa's", &[("graphics".to_string(), "bool".to_string())]);
+        assert!(structures.unmapped.contains(&"pipe_caps: the default of accelerated, which the structure does not carry".to_string()), "{:?}", structures.unmapped);
+        assert!(!structures.unmapped.iter().any(|problem| problem.contains("of graphics,")));
+        assert!(structures.text.contains("            graphics: true,\n"), "{}", structures.text);
+    }
+
+    /// The caller's filling: each number a value within its width (a bit-field's, else its type's, below its sign bit)
+    /// that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
+    /// through a narrower type loses it; a whole number that is not a bit-field takes its sign bit too (an unsigned
+    /// one's top bit set, a signed one negated; a signed bit-field stays within its width); one of 8 bits or fewer a value within it that is not zero; flags
+    /// change every second field, so that both values cross.
+    #[test]
+    fn filled_values_fit_their_fields() {
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; int16_t k; unsigned l; unsigned m; int n:12; };".to_string()]);
+        let mut counter = 0;
+        let (assignments, debug, rust) = filled(&header, "s", "x->", &mut counter).expect("filled");
+        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 33032u;\n    x->i = 9223372041149743113ull;\n    x->j = -65546;\n    x->k = -267;\n    x->l = 2147549196u;\n    x->m = 2147549197u;\n    x->n = 270;\n");
+        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 33032, i: 9223372041149743113, j: -65546, k: -267, l: 2147549196, m: 2147549197, n: 270 }");
+        assert_eq!(rust, debug);
+    }
+
+    /// A later seed gives each narrow field (a flag, a bit-field of 8 bits or fewer, a byte) one bit of its own number, in
+    /// filling order from 1, and every other field the value seed 0 gives: two narrow fields differ in some seed.
+    #[test]
+    fn later_seeds_give_narrow_fields_a_bit_of_their_number() {
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; uint8_t e; unsigned f:9; };".to_string()]);
+        let filled_in = |seed| {
+            let mut counter = 0;
+            filled_seeded(&header, "s", "x->", &mut counter, seed).expect("filled")
+        };
+        // b, c, d and e are narrow, numbered 1 to 4; a and f take seed 0's values in every seed.
+        assert_eq!(filled_in(1).0, "    x->a = 65537;\n    x->b = 1;\n    x->c = 0;\n    x->d = 1;\n    x->e = 0;\n    x->f = 262;\n");
+        assert_eq!(filled_in(2).1, "S { a: 65537, b: 0, c: true, d: true, e: 0, f: 262 }");
+        assert_eq!(filled_in(3).1, "S { a: 65537, b: 0, c: false, d: false, e: 1, f: 262 }");
+        assert_eq!(filled_in(0), filled(&header, "s", "x->", &mut 0).expect("filled"));
+    }
+
+    /// A declared value takes its carrier's sign bit as a whole number does; a bit-field one stays within its width.
+    ///
+    /// An unsigned carrier's top bit is set, a signed one's value negated.
+    #[test]
+    fn declared_values_filled_with_their_sign_bit() {
+        let mut header = read(&["enum pipe_format { PIPE_FORMAT_NONE };\nenum mesa_shader_stage { MESA_SHADER_VERTEX };\nstruct d { enum pipe_format f; enum mesa_shader_stage g; enum pipe_format h:8; };".to_string()]);
+        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), "u32"));
+        header.value_types.insert("mesa_shader_stage".to_string(), ("values::MesaShaderStage".to_string(), "i32"));
+        let mut counter = 0;
+        let (assignments, debug, rust) = filled(&header, "d", "x->", &mut counter).expect("filled");
+        assert_eq!(assignments, "    x->f = 2147549185u;\n    x->g = -65538;\n    x->h = 4;\n");
+        assert_eq!(debug, "D { f: Format(2147549185), g: MesaShaderStage(-65538), h: Format(4) }");
+        assert_eq!(rust, "D { f: values::Format(2147549185), g: values::MesaShaderStage(-65538), h: values::Format(4) }");
+    }
+
+    /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one
+    /// still past every narrower type, with its own sign bit.
+    #[test]
+    fn filled_values_far_into_the_counter() {
+        let header = read(&["struct t { unsigned a:32; int j; uint64_t i; };".to_string()]);
+        let mut counter = (1 << 31) - (1 << 16) + 4;
+        let (assignments, _, _) = filled(&header, "t", "x->", &mut counter).expect("filled");
+        assert_eq!(assignments, "    x->a = 2147483653;\n    x->j = -65542;\n    x->i = 9223372043297161223ull;\n");
     }
 }

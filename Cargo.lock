@@ -4069,6 +4069,7 @@ dependencies = [
  "serde_json",
  "wcontainers-gallium",
  "wcontainers-gallium-recording",
+ "wcontainers-mesa-compiler-direct",
 ]
 
 [[package]]

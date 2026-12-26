@@ -174,7 +174,7 @@ GALLIUM MAPPING: parameters and returns by row
   9 plain data naming objects, read during the call: each handle a reference of its kind, refused when it is none
   2 plain data out: written from the owned value returned
   21 plain data read during the call, copied into owned values
-  1 plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes a box it does not read back)
+  1 plain data read during the call, copied into owned values (not const in C; drisw.c:173 passes nboxes of them, which it does not read back)
   3 text out: the driver's own text, copied
   87 the context: &self
   1 the frontend's own value, carried as a number: the DRI frontend passes its drawable (drisw.c:173); our WGL target reads it as the device context it finds the window by (crates/opengl present.rs:272, 286)

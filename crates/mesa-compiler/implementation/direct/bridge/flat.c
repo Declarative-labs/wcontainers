@@ -18,7 +18,7 @@
    do {                                                                                            \
       if ((count) == (capacity)) {                                                                 \
          (capacity) = (capacity) ? (capacity) * 2 : 64;                                            \
-         void *grown = realloc((array), (capacity) * sizeof(*(array)));                            \
+         void *grown = wc_realloc((array), (capacity) * sizeof(*(array)));                         \
          if (!grown) {                                                                             \
             cleanup;                                                                               \
             return false;                                                                          \
@@ -46,9 +46,8 @@ struct io_slot {
     * the first. */
    nir_intrinsic_op load;
    enum glsl_interp_mode interp;
-   /* An output every store to which is made exactly (`made_exactly`); false before the first. */
+   /* An output the program declares invariant (`declared_invariant`). */
    bool invariant;
-   unsigned stores;
    const char *refused;
 };
 
@@ -153,7 +152,7 @@ type_index(struct flattening *f, const struct glsl_type *type, uint32_t *index)
       t.kind = WC_TYPE_STRUCT;
       t.length = glsl_get_length(type);
       /* The fields' types first, since flattening them adds fields of their own. */
-      uint32_t *field_types = malloc((t.length ? t.length : 1) * sizeof(*field_types));
+      uint32_t *field_types = wc_malloc((t.length ? t.length : 1) * sizeof(*field_types));
       if (!field_types)
          return false;
       for (uint32_t i = 0; i < t.length; i++) {
@@ -293,11 +292,11 @@ format_of(enum pipe_format format)
 static enum wc_var_mode
 mode_of(nir_variable_mode mode)
 {
+   /* No stage input or output reaches here: wc_nir_flatten adds those as slots (add_slots, of their own modes), and
+    * a cast's modes are a memory's, the stage's values being loaded by intrinsics before the flattening. Nor does a
+    * program's global variable: the program has one function by then, whose variables the globals have become
+    * (declared_kinds_right's global array is the function's). */
    switch (mode) {
-   case nir_var_shader_in:
-      return WC_VAR_INPUT;
-   case nir_var_shader_out:
-      return WC_VAR_OUTPUT;
    case nir_var_uniform:
    case nir_var_image:
       return WC_VAR_HANDLE;
@@ -309,8 +308,6 @@ mode_of(nir_variable_mode mode)
       return WC_VAR_IMMEDIATE;
    case nir_var_mem_shared:
       return WC_VAR_WORKGROUP;
-   case nir_var_shader_temp:
-      return WC_VAR_PRIVATE;
    case nir_var_function_temp:
       return WC_VAR_FUNCTION;
    default:
@@ -557,21 +554,18 @@ is_barycentric(nir_intrinsic_op op)
    }
 }
 
-/* Whether a value is made exactly: GLSL's linker marks every instruction an `invariant` or
- * `precise` output is made from exact, and moves and vectors gather such values. */
+/* Whether the program declares the output at `location` (of blend source `source`) invariant (GLSL 4.50 §4.8.1's
+ * `invariant`, SPIR-V's Invariant decoration): by its own variable, which the lowering of IO leaves behind and the
+ * bridge keeps (wc_removable_variable). */
 static bool
-made_exactly(const nir_def *def)
+declared_invariant(const nir_shader *nir, unsigned location, unsigned source)
 {
-   nir_instr *instr = nir_def_instr(def);
-   if (instr->type != nir_instr_type_alu)
-      return false;
-   nir_alu_instr *alu = nir_instr_as_alu(instr);
-   if (nir_alu_instr_is_exact(alu))
-      return true;
-   if (!nir_op_is_vec_or_mov(alu->op))
-      return false;
-   for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
-      if (made_exactly(alu->src[i].src.ssa))
+   nir_foreach_variable_with_modes(var, nir, nir_var_shader_out) {
+      const struct glsl_type *type =
+         nir_is_arrayed_io(var, nir->info.stage) ? glsl_get_array_element(var->type) : var->type;
+      const int first = var->data.location;
+      const int past = first + (int)glsl_count_attribute_slots(type, false);
+      if (var->data.invariant && var->data.index == source && (int)location >= first && (int)location < past)
          return true;
    }
    return false;
@@ -603,6 +597,7 @@ gather_slots(struct flattening *f, nir_function_impl *impl)
                .blend_source = a.blend_source,
                .base = a.base,
                .load = nir_num_intrinsics,
+               .invariant = a.output && declared_invariant(f->nir, a.location, a.blend_source),
             };
          }
          if (s->base != a.base)
@@ -612,11 +607,6 @@ gather_slots(struct flattening *f, nir_function_impl *impl)
          if (s->stream != a.stream)
             s->refused = "a stage value written to two streams";
          s->components = MAX2(s->components, a.first + a.count);
-         if (a.store) {
-            bool exact = made_exactly(intr->src[0].ssa);
-            s->invariant = s->stores == 0 ? exact : s->invariant && exact;
-            s->stores++;
-         }
          if (a.output || f->nir->info.stage != MESA_SHADER_FRAGMENT)
             continue;
          nir_intrinsic_op load = nir_intrinsic_load_input;
@@ -726,7 +716,7 @@ next_instr(struct flattening *f, enum wc_flat_kind kind)
    struct wc_flat *out = f->out;
    if (out->instr_count == f->instr_capacity) {
       f->instr_capacity = f->instr_capacity ? f->instr_capacity * 2 : 256;
-      void *grown = realloc(out->instrs, f->instr_capacity * sizeof(*out->instrs));
+      void *grown = wc_realloc(out->instrs, f->instr_capacity * sizeof(*out->instrs));
       if (!grown)
          return NULL;
       out->instrs = grown;
@@ -1445,8 +1435,7 @@ wc_nir_flatten(struct nir_shader *nir, uint32_t points_in, struct wc_flat *out)
    _mesa_hash_table_destroy(f.types, NULL);
    _mesa_hash_table_destroy(f.vars, NULL);
    free(f.slots);
-   if (!ok)
-      wc_flat_free(out);
+   /* (On a failure what `out` holds so far is given back by the caller's wc_flat_free, as on a success.) */
    return ok;
 }
 

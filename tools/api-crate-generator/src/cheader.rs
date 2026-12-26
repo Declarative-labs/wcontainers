@@ -1168,7 +1168,7 @@ mod made_up_headers {
                 ("", "long double", 0, None, None),
                 ("", "unsigned long", 0, None, None),
                 ("", crate::c_types::UNSIGNED_SHORT, 0, None, None),
-                ("box", crate::gallium_interface::BOX_HANDLE, 1, None, None),
+                ("box", "struct pipe_box", 1, None, None),
             ])
         );
     }
@@ -1407,5 +1407,116 @@ mod made_up_headers {
     fn a_branch_directive_with_no_conditional_open_changes_nothing() {
         let header = read(&["#else\nint after(void);\n#endif\nint later(void);\n#if 0\nint dropped(void);\n#endif\nint last(void);\n".to_string()]);
         assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["after", "later", "last"]);
+    }
+}
+
+#[cfg(test)]
+mod read_and_rows {
+    use super::{Header, field_families, read, row, several_names};
+
+    fn header(text: &str) -> Header {
+        read(&[text.to_string()])
+    }
+
+    /// Each conditional keeps the branch the preprocessor keeps where the headers are built: the first branch whose
+    /// condition holds, `#else` only when none did, `defined(_WIN32)` not, `__GNUC__` so.
+    #[test]
+    fn conditionals_keep_the_branch_taken() {
+        let read = header("#if 0\nint a(void);\n#elif 1\nint b(void);\n#elif 1\nint c(void);\n#else\nint d(void);\n#endif\n#if defined(_WIN32)\nint e(void);\n#endif\n#ifdef __GNUC__\nint f(void);\n#endif\n");
+        let names: Vec<&str> = read.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["b", "f"]);
+    }
+
+    /// `(void)` names no parameter; a pointer to void and an unnamed parameter each are one; a parameter list inside a
+    /// parameter is split only at its own top-level commas.
+    #[test]
+    fn parameter_lists() {
+        let read = header("void f(void);\nvoid g(void *p);\nvoid k(int);\ntypedef void (*none)(void);\ntypedef void (*two)(void *, unsigned);\ntypedef void (*inner)(int (*each)(int, int), int);\n");
+        let counts: Vec<(&str, usize)> = read.functions.iter().map(|function| (function.name.as_str(), function.params.len())).collect();
+        assert_eq!(counts, [("f", 0), ("g", 1), ("k", 1)]);
+        let typed: Vec<(&str, usize)> = read.function_types.values().map(|function| (function.name.as_str(), function.params.len())).collect();
+        assert_eq!(typed, [("inner", 2), ("none", 0), ("two", 2)]);
+    }
+
+    /// A `typedef enum { ... } name;` is named by its typedef, an anonymous enumeration by its place.
+    #[test]
+    fn enumerations_are_named() {
+        let read = header("typedef enum { X_A, X_B = 4 } named_t;\nenum { Y };\n");
+        assert_eq!(read.enumerators[0], ("named_t".to_string(), vec![("X_A".to_string(), None), ("X_B".to_string(), Some("4".to_string()))]));
+        assert_eq!(read.enumerators[1].0, "anonymous 1");
+    }
+
+    /// A field's comment naming its values counts only inside the named structure around it: not in an anonymous
+    /// union's own name, not after a structure declared without a body, not once that structure has closed.
+    #[test]
+    fn field_values_inside_their_structure() {
+        let text = "struct fwd;\nunion\n{\n   unsigned a:1;   /**< PIPE_A_x */\n};\nstruct s\n{\n   union {\n      unsigned f:2;   /**< PIPE_FUNC_x */\n   };\n   unsigned g:3;   /**< PIPE_TEX_x */\n};\nunsigned h;   /* PIPE_OUT_x */\n";
+        let expected = [("s", "f", "PIPE_FUNC_"), ("s", "g", "PIPE_TEX_")].map(|(s, f, p)| (s.to_string(), f.to_string(), p.to_string()));
+        assert_eq!(field_families(text), expected);
+    }
+
+    /// An anonymous body's fields are its holder's; a named one is a structure of its own for each name it declares.
+    #[test]
+    fn nested_bodies() {
+        let read = header("struct s { union { int a; int b; }; struct { int c; } inner, other; int d; };");
+        let names: Vec<&str> = read.structures["s"].iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "inner", "other", "d"]);
+        assert_eq!(read.structures["s"][2].base, "struct s.inner");
+        for nested in ["s.inner", "s.other"] {
+            let fields: Vec<&str> = read.structures[nested].iter().map(|field| field.name.as_str()).collect();
+            assert_eq!(fields, ["c"], "{nested}");
+        }
+    }
+
+    /// The census counts the names each declaration of several names had dropped before: all but its last.
+    #[test]
+    fn several_names_are_counted() {
+        let read = header("struct s { float a, b, c; int d, e; };");
+        assert_eq!(several_names(&read).lines().next(), Some("SEVERAL NAMES: 2 declarations, 3 fields the reader dropped before (all but the last of each)"));
+    }
+
+    /// Every row of the Mesa compiler's mapping rule, each by a parameter of its form, and the forms no row takes.
+    #[test]
+    fn rows_and_forms_no_row_takes() {
+        let read = header(
+            "struct wc_a;\nstruct plain { int x; };\nenum wc_e { WC_E_ONE };\nstruct plain_freed { int y; };\nvoid plain_freed_free(struct plain_freed *p);\nconst struct wc_a *ret_const(void);\nvoid other(struct wc_a *other);\nvoid words(uint32_t *words, uint32_t count);\nvoid by_value(long l, struct unknown u, enum unknown e, struct plain p, enum wc_e v);\nvoid reads(const struct unknown *u, const struct unknown us[2], const struct plain *ps, uint32_t n, const struct plain fixed[2]);\nvoid writes(struct plain *out, struct unknown *u, struct plain_freed *f);\n",
+        );
+        let rows: Vec<String> = read
+            .functions
+            .iter()
+            .flat_map(|function| {
+                std::iter::once(&function.ret)
+                    .chain(&function.params)
+                    .map(|param| format!("{}.{} {}", function.name, param.name, row(function, param, &read).map_or("none", |row| row.split(':').next().unwrap_or(row))))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let expected = [
+            "plain_freed_free.return nothing",
+            "plain_freed_free.p the bridge's memory given back",
+            "ret_const.return none",
+            "other.return nothing",
+            "other.other none",
+            "words.return nothing",
+            "words.words words written during the call, as many as the count beside them",
+            "words.count number or bool by value",
+            "by_value.return nothing",
+            "by_value.l none",
+            "by_value.u none",
+            "by_value.e none",
+            "by_value.p plain data by value",
+            "by_value.v a declared value",
+            "reads.return nothing",
+            "reads.u none",
+            "reads.us none",
+            "reads.ps plain data read during the call, with the count beside it",
+            "reads.n number or bool by value",
+            "reads.fixed plain data read during the call",
+            "writes.return nothing",
+            "writes.out plain data written during the call, as many as the capacity beside it",
+            "writes.u none",
+            "writes.f the bridge's memory, copied out whole into owned Rust values, then given back once",
+        ];
+        assert_eq!(rows, expected);
     }
 }

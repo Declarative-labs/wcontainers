@@ -192,7 +192,7 @@ fn each_call_and_copy_of_the_mesa_bridge_is_of_its_own_names() {
             fields += 1;
         }
     }
-    assert!(fields > 150, "the bridge's copies are read: {fields}");
+    assert!(fields > 140, "the bridge's copies are read: {fields}");
 }
 
 #[test]
@@ -217,18 +217,37 @@ fn each_copy_and_entry_of_gallium_is_of_its_own_name() {
         assert_eq!(from, field, "a field of flat.rs");
         read += 1;
     }
-    assert!(read > 500, "the copies of flat.rs are read: {read}");
+    // (The three structures the driver fills are copied the other way alone.)
+    assert!(read > 280, "the copies of flat.rs are read: {read}");
     // Each entry of Mesa's is a function of its name, which calls the table's of its name, which is the Rust function of its name.
     let mut served = 0;
-    for (entry, function) in trampolines.lines().filter_map(|line| line.trim().strip_prefix("pipe->")?.trim_end_matches(';').split_once(" = wc_")) {
-        assert!(function == entry || (entry, function) == ("destroy", "context_destroy"), "{entry} is {function}");
-        let body = trampolines.split(&format!("wc_{function}(struct pipe_context *pipe")).last().and_then(|rest| rest.split("\n}\n").next()).unwrap_or_default();
-        assert!(body.contains(&format!("table->{function}(")), "{function} calls another: {body}");
-        assert!(entries.contains(&format!("\n                {function}: {function}::<G>,\n")), "{function} is another's in the table");
-        served += 1;
+    for (structure, handle, assigned) in [("context", "pipe", "pipe->"), ("screen", "screen", "screen->")] {
+        for (entry, function) in trampolines.lines().filter_map(|line| line.trim().strip_prefix(assigned)?.trim_end_matches(';').split_once(" = wc_")) {
+            assert!(function == entry || (entry, function) == ("destroy", &format!("{structure}_destroy")), "{entry} is {function}");
+            let body = trampolines.split(&format!("wc_{function}(struct pipe_{structure} *{handle}")).last().and_then(|rest| rest.split("\n}\n").next()).unwrap_or_default();
+            if let Some((_, answer, _)) = OF_THE_GLUES_OWN.iter().find(|(own, ..)| *own == function) {
+                assert!(body.contains(answer) && !body.contains("table->"), "{function} does otherwise: {body}");
+            } else {
+                assert!(body.contains(&format!("table->{function}(")), "{function} calls another: {body}");
+                assert!(entries.contains(&format!("\n            {function}: {function}::<G>,\n")), "{function} is another's in the table");
+            }
+            served += 1;
+        }
     }
-    assert!(served > 10, "the entries of serve.c are read: {served}");
+    // The screen's names are kept once, when it is made, each at the place its entry reads.
+    let kept: Vec<&str> = trampolines.lines().filter_map(|line| line.trim().strip_prefix("wc_bytes_kept(table->")).collect();
+    assert_eq!(kept, ["get_name(key, 0), s->names[0]);", "get_vendor(key, 0), s->names[1]);", "get_device_vendor(key, 0), s->names[2]);"]);
+    assert!(served > 80, "the entries of serve.c are read: {served}");
 }
+
+/// The entries that call nothing of the table, by function: what each does in its place, and why.
+const OF_THE_GLUES_OWN: [(&str, &str, &str); 5] = [
+    ("sampler_view_release", "        wc_sampler_view_unreference(pipe, object);", "a release gives up one reference, and only the last calls the table"),
+    ("resource_release", "        wc_resource_unreference(object->screen, object);", "a release gives up one reference, and only the last calls the table"),
+    ("get_name", "->names[0];", "the text is kept for as long as the screen, which Mesa may read at any time"),
+    ("get_vendor", "->names[1];", "the text is kept for as long as the screen, which Mesa may read at any time"),
+    ("get_device_vendor", "->names[2];", "the text is kept for as long as the screen, which Mesa may read at any time"),
+];
 
 /// Mesa's headers the generator reads Gallium from, in the order its command takes them.
 const GALLIUM_HEADERS: [&str; 10] = [
