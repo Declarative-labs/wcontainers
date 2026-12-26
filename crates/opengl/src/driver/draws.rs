@@ -62,6 +62,7 @@ mod primitives;
 mod routes;
 mod seen;
 mod settings;
+mod staged;
 mod stages;
 
 /// The source of a program's stages: vertex, fragment, geometry, control, evaluation and compute.
