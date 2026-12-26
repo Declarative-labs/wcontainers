@@ -10,6 +10,7 @@ use core::array::from_fn;
 use vstd::prelude::Ghost;
 use wcontainers_gpu::{
     Gpu, HeldBytes, MAX_BINDING_SETS, MAX_COLOR_TARGETS, PrepareDesc,
+    caps::FormatUse,
     draw::{
         ColorAttachment, DrawCall, DrawRange, IndexBinding, LoadOp, PassDesc, StoreOp,
         VertexBinding,
