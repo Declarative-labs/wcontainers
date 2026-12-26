@@ -14716,8 +14716,8 @@ pub fn a_region_lands_at_the_corner_it_names_in_every_kind_of_texture<B: Gpu>(mu
         corner: [usize; 3],
     ) -> TextureRegion<'_, B> {
         let [x, y, z] = corner.map(|at| at as u32);
-        // A 3D region's layer says nothing, whatever it is.
-        let (layer, z) = if deep { (9 + x, z) } else { (z, 0) };
+        // A 3D region's layer says nothing, whatever it is, and two of one texture may be far apart.
+        let (layer, z) = if deep { (9 + 9 * x, z) } else { (z, 0) };
         TextureRegion {
             origin: Origin {
                 x: x * bw,
