@@ -137,6 +137,7 @@ pub struct StageDraw<'a, B: Gpu> {
     pub vertex_sets: [Option<&'a B::BindingSet>; MAX_BINDING_SETS],
     /// The geometry or hull stage's sets: its slots in set 0, its helper constants in set 3.
     pub geometry_sets: [Option<&'a B::BindingSet>; MAX_BINDING_SETS],
+    /// The indices an indexed draw reads; a draw without indices ignores them.
     pub index: Option<StageIndex<'a, B>>,
     pub topology: InputTopology,
     /// A direct draw's range.
@@ -1244,11 +1245,11 @@ impl<B: Gpu> Stages<B> {
         // of its primitives (a restart index ending a strip, odd triangles taking their last two
         // vertices swapped), which the stages then take as any list, with a place for every
         // primitive the strip could have: those past the listed ones hold none.
-        let listed_total = strip && (draw.index.is_some() || adjacent_strip);
+        let index = draw.range.indices(draw.index.as_ref());
+        let listed_total = strip && (index.is_some() || adjacent_strip);
         let (count, first, strip) = match listed_total {
             true => {
                 let listed = primitives.checked_mul(n).ok_or(GpuError::OutOfMemory)?;
-                let index = draw.index.as_ref();
                 self.list_strip(backend, index, (first, count), n, listed)?;
                 (listed, 0, false)
             }
@@ -1265,7 +1266,9 @@ impl<B: Gpu> Stages<B> {
                 let units = u64::from(primitives) * u64::from(instances);
                 let (empty, base, list, bytes) =
                     cull_layout(record_count, self.in_words, units, n)?;
-                let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
+                let usage = BufferUsage::STORAGE
+                    .union(BufferUsage::VERTEX)
+                    .union(BufferUsage::INDEX);
                 (empty, base, list, bytes, usage)
             }
             None => (0, 0, 0, record_bytes, BufferUsage::STORAGE),
@@ -1307,7 +1310,9 @@ impl<B: Gpu> Stages<B> {
                     (g.streams, g.max_vertices, g.out_words),
                     listing,
                 )?;
-                let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
+                let usage = BufferUsage::STORAGE
+                    .union(BufferUsage::VERTEX)
+                    .union(BufferUsage::INDEX);
                 grow(backend, &mut self.out, bytes, usage)?;
                 (invocations, bytes, index_base)
             }
@@ -1315,7 +1320,9 @@ impl<B: Gpu> Stages<B> {
                 Some(_) => {
                     let units = u64::from(primitives) * u64::from(instances);
                     let (index_base, bytes) = line_layout(units, self.in_words)?;
-                    let usage = BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX;
+                    let usage = BufferUsage::STORAGE
+                        .union(BufferUsage::VERTEX)
+                        .union(BufferUsage::INDEX);
                     grow(backend, &mut self.out, bytes, usage)?;
                     (0, bytes, index_base)
                 }
@@ -1323,7 +1330,7 @@ impl<B: Gpu> Stages<B> {
                     Some(_) => {
                         let copies = u64::from(primitives) * u64::from(instances) * u64::from(n);
                         let bytes = numbered_layout(copies, self.in_words)?;
-                        let usage = BufferUsage::STORAGE | BufferUsage::VERTEX;
+                        let usage = BufferUsage::STORAGE.union(BufferUsage::VERTEX);
                         grow(backend, &mut self.out, bytes, usage)?;
                         (0, bytes, 0)
                     }
@@ -1340,7 +1347,7 @@ impl<B: Gpu> Stages<B> {
             }),
             _ => None,
         };
-        let (index_bytes, index_offset, indices) = match (&draw.index, strip_list) {
+        let (index_bytes, index_offset, indices) = match (index, strip_list) {
             (_, Some(list)) => (WORD, tess::INDEX_HEADER * WORD, list),
             (Some(index), None) => index_words(index, limits.min_storage_offset_alignment)?,
             (None, _) => (0, 0, self.unused_range(0)),
@@ -1601,12 +1608,14 @@ impl<B: Gpu> Stages<B> {
             let (list_base, list_len, bytes) =
                 domain_layout(points, d.words, domain_cull.map(|_| (listed, vertices)))?;
             let usage = match domain_cull {
-                Some(_) => BufferUsage::STORAGE | BufferUsage::VERTEX | BufferUsage::INDEX,
+                Some(_) => BufferUsage::STORAGE
+                    .union(BufferUsage::VERTEX)
+                    .union(BufferUsage::INDEX),
                 None => BufferUsage::STORAGE,
             };
             grow(backend, &mut d.records, bytes, usage)?;
             domain_list = (list_base, list_len);
-            let usage = BufferUsage::STORAGE | BufferUsage::COPY_DST;
+            let usage = BufferUsage::STORAGE.union(BufferUsage::COPY_DST);
             grow(backend, &mut d.total, UNUSED_RANGE_BYTES, usage)?;
         }
         if let (Some(d), Some(later), Some(h), Some((points, _, _))) =

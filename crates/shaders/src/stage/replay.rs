@@ -100,7 +100,8 @@ struct PrimitiveReplayValues {
 /// One API draw through [`GeometryReplay`].
 #[derive(Debug)]
 pub struct ReplayDraw<'a, B: Gpu> {
-    /// The vertex stage's sets, layout, streams, indices and immediates, as for the API draw.
+    /// The vertex stage's sets, layout, streams, indices and immediates, as for the API draw: one without indices ignores
+    /// them.
     pub vertex_sets: [Option<&'a B::BindingSet>; MAX_BINDING_SETS],
     pub vertex_layout: &'a B::VertexLayout,
     pub vertex_buffers: &'a [Option<VertexBinding<'a, B>>],
@@ -626,12 +627,12 @@ impl<B: Gpu> GeometryReplay<B> {
         }
         // An indexed strip, whose restart indices end strips, is listed on the host: its indices
         // read back and each strip's primitives listed in Direct3D's order, then captured as a list.
-        let listed_strip = match (&draw.index, strip) {
+        let mut index = draw.range.indices(draw.index);
+        let listed_strip = match (&index, strip) {
             (Some(index), true) => Some(listed_indices(backend, index, (first, count), n)?),
             _ => None,
         };
         let listed_ring;
-        let mut index = draw.index;
         let (first, count, strip, captured_as) = match &listed_strip {
             Some(list) => {
                 let bytes = words_as_bytes(list);

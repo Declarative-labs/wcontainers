@@ -7,10 +7,7 @@ use crate::error::GpuError;
 impl<'a, B: Gpu> DrawCall<'a, B> {
     /// The indices the draw reads: of a draw without indices none, whatever [`DrawCall::index`] names.
     pub fn indices(&self) -> Option<&IndexBinding<'a, B>> {
-        match self.range {
-            DrawRange::Indexed { .. } | DrawRange::IndexedIndirect { .. } => self.index.as_ref(),
-            DrawRange::Vertices { .. } | DrawRange::Indirect { .. } => None,
-        }
+        self.range.indices(self.index.as_ref())
     }
 }
 
@@ -21,6 +18,14 @@ impl GpuError {
 }
 
 impl<B: Gpu> DrawRange<'_, B> {
+    /// `bound`, the indices bound beside the range, where it reads indices: a draw without them reads none.
+    pub fn indices<T>(&self, bound: Option<T>) -> Option<T> {
+        match self {
+            DrawRange::Indexed { .. } | DrawRange::IndexedIndirect { .. } => bound,
+            DrawRange::Vertices { .. } | DrawRange::Indirect { .. } => None,
+        }
+    }
+
     /// Whether a direct draw is of no vertex, no index or no instance: it fetches nothing, wherever its range lies, and
     /// draws nothing.
     pub fn is_empty(&self) -> bool {

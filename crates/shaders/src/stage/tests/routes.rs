@@ -375,7 +375,8 @@ impl Made {
         }
     }
 
-    /// Runs `draw`, with a viewport where it is `given`: what the front draws after it.
+    /// Runs `draw`, with a viewport where it is `given`: what the front draws after it. A draw without indices has an
+    /// index buffer bound beside it, which it does not read.
     fn run(
         &mut self,
         b: &mut Device,
@@ -383,7 +384,9 @@ impl Made {
         given: Option<&Viewport>,
     ) -> core::result::Result<Option<FinalDraw<Device>>, StageError> {
         let mut own = Vec::new();
-        let held = draw.index.as_ref().map(|(format, indices, _)| {
+        let unread = (IndexFormat::U16, alloc::vec![7, 0xffff, 5, 5], 0);
+        let (format, indices, _) = draw.index.as_ref().unwrap_or(&unread);
+        let (buffer, size, offset, format) = {
             // From an offset inside a word past what a binding is aligned to.
             let size = match format {
                 IndexFormat::U8 => 1,
@@ -409,7 +412,7 @@ impl Made {
             b.write_buffer(&buffer, 0, &bytes, WriteMode::Ordered);
             own.push(Object::Buffer(buffer));
             (buffer, bytes.len() as u64, offset as u64, *format)
-        });
+        };
         let range = match &draw.index {
             Some((_, _, base_vertex)) => DrawRange::Indexed {
                 first: draw.first,
@@ -430,14 +433,12 @@ impl Made {
                 let call = StageDraw {
                     vertex_sets: [None; 4],
                     geometry_sets: [None; 4],
-                    index: held
-                        .as_ref()
-                        .map(|(buffer, size, offset, format)| StageIndex {
-                            buffer,
-                            size: *size,
-                            offset: *offset,
-                            format: *format,
-                        }),
+                    index: Some(StageIndex {
+                        buffer: &buffer,
+                        size,
+                        offset,
+                        format,
+                    }),
                     topology: draw.topology,
                     range,
                     stream_output: None,
@@ -458,13 +459,11 @@ impl Made {
                     vertex_sets: [None; 4],
                     vertex_layout: &vertex_layout,
                     vertex_buffers: &[],
-                    index: held
-                        .as_ref()
-                        .map(|(buffer, _, offset, format)| IndexBinding {
-                            buffer,
-                            offset: *offset,
-                            format: *format,
-                        }),
+                    index: Some(IndexBinding {
+                        buffer: &buffer,
+                        offset,
+                        format,
+                    }),
                     immediates: &[],
                     geometry_sets: [None; 4],
                     topology: draw.topology,
@@ -932,5 +931,150 @@ fn one_cull_distance_drops_the_points_below_zero() {
         assert_eq!(got, want, "{count} points, {instances} instances");
         stages.destroy(&mut b);
         assert_eq!(b.inner().violations(), [""; 0]);
+    }
+}
+
+/// A captured draw's program is given the draw's immediates, every byte of them: a back end that takes seven refuses
+/// eight, and one that takes eight draws.
+#[test]
+fn a_captured_draw_hands_on_its_immediates() {
+    for (limit, drawn) in [(7, false), (8, true)] {
+        let mut b = device(|caps| caps.limits.immediate_bytes = limit);
+        let mut made = GeometryReplay::culled(&mut b, &vertex_program(true)).expect("made");
+        let vertex_layout = b.create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+        });
+        let vertex_layout = vertex_layout.expect("a layout");
+        let ran = made.run(
+            &mut b,
+            ReplayDraw {
+                vertex_sets: [None; 4],
+                vertex_layout: &vertex_layout,
+                vertex_buffers: &[],
+                index: None,
+                immediates: &[1, 2, 3, 4, 5, 6, 7, 8],
+                geometry_sets: [None; 4],
+                topology: InputTopology::PointList,
+                range: DrawRange::Vertices {
+                    first: 0,
+                    count: 1,
+                    first_instance: 0,
+                    instances: 1,
+                },
+                stream_output: None,
+            },
+        );
+        assert_eq!(ran.is_ok(), drawn, "{limit}");
+    }
+}
+
+/// Stream output from a vertex stage run as compute is of the values its records hold first: a program reflecting a value
+/// they do not hold is refused, on the cull route and on the storage route.
+#[test]
+fn stream_output_is_of_the_values_the_records_hold() {
+    use crate::stage::helper::StreamOutputEntry;
+    let stores = given_as(
+        "@group(0) @binding(0) var<storage, read_write> kept: array<u32>;
+         struct Out { @builtin(position) p: vec4<f32>, @location(0) a: vec4<f32> }
+         @vertex fn main(@builtin(vertex_index) i: u32) -> Out {
+             kept[i] = i;
+             return Out(vec4<f32>(0.0), vec4<f32>(1.0));
+         }",
+    );
+    let from = file("tests/own/vs_clip.dxbc", &VariantKey::default());
+    let mut values = from.reflection.outputs.iter();
+    let value = values.find(|v| v.system.is_none()).expect("a value");
+    let streamed = StreamOutput {
+        entries: alloc::vec![StreamOutputEntry {
+            stream: 0,
+            semantic: Some(value.semantic.clone()),
+            semantic_index: value.semantic_index,
+            start_component: 0,
+            component_count: 1,
+            slot: 0,
+        }],
+        strides: [4, 0, 0, 0],
+    };
+    let made = |culls: bool, location| {
+        let mut b = device(|caps| caps.limits.compute_workgroup_storage = 1 << 14);
+        let mut vs = if culls {
+            vertex_program(true)
+        } else {
+            stores.clone()
+        };
+        let mut value = value.clone();
+        value.location = location;
+        vs.reflection.outputs.push(value);
+        match culls {
+            true => Stages::culled(&mut b, &vs, Some(&streamed)),
+            false => Stages::stored(&mut b, &vs, Some(&streamed)),
+        }
+        .map(|_| ())
+    };
+    for culls in [true, false] {
+        assert_eq!(made(culls, 0), Ok(()), "{culls}");
+        let refused = StageError::Unsupported("CullDistanceStreamLocations");
+        assert_eq!(made(culls, 30), Err(refused), "{culls}");
+    }
+}
+
+/// A draw whose arguments are in a buffer is refused on both routes, which place their records by its counts.
+#[test]
+fn a_draw_of_unknown_counts_is_refused() {
+    for route in ROUTES {
+        let mut b = route.device();
+        let mut made = Made::new(&mut b, route, For::Culls);
+        let buffer = b.create_buffer(&BufferDesc {
+            size: 20,
+            usage: BufferUsage::INDIRECT | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        });
+        let args = &buffer.expect("a buffer");
+        let vertex_layout = b.create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+        });
+        let vertex_layout = &vertex_layout.expect("a layout");
+        for indexed in [false, true] {
+            let range = match indexed {
+                false => DrawRange::Indirect { args, offset: 0 },
+                true => DrawRange::IndexedIndirect { args, offset: 0 },
+            };
+            let topology = InputTopology::PointList;
+            let ran = match &mut made {
+                Made::Compute(m) => m.run(
+                    &mut b,
+                    &StageDraw {
+                        vertex_sets: [None; 4],
+                        geometry_sets: [None; 4],
+                        index: None,
+                        topology,
+                        range,
+                        stream_output: None,
+                    },
+                ),
+                Made::Capture(m) => m.run(
+                    &mut b,
+                    ReplayDraw {
+                        vertex_sets: [None; 4],
+                        vertex_layout,
+                        vertex_buffers: &[],
+                        index: None,
+                        immediates: &[],
+                        geometry_sets: [None; 4],
+                        topology,
+                        range,
+                        stream_output: None,
+                    },
+                ),
+            };
+            let refused = ran.err();
+            assert_eq!(
+                refused,
+                Some(StageError::Unsupported("StageIndirect")),
+                "{route:?}"
+            );
+        }
     }
 }
