@@ -56,9 +56,11 @@ on_each_device! {
 }
 
 mod blits;
+mod contexts;
 mod kinds;
 mod lives;
 mod primitives;
+mod refused;
 mod routes;
 mod seen;
 mod settings;

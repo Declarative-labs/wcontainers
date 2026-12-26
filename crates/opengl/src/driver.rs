@@ -48,6 +48,10 @@ pub struct Flushed<B: Gpu> {
     fence: B::Fence,
 }
 
+/// The passes a context records: its own, but closed by another context's call that records on the
+/// device, which has one pass open at a time.
+type Passes<B> = Arc<Mutex<PassTracker<B>>>;
+
 /// What the screen and every context made on it share: the back end and what is given back to it.
 pub struct Shared<B: Gpu> {
     backend: Mutex<B>,
@@ -58,6 +62,8 @@ pub struct Shared<B: Gpu> {
     live: Mutex<Live>,
     /// The host windows frames were shown in.
     windows: Mutex<Windows<B>>,
+    /// The passes of the context that recorded last, the only ones of which one may be open.
+    recording: Mutex<Option<Passes<B>>>,
     /// The device's name, as OpenGL's renderer string ends.
     name: CString,
 }
@@ -97,6 +103,7 @@ impl<B: HostWindows> Driver<B> {
                 caps,
                 live: Mutex::new(Live::default()),
                 windows: Mutex::new(Windows::default()),
+                recording: Mutex::new(None),
                 name,
             }),
         }
@@ -129,8 +136,6 @@ struct Set<B: Gpu> {
     scissor: Option<ScissorState>,
     /// The control points of a patch (`set_patch_vertices`).
     patch_vertices: u8,
-    /// The passes recorded, closed where later work must see what they wrote.
-    tracker: PassTracker<B>,
     framebuffer: Framebuffer<B>,
     /// The queries running, the render condition and the occlusion sets.
     queries: Queries<B>,
@@ -147,8 +152,8 @@ struct Set<B: Gpu> {
 }
 
 impl<B: Gpu> Set<B> {
-    /// What a draw or dispatch reads of it, and what it changes.
-    fn context(&mut self) -> Context<'_, B> {
+    /// What a draw or dispatch reads of it, and what it changes, with the context's passes.
+    fn context<'s>(&'s mut self, tracker: &'s mut PassTracker<B>) -> Context<'s, B> {
         Context {
             stages: Stages {
                 bound: &self.bound,
@@ -170,7 +175,7 @@ impl<B: Gpu> Set<B> {
                 scissor: self.scissor.as_ref(),
                 patch_vertices: self.patch_vertices,
             },
-            tracker: &mut self.tracker,
+            tracker,
             framebuffer: &self.framebuffer,
             programs: &mut self.programs,
             queries: &mut self.queries,
@@ -195,7 +200,6 @@ impl<B: Gpu> Default for Set<B> {
             viewport: None,
             scissor: None,
             patch_vertices: 0,
-            tracker: PassTracker::default(),
             framebuffer: Framebuffer::default(),
             queries: Queries::default(),
             streams: Streams::default(),
@@ -213,6 +217,16 @@ pub struct DriverContext<B: HostWindows> {
     /// Its key among the guest calls' contexts ([`guest::guest_call`]).
     key: usize,
     set: RefCell<Set<B>>,
+    /// The passes recorded, closed where later work must see what they wrote.
+    passes: Passes<B>,
+}
+
+/// Closes the open pass, as every read back, copy and texture write needs (a target's clears wait
+/// in the pass tracker for its next pass, which must come first).
+fn close<B: Gpu>(tracker: &mut PassTracker<B>, backend: &mut B) {
+    if let Err(error) = tracker.close(backend) {
+        refuse(format_args!("closing a pass: {error:?}"));
+    }
 }
 
 impl<B: HostWindows> DriverContext<B> {
@@ -221,12 +235,34 @@ impl<B: HostWindows> DriverContext<B> {
         guest_call(self.key, dropped, call)
     }
 
-    /// Closes the open pass, as every read back, copy and texture write needs (a target's clears
-    /// wait in the pass tracker for its next pass, which must come first).
-    fn close_pass(&self, backend: &mut B) {
-        if let Err(error) = self.set.borrow_mut().tracker.close(backend) {
-            refuse(format_args!("closing a pass: {error:?}"));
+    /// The back end and this context's passes, for a call that records work. A pass another
+    /// context left open is closed first; that context's next draw goes on in one that loads
+    /// everything it drew.
+    fn recording(&self) -> (MutexGuard<'_, B>, MutexGuard<'_, PassTracker<B>>) {
+        let mut backend = self.shared.backend();
+        let last = whole(&self.shared.recording).replace(Arc::clone(&self.passes));
+        if let Some(last) = last.filter(|last| !Arc::ptr_eq(last, &self.passes)) {
+            close(&mut whole(&last), &mut *backend);
         }
+        (backend, whole(&self.passes))
+    }
+
+    /// The back end with no pass open.
+    fn closed(&self) -> MutexGuard<'_, B> {
+        let (mut backend, mut tracker) = self.recording();
+        close(&mut tracker, &mut *backend);
+        backend
+    }
+
+    /// Writes the part `area` of what `mapping` mapped from `written`: a buffer's within the passes
+    /// open, a texture's outside any.
+    fn write_mapped(&self, mapping: &Mapping<B>, written: &[u8], area: &PipeBox) {
+        let mut backend = if mapping.resource().texture().is_some() {
+            self.closed()
+        } else {
+            self.shared.backend()
+        };
+        resources::write_mapped(&mut *backend, &self.shared.retired, mapping, written, area);
     }
 
     /// Maps a box of one level of `resource`, reading it back first where the map reads.
@@ -237,10 +273,11 @@ impl<B: HostWindows> DriverContext<B> {
         usage: u32,
         area: &PipeBox,
     ) -> Option<Mapped<Mapping<B>>> {
-        let mut backend = self.shared.backend();
-        if usage & PIPE_MAP_READ != 0 {
-            self.close_pass(&mut backend);
-        }
+        let mut backend = if usage & PIPE_MAP_READ != 0 {
+            self.closed()
+        } else {
+            self.shared.backend()
+        };
         let mapped = resources::map(&mut *backend, resource, level, usage, area);
         if mapped.is_none() {
             guest::end_if_lost(&mut *backend);
@@ -278,8 +315,7 @@ impl<B: HostWindows> DriverContext<B> {
         let Some(surface) = framebuffer::Attached::of(surface) else {
             return;
         };
-        let mut backend = self.shared.backend();
-        self.close_pass(&mut backend);
+        let mut backend = self.closed();
         let Some((view, format)) =
             framebuffer::surface_view(&mut *backend, &surface, surface.first_layer)
         else {
@@ -295,35 +331,28 @@ impl<B: HostWindows> DriverContext<B> {
     }
 
     /// Whether the render condition lets a draw or clear through.
-    fn condition_holds(&self, set: &mut Set<B>, backend: &mut B) -> bool {
-        queries::condition_holds(&mut set.queries, &mut set.tracker, backend)
+    fn condition_holds(
+        &self,
+        set: &mut Set<B>,
+        tracker: &mut PassTracker<B>,
+        backend: &mut B,
+    ) -> bool {
+        queries::condition_holds(&mut set.queries, tracker, backend)
             .unwrap_or_else(|reason| refuse(format_args!("a render condition: {reason}")))
     }
 
     /// [`Self::condition_holds`], for a call that holds neither the back end nor the state.
     fn condition_holds_now(&self) -> bool {
-        let mut backend = self.shared.backend();
-        let mut set = self.set.borrow_mut();
-        self.condition_holds(&mut set, &mut backend)
+        let (mut backend, mut tracker) = self.recording();
+        self.condition_holds(&mut self.set.borrow_mut(), &mut tracker, &mut backend)
     }
 
     /// Writes what `mapping` mapped for writing from `written`, unless the caller flushed its parts
     /// itself.
     fn unmap(&self, mapping: &Mapping<B>, written: &[u8]) {
-        if !mapping.unmap_writes() {
-            return;
+        if mapping.unmap_writes() {
+            self.write_mapped(mapping, written, &mapping.whole());
         }
-        let mut backend = self.shared.backend();
-        if mapping.resource().texture().is_some() {
-            self.close_pass(&mut backend);
-        }
-        resources::write_mapped(
-            &mut *backend,
-            &self.shared.retired,
-            mapping,
-            written,
-            &mapping.whole(),
-        );
     }
 }
 
@@ -379,6 +408,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
             shared: Arc::clone(&self.shared),
             key: NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed),
             set: RefCell::new(Set::default()),
+            passes: Passes::default(),
         })
     }
 
@@ -445,15 +475,13 @@ impl<B: HostWindows> Gallium for Driver<B> {
                 );
                 return;
             };
-            let mut backend = self.shared.backend();
-            let mut set = context.set.borrow_mut();
-            let set = &mut *set;
+            let (mut backend, mut tracker) = context.recording();
             let mut windows = whole(&self.shared.windows);
             let shown = windows::show(
                 &mut *backend,
-                &mut set.tracker,
+                &mut tracker,
                 &mut windows,
-                &mut set.present,
+                &mut context.set.borrow_mut().present,
                 resource,
                 level,
                 layer,
@@ -543,10 +571,10 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// A refused begin hands the query back, never begun.
     fn begin_query(&self, q: Query<B>) -> Result<ActiveQuery<B>, Query<B>> {
         self.call(Err(q.handle()), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            queries::begin(q, &mut set.queries, &mut set.tracker, &mut *backend).map_err(
+            queries::begin(q, &mut set.queries, &mut tracker, &mut *backend).map_err(
                 |(q, reason)| {
                     eprintln!(
                         "{}: a query's begin refused: {reason}",
@@ -626,14 +654,16 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// Skipped while the render condition skips it, where the blit keeps to it.
     fn blit(&self, info: &BlitInfo<'_, Resource<B>>) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            if info.render_condition_enable && !self.condition_holds(set, &mut backend) {
+            if info.render_condition_enable
+                && !self.condition_holds(set, &mut tracker, &mut backend)
+            {
                 return;
             }
             let mut blitter = Blitter {
-                tracker: &mut set.tracker,
+                tracker: &mut tracker,
                 made: &mut set.blits,
                 retired: &self.shared.retired,
             };
@@ -702,16 +732,16 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             if scissor.is_some() {
                 refuse(format_args!("a scissored clear (the screen reports none)"));
             }
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            if !self.condition_holds(set, &mut backend) {
+            if !self.condition_holds(set, &mut tracker, &mut backend) {
                 return;
             }
             let depth = (buffers & PIPE_CLEAR_DEPTH != 0).then(|| depth_bits(depth));
             let stencil = (buffers & PIPE_CLEAR_STENCIL != 0).then(|| stencil_bits(stencil));
             let layers = set.framebuffer.layer_count();
-            let kept = set.tracker.targets().cloned();
+            let kept = tracker.targets().cloned();
             let mut made = Vec::new();
             let mut done = Ok(());
             for layer in 0..layers {
@@ -726,24 +756,22 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
                         ));
                     }
                     made.extend(views);
-                    done = done.and_then(|()| set.tracker.set_targets(&mut *backend, targets));
+                    done = done.and_then(|()| tracker.set_targets(&mut *backend, targets));
                 }
                 for target in 0..set.framebuffer.colors.len() {
                     if buffers & (PIPE_CLEAR_COLOR0 << target) != 0 {
-                        done = done
-                            .and_then(|()| set.tracker.clear_color(&mut *backend, target, *color));
+                        done =
+                            done.and_then(|()| tracker.clear_color(&mut *backend, target, *color));
                     }
                 }
                 if depth.is_some() || stencil.is_some() {
-                    done = done.and_then(|()| {
-                        set.tracker
-                            .clear_depth_stencil(&mut *backend, depth, stencil)
-                    });
+                    done = done
+                        .and_then(|()| tracker.clear_depth_stencil(&mut *backend, depth, stencil));
                 }
             }
             if layers > 1 {
                 if let Some(kept) = kept {
-                    done = done.and_then(|()| set.tracker.set_targets(&mut *backend, kept));
+                    done = done.and_then(|()| tracker.set_targets(&mut *backend, kept));
                 }
                 for view in made {
                     backend.destroy(Object::TextureView(view));
@@ -752,10 +780,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             if let Err(error) = done {
                 refuse(format_args!("a clear: {error:?}"));
             }
-            if let Err(error) = set
-                .framebuffer
-                .copy_back_twins(&mut set.tracker, &mut backend)
-            {
+            if let Err(error) = set.framebuffer.copy_back_twins(&mut tracker, &mut backend) {
                 refuse(format_args!("a clear: {error}"));
             }
         });
@@ -1022,8 +1047,17 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.delete_program(&state);
     }
 
-    /// The context's states go with it; a destroyed context's reset is forgotten.
+    /// The work the context recorded is done, its open pass and the clears that wait for one too;
+    /// its states go with it, and its reset is forgotten.
     fn destroy(&self) {
+        guest_call(guest::SCREEN, (), || {
+            let (mut backend, mut tracker) = self.recording();
+            // No other context need close these passes any more.
+            whole(&self.shared.recording).take();
+            if let Err(error) = tracker.release(&mut *backend) {
+                refuse(format_args!("a destroyed context's last pass: {error:?}"));
+            }
+        });
         let mut old = std::mem::take(&mut *self.set.borrow_mut());
         old.framebuffer
             .release(|object| retire(&self.shared.retired, object));
@@ -1051,12 +1085,12 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// Destroyed while running: it ends first.
     fn destroy_query_active_query(&self, q: ActiveQuery<B>) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
             q.destroy(
                 &mut set.queries,
-                &mut set.tracker,
+                &mut tracker,
                 &mut *backend,
                 &self.shared.retired,
             );
@@ -1072,13 +1106,13 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         draws: &[DrawStartCountBias],
     ) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            if !self.condition_holds(set, &mut backend) {
+            if !self.condition_holds(set, &mut tracker, &mut backend) {
                 return;
             }
-            let mut context = set.context();
+            let mut context = set.context(&mut tracker);
             let drawn = crate::draw::draw_vbo(&mut context, &mut *backend, info, indirect, draws);
             if let Err(reason) = drawn {
                 refuse(format_args!("{reason}"));
@@ -1089,26 +1123,23 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// A refused end hands the query back, still running.
     fn end_query(&self, q: ActiveQuery<B>) -> Result<Query<B>, ActiveQuery<B>> {
         self.call(Err(q.handle()), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            queries::end(q, &mut set.queries, &mut set.tracker, &mut *backend).map_err(
-                |(q, reason)| {
-                    eprintln!(
-                        "{}: a query's end refused: {reason}",
-                        DRIVER_NAME.to_string_lossy()
-                    );
-                    q
-                },
-            )
+            queries::end(q, &mut set.queries, &mut tracker, &mut *backend).map_err(|(q, reason)| {
+                eprintln!(
+                    "{}: a query's end refused: {reason}",
+                    DRIVER_NAME.to_string_lossy()
+                );
+                q
+            })
         })
     }
 
     fn end_query_end_only_query(&self, q: &EndOnlyQuery<B>) -> bool {
         self.call(false, || {
-            let mut backend = self.shared.backend();
-            let mut set = self.set.borrow_mut();
-            queries::end_only(q, &mut set.tracker, &mut *backend)
+            let (mut backend, mut tracker) = self.recording();
+            queries::end_only(q, &mut tracker, &mut *backend)
                 .unwrap_or_else(|reason| refuse(format_args!("a timestamp: {reason}")));
             true
         })
@@ -1117,8 +1148,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// The open pass ends and everything recorded is submitted; the fence is that submission's.
     fn flush(&self, _: values::FlushFlags) -> Option<Flushed<B>> {
         self.call(None, || {
-            let mut backend = self.shared.backend();
-            self.close_pass(&mut backend);
+            let mut backend = self.closed();
             let fence = backend.submit();
             if let DeviceStatus::Lost(reason) = backend.status() {
                 refuse(format_args!("the device was lost: {reason:?}"));
@@ -1148,11 +1178,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             else {
                 return false;
             };
-            let mut backend = self.shared.backend();
-            if self.set.borrow_mut().tracker.close(&mut *backend).is_err() {
-                return false;
-            }
-            backend
+            self.closed()
                 .generate_mips(
                     texture,
                     desc,
@@ -1171,9 +1197,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// False while the answer is not known; a refused answer is not known either.
     fn get_query_result(&self, q: &Query<B>, wait: bool, result: &mut [u8]) -> bool {
         self.call(false, || {
-            let mut backend = self.shared.backend();
-            let mut set = self.set.borrow_mut();
-            queries::result(q, &mut set.tracker, &mut *backend, wait, result)
+            let (mut backend, mut tracker) = self.recording();
+            queries::result(q, &mut tracker, &mut *backend, wait, result)
                 .unwrap_or_else(|reason| refuse(format_args!("a query's result: {reason}")))
         })
     }
@@ -1185,9 +1210,8 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         result: &mut [u8],
     ) -> bool {
         self.call(false, || {
-            let mut backend = self.shared.backend();
-            let mut set = self.set.borrow_mut();
-            queries::end_only_result(q, &mut set.tracker, &mut *backend, wait, result)
+            let (mut backend, mut tracker) = self.recording();
+            queries::end_only_result(q, &mut tracker, &mut *backend, wait, result)
                 .unwrap_or_else(|reason| refuse(format_args!("a timestamp's result: {reason}")))
         })
     }
@@ -1195,18 +1219,17 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// The GPU time now, after the work recorded so far.
     fn get_timestamp(&self) -> u64 {
         self.call(0, || {
-            let mut backend = self.shared.backend();
-            let mut set = self.set.borrow_mut();
-            queries::now(&mut set.tracker, &mut *backend, &self.shared.retired)
+            let (mut backend, mut tracker) = self.recording();
+            queries::now(&mut tracker, &mut *backend, &self.shared.retired)
                 .unwrap_or_else(|reason| refuse(format_args!("{reason}")))
         })
     }
 
     fn launch_grid(&self, info: &GridInfo<'_, Resource<B>>) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
-            let mut context = set.context();
+            let mut context = set.context(&mut tracker);
             if let Err(reason) = crate::compute::dispatch(&mut context, &mut *backend, info) {
                 refuse(format_args!("{reason}"));
             }
@@ -1257,8 +1280,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         src_box: &PipeBox,
     ) {
         self.call((), || {
-            let mut backend = self.shared.backend();
-            self.close_pass(&mut backend);
+            let mut backend = self.closed();
             resources::copy_region(
                 &mut *backend,
                 dst,
@@ -1274,10 +1296,10 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// st/mesa's own draws count in no query while it is off.
     fn set_active_query_state(&self, enable: bool) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
-            queries::set_active(&mut set.queries, &mut set.tracker, &mut *backend, enable)
+            queries::set_active(&mut set.queries, &mut tracker, &mut *backend, enable)
                 .unwrap_or_else(|reason| refuse(format_args!("pausing a query: {reason}")));
         });
     }
@@ -1309,7 +1331,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// when the device is next used (the old twins were copied back after their work).
     fn set_framebuffer_state(&self, state: &FramebufferState<'_, Resource<B>>) {
         self.call((), || {
-            let mut backend = self.shared.backend();
+            let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
             let set = &mut *set;
             let mut old = std::mem::replace(&mut set.framebuffer, Framebuffer::of(state));
@@ -1320,13 +1342,10 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             set.framebuffer.target_samples = samples;
             set.framebuffer.twins = twins;
             set.framebuffer.views = views;
-            if let Err(error) = set
-                .framebuffer
-                .copy_into_twins(&mut set.tracker, &mut backend)
-            {
+            if let Err(error) = set.framebuffer.copy_into_twins(&mut tracker, &mut backend) {
                 refuse(format_args!("framebuffer: {error}"));
             }
-            if let Err(error) = set.tracker.set_targets(&mut *backend, targets) {
+            if let Err(error) = tracker.set_targets(&mut *backend, targets) {
                 refuse(format_args!("framebuffer: {error:?}"));
             }
         });
@@ -1441,8 +1460,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         _: values::MesaPrim,
     ) {
         self.call((), || {
-            let mut backend = self.shared.backend();
-            self.close_pass(&mut backend);
+            let mut backend = self.closed();
             let mut set = self.set.borrow_mut();
             if let Err(reason) = set.streams.set(&mut *backend, targets, offsets) {
                 refuse(format_args!("stream output targets: {reason}"));
@@ -1470,10 +1488,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// Later draws see what earlier ones wrote, to targets or storage: the open pass ends (the host
     /// orders passes and dispatches after the ones before).
     fn texture_barrier(&self, _: u32) {
-        self.call((), || {
-            let mut backend = self.shared.backend();
-            self.close_pass(&mut backend);
-        });
+        self.call((), || drop(self.closed()));
     }
 
     /// Written from the caller's bytes.
@@ -1488,8 +1503,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         layer_stride: u64,
     ) {
         self.call((), || {
-            let mut backend = self.shared.backend();
-            self.close_pass(&mut backend);
+            let mut backend = self.closed();
             resources::subdata(
                 &mut *backend,
                 &self.shared.retired,
@@ -1523,13 +1537,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
 
     /// Writes the part `box_` (relative to the map) of what was mapped.
     fn helper_transfer_flush_region(&self, ptrans: &Mapping<B>, written: &[u8], box_: &PipeBox) {
-        self.call((), || {
-            let mut backend = self.shared.backend();
-            if ptrans.resource().texture().is_some() {
-                self.close_pass(&mut backend);
-            }
-            resources::write_mapped(&mut *backend, &self.shared.retired, ptrans, written, box_);
-        });
+        self.call((), || self.write_mapped(ptrans, written, box_));
     }
 }
 
