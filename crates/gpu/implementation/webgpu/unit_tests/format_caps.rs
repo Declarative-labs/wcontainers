@@ -679,7 +679,7 @@ fn webgpu_blendable(raw: wgpu::TextureFormat, features: wgpu::Features) -> bool 
 /// Every wgpu format the back end holds a format of ours in, with the depth and stencil ones.
 fn held_formats() -> Vec<wgpu::TextureFormat> {
     let mut raws: Vec<wgpu::TextureFormat> = (0..wcontainers_gpu::format::FORMAT_COUNT)
-        .filter_map(|i| crate::convert::texture_format(crate::format_at(i)))
+        .map(|i| crate::convert::texture_format(crate::format_at(i)))
         .collect();
     raws.sort_by_key(|r| format!("{r:?}"));
     raws.dedup();
@@ -775,7 +775,7 @@ fn blend_into_every_format_answered_blendable(b: &mut WebGpu) -> Vec<Format> {
             continue;
         }
         // A converted format is held, drawn and blended as its held format.
-        let held = crate::convert::texture_format(format).unwrap();
+        let held = crate::convert::texture_format(format);
         assert!(
             webgpu_blendable(held, features),
             "{format:?} held as {held:?}"
@@ -855,9 +855,7 @@ fn a_device_with_the_adapters_format_features_takes_its_sample_counts() {
         if crate::packed::held(format).is_some() || decoded.is_some() {
             continue;
         }
-        let Some(raw) = crate::convert::texture_format(format) else {
-            continue;
-        };
+        let raw = crate::convert::texture_format(format);
         if !features.contains(raw.required_features()) {
             continue;
         }
@@ -1016,7 +1014,7 @@ fn a_downlevel_device_takes_every_use_its_formats_are_answered_with() {
             continue;
         }
         // A converted format is blended as its held format.
-        let held = crate::convert::texture_format(format).unwrap();
+        let held = crate::convert::texture_format(format);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let _pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,

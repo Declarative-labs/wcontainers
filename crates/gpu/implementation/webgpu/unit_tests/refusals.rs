@@ -299,3 +299,66 @@ fn each_new_block_has_a_number_of_its_own() {
         seen.push(l.0);
     }
 }
+
+/// A step the back end cannot carry out loses the device, whatever it answers: a texture of its own in a format of no use
+/// here, a source read back that is destroyed, and a call that gives the error.
+#[test]
+fn a_step_not_carried_out_loses_the_device() {
+    use wcontainers_gpu::error::{DeviceStatus, LossReason};
+    use wcontainers_gpu::resource::{Extent, ReadSource, TextureUsage};
+    use wcontainers_gpu::{caps::FormatUse, format::Format};
+    let lost = DeviceStatus::Lost(LossReason::Error);
+    let two = Extent {
+        width: 2,
+        height: 3,
+        depth_or_layers: 4,
+    };
+    let mut b = device_without(wgpu::Features::empty());
+    let made = crate::memory::own_texture(&mut b, Format::R32Uint, two, TextureUsage::RENDER);
+    let made = made.and_then(|t| crate::texture_of(&b, &t)).expect("made");
+    let size = (made.raw().width(), made.raw().height());
+    assert_eq!((size, made.raw().depth_or_array_layers()), ((2, 3), 4));
+    assert_eq!(
+        (made.raw().mip_level_count(), made.raw().sample_count()),
+        (1, 1)
+    );
+    assert_eq!(made.raw().format(), wgpu::TextureFormat::R32Uint);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.caps.formats.uses[Format::R32Uint as usize] = FormatUse::empty();
+    let made = crate::memory::own_texture(&mut b, Format::R32Uint, two, TextureUsage::RENDER);
+    assert!(made.is_none());
+    assert_eq!(b.status(), lost, "a texture");
+
+    let mut b = device_without(wgpu::Features::empty());
+    let usage = wcontainers_gpu::resource::BufferUsage::COPY_SRC;
+    let gone = draw::buffer(&mut b, &[0; 4], usage).unwrap();
+    b.destroy(wcontainers_gpu::Object::Buffer(gone.clone()));
+    let source = ReadSource::Buffer {
+        buffer: &gone,
+        offset: 0,
+        size: 4,
+    };
+    assert_eq!(crate::blocks::read_now(&mut b, &source, 4), None);
+    assert_eq!(b.status(), lost, "a read back");
+
+    let b = &mut device_without(wgpu::Features::empty());
+    assert_eq!(b.lost_by("a reason"), GpuError::DeviceLost);
+    assert_eq!(b.status(), lost, "an error");
+}
+
+/// A device without immediates takes no byte of them, and one with them as many as the adapter does.
+#[test]
+fn immediates_are_as_many_as_the_device_takes() {
+    let theirs = wgpu::Features::IMMEDIATES;
+    let without = device_without(theirs);
+    assert_eq!(without.caps().limits.immediate_bytes, 0);
+    let with = device_without(wgpu::Features::empty());
+    if adapter_has(theirs) {
+        let most = with.device.limits().max_immediate_size;
+        assert_eq!(with.caps().limits.immediate_bytes, most);
+        assert!(
+            most >= 128,
+            "{most}, below what every adapter with them takes"
+        );
+    }
+}

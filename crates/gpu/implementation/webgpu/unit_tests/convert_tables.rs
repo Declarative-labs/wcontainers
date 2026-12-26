@@ -65,11 +65,7 @@ fn texture_formats_are_webgpus_of_the_same_name_or_the_one_holding_them() {
             Some((_, t)) => format!("{t:?}"),
             None => format!("{f:?}"),
         };
-        assert_eq!(
-            texture_format(f).map(|t| format!("{t:?}")),
-            Some(want),
-            "{f:?}"
-        );
+        assert_eq!(format!("{:?}", texture_format(f)), want, "{f:?}");
     }
 }
 

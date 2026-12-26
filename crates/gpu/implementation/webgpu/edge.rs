@@ -130,11 +130,12 @@ fn merge_piece(
 ) {
     if gpu.edge.is_none() {
         gpu.edge = Some(edge_program(gpu));
+        gpu.counters.pipelines += 2;
     }
     let align = u64::from(gpu.caps.limits.min_storage_offset_alignment);
     // Each buffer is bound from the aligned offset below the range to the word after it.
     let window = |at: u64| {
-        let start = at & !(align.max(STORAGE_WORD) - 1);
+        let start = at & !(align - 1);
         (start, (at + size).next_multiple_of(STORAGE_WORD) - start)
     };
     let (dst_start, dst_len) = window(dst_at);

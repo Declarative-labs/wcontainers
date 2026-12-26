@@ -50,7 +50,8 @@ pub struct AspectOps<V> {
     pub load: LoadOp<V>,
     pub store: StoreOp,
     /// The pass only reads this aspect, so it may also be sampled during the pass (Direct3D's read-only
-    /// depth and stencil views). No draw of the pass writes it: depth writes off, or stencil operations
+    /// depth and stencil views), from a copy where the API reads no attached texture (slow path
+    /// [`crate::slow::SlowPath::UsageScopeCopied`]). No draw of the pass writes it: depth writes off, or stencil operations
     /// that keep or a write mask of zero, on each face.
     pub read_only: bool,
 }
@@ -153,7 +154,7 @@ pub struct IndexBinding<'a, B: Gpu> {
 /// index plus `base_vertex` for an indexed one, and `first_instance` plus the instance's place. A front
 /// whose API counts otherwise binds a program variant that takes the bases out
 /// ([`crate::reflect::DrawBaseSource`]); the bases it writes are those of the API's draw, also when a route
-/// splits the draw into several. `first + count` and `first_instance + instances` fit in a `u32`, so
+/// splits the draw into several. `first + count` and `first_instance + instances` fit in a `u32` ([`DrawRange::overflows`]), so
 /// every index the program sees does.
 ///
 /// What a draw fetches. A direct draw reads its indices inside its index buffer and its instances
@@ -162,7 +163,8 @@ pub struct IndexBinding<'a, B: Gpu> {
 /// capture past a stream. A vertex an indexed draw fetches, and anything an indirect draw fetches, may
 /// lie past its stream's end: that fetch reads a value from anywhere in the buffer, zero, or
 /// (0, 0, 0, x) with x 0, 1 or the largest value, or the back end drops the whole draw (WebGPU allows
-/// each); an indirect draw whose indices reach past its index buffer draws nothing. A front whose API
+/// each); an indirect draw whose indices reach past its index buffer draws nothing. A direct draw of no
+/// vertex, index or instance ([`DrawRange::is_empty`]) fetches nothing: its range may lie anywhere. A front whose API
 /// defines that fetch's value binds the variant that fetches its streams in the program
 /// ([`crate::reflect::VariantKey::pulled`]).
 #[derive(Debug)]
@@ -204,6 +206,7 @@ pub struct DrawCall<'a, B: Gpu> {
     pub bindings: [Option<&'a B::BindingSet>; crate::MAX_BINDING_SETS],
     /// Indexed by stream number of the vertex layout.
     pub vertex_buffers: &'a [Option<VertexBinding<'a, B>>],
+    /// The indices an indexed draw reads; a draw without indices ignores them, whatever they name.
     pub index: Option<IndexBinding<'a, B>>,
     pub topology: Topology,
     /// Strips restart at the largest index value. Where [`crate::caps::Features::RESTART_SWITCH`] is absent and
@@ -229,7 +232,8 @@ pub struct DrawCall<'a, B: Gpu> {
 }
 
 /// One compute dispatch, outside a pass. Each dispatch is one usage scope (WebGPU's): a buffer it binds
-/// as writable storage it binds no other way. Each count of [`DispatchGroups::Direct`] is at most
+/// as writable storage it binds no other way, and twice as writable storage only where the two ranges have
+/// no byte in common. Each count of [`DispatchGroups::Direct`] is at most
 /// [`crate::caps::Limits::max_dispatch`]; the program's workgroup is at most [`crate::caps::Limits::compute_size`]
 /// on each axis, [`crate::caps::Limits::compute_invocations`] in all, and its workgroup variables at most
 /// [`crate::caps::Limits::compute_workgroup_storage`] bytes.

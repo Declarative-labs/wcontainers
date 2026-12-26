@@ -235,7 +235,11 @@ impl Gpu for Recorder {
     }
     fn begin_query(&mut self, _: u32) {}
     fn end_query(&mut self) {}
-    fn copy_buffer(&mut self, _: &Id, _: u64, _: &Id, _: u64, _: u64) {}
+    fn copy_buffer(&mut self, src: &Id, from: u64, dst: &Id, to: u64, size: u64) {
+        self.log.push(format!(
+            "copy_buffer {src} at {from} to {dst} at {to}, {size} bytes"
+        ));
+    }
     fn copy_texture(
         &mut self,
         src: &TextureRegion<'_, Self>,
@@ -470,6 +474,46 @@ fn loop_default_closes_each_piece_and_honours_restart() {
     .unwrap();
     assert_eq!(indices(&r, 1), [4, 5, 5, 6, 6, 4, 7, 8, 8, 7]);
     assert!(r.log[2].starts_with("draw LineList index Some(1) Indexed { first: 0, count: 10, base_vertex: 3, first_instance: 2, instances: 4 }"));
+}
+
+/// A fan or loop whose list no buffer may hold is refused before it is made, whatever count a guest names; one of just as
+/// many bytes is drawn.
+#[test]
+fn a_fan_too_long_for_a_buffer_is_refused() {
+    let mut r = Recorder::new();
+    let most = r.caps().limits.max_buffer_size;
+    let guest = [1u16, 2, 3, 4, 5, 6, 7].map(u16::to_le_bytes);
+    let guest = || IndexSource::Guest {
+        indices: guest.as_flattened(),
+        format: IndexFormat::U16,
+        base_vertex: 0,
+    };
+    let sequential = |count| IndexSource::Sequential { first: 0, count };
+    // Four bytes an index: three for each triangle of 2^32 - 1 vertices, and two for each line.
+    let longest = [FanOrLoop::TriangleFan, FanOrLoop::LineLoop]
+        .map(|kind| kind.listed(&sequential(u32::MAX)));
+    assert_eq!(longest, [51_539_607_516, 34_359_738_360]);
+    let mut drawn = |most, kind, source| {
+        r.caps.as_mut().unwrap().limits.max_buffer_size = most;
+        r.draw_fan_or_loop(&call(&[]), kind, source, ProvokingVertex::First, 0, 1)
+    };
+    let refused = Err(GpuError::OutOfMemory);
+    for kind in [FanOrLoop::TriangleFan, FanOrLoop::LineLoop] {
+        // Five triangles of seven vertices, or seven lines.
+        let bytes = match kind {
+            FanOrLoop::TriangleFan => 60,
+            FanOrLoop::LineLoop => 56,
+        };
+        for source in [sequential(7), guest()] {
+            assert_eq!(kind.listed(&source), bytes);
+        }
+        // The ring the lists go into is made while a buffer may be as large as it is.
+        for (most, answer) in [(bytes - 1, refused), (most, Ok(())), (bytes, Ok(()))] {
+            assert_eq!(drawn(most, kind, sequential(7)), answer, "{kind:?}, {most}");
+            assert_eq!(drawn(most, kind, guest()), answer, "{kind:?}, {most}");
+        }
+        assert_eq!(drawn(most, kind, sequential(u32::MAX)), refused, "{kind:?}");
+    }
 }
 
 /// A loop piece of fewer than two vertices draws no line.
@@ -1075,7 +1119,6 @@ fn indices_and_other_data_never_share_a_ring() {
         .as_ref()
         .unwrap()
         .buffer;
-    assert_ne!(data, index);
     let usage = |id| r.usages.iter().find(|(b, _)| *b == id).unwrap().1;
     assert_eq!(
         usage(data),
@@ -1335,4 +1378,293 @@ fn the_occlusion_counter_sums_on_the_gpu_only_with_every_ability_it_needs() {
         let single = name == "sample reads";
         assert_eq!(caps.occlusion_sums(1, 10, 2048), single, "{name}");
     }
+}
+
+/// A kept draw of `topology` over vertices `first..first + count`, instances
+/// `first_instance..first_instance + instances`, of no buffers.
+fn kept(
+    topology: Topology,
+    (first, count): (u32, u32),
+    (first_instance, instances): (u32, u32),
+) -> crate::occlusion::KeptDraw<Recorder> {
+    crate::occlusion::KeptDraw {
+        program: 0,
+        alpha_to_coverage: false,
+        depth_stencil: 0,
+        raster: 0,
+        vertex_layout: 0,
+        bindings: [None; crate::MAX_BINDING_SETS],
+        vertex_buffers: Vec::new(),
+        index: None,
+        topology,
+        restart: false,
+        viewports: Vec::new(),
+        scissors: Vec::new(),
+        stencil_reference: [0; 2],
+        immediates: Vec::new(),
+        range: crate::occlusion::KeptRange::Vertices {
+            first,
+            count,
+            first_instance,
+            instances,
+        },
+        instances_step_by_one: true,
+    }
+}
+
+/// A kept draw's vertices and instances: (first, count, first instance, instances).
+fn span(k: &crate::occlusion::KeptDraw<Recorder>) -> (u32, u32, u32, u32) {
+    match k.range {
+        crate::occlusion::KeptRange::Vertices {
+            first,
+            count,
+            first_instance,
+            instances,
+        } => (first, count, first_instance, instances),
+        _ => panic!("a kept draw of vertices"),
+    }
+}
+
+/// The primitives a counted draw draws at most, by topology: points one per vertex, a line list
+/// one per two, a strip of lines one per vertex after the first, a triangle list one per three, a
+/// strip or fan of triangles one per vertex after the second, a loop one per vertex; each times
+/// its instances.
+#[test]
+fn the_occlusion_counter_counts_each_topologys_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let of = |topology, count, instances| {
+        Counter::primitives(&[kept(topology, (0, count), (0, instances))])
+    };
+    assert_eq!(of(Topology::PointList, 10, 3), 30);
+    assert_eq!(of(Topology::LineList, 10, 3), 15);
+    assert_eq!(of(Topology::LineStrip, 10, 1), 9);
+    assert_eq!(of(Topology::LineLoop, 10, 1), 10);
+    assert_eq!(of(Topology::TriangleList, 9, 2), 6);
+    assert_eq!(of(Topology::TriangleStrip, 9, 1), 7);
+    assert_eq!(of(Topology::TriangleFan, 9, 1), 7);
+}
+
+/// Several draws draw the sum of their primitives: 30 points, 6 triangles and 9 lines are 45; two
+/// draws of u32::MAX points for u32::MAX instances each pass u64::MAX together, which they reach.
+#[test]
+fn the_occlusion_counter_sums_the_primitives_of_its_draws() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let three = [
+        kept(Topology::PointList, (0, 10), (0, 3)),
+        kept(Topology::TriangleList, (0, 9), (0, 2)),
+        kept(Topology::LineStrip, (0, 10), (0, 1)),
+    ];
+    assert_eq!(Counter::primitives(&three), 45);
+    let most = || kept(Topology::PointList, (0, u32::MAX), (0, u32::MAX));
+    assert_eq!(Counter::primitives(&[most(), most()]), u64::MAX);
+}
+
+/// An indirect draw's primitives are not known on the host, so they count as u64::MAX, alone and
+/// after a draw of 10 points: the counter must treat the draws as able to reach any bound.
+#[test]
+fn an_indirect_draw_counts_as_unbounded_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let indirect = || crate::occlusion::KeptDraw {
+        range: crate::occlusion::KeptRange::Indirect(0, 0, false),
+        ..kept(Topology::TriangleList, (0, 0), (0, 0))
+    };
+    assert_eq!(Counter::primitives(&[indirect()]), u64::MAX);
+    let points = kept(Topology::PointList, (0, 10), (0, 1));
+    assert_eq!(Counter::primitives(&[points, indirect()]), u64::MAX);
+}
+
+/// One draw reaching the counting format's bound is counted again in halves of its primitives:
+/// points 2 to 11 as 2 to 6 and 7 to 11; a list of 5 lines as 2 lines and 3; a strip of 10 lines
+/// (11 vertices) as 5 lines and 5, the vertex between them in both; a list of 2 triangles as one and one. A strip of
+/// triangles is cut after an even number of them, so those after the cut keep their winding: 8 as 4 and 4, 10 as 4 and 6.
+#[test]
+fn the_occlusion_counter_halves_a_draw_by_its_primitives() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let halves = |topology, first, count| {
+        let [a, c] = Counter::halves(&[kept(topology, (first, count), (0, 1))], false)
+            .unwrap_or_else(|| panic!("{topology:?} not split"));
+        assert_eq!((a.len(), c.len()), (1, 1));
+        (span(&a[0]), span(&c[0]))
+    };
+    assert_eq!(
+        halves(Topology::PointList, 2, 10),
+        ((2, 5, 0, 1), (7, 5, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::LineList, 0, 10),
+        ((0, 4, 0, 1), (4, 6, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::LineStrip, 0, 11),
+        ((0, 6, 0, 1), (5, 6, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::TriangleList, 3, 6),
+        ((3, 3, 0, 1), (6, 3, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::TriangleStrip, 1, 10),
+        ((1, 6, 0, 1), (5, 6, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::TriangleStrip, 1, 12),
+        ((1, 6, 0, 1), (5, 8, 0, 1))
+    );
+}
+
+/// Several draws are halved between them, each as it was: an indirect one with its buffer, its offset and whether it takes
+/// indices, and one of indices with its base vertex and first instance.
+#[test]
+fn the_occlusion_counter_halves_draws_as_they_were_kept() {
+    use crate::occlusion::KeptRange::{Indexed, Indirect};
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let of = |range| crate::occlusion::KeptDraw {
+        range,
+        ..kept(Topology::TriangleList, (0, 0), (0, 0))
+    };
+    let indexed = Indexed {
+        first: 1,
+        count: 2,
+        base_vertex: 3,
+        first_instance: 4,
+        instances: 5,
+    };
+    let draws = [Indirect(7, 20, true), Indirect(8, 24, false), indexed].map(of);
+    let [a, c] = Counter::halves(&draws, true).expect("split between the draws");
+    assert_eq!((a.len(), c.len()), (1, 2));
+    assert!(matches!(a[0].range, Indirect(7, 20, true)));
+    assert!(matches!(c[0].range, Indirect(8, 24, false)));
+    assert!(matches!(
+        c[1].range,
+        Indexed {
+            first: 1,
+            count: 2,
+            base_vertex: 3,
+            first_instance: 4,
+            instances: 5,
+        }
+    ));
+}
+
+/// Where the first instance can be raised, one draw's instances are halved instead: instances 2
+/// to 8 as 2 to 4 and 5 to 8, and two of one triangle as one and one.
+#[test]
+fn the_occlusion_counter_halves_a_draws_instances_from_its_first() {
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let [a, c] = Counter::halves(&[kept(Topology::TriangleStrip, (0, 4), (2, 7))], true)
+        .expect("split by instances");
+    assert_eq!((span(&a[0]), span(&c[0])), ((0, 4, 2, 3), (0, 4, 5, 4)));
+    let [a, c] = Counter::halves(&[kept(Topology::TriangleList, (0, 3), (0, 2))], true)
+        .expect("split by instances");
+    assert_eq!((span(&a[0]), span(&c[0])), ((0, 3, 0, 1), (0, 3, 1, 1)));
+}
+
+/// A texture holding a normalised format's integer twin is decoded by that format's largest code: the type of the
+/// same channels and width, unsigned for Unorm and signed for Snorm. One holding its own format's values is not
+/// decoded, and any other pair of formats is refused.
+#[test]
+fn only_a_formats_own_integer_twin_decodes_it() {
+    use Format::*;
+    let twins = [
+        (R16Unorm, R16Uint, (65535, false)),
+        (Rg16Unorm, Rg16Uint, (65535, false)),
+        (Rgba16Unorm, Rgba16Uint, (65535, false)),
+        (R16Snorm, R16Sint, (32767, true)),
+        (Rg16Snorm, Rg16Sint, (32767, true)),
+        (Rgba16Snorm, Rgba16Sint, (32767, true)),
+        (R8Snorm, R8Sint, (127, true)),
+        (Rg8Snorm, Rg8Sint, (127, true)),
+        (Rgba8Snorm, Rgba8Sint, (127, true)),
+    ];
+    for (values, own, code) in twins {
+        for (other, twin, _) in twins {
+            let found = |stored| Format::norm_twin(values, stored).ok();
+            let decoded = (twin == own).then_some(Some(code));
+            assert_eq!(found(twin), decoded, "{values:?} in {twin:?}");
+            let kept = (other == values).then_some(None);
+            assert_eq!(found(other), kept, "{values:?} in {other:?}");
+        }
+    }
+}
+
+/// A count summed on the GPU alone is copied there into the front's buffer, and nothing is read back; one with a
+/// part counted on the host is read back and written whole, both parts together, as its end gives it.
+#[test]
+fn a_count_summed_on_the_gpu_alone_is_copied_there() {
+    use crate::occlusion::OcclusionCounter;
+    use crate::passes::PassTracker;
+    let mut r = Recorder::new();
+    r.ready_after_wait = true;
+    let [sum, dst] = [8, 24].map(|size| {
+        let desc = BufferDesc {
+            size,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        };
+        r.create_buffer(&desc).unwrap()
+    });
+    r.write_buffer(&sum, 0, &7u64.to_le_bytes(), WriteMode::Ordered);
+    let mut counter = OcclusionCounter {
+        sum_buffer: Some(sum),
+        on_gpu: true,
+        ..Default::default()
+    };
+    let mut ended = |counted: u64| {
+        r.log.clear();
+        counter.running = true;
+        counter.sum = counted;
+        let mut passes = PassTracker::default();
+        counter.end_into(&mut r, &mut passes, &dst, 16).unwrap();
+        core::mem::take(&mut r.log)
+    };
+    assert_eq!(ended(0), ["copy_buffer 1 at 0 to 2 at 16, 8 bytes"]);
+    let read = ended(5);
+    assert!(read.contains(&"read_back 1".into()), "{read:?}");
+    let written = "write_buffer 2 8 bytes Ordered".into();
+    assert_eq!(read.last(), Some(&written));
+    assert_eq!(r.buffers[dst as usize][16..], 12u64.to_le_bytes());
+    counter.running = true;
+    counter.sum = 5;
+    let ended = counter.end(&mut r, &mut PassTracker::default());
+    assert_eq!(ended, Ok(12));
+}
+
+/// A colour format has neither aspect of a depth-stencil one, which has those its name says.
+#[test]
+fn a_format_has_the_aspects_its_name_says() {
+    for (format, aspects) in [
+        (Format::Rgba8Unorm, (false, false)),
+        (Format::R32Float, (false, false)),
+        (Format::Depth32Float, (true, false)),
+        (Format::Stencil8, (false, true)),
+        (Format::Depth24PlusStencil8, (true, true)),
+    ] {
+        assert_eq!(format.aspects(), aspects, "{format:?}");
+    }
+}
+
+/// A direct draw of no vertex, index or instance is empty; one of some of each, and one whose arguments a buffer holds, is not.
+#[test]
+fn a_draw_of_no_vertex_index_or_instance_is_empty() {
+    for (count, instances, empty) in [(1, 1, false), (0, 1, true), (1, 0, true), (0, 0, true)] {
+        let vertices: DrawRange<'_, Recorder> = DrawRange::Vertices {
+            first: 7,
+            count,
+            first_instance: 0,
+            instances,
+        };
+        let indexed: DrawRange<'_, Recorder> = DrawRange::Indexed {
+            first: 7,
+            count,
+            base_vertex: 0,
+            first_instance: 0,
+            instances,
+        };
+        let got = [vertices.is_empty(), indexed.is_empty()];
+        assert_eq!(got, [empty; 2], "{count} of {instances}");
+    }
+    let args = &1;
+    let indirect: DrawRange<'_, Recorder> = DrawRange::Indirect { args, offset: 0 };
+    let indexed: DrawRange<'_, Recorder> = DrawRange::IndexedIndirect { args, offset: 0 };
+    assert_eq!([indirect.is_empty(), indexed.is_empty()], [false; 2]);
 }

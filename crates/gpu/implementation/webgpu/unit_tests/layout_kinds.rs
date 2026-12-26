@@ -579,3 +579,39 @@ fn a_program_binding_a_fifth_set_is_refused() {
     assert_eq!(dispatched, Err(refused));
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A program's storage buffers are bound where their set says, none by an offset given with the draw, of which WebGPU takes
+/// fewer than of uniform buffers; a uniform buffer beside them is, while the layout may hold one more.
+#[test]
+fn a_storage_buffer_takes_no_dynamic_offset() {
+    let mut b = device_without(wgpu::Features::empty());
+    let text = "@group(0) @binding(0) var<uniform> a: vec4u;
+@group(0) @binding(160) var<storage, read_write> b: array<u32>;
+@group(0) @binding(161) var<storage, read> c: array<u32>;
+@compute @workgroup_size(1) fn go() { b[0] = a.x + c[0]; }";
+    let shader = draw::shader(&mut b, text, "go", ShaderStage::Compute).unwrap();
+    let program = b.create_program(&Program::Compute(&shader)).unwrap();
+    let program = crate::program_of(&b, &program).expect("a program");
+    let stages: Vec<_> = program.stages().collect();
+    for most in [0, 1] {
+        let groups = crate::layout::derive(&stages, &Default::default(), most).unwrap();
+        let dynamic: Vec<_> = groups[0]
+            .iter()
+            .map(|e| match e.ty {
+                wgpu::BindingType::Buffer {
+                    ty,
+                    has_dynamic_offset,
+                    ..
+                } => (e.binding, ty, has_dynamic_offset),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        let storage = |read_only| wgpu::BufferBindingType::Storage { read_only };
+        let want = [
+            (0, wgpu::BufferBindingType::Uniform, most == 1),
+            (160, storage(false), false),
+            (161, storage(true), false),
+        ];
+        assert_eq!(dynamic, want, "{most} at most");
+    }
+}

@@ -11,11 +11,14 @@ use super::writes::{device, finish};
 
 use wcontainers_gpu::{
     Gpu,
-    draw::{ColorAttachment, DrawCall, DrawRange, LoadOp, PassDesc, StoreOp, VertexBinding},
+    draw::{
+        ColorAttachment, DrawCall, DrawRange, IndexBinding, LoadOp, PassDesc, StoreOp,
+        VertexBinding,
+    },
     error::{DeviceStatus, LossReason},
     format::Format,
     resource::{BufferUsage, Extent, Origin, ReadSource, TextureRegion, TextureUsage, WriteMode},
-    state::{StepMode, Topology, VertexFormat},
+    state::{IndexFormat, StepMode, Topology, VertexFormat},
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -37,8 +40,20 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) v: vec4u
 /// after each; answers the texels, none where the device is lost.
 fn drawn(
     b: &mut WebGpu,
+    stream: (VertexFormat, u32),
+    bound: (&Buffer, u64),
+    draws: &[(u32, u32)],
+    between: impl Fn(&mut WebGpu),
+) -> Option<Vec<[u8; 4]>> {
+    drawn_by(b, stream, bound, None, draws, between)
+}
+
+/// As [`drawn`], through the 32-bit indices of `index` where it is given.
+fn drawn_by(
+    b: &mut WebGpu,
     (format, stride): (VertexFormat, u32),
     (buffer, offset): (&Buffer, u64),
+    index: Option<&Buffer>,
     draws: &[(u32, u32)],
     between: impl Fn(&mut WebGpu),
 ) -> Option<Vec<[u8; 4]>> {
@@ -73,7 +88,11 @@ fn drawn(
             vertex_layout: &layout,
             bindings: [None; 4],
             vertex_buffers: &[Some(VertexBinding { buffer, offset })],
-            index: None,
+            index: index.map(|buffer| IndexBinding {
+                buffer,
+                offset: 0,
+                format: IndexFormat::U32,
+            }),
             topology: Topology::PointList,
             restart: false,
             viewports: &[],
@@ -81,11 +100,20 @@ fn drawn(
             blend_constant: [0; 4],
             stencil_reference: [0; 2],
             immediates: &[],
-            range: DrawRange::Vertices {
-                first,
-                count,
-                first_instance: 0,
-                instances: 1,
+            range: match index {
+                Some(_) => DrawRange::Indexed {
+                    first,
+                    count,
+                    base_vertex: 0,
+                    first_instance: 0,
+                    instances: 1,
+                },
+                None => DrawRange::Vertices {
+                    first,
+                    count,
+                    first_instance: 0,
+                    instances: 1,
+                },
             },
         });
         between(b);
@@ -220,4 +248,70 @@ fn a_write_after_a_draw_lands_after_its_streams_conversion() {
     let got = drawn(&mut b, stream, (&buffer, 0), &draws, write);
     let want = vec![[1, 1, 1, 1], [1, 1, 1, 1], [2, 2, 2, 1], [2, 2, 2, 1]];
     assert_eq!(got, Some(want));
+}
+
+/// The program converting streams, two pipelines, is made at the first stream that needs it and never again.
+#[test]
+fn the_program_converting_streams_is_made_once() {
+    let mut b = device();
+    let mut made = |bytes: [u8; 4]| {
+        let buffer = draw::buffer(&mut b, &bytes, BufferUsage::VERTEX).unwrap();
+        let before = b.counters().pipelines;
+        let got = drawn(
+            &mut b,
+            (VertexFormat::Uint8x3, 4),
+            (&buffer, 0),
+            &[(0, 1)],
+            |_| {},
+        );
+        assert_eq!(got.unwrap()[0], [bytes[0], bytes[1], bytes[2], 1]);
+        b.counters().pipelines - before
+    };
+    let [first, second] = [made([1, 2, 3, 0]), made([4, 5, 6, 0])];
+    // Each draws with a program of its own.
+    assert_eq!((first, second), (3, 1));
+}
+
+/// A converted stream that ends within its first element is taken by an indexed draw, whose vertices may lie past it: the
+/// device goes on, whatever the vertex reads.
+#[test]
+fn a_converted_stream_short_of_an_element_is_taken_by_an_indexed_draw() {
+    let mut b = device();
+    let buffer = draw::buffer(&mut b, &[5; 8], BufferUsage::VERTEX).unwrap();
+    let index = draw::buffer(&mut b, &[0; 4], BufferUsage::INDEX).unwrap();
+    // The attribute lies past the first two bytes of a stream of four.
+    let stream = (VertexFormat::Uint16x3, 8);
+    let got = drawn_by(
+        &mut b,
+        stream,
+        (&buffer, 4),
+        Some(&index),
+        &[(0, 1)],
+        |_| {},
+    );
+    assert!(got.is_some());
+}
+
+/// A stream holds as many elements as lie whole in it, the last without the bytes to the next; one that does not move holds
+/// its element for every vertex, and one of nothing any number.
+#[test]
+fn a_streams_elements_are_those_that_lie_whole_in_it() {
+    use crate::vertex::elements;
+    let desc = draw::layout(
+        &[
+            (12, StepMode::Vertex),
+            (0, StepMode::Vertex),
+            (4, StepMode::Vertex),
+        ],
+        &[
+            (0, 4, VertexFormat::Float32x1),
+            (1, 2, VertexFormat::Uint8x3),
+        ],
+    );
+    let held = |slot, lefts: [u64; 4]| lefts.map(|left| elements(&desc, slot, left));
+    assert_eq!(held(0, [0, 7, 8, 19]), [0, 0, 1, 1]);
+    assert_eq!(held(0, [20, 31, 32, 44]), [2, 2, 3, 4]);
+    assert_eq!(held(1, [0, 4, 5, 60]), [0, 0, u64::MAX, u64::MAX]);
+    assert_eq!(held(2, [0, 3, 4, 8]), [1, 1, 2, 3]);
+    assert_eq!(held(3, [0, 1, 2, 3]), [u64::MAX; 4]);
 }

@@ -42,8 +42,8 @@ bitflags! {
         /// User cull distances out of the last vertex stage. Without it fronts hand the draw to the stage
         /// helper ([`crate::slow::SlowPath::CullDistanceAsGeometry`]).
         const CULL_DISTANCE = 1 << 13;
-        /// Two fragment outputs feeding one blend (dual-source blending). Without it fronts blend in the
-        /// program ([`crate::slow::SlowPath::BlendInShader`]).
+        /// Two fragment outputs feeding one blend (dual-source blending), into a pass's first colour target where it has no
+        /// other. Without it fronts blend in the program ([`crate::slow::SlowPath::BlendInShader`]).
         const DUAL_SOURCE_BLEND = 1 << 14;
         /// A different blend and write mask per color target. Without it a front whose targets differ
         /// draws once per group of targets that agree (slow path [`crate::slow::SlowPath::TargetsSplit`]).

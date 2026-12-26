@@ -5,9 +5,9 @@
 //! [`Helpers`] and hands it out through [`crate::Gpu::helpers`]; a back end that overrides every fast
 //! path never fills it.
 
-use crate::Gpu;
 use crate::format::FormatKind;
 use crate::resource::ViewDimension;
+use crate::{Gpu, Object};
 use alloc::vec::Vec;
 
 /// How a mip program reads the level above.
@@ -56,6 +56,15 @@ pub struct Builtins<B: Gpu> {
     pub write_depth_stencil: [B::DepthStencil; 3],
     pub linear: B::Sampler,
     pub nearest: B::Sampler,
+}
+
+/// Objects made one after another on a back end, released together when it is dropped: a step that is refused leaves
+/// nothing of the steps before it, and what serves a few calls alone goes after them. [`Making::keep`] leaves them to
+/// their maker.
+#[derive(Debug)]
+pub struct Making<'a, B: Gpu> {
+    pub(crate) backend: &'a mut B,
+    pub(crate) made: Vec<Object<B>>,
 }
 
 /// One ring [`crate::Gpu::write_buffer_ring`] writes into.

@@ -53,12 +53,31 @@ mod queries;
 /// The side in texels of the square targets the draw tests draw into.
 const TARGET_SIDE: u32 = 4;
 
+/// The channels of such a target of four.
+const CHANNELS: usize = 4 * (TARGET_SIDE * TARGET_SIDE) as usize;
+
 /// WGSL's types of one to four words.
 const WORDS: [&str; 4] = ["u32", "vec2u", "vec3u", "vec4u"];
 
-/// What makes a `vec4u` of `value`, of the `n`th type of [`WORDS`]: its words, then zeros.
-fn widened(n: usize) -> String {
-    format!("value{}", ", 0u".repeat(4 - n))
+/// The immediates programs are tested with: how many words they hold, their type, and what reads word `i` of `value`, for
+/// each type of [`WORDS`] and for as many words as `b` takes, up to the channels of a draw test's target.
+fn immediate_types(b: &WebGpu) -> Vec<(usize, String, fn(usize) -> String)> {
+    let most = b.caps().limits.immediate_bytes.min(4 * CHANNELS as u32) as usize / 4;
+    let few = (1..).zip(WORDS).map(|(n, ty)| {
+        let word: fn(usize) -> String = match n {
+            1 => |_| "value".into(),
+            _ => |i| format!("value[{i}]"),
+        };
+        (n, ty.into(), word)
+    });
+    let all: fn(usize) -> String = |i| format!("value[{}][{}]", i / 4, i % 4);
+    few.chain([(most, format!("array<vec4u, {}>", most / 4), all)])
+        .collect()
+}
+
+/// The immediates of `n` words, each its own number from 1.
+fn immediates_of(n: usize) -> Vec<u8> {
+    (1..=n as u32).flat_map(u32::to_le_bytes).collect()
 }
 
 /// The shader `entry` of `text`, a program that reads immediates, of the content key all `key`.

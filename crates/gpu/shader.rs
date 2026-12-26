@@ -33,8 +33,8 @@ pub struct ShaderModule {
     pub info: naga::valid::ModuleInfo,
     pub entry_point: String,
     pub stage: ShaderStage,
-    /// The content key this module was converted from (source bytes plus converter version), which the
-    /// back end uses to key what it builds from it.
+    /// The key of what this module was converted from (source bytes plus converter version), or of the
+    /// module itself where it was made here. The back end keys what it builds from the module by it.
     pub key: [u8; 32],
 }
 

@@ -6,7 +6,7 @@ use crate::draw::{
 };
 use crate::error::GpuError;
 use crate::format::{Format, FormatKind};
-use crate::helpers::{Builtin, Builtins, Helpers};
+use crate::helpers::{Builtin, Builtins, Helpers, Making};
 use crate::passes::*;
 use crate::resource::{
     BindingEntry, BindingResource, Extent, Origin, TextureDesc, TextureDimension, TextureRegion,
@@ -94,13 +94,53 @@ impl<B: Gpu> Default for PassTracker<B> {
             ops: PassOps::LOAD_STORE,
             open: None,
             pool: Vec::new(),
+            opened: 0,
             queries: None,
             generation: 0,
         }
     }
 }
 
+/// A single-level 2D texture of the width, height, format and samples `key` says, and its view.
+pub(crate) fn pooled_texture<B: Gpu>(
+    b: &mut B,
+    key: (u32, u32, Format, u32),
+    usage: TextureUsage,
+) -> Result<(B::Texture, B::TextureView), GpuError> {
+    let (width, height, format, samples) = key;
+    let texture = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width,
+        height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let view = TextureViewDesc {
+        format,
+        dimension: ViewDimension::D2,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    let mut making = Making::new(b);
+    let texture = making.make(|b| b.create_texture(&texture), Object::Texture)?;
+    let view = making.make(|b| b.create_view(&texture, &view), Object::TextureView)?;
+    making.keep();
+    Ok((texture, view))
+}
+
 impl<B: Gpu> PassTracker<B> {
+    /// The temporaries kept for later passes: as many as one pass with every colour and resolve target fitted takes.
+    /// Past them a guest changing sizes gives up the one used longest ago for each new one.
+    pub const MOST_POOLED: usize = 2 * MAX_COLOR_TARGETS;
+
     /// The targets set, if any.
     pub fn targets(&self) -> Option<&PassTargets<B>> {
         self.targets.as_ref()
@@ -267,7 +307,7 @@ impl<B: Gpu> PassTracker<B> {
             for (i, c) in targets.colors.iter().enumerate() {
                 let Some(c) = c else { continue };
                 match open.colors[i] {
-                    Some((t, true)) if c.target.samples > 1 => {
+                    Some((t, true)) if TextureDesc::multisampled(c.target.samples) => {
                         let temporary = self.pool[t].target(c.target.format);
                         self.copy_samples(b, &temporary, &c.target, extent)?;
                     }
@@ -280,9 +320,6 @@ impl<B: Gpu> PassTracker<B> {
                     b.copy_texture(&self.pool[t].region(), &r.region(), extent);
                 }
             }
-        }
-        for t in &mut self.pool {
-            t.in_use = false;
         }
         // What the pass stored is what the next one loads.
         self.ops = PassOps::LOAD_STORE;
@@ -346,38 +383,36 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Whether the pass ends by discarding an attachment the targets have.
     fn discards(&self) -> bool {
-        let Some(t) = &self.targets else {
-            return false;
-        };
-        let colors = t
-            .colors
-            .iter()
-            .zip(&self.ops.colors)
-            .any(|(c, (_, store))| c.is_some() && *store == StoreOp::Discard);
-        let depth = t.depth.as_ref().is_some_and(|d| {
-            let (has_depth, has_stencil) = d.format.aspects();
-            (has_depth && self.ops.depth.store == StoreOp::Discard)
-                || (has_stencil && self.ops.stencil.store == StoreOp::Discard)
-        });
-        colors || depth
+        self.targets.as_ref().is_some_and(|t| {
+            let colors = t
+                .colors
+                .iter()
+                .zip(&self.ops.colors)
+                .any(|(c, (_, store))| c.is_some() && *store == StoreOp::Discard);
+            let depth = t.depth.as_ref().is_some_and(|d| {
+                let (has_depth, has_stencil) = d.format.aspects();
+                (has_depth && self.ops.depth.store == StoreOp::Discard)
+                    || (has_stencil && self.ops.stencil.store == StoreOp::Discard)
+            });
+            colors || depth
+        })
     }
 
     /// Whether the next pass would clear an attachment the targets have.
     fn clears_pending(&self) -> bool {
-        let Some(t) = &self.targets else {
-            return false;
-        };
-        let colors = t
-            .colors
-            .iter()
-            .zip(&self.ops.colors)
-            .any(|(c, (load, _))| c.is_some() && matches!(load, LoadOp::Clear(_)));
-        let depth = t.depth.as_ref().is_some_and(|d| {
-            let (has_depth, has_stencil) = d.format.aspects();
-            (has_depth && matches!(self.ops.depth.load, LoadOp::Clear(_)))
-                || (has_stencil && matches!(self.ops.stencil.load, LoadOp::Clear(_)))
-        });
-        colors || depth
+        self.targets.as_ref().is_some_and(|t| {
+            let colors = t
+                .colors
+                .iter()
+                .zip(&self.ops.colors)
+                .any(|(c, (load, _))| c.is_some() && matches!(load, LoadOp::Clear(_)));
+            let depth = t.depth.as_ref().is_some_and(|d| {
+                let (has_depth, has_stencil) = d.format.aspects();
+                (has_depth && matches!(self.ops.depth.load, LoadOp::Clear(_)))
+                    || (has_stencil && matches!(self.ops.stencil.load, LoadOp::Clear(_)))
+            });
+            colors || depth
+        })
     }
 
     fn begin_segment(&mut self, b: &mut B) -> Result<(), GpuError> {
@@ -395,45 +430,41 @@ impl<B: Gpu> PassTracker<B> {
 
     /// A pooled temporary of this size, format and sample count, made if none is free.
     fn temporary(&mut self, b: &mut B, key: (u32, u32, Format, u32)) -> Result<usize, GpuError> {
-        if let Some(i) = self.pool.iter().position(|t| !t.in_use && t.key == key) {
-            self.pool[i].in_use = true;
+        let now = self.opened;
+        if let Some(i) = self
+            .pool
+            .iter()
+            .position(|t| t.taken != now && t.key == key)
+        {
+            self.pool[i].taken = now;
             return Ok(i);
         }
-        let (width, height, format, samples) = key;
-        let texture = b.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format,
-            width,
-            height,
-            depth_or_layers: 1,
-            mip_levels: 1,
-            samples,
-            usage: TextureUsage::RENDER
-                | TextureUsage::COPY_SRC
-                | TextureUsage::COPY_DST
-                | TextureUsage::SAMPLE,
-            cube: false,
-            reinterpret: false,
-        })?;
-        let view = b.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: false,
-            },
-        )?;
-        self.pool.push(TemporaryTarget {
+        let usage = TextureUsage::RENDER
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::COPY_DST)
+            .union(TextureUsage::SAMPLE);
+        let (texture, view) = pooled_texture(b, key, usage)?;
+        let made = TemporaryTarget {
             key,
             texture,
             view,
-            in_use: true,
-        });
-        Ok(self.pool.len() - 1)
+            taken: now,
+        };
+        let held = self.pool.len();
+        let free = (0..held).filter(|&i| self.pool[i].taken != now);
+        let longest_ago = free.min_by_key(|&i| self.pool[i].taken);
+        match longest_ago.filter(|_| held >= Self::MOST_POOLED) {
+            Some(i) => {
+                let old = core::mem::replace(&mut self.pool[i], made);
+                b.destroy(Object::TextureView(old.view));
+                b.destroy(Object::Texture(old.texture));
+                Ok(i)
+            }
+            None => {
+                self.pool.push(made);
+                Ok(held)
+            }
+        }
     }
 
     /// Copies the area `extent` of multisampled `src` into `dst` by a draw: each sample read and
@@ -453,7 +484,7 @@ impl<B: Gpu> PassTracker<B> {
         let direct = b
             .caps()
             .features
-            .contains(Features::MULTISAMPLE_READ | Features::SAMPLE_SHADING);
+            .contains(Features::MULTISAMPLE_READ.union(Features::SAMPLE_SHADING));
         let (view, which) = if direct {
             (src.view.clone(), Builtin::SampleCopy(kind, true))
         } else if kind != FormatKind::Float {
@@ -478,9 +509,10 @@ impl<B: Gpu> PassTracker<B> {
             empty: None,
             occlusion: None,
         };
+        // Both are multisampled, so 2D: the destination's one slice is the first.
         pass.colors[0] = Some(ColorAttachment {
             view: &dst.view,
-            depth_slice: dst.depth_slice,
+            depth_slice: 0,
             resolve: None,
             load: LoadOp::Load,
             store: StoreOp::Store,
@@ -504,16 +536,18 @@ impl<B: Gpu> PassTracker<B> {
     }
 
     fn open_pass(&mut self, b: &mut B) -> Result<(), GpuError> {
+        // Every temporary is free again, those of a pass that was refused half made too.
+        self.opened += 1;
         let targets = self
             .targets
             .clone()
             .ok_or(GpuError::Invalid("a draw with no targets set"))?;
+        // The pass's own size (the depth target's where there is one) starts the common area.
         let sizes = targets
             .colors
             .iter()
             .flatten()
             .flat_map(|c| core::iter::once(&c.target).chain(&c.resolve))
-            .chain(&targets.depth)
             .map(|t| (t.width, t.height));
         let size = targets
             .depth
@@ -549,7 +583,7 @@ impl<B: Gpu> PassTracker<B> {
                     if (t.width, t.height) != (width, height) {
                         let k = self.temporary(b, (width, height, t.format, t.samples))?;
                         let (load, store) = self.ops.colors[i];
-                        if load == LoadOp::Load && t.samples > 1 {
+                        if load == LoadOp::Load && TextureDesc::multisampled(t.samples) {
                             let temporary = self.pool[k].target(t.format);
                             self.copy_samples(b, t, &temporary, extent)?;
                         } else if load == LoadOp::Load {
@@ -592,12 +626,9 @@ impl<B: Gpu> PassTracker<B> {
                     (None, r) => r.as_ref().map(|r| &r.view),
                 },
                 load,
-                // A replaced attachment's temporary is copied back after the pass.
-                store: if open.colors[i].is_some() {
-                    StoreOp::Store
-                } else {
-                    store
-                },
+                // A replaced attachment's temporary takes the front's store op: one discarded is
+                // never copied back, so its target is left as the front's discard allows.
+                store,
             });
         }
         if let Some(d) = &targets.depth {

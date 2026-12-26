@@ -3,6 +3,8 @@
 //! would be, and the back end keeps the blocks on the host, updated by every write and copy, to
 //! answer read backs and copies in blocks.
 
+use std::ops::Range;
+
 use crate::memory::{
     WriteSource, finish_read_impl, host_readback, read_back_impl, write_buffer_impl, write_texels,
     write_texture_impl,
@@ -40,19 +42,13 @@ pub(crate) fn decoded(format: Format) -> Option<Format> {
     })
 }
 
-/// The blocks of a new texture, all zero: one array of block rows per level and layer, or per level
-/// of a 3D texture with its slices in order.
+/// The blocks of a new texture, all zero: for each level the block rows of its slices, or of its layers, in order.
 pub(crate) fn zeroed(desc: &TextureDesc) -> Vec<Vec<u8>> {
     let bytes = FORMAT_FACTS[desc.format as usize].block.2 as usize;
-    let layers = if desc.dimension == TextureDimension::D3 {
-        1
-    } else {
-        desc.depth_or_layers
-    };
     (0..desc.mip_levels)
-        .flat_map(|mip| {
+        .map(|mip| {
             let (w, h, slices) = level(desc, mip);
-            (0..layers).map(move |_| vec![0; (w * h * slices) as usize * bytes])
+            vec![0; (w * h * slices) as usize * bytes]
         })
         .collect()
 }
@@ -73,18 +69,7 @@ pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &Textu
     }
     let texel = FORMAT_FACTS[held as usize].block.2;
     for mip in 0..desc.mip_levels {
-        let (_, _, slices) = level(desc, mip);
-        let layers = if desc.dimension == TextureDimension::D3 {
-            slices
-        } else {
-            desc.depth_or_layers
-        };
-        let size = |n: u32| (n >> mip).max(1);
-        let extent = Extent {
-            width: size(desc.width),
-            height: size(desc.height),
-            depth_or_layers: layers,
-        };
+        let extent = desc.level(mip);
         let region = TextureRegion {
             texture,
             mip,
@@ -92,7 +77,8 @@ pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &Textu
             origin: Default::default(),
             stencil: false,
         };
-        let all = texels[..texel as usize].repeat((extent.width * extent.height * layers) as usize);
+        let count = extent.width * extent.height * extent.depth_or_layers;
+        let all = texels[..texel as usize].repeat(count as usize);
         gpu.record_slow_path(SlowPath::BlockDecoded);
         let mut src = WriteSource::Owned(&all);
         let pitch = extent.width * texel;
@@ -108,30 +94,24 @@ pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &Textu
     }
 }
 
-/// Blocks across and down one level, and its slices (1 but for 3D).
+/// Blocks across and down one level, and its slices or layers.
 fn level(desc: &TextureDesc, mip: u32) -> (u32, u32, u32) {
     let (bw, bh, _) = FORMAT_FACTS[desc.format as usize].block;
-    let size = |n: u32| (n >> mip).max(1);
-    let slices = if desc.dimension == TextureDimension::D3 {
-        size(desc.depth_or_layers)
-    } else {
-        1
-    };
+    let size = desc.level(mip);
     (
-        size(desc.width).div_ceil(bw),
-        size(desc.height).div_ceil(bh),
-        slices,
+        size.width.div_ceil(bw),
+        size.height.div_ceil(bh),
+        size.depth_or_layers,
     )
 }
 
-/// A region in blocks: its level, the subresource and slice of each of its layers, its first block,
-/// and its blocks across and down.
+/// A region in blocks: its level, its first block, its blocks across and down, and its slices or layers.
 struct Area {
     mip: u32,
     first: (u32, u32),
     cols: u32,
     rows: u32,
-    layers: Vec<(usize, u32)>,
+    slices: Range<u32>,
 }
 
 impl Area {
@@ -152,35 +132,31 @@ impl Area {
         let (w, h, slices) = level(desc, mip);
         let first = (o.x / bw, o.y / bh);
         let (cols, rows) = (extent.width.div_ceil(bw), extent.height.div_ceil(bh));
-        // The layers (or a 3D level's slices) from the first, which must all be in the texture.
-        let (start, end) = match desc.dimension {
-            TextureDimension::D3 => (o.z, slices),
-            TextureDimension::D2 => (region.layer, desc.depth_or_layers),
+        let start = match desc.dimension {
+            TextureDimension::D3 => o.z,
+            TextureDimension::D2 => region.layer,
         };
-        if first.0 + cols > w || first.1 + rows > h || start.saturating_add(n) > end {
+        let end = start.saturating_add(n);
+        if first.0 + cols > w || first.1 + rows > h || end > slices {
             return Err(PAST);
         }
-        let layers = (start..start + n)
-            .map(|l| match desc.dimension {
-                TextureDimension::D3 => (mip as usize, l),
-                TextureDimension::D2 => ((mip * desc.depth_or_layers + l) as usize, 0),
-            })
-            .collect();
         Ok(Area {
             mip,
             first,
             cols,
             rows,
-            layers,
+            slices: start..end,
         })
     }
 
-    /// Where row `r` of layer `l` starts in its subresource, in bytes.
-    fn at(&self, desc: &TextureDesc, l: usize, r: u32) -> usize {
+    /// Where each row of blocks starts in its level, in bytes, slice by slice.
+    fn starts(&self, desc: &TextureDesc) -> impl Iterator<Item = usize> {
         let (w, h, _) = level(desc, self.mip);
-        let slice = self.layers[l].1;
-        ((slice * h + self.first.1 + r) * w + self.first.0) as usize
-            * FORMAT_FACTS[desc.format as usize].block.2 as usize
+        let bytes = FORMAT_FACTS[desc.format as usize].block.2 as usize;
+        let ((x, y), rows) = (self.first, self.rows);
+        self.slices.clone().flat_map(move |slice| {
+            (0..rows).map(move |r| ((slice * h + y + r) * w + x) as usize * bytes)
+        })
     }
 }
 
@@ -194,15 +170,13 @@ fn put(
     rows_per_layer: u32,
 ) -> Result<(), &'static str> {
     let row = (area.cols * FORMAT_FACTS[desc.format as usize].block.2) as usize;
-    for (l, &(sub, _)) in area.layers.iter().enumerate() {
-        for r in 0..area.rows {
-            let from = (l * rows_per_layer as usize + r as usize) * row_pitch as usize;
-            let src = data
-                .get(from..from + row)
-                .ok_or("a block-compressed copy or write with fewer bytes than its extent")?;
-            let to = area.at(desc, l, r);
-            blocks[sub][to..to + row].copy_from_slice(src);
-        }
+    let rows = area.rows as usize;
+    for (n, to) in area.starts(desc).enumerate() {
+        let from = (n / rows * rows_per_layer as usize + n % rows) * row_pitch as usize;
+        let src = data
+            .get(from..from + row)
+            .ok_or("a block-compressed copy or write with fewer bytes than its extent")?;
+        blocks[area.mip as usize][to..to + row].copy_from_slice(src);
     }
     Ok(())
 }
@@ -210,14 +184,11 @@ fn put(
 /// The blocks of an area, rows packed.
 fn take(desc: &TextureDesc, blocks: &[Vec<u8>], area: &Area) -> Vec<u8> {
     let row = (area.cols * FORMAT_FACTS[desc.format as usize].block.2) as usize;
-    let mut out = Vec::with_capacity(row * (area.rows as usize) * area.layers.len());
-    for (l, &(sub, _)) in area.layers.iter().enumerate() {
-        for r in 0..area.rows {
-            let from = area.at(desc, l, r);
-            out.extend_from_slice(&blocks[sub][from..from + row]);
-        }
-    }
-    out
+    let level = &blocks[area.mip as usize];
+    area.starts(desc)
+        .flat_map(|from| &level[from..from + row])
+        .copied()
+        .collect()
 }
 
 /// Decodes one block into `SIDE` by `SIDE` texels of `decoded(format)`, rows packed.
@@ -277,7 +248,7 @@ pub(crate) fn decode(
         width as usize,
         height as usize,
     );
-    let layers = packed.len() / (cols * rows * bytes).max(1);
+    let layers = packed.len() / (cols * rows * bytes);
     let mut out = vec![0u8; width * height * layers * texel];
     let mut tmp = [0u8; BLOCK_TEXELS * WIDEST_DECODED];
     for l in 0..layers {
@@ -326,10 +297,10 @@ pub(crate) fn write_blocks(
     };
     gpu.record_slow_path(SlowPath::BlockDecoded);
     // The texels the area covers inside the level, which may end inside a block.
-    let size = |n: u32| (n >> region.mip).max(1);
+    let level = t.desc.level(region.mip);
     let (block_width, block_height, _) = FORMAT_FACTS[t.desc.format as usize].block;
-    let width = (area.cols * block_width).min(size(t.desc.width) - region.origin.x);
-    let height = (area.rows * block_height).min(size(t.desc.height) - region.origin.y);
+    let width = (area.cols * block_width).min(level.width - region.origin.x);
+    let height = (area.rows * block_height).min(level.height - region.origin.y);
     let texels = decode(t.desc.format, &packed, area.cols, area.rows, width, height);
     let texel = FORMAT_FACTS[t.held as usize].block.2;
     let extent = Extent {
@@ -378,12 +349,9 @@ pub(crate) fn read_now(
     len: usize,
 ) -> Option<Vec<u8>> {
     gpu.record_slow_path(SlowPath::HostCopyReadBack);
-    let rb = match read_back_impl(gpu, src) {
-        Ok(rb) => rb,
-        Err(_) => {
-            gpu.fail("a copy source could not be read back");
-            return None;
-        }
+    let Ok(rb) = read_back_impl(gpu, src) else {
+        gpu.fail("a copy source could not be read back");
+        return None;
     };
     wcontainers_gpu::Gpu::wait_read(gpu, &rb);
     let mut out = vec![0; len];
@@ -405,19 +373,15 @@ pub(crate) fn copy_blocks(
     };
     let (sbw, sbh, bytes) = FORMAT_FACTS[s.desc.format as usize].block;
     let (cols, rows) = (extent.width.div_ceil(sbw), extent.height.div_ceil(sbh));
-    let packed = if s.blocks.is_some() {
-        blocks_of(gpu, src, extent)
-    } else {
-        let len = (cols * rows * bytes * extent.depth_or_layers) as usize;
-        let region = TextureRegion {
-            texture: src.texture,
-            mip: src.mip,
-            layer: src.layer,
-            origin: src.origin,
-            stencil: false,
-        };
-        read_now(gpu, &ReadSource::Texture { region, extent }, len)
+    let len = (cols * rows * bytes * extent.depth_or_layers) as usize;
+    let region = TextureRegion {
+        texture: src.texture,
+        mip: src.mip,
+        layer: src.layer,
+        origin: src.origin,
+        stencil: false,
     };
+    let packed = read_now(gpu, &ReadSource::Texture { region, extent }, len);
     let Some(packed) = packed else { return };
     let (dbw, dbh, _) = FORMAT_FACTS[d.desc.format as usize].block;
     let into = Extent {
@@ -426,11 +390,7 @@ pub(crate) fn copy_blocks(
         depth_or_layers: extent.depth_or_layers,
     };
     let (pitch, mode) = (cols * bytes, WriteMode::Ordered);
-    if d.blocks.is_some() {
-        write_blocks(gpu, dst, into, &packed, pitch, rows, mode);
-    } else {
-        write_texture_impl(gpu, dst, into, &packed, pitch, rows, mode);
-    }
+    write_texture_impl(gpu, dst, into, &packed, pitch, rows, mode);
 }
 
 /// A copy between a buffer and a decoded texture: into it from the buffer's bytes read back

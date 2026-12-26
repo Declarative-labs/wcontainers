@@ -351,6 +351,14 @@ mod web {
             }
             lines.push(super::features::check(&mut b, f).map_err(js)?);
         }
+        // The browser compiles a prepared pipeline while the page goes on, and has no immediates.
+        let prepares = b.caps().features.contains(Features::BACKGROUND_PREPARE);
+        let immediates = b.caps().limits.immediate_bytes;
+        if !prepares || immediates != 0 {
+            return Err(js(format!(
+                "prepares beside the page: {prepares}, takes {immediates} bytes of immediates"
+            )));
+        }
         Ok(lines.join("\n"))
     }
 

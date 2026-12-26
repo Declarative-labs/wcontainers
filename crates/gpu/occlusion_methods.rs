@@ -10,17 +10,17 @@ use crate::error::GpuError;
 use crate::format::Format;
 use crate::occlusion::*;
 use crate::passes::{PassTargets, PassTracker};
+use crate::passes_methods::pooled_texture;
 use crate::resource::{
     BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, Extent, MapIntent, Origin,
-    ReadSource, TextureDesc, TextureDimension, TextureRegion, TextureUsage, TextureViewDesc,
-    ViewDimension, WriteMode,
+    ReadSource, TextureDesc, TextureRegion, TextureUsage, WriteMode,
 };
 use crate::shader::{Program, ShaderModule, ShaderStage};
 use crate::slow::SlowPath;
 use crate::state::{
     BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend, Topology,
 };
-use crate::{MAX_COLOR_TARGETS, caps::Caps, caps::Features, caps::FormatUse};
+use crate::{MAX_COLOR_TARGETS, caps::Caps, caps::Features, caps::FormatCaps, caps::FormatUse};
 use crate::{Object, draw::DispatchCall, draw::DispatchGroups, shader::StageSet};
 use alloc::format;
 use alloc::string::String;
@@ -106,9 +106,26 @@ impl<B: Gpu> Clone for KeptDraw<B> {
     }
 }
 
-/// The summing program: adds every sample of a counting target into a u64 as two words, each
-/// workgroup's part first in workgroup memory. Each sample holds an exact integer below 2^24.
+/// The format a counting target of `samples` samples has, the count up to which its values are exact, and its bytes a
+/// texel. Alpha to coverage takes a first target that holds alpha where the back end is as strict as WebGPU, which has
+/// several samples of the 16-bit float one alone.
+fn counting_format(formats: &FormatCaps, samples: u32, coverage: bool) -> (Format, f64, usize) {
+    let counts = |format: Format| {
+        formats.uses[format as usize].contains(FormatUse::RENDER.union(FormatUse::BLEND))
+            && formats.takes_samples(format, samples)
+    };
+    if coverage && counts(Format::Rgba16Float) {
+        (Format::Rgba16Float, 2048.0, 8)
+    } else if counts(Format::R32Float) {
+        (Format::R32Float, 16_777_216.0, 4)
+    } else {
+        (Format::R16Float, 2048.0, 2)
+    }
+}
+
 impl<B: Gpu> OcclusionCounter<B> {
+    /// The summing program: adds every sample of a counting target into a u64 as two words, each
+    /// workgroup's part first in workgroup memory. Each sample holds an exact integer below 2^24.
     fn summing_source(multisampled: bool) -> String {
         let (ty, samples, at) = match multisampled {
             true => (
@@ -167,15 +184,16 @@ impl<B: Gpu> Default for OcclusionCounter<B> {
 }
 
 impl<B: Gpu> OcclusionCounter<B> {
+    /// The counting targets kept for later counts: four sizes of multisampled targets with the single-sampled ones they
+    /// resolve into. Past them a guest changing sizes gives up the one used longest ago for each new one.
+    pub const MOST_TARGETS: usize = 8;
+
     /// Begins a counted query: the open pass ends, so the count starts from the targets as they are.
     pub fn begin(&mut self, b: &mut B, passes: &mut PassTracker<B>) -> Result<(), GpuError> {
         if self.running {
             return Err(GpuError::Invalid("a counted query begun while one runs"));
         }
         passes.close(b)?;
-        self.draws.clear();
-        self.segment = None;
-        self.copied = false;
         self.sum = 0;
         self.on_gpu = false;
         self.running = true;
@@ -226,8 +244,7 @@ impl<B: Gpu> OcclusionCounter<B> {
                 .map(|v| v.as_ref().map(|v| (v.buffer.clone(), v.offset)))
                 .collect(),
             index: call
-                .index
-                .as_ref()
+                .indices()
                 .map(|i| (i.buffer.clone(), i.offset, i.format)),
             topology: call.topology,
             restart: call.restart,
@@ -285,9 +302,7 @@ impl<B: Gpu> OcclusionCounter<B> {
                 "the targets of a counted query changed without a flush",
             ));
         }
-        if passes.is_open() {
-            passes.close(b)?;
-        }
+        passes.close(b)?;
         b.record_slow_path(SlowPath::OcclusionCountReplay);
         let count = self.count(b, &targets, copied, &draws);
         self.draws = draws;
@@ -352,7 +367,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
     /// Adds the counting target `t` into the sum buffer on the GPU.
     fn sum_on_gpu(&mut self, b: &mut B, t: usize, samples: u32) -> Result<(), GpuError> {
-        let multisampled = samples > 1;
+        let multisampled = TextureDesc::multisampled(samples);
         let which = usize::from(multisampled);
         if self.summing[which].is_none() {
             let module = ShaderModule::from_wgsl(
@@ -366,11 +381,15 @@ impl<B: Gpu> OcclusionCounter<B> {
             self.summing[which] = Some(program?);
         }
         if self.sum_buffer.is_none() {
-            self.sum_buffer = Some(b.create_buffer(&BufferDesc {
-                size: 8,
-                usage: BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
-                intent: MapIntent::Rarely,
-            })?);
+            self.sum_buffer = Some(
+                b.create_buffer(&BufferDesc {
+                    size: 8,
+                    usage: BufferUsage::STORAGE
+                        .union(BufferUsage::COPY_SRC)
+                        .union(BufferUsage::COPY_DST),
+                    intent: MapIntent::Rarely,
+                })?,
+            );
         }
         let (Some(program), Some(sum)) = (&self.summing[which], &self.sum_buffer) else {
             return Err(GpuError::Invalid("no summing program"));
@@ -422,10 +441,10 @@ impl<B: Gpu> OcclusionCounter<B> {
             return Ok(());
         };
         let key = (d.width, d.height, d.format, d.samples);
-        if self.depth_copy.as_ref().is_none_or(|c| c.key != key) {
-            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-            self.depth_copy = Some(Self::pooled(b, key, usage)?);
-        }
+        let usage = TextureUsage::RENDER
+            .union(TextureUsage::COPY_SRC)
+            .union(TextureUsage::COPY_DST);
+        Self::remade(b, &mut self.depth_copy, key, usage)?;
         let copy = self
             .depth_copy
             .as_ref()
@@ -469,14 +488,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             .map(|t| (t.width, t.height, t.samples))
             .or(targets.empty.map(|e| (e.width, e.height, e.samples)))
             .ok_or(GpuError::Invalid("a counted draw with no targets"))?;
-        let float32 = FormatUse::RENDER | FormatUse::BLEND;
-        let (format, bound) = if b.caps().formats.uses[Format::R32Float as usize].contains(float32)
-        {
-            (Format::R32Float, 16_777_216.0)
-        } else {
-            (Format::R16Float, 2048.0)
-        };
-        let key = (size.0, size.1, format, size.2);
+        let coverage = draws.iter().any(|k| k.alpha_to_coverage);
+        let (format, bound, texel) = counting_format(&b.caps().formats, size.2, coverage);
         let on_gpu = b
             .caps()
             .occlusion_sums(size.2, Self::primitives(draws), bound as u64);
@@ -486,22 +499,16 @@ impl<B: Gpu> OcclusionCounter<B> {
         let usage = TextureUsage::RENDER
             .union(TextureUsage::COPY_SRC)
             .union(TextureUsage::SAMPLE);
-        let t = match self.targets.iter().position(|t| t.key == key) {
-            Some(i) => i,
-            None => {
-                self.targets.push(Self::pooled(b, key, usage)?);
-                self.targets.len() - 1
-            }
-        };
-        // A single-sampled target of the size: `t` itself where the targets have one sample.
-        if !self
-            .targets
-            .iter()
-            .any(|t| t.key == (key.0, key.1, format, 1))
-        {
-            self.targets
-                .push(Self::pooled(b, (key.0, key.1, format, 1), usage)?);
+        // One of the targets' samples, then one of a single sample, which is the same where they have one.
+        for samples in [size.2, 1] {
+            self.counting_target(b, (size.0, size.1, format, samples), usage)?;
         }
+        let single = self.targets.len() - 1;
+        let t = if TextureDesc::multisampled(size.2) {
+            single - 1
+        } else {
+            single
+        };
         for (i, slot) in self.blends.iter_mut().enumerate() {
             if slot.is_none() {
                 let add = BlendComponent {
@@ -544,10 +551,8 @@ impl<B: Gpu> OcclusionCounter<B> {
                 .depth_copy
                 .as_ref()
                 .ok_or(GpuError::Invalid("no depth copy"))?;
-            if self.saved.as_ref().is_none_or(|s| s.key != copy.key) {
-                let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-                self.saved = Some(Self::pooled(b, copy.key, usage)?);
-            }
+            let usage = TextureUsage::COPY_SRC.union(TextureUsage::COPY_DST);
+            Self::remade(b, &mut self.saved, copy.key, usage)?;
             let saved = self
                 .saved
                 .as_ref()
@@ -660,12 +665,8 @@ impl<B: Gpu> OcclusionCounter<B> {
 
         // Sum the target, resolved first where it has several samples (the average times the count).
         let mut read = &self.targets[t];
-        if size.2 > 1 {
-            let single = self
-                .targets
-                .iter()
-                .find(|p| p.key == (key.0, key.1, format, 1))
-                .ok_or(GpuError::Invalid("no resolve target"))?;
+        if TextureDesc::multisampled(size.2) {
+            let single = &self.targets[single];
             let at = |texture| TextureRegion {
                 texture,
                 mip: 0,
@@ -676,7 +677,6 @@ impl<B: Gpu> OcclusionCounter<B> {
             b.resolve(&at(&read.texture), &at(&single.texture), format);
             read = single;
         }
-        let texel = if format == Format::R32Float { 4 } else { 2 };
         let mut bytes = vec![0u8; (size.0 * size.1) as usize * texel];
         b.read_back_now(
             &ReadSource::Texture {
@@ -698,7 +698,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         let mut sum = 0f64;
         let mut full = false;
         for c in bytes.chunks_exact(texel) {
-            let v = if texel == 4 {
+            let v = if format == Format::R32Float {
                 f64::from(f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             } else {
                 f64::from(half::f16::from_le_bytes([c[0], c[1]]).to_f32())
@@ -754,7 +754,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
     /// How many primitives the draws draw at most, which bounds how many fragments pass at one sample;
     /// an indirect draw's is unknown.
-    fn primitives(draws: &[KeptDraw<B>]) -> u64 {
+    pub(crate) fn primitives(draws: &[KeptDraw<B>]) -> u64 {
         draws
             .iter()
             .map(|k| {
@@ -782,7 +782,7 @@ impl<B: Gpu> OcclusionCounter<B> {
     /// The draws split into two halves; one draw into its halves of instances where the first instance
     /// can be raised without changing what any instance reads (`bases` is [`Features::BASE_VERTEX_INSTANCE`]),
     /// otherwise into its halves of primitives, each drawn for every instance.
-    fn halves(draws: &[KeptDraw<B>], bases: bool) -> Option<[Vec<KeptDraw<B>>; 2]> {
+    pub(crate) fn halves(draws: &[KeptDraw<B>], bases: bool) -> Option<[Vec<KeptDraw<B>>; 2]> {
         if draws.len() > 1 {
             let (a, c) = draws.split_at(draws.len() / 2);
             return Some([a.to_vec(), c.to_vec()]);
@@ -800,7 +800,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         };
         // The primitives the first half takes.
         let split = |count: u32| {
-            let k = count.saturating_sub(shared) / per.max(1) / 2;
+            let k = count.saturating_sub(shared) / per / 2;
             if even { k - k % 2 } else { k }
         };
         let (mut a, mut c) = (k.clone(), k.clone());
@@ -866,31 +866,98 @@ impl<B: Gpu> OcclusionCounter<B> {
         key: (u32, u32, Format, u32),
         usage: TextureUsage,
     ) -> Result<PooledTexture<B>, GpuError> {
-        let (width, height, format, samples) = key;
-        let texture = b.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format,
-            width,
-            height,
-            depth_or_layers: 1,
-            mip_levels: 1,
-            samples,
-            usage,
-            cube: false,
-            reinterpret: false,
-        })?;
-        let view = b.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: false,
-            },
-        )?;
+        let (texture, view) = pooled_texture(b, key, usage)?;
         Ok(PooledTexture { key, texture, view })
+    }
+
+    fn release(b: &mut B, old: PooledTexture<B>) {
+        b.destroy(Object::TextureView(old.view));
+        b.destroy(Object::Texture(old.texture));
+    }
+
+    /// Makes `slot` hold a texture of `key`, the one of another key it held released.
+    fn remade(
+        b: &mut B,
+        slot: &mut Option<PooledTexture<B>>,
+        key: (u32, u32, Format, u32),
+        usage: TextureUsage,
+    ) -> Result<(), GpuError> {
+        if slot.as_ref().is_some_and(|t| t.key == key) {
+            return Ok(());
+        }
+        if let Some(old) = slot.replace(Self::pooled(b, key, usage)?) {
+            Self::release(b, old);
+        }
+        Ok(())
+    }
+
+    /// Makes the counting target of `key` the last of the pool: the one there, or a new one, for which a full pool gives
+    /// up its first.
+    fn counting_target(
+        &mut self,
+        b: &mut B,
+        key: (u32, u32, Format, u32),
+        usage: TextureUsage,
+    ) -> Result<(), GpuError> {
+        if let Some(at) = self.targets.iter().position(|t| t.key == key) {
+            self.targets[at..].rotate_left(1);
+            return Ok(());
+        }
+        let made = Self::pooled(b, key, usage)?;
+        if self.targets.len() == Self::MOST_TARGETS {
+            Self::release(b, self.targets.remove(0));
+        }
+        self.targets.push(made);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The widest format that is drawn into, blended and of the samples asked counts; where draws take alpha to coverage,
+    /// the one that holds alpha, if it does all of that. Half floats hold each count up to 2^11, floats up to 2^24.
+    #[test]
+    fn a_format_counts_where_it_takes_every_use_and_the_samples() {
+        const HALF: (Format, f64, usize) = (Format::R16Float, 2048.0, 2);
+        const FLOAT: (Format, f64, usize) = (Format::R32Float, 16_777_216.0, 4);
+        const ALPHA: (Format, f64, usize) = (Format::Rgba16Float, 2048.0, 8);
+        let both = FormatUse::RENDER | FormatUse::BLEND;
+        // One and four samples, a bit a count.
+        const ONE: u8 = 1;
+        const FOUR: u8 = 1 | 4;
+        // What `R32Float` and `Rgba16Float` take: their uses and counts; then the format of one sample and of four, without
+        // and with coverage.
+        for (float, alpha, want) in [
+            ((both, FOUR), (both, FOUR), [FLOAT, ALPHA, FLOAT, ALPHA]),
+            ((both, ONE), (both, FOUR), [FLOAT, ALPHA, HALF, ALPHA]),
+            ((both, FOUR), (both, ONE), [FLOAT, ALPHA, FLOAT, FLOAT]),
+            ((both, ONE), (both, ONE), [FLOAT, ALPHA, HALF, HALF]),
+            (
+                (FormatUse::RENDER, FOUR),
+                (both, FOUR),
+                [HALF, ALPHA, HALF, ALPHA],
+            ),
+            (
+                (FormatUse::BLEND, FOUR),
+                (both, FOUR),
+                [HALF, ALPHA, HALF, ALPHA],
+            ),
+            ((both, FOUR), (FormatUse::RENDER, FOUR), [FLOAT; 4]),
+            ((both, FOUR), (FormatUse::BLEND, FOUR), [FLOAT; 4]),
+        ] {
+            let mut formats = FormatCaps {
+                uses: [FormatUse::empty(); crate::format::FORMAT_COUNT],
+                samples: [0; crate::format::FORMAT_COUNT],
+            };
+            for (format, (uses, samples)) in [(FLOAT.0, float), (ALPHA.0, alpha)] {
+                formats.uses[format as usize] = uses;
+                formats.samples[format as usize] = samples;
+            }
+            let got = [(1, false), (1, true), (4, false), (4, true)]
+                .map(|(samples, coverage)| counting_format(&formats, samples, coverage));
+            assert_eq!(got, want, "{float:?} {alpha:?}");
+        }
     }
 }

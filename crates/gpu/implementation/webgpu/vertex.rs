@@ -223,6 +223,28 @@ fn widened(f: VertexFormat) -> Option<Widened> {
     })
 }
 
+/// The bytes from the start of an element of stream `slot` to the end of its last attribute.
+fn span(desc: &VertexLayoutDesc, slot: usize) -> u64 {
+    let of_stream = desc.attributes.iter().flatten();
+    let ends = of_stream
+        .filter(|a| usize::from(a.stream) == slot)
+        .map(|a| {
+            let read = convert::vertex_format(a.format).map_or(0, |f| f.size());
+            u64::from(a.offset) + widened(a.format).map_or(read, |w| w.source_bytes.into())
+        });
+    ends.max().unwrap_or(0)
+}
+
+/// How many elements of stream `slot` lie whole in `left` bytes: without end where each is the first.
+pub(crate) fn elements(desc: &VertexLayoutDesc, slot: usize, left: u64) -> u64 {
+    let stride = desc.streams[slot].map_or(0, |s| u64::from(s.stride));
+    match left.checked_sub(span(desc, slot)) {
+        None => 0,
+        Some(_) if stride == 0 => u64::MAX,
+        Some(more) => more / stride + 1,
+    }
+}
+
 /// The shadow streams of a layout, or None when WebGPU reads every stream as it is.
 pub(crate) fn plan(desc: &VertexLayoutDesc) -> Option<Plan> {
     let lacking = |s: usize| {
@@ -280,7 +302,7 @@ pub(crate) fn plan(desc: &VertexLayoutDesc) -> Option<Plan> {
                 span = span.max(a.offset + w.source_bytes);
             }
             Some(StreamPlan {
-                size: size.max(wgpu::VERTEX_ALIGNMENT as u32),
+                size,
                 src_stride: stream.stride,
                 span,
                 ops,
@@ -319,9 +341,7 @@ pub(crate) const MOST_SHADOWS: usize = 256;
 impl Vertices {
     /// Drops the shadows of a destroyed buffer.
     pub(crate) fn forget(&mut self, buffer: u64) {
-        if !self.shadows.is_empty() {
-            self.shadows.retain(|k, _| k.0 != buffer);
-        }
+        self.shadows.retain(|k, _| k.0 != buffer);
     }
 
     /// How many vertex layouts have plans and how many shadows are held.
@@ -419,7 +439,8 @@ fn convert_stream(
     };
     let shadow = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        size: (count * u64::from(p.size)).max(wgpu::COPY_BUFFER_ALIGNMENT),
+        // wgpu binds no empty range: a stream of no element has a shadow of one word.
+        size: (count * u64::from(p.size)).max(wgpu::VERTEX_ALIGNMENT),
         usage: wgpu::BufferUsages::VERTEX.union(wgpu::BufferUsages::STORAGE),
         mapped_at_creation: false,
     });
@@ -432,13 +453,14 @@ fn convert_stream(
     let limits = gpu.device.limits();
     let start = at & !(u64::from(limits.min_storage_buffer_offset_alignment) - 1);
     // WebGPU's limit is a whole number of words, as a binding's size must be.
-    let window = (raw.size() - start).min(limits.max_storage_buffer_binding_size);
-    let reach = at - start + (count - 1) * stride + span;
-    if reach > window {
+    let reach =
+        (at - start + (count - 1) * stride + span).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+    if reach > limits.max_storage_buffer_binding_size {
         return Err("a converted vertex stream past the largest storage binding is not built yet");
     }
     if gpu.vertices.program.is_none() {
         gpu.vertices.program = Some(convert_program(gpu));
+        gpu.counters.pipelines += 2;
     }
     let (pipeline, single, layout) = gpu.vertices.program.clone().expect("made above");
     // Whole workgroups, as many to a dispatch as the device takes, then one workgroup an element for
@@ -495,7 +517,7 @@ fn convert_stream(
                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                         buffer: &raw,
                         offset: start,
-                        size: wgpu::BufferSize::new(window),
+                        size: wgpu::BufferSize::new(reach),
                     }),
                 },
                 wgpu::BindGroupEntry {

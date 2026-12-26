@@ -11,13 +11,13 @@ pub enum GpuError {
     Absent(Features),
     /// The GPU or the host ran out of memory for this object, known when the call returns. Browser APIs
     /// mostly learn it later; a back end then reports [`LossReason::OutOfMemory`].
-    #[error("the GPU or the host ran out of memory for this object")]
+    #[error("the GPU or the host ran out of memory for the object")]
     OutOfMemory,
     /// The device is gone; every later call fails the same way until a new back end is made.
     #[error("the device is lost")]
     DeviceLost,
     /// The call broke a rule of this interface. Always a bug in the front, reported with its rule.
-    #[error("the call broke a rule of the GPU interface: {0}")]
+    #[error("the call broke a rule of the graphics interface: {0}")]
     Invalid(&'static str),
 }
 

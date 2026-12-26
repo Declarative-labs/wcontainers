@@ -149,16 +149,13 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// A program reads the immediates its call set, whether it declares one word or four: the first words of 7, 11, 13 and 9
-/// come back from a compute program's buffer.
+/// A program reads the immediates its call set, whether it declares one word or as many as the device takes: each comes
+/// back from a compute program's buffer.
 #[test]
 fn a_dispatch_hands_its_program_every_immediate_word() {
     let mut b = device();
-    let given = [7u32, 11, 13, 9];
-    for (n, ty) in (1..).zip(super::WORDS) {
-        let stores: String = (0..n)
-            .map(|i| format!("out[{i}] = vec4u({})[{i}];", super::widened(n)))
-            .collect();
+    for (n, ty, word) in super::immediate_types(&b) {
+        let stores: String = (0..n).map(|i| format!("out[{i}] = {};", word(i))).collect();
         let text = format!(
             "var<immediate> value: {ty};
              @group(0) @binding(1) var<storage, read_write> out: array<u32>;
@@ -175,7 +172,7 @@ fn a_dispatch_hands_its_program_every_immediate_word() {
             .unwrap();
         let mut bindings = [None; MAX_BINDING_SETS];
         bindings[0] = Some(&set);
-        let immediates: Vec<u8> = given[..n].iter().flat_map(|w| w.to_le_bytes()).collect();
+        let immediates = super::immediates_of(n);
         b.dispatch(&DispatchCall {
             program: &p,
             bindings,
@@ -185,7 +182,7 @@ fn a_dispatch_hands_its_program_every_immediate_word() {
         .unwrap();
         let rb = read_buffer_back(&mut b, &out, size as u64);
         b.submit();
-        assert_eq!(words_of(&finish(&mut b, rb, size)), given[..n], "{ty}");
+        assert_eq!(finish(&mut b, rb, size), immediates, "{ty}");
         assert_eq!(b.status(), DeviceStatus::Ok, "{ty}");
     }
 }

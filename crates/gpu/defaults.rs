@@ -6,7 +6,7 @@ use crate::draw::{
 };
 use crate::error::GpuError;
 use crate::format::{Format, FormatKind};
-use crate::helpers::{Builtin, Builtins, Helpers, MipRead, PARAMS_SIZE};
+use crate::helpers::{Builtin, Builtins, Helpers, Making, MipRead, PARAMS_SIZE};
 use crate::resource::{
     BindingEntry, BindingResource, BufferRange, Extent, Origin, TextureDesc, TextureDimension,
     TextureRegion, TextureUsage, TextureViewDesc, ViewDimension,
@@ -66,13 +66,12 @@ impl<B: Gpu> Helpers<B> {
         let which = Builtin::Mip(read_dim, read);
         let program = Helpers::program(b, which)?;
         for mip in mips {
-            let size = |n: u32| (n >> mip).max(1);
-            let (width, height) = (size(desc.width), size(desc.height));
-            let slices = if three_d {
-                size(desc.depth_or_layers)
-            } else {
-                1
-            };
+            let Extent {
+                width,
+                height,
+                depth_or_layers,
+            } = desc.level(mip);
+            let slices = if three_d { depth_or_layers } else { 1 };
             let viewport = [Viewport::full(width, height)];
             let scissor = [ScissorRect {
                 x: 0,
@@ -81,6 +80,8 @@ impl<B: Gpu> Helpers<B> {
                 height,
             }];
             let all = if three_d { 1 } else { desc.depth_or_layers };
+            // What this level's draws alone need, released with the level done or where a step is refused.
+            let mut level = Making::new(b);
             let mut source_view = TextureViewDesc {
                 format: seen,
                 dimension: read_dim,
@@ -92,14 +93,15 @@ impl<B: Gpu> Helpers<B> {
             };
             // A cube read by loads without views: the level above copied into a 2D array first.
             let copy = if copied {
-                b.record_slow_path(SlowPath::ReinterpretCopy);
-                let above = |n: u32| (n >> (mip - 1)).max(1);
+                level.backend().record_slow_path(SlowPath::ReinterpretCopy);
+                // Of a cube, whose sides are as long as each other: of two texels at least.
+                let above = |n: u32| n >> (mip - 1);
                 let extent = Extent {
                     width: above(desc.width),
                     height: above(desc.height),
                     depth_or_layers: all,
                 };
-                let scratch = b.create_texture(&TextureDesc {
+                let scratch = TextureDesc {
                     dimension: TextureDimension::D2,
                     format: desc.format,
                     width: extent.width,
@@ -107,10 +109,11 @@ impl<B: Gpu> Helpers<B> {
                     depth_or_layers: all,
                     mip_levels: 1,
                     samples: 1,
-                    usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                    usage: TextureUsage::SAMPLE.union(TextureUsage::COPY_DST),
                     reinterpret: false,
                     cube: false,
-                })?;
+                };
+                let scratch = level.make(|b| b.create_texture(&scratch), Object::Texture)?;
                 let region = |texture, mip| TextureRegion {
                     texture,
                     mip,
@@ -118,33 +121,37 @@ impl<B: Gpu> Helpers<B> {
                     origin: Origin { x: 0, y: 0, z: 0 },
                     stencil: false,
                 };
-                b.copy_texture(&region(texture, mip - 1), &region(&scratch, 0), extent);
+                let from = region(texture, mip - 1);
+                level
+                    .backend()
+                    .copy_texture(&from, &region(&scratch, 0), extent);
                 source_view.base_mip = 0;
                 Some(scratch)
             } else {
                 None
             };
-            let src = b.create_view(copy.as_ref().unwrap_or(texture), &source_view)?;
+            let source = copy.as_ref().unwrap_or(texture);
+            let src = level.make(|b| b.create_view(source, &source_view), Object::TextureView)?;
             for layer in layers.clone() {
-                let dst = b.create_view(
-                    texture,
-                    &TextureViewDesc {
-                        format: seen,
-                        dimension: if three_d {
-                            ViewDimension::D3
-                        } else {
-                            ViewDimension::D2
-                        },
-                        base_mip: mip,
-                        mip_count: 1,
-                        base_layer: layer,
-                        layer_count: 1,
-                        stencil: false,
+                let target = TextureViewDesc {
+                    format: seen,
+                    dimension: if three_d {
+                        ViewDimension::D3
+                    } else {
+                        ViewDimension::D2
                     },
-                )?;
+                    base_mip: mip,
+                    mip_count: 1,
+                    base_layer: layer,
+                    layer_count: 1,
+                    stencil: false,
+                };
+                let mut drawn = Making::new(level.backend());
+                let dst = drawn.make(|b| b.create_view(texture, &target), Object::TextureView)?;
                 for slice in 0..slices {
+                    let mut call = Making::new(drawn.backend());
                     if read != MipRead::Filtered {
-                        b.record_slow_path(SlowPath::FilterInShader);
+                        call.backend().record_slow_path(SlowPath::FilterInShader);
                     }
                     let ring;
                     let mut entries = alloc::vec![BindingEntry {
@@ -170,6 +177,7 @@ impl<B: Gpu> Helpers<B> {
                         let w = (slice as f32 + 0.5) / slices as f32;
                         params[16..20].copy_from_slice(&w.to_bits().to_le_bytes());
                         params[24..28].copy_from_slice(&layer.to_le_bytes());
+                        let b = call.backend();
                         let align = b.caps().limits.min_uniform_offset_alignment;
                         let mut offset = [0];
                         ring =
@@ -184,7 +192,7 @@ impl<B: Gpu> Helpers<B> {
                             }),
                         });
                     }
-                    let set = b.create_binding_set(&entries)?;
+                    let set = call.make(|b| b.create_binding_set(&entries), Object::BindingSet)?;
                     let mut pass = PassDesc {
                         colors: Default::default(),
                         depth: None,
@@ -198,6 +206,7 @@ impl<B: Gpu> Helpers<B> {
                         load: LoadOp::DontCare,
                         store: StoreOp::Store,
                     });
+                    let b = call.backend();
                     b.begin_pass(&pass);
                     b.draw(&DrawCall {
                         bindings: [Some(&set), None, None, None],
@@ -205,13 +214,7 @@ impl<B: Gpu> Helpers<B> {
                         ..DrawCall::builtin(&built, &program, &viewport)
                     });
                     b.end_pass();
-                    b.destroy(Object::BindingSet(set));
                 }
-                b.destroy(Object::TextureView(dst));
-            }
-            b.destroy(Object::TextureView(src));
-            if let Some(copy) = copy {
-                b.destroy(Object::Texture(copy));
             }
         }
         Ok(())
@@ -314,6 +317,24 @@ impl<'a, B: Gpu> DrawCall<'a, B> {
 }
 
 impl FanOrLoop {
+    /// The most bytes [`FanOrLoop::indices`] makes of `source`: four an index.
+    pub(crate) fn listed(self, source: &IndexSource<'_>) -> u64 {
+        let vertices = match source {
+            IndexSource::Sequential { count, .. } => u64::from(*count),
+            IndexSource::Guest {
+                indices, format, ..
+            } => {
+                let size = crate::state::INDEX_FORMATS[*format as usize].size;
+                indices.len() as u64 / u64::from(size)
+            }
+        };
+        let listed = match self {
+            FanOrLoop::TriangleFan => 3 * vertices.saturating_sub(2),
+            FanOrLoop::LineLoop => 2 * vertices,
+        };
+        4 * listed
+    }
+
     /// Appends to `out`, as little-endian u32, the index list that draws a fan as a triangle list or a loop
     /// as a line list, honouring restart in guest indices, and returns the base vertex to draw it with. Each
     /// fan triangle keeps the fan's winding and puts the vertex `provoking` names where the list's own

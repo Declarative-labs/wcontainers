@@ -170,3 +170,22 @@ fn merges_split_into_pieces_within_the_limits() {
         }
     }
 }
+
+/// The program for bytes not in whole words, two pipelines, is made at the first copy that needs it and never again.
+#[test]
+fn the_edge_program_is_made_once() {
+    let instance = draw::instance(wgpu::Backends::all());
+    let adapter =
+        pollster::block_on(instance.request_adapter(&Default::default())).expect("an adapter");
+    let desc = WebGpu::device_descriptor(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
+    let mut b = WebGpu::new(&adapter, device, queue).expect("the back end");
+    let made = |b: &mut WebGpu, src_at, dst_at, size| {
+        let before = b.counters().pipelines;
+        copy(b, 64, src_at, dst_at, size);
+        b.counters().pipelines - before
+    };
+    assert_eq!(made(&mut b, 0, 0, 8), 0);
+    assert_eq!(made(&mut b, 1, 2, 5), 2);
+    assert_eq!(made(&mut b, 2, 1, 9), 0);
+}

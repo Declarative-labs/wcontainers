@@ -37,3 +37,11 @@ fn the_depth24_probe_finds_how_depth24plus_is_stored() {
         matches!(found, Depth24::Unorm(_))
     );
 }
+
+/// Of a lost device the probe finds nothing: neither storage, and it waits for no answer.
+#[test]
+fn a_lost_device_answers_neither_storage() {
+    let b = device();
+    b.device.destroy();
+    assert_eq!(crate::probe::run(&b.device, &b.queue), Depth24::Other(0.0));
+}

@@ -4,8 +4,17 @@ use crate::shader::*;
 use alloc::string::String;
 
 impl ShaderModule {
+    /// The content key of the entry point `entry` of the WGSL module `source`: BLAKE3 of the two.
+    pub(crate) fn wgsl_key(source: &str, entry: &str) -> [u8; blake3::OUT_LEN] {
+        *blake3::Hasher::new()
+            .update(source.as_bytes())
+            .update(entry.as_bytes())
+            .finalize()
+            .as_bytes()
+    }
+
     /// The entry point `entry` of a WGSL module, for programs written in WGSL (built-ins, the present
-    /// copy, tests). The content key is BLAKE3 of the source and the entry point.
+    /// copy, tests).
     pub fn from_wgsl(
         source: &str,
         entry: &str,
@@ -19,17 +28,12 @@ impl ShaderModule {
         )
         .validate(&module)
         .map_err(|_| crate::error::GpuError::Invalid("a WGSL module does not validate"))?;
-        let key = *blake3::Hasher::new()
-            .update(source.as_bytes())
-            .update(entry.as_bytes())
-            .finalize()
-            .as_bytes();
         Ok(ShaderModule {
             module,
             info,
             entry_point: String::from(entry),
             stage,
-            key,
+            key: Self::wgsl_key(source, entry),
         })
     }
 
@@ -104,6 +108,21 @@ mod tests {
         ] {
             let module = ShaderModule::from_wgsl(source, "f", stage).expect("a program");
             assert_eq!(module.color_targets(), targets, "{source}");
+        }
+    }
+
+    /// A program's content key is the hash of its text and then its entry point: two entry points of one module, or one of
+    /// two modules, are two programs.
+    #[test]
+    fn a_programs_key_is_the_hash_of_its_text_and_entry_point() {
+        let source = "@vertex fn a() -> @builtin(position) vec4f { return vec4f(); }
+            @vertex fn b() -> @builtin(position) vec4f { return vec4f(1.0); }";
+        for entry in ["a", "b"] {
+            let module = ShaderModule::from_wgsl(source, entry, ShaderStage::Vertex);
+            let module = module.expect("a program");
+            let whole = [source, entry].concat();
+            assert_eq!(module.key, *blake3::hash(whole.as_bytes()).as_bytes());
+            assert_eq!(module.entry_point, entry);
         }
     }
 }

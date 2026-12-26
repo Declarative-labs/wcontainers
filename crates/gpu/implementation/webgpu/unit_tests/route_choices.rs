@@ -662,22 +662,89 @@ fn a_window_shows_a_format_or_the_8_bit_one_it_takes() {
     }
 }
 
-/// Frames go through a texture of their own only where the window shows another format: of the format presented and the
-/// window's size, for what frames are used for and to be read by a program.
+/// A window is configured in the format it shows and the frames' size, to be drawn into and written, two frames ahead at
+/// most, waiting for the display where asked, and showing sRGB values. Frames not drawn into the window's own texture are
+/// drawn into one of the format presented and the window's size, for the same uses and to be read by a program.
 #[test]
-fn frames_go_through_a_texture_where_the_window_shows_another_format() {
+fn frames_beside_the_window_have_its_size_and_uses() {
     use wgpu::TextureFormat::{Bgra8Unorm, Rgba16Float};
     use wgpu::TextureUsages as U;
     let frames = U::RENDER_ATTACHMENT.union(U::COPY_DST);
-    assert_eq!(
-        crate::stand_in_of(Bgra8Unorm, Bgra8Unorm, (5, 3), frames),
-        None
-    );
-    let own = crate::stand_in_of(Rgba16Float, Bgra8Unorm, (5, 3), frames).expect("a texture");
-    assert_eq!((own.size.width, own.size.height), (5, 3));
-    assert_eq!(own.size.depth_or_array_layers, 1);
-    assert_eq!((own.mip_level_count, own.sample_count), (1, 1));
-    assert_eq!(own.format, Rgba16Float);
-    let read = frames.union(U::TEXTURE_BINDING);
-    assert_eq!(own.usage, read);
+    for (vsync, mode) in [
+        (true, wgpu::PresentMode::AutoVsync),
+        (false, wgpu::PresentMode::AutoNoVsync),
+    ] {
+        let window = crate::window_of(Bgra8Unorm, (5, 3), vsync);
+        assert_eq!((window.format, window.usage), (Bgra8Unorm, frames));
+        assert_eq!((window.width, window.height), (5, 3));
+        assert_eq!(window.present_mode, mode);
+        assert_eq!(window.desired_maximum_frame_latency, 2);
+        assert_eq!(window.alpha_mode, wgpu::CompositeAlphaMode::Auto);
+        assert_eq!(window.color_space, wgpu::SurfaceColorSpace::Srgb);
+        assert!(window.view_formats.is_empty());
+        assert!(crate::frame_texture(Bgra8Unorm, &window, true).is_none());
+        for (format, shows) in [(Bgra8Unorm, false), (Rgba16Float, true)] {
+            let own = crate::frame_texture(format, &window, shows).map(|own| own.format);
+            assert_eq!(own, Some(format), "shows {shows}");
+        }
+        let own = crate::frame_texture(Rgba16Float, &window, false).unwrap();
+        assert_eq!((own.size.width, own.size.height), (5, 3));
+        assert_eq!(own.size.depth_or_array_layers, 1);
+        assert_eq!((own.mip_level_count, own.sample_count), (1, 1));
+        assert_eq!(own.format, Rgba16Float);
+        assert_eq!(own.usage, frames.union(U::TEXTURE_BINDING));
+    }
+}
+
+/// A window with nothing to show now gives no texture, and one lost or refusing gives why. One that changed is configured
+/// and asked once more, whatever it answers then; any other is asked once and left as it is.
+#[test]
+fn a_changed_window_is_configured_and_asked_once_more() {
+    use std::cell::{Cell, RefCell};
+    use wgpu::CurrentSurfaceTexture as C;
+    type Answers = [fn() -> C; 2];
+    let outdated: fn() -> C = || C::Outdated;
+    let occluded: fn() -> C = || C::Occluded;
+    let lost = "the window's surface was lost; the back end holds no window to make it from";
+    let refused = "getting the window's texture failed validation";
+    let cases: [(Answers, &[&str], Result<(), &str>); 8] = [
+        ([occluded, || C::Lost], &["asked"], Ok(())),
+        ([|| C::Timeout, || C::Lost], &["asked"], Ok(())),
+        ([|| C::Lost, occluded], &["asked"], Err(lost)),
+        ([|| C::Validation, occluded], &["asked"], Err(refused)),
+        (
+            [outdated, occluded],
+            &["asked", "configured", "asked"],
+            Ok(()),
+        ),
+        (
+            [outdated, outdated],
+            &["asked", "configured", "asked"],
+            Ok(()),
+        ),
+        (
+            [outdated, || C::Lost],
+            &["asked", "configured", "asked"],
+            Err(lost),
+        ),
+        (
+            [outdated, || C::Validation],
+            &["asked", "configured", "asked"],
+            Err(refused),
+        ),
+    ];
+    for (n, (answers, steps, want)) in cases.into_iter().enumerate() {
+        let (at, done) = (Cell::new(0), RefCell::new(Vec::new()));
+        let next = || {
+            done.borrow_mut().push("asked");
+            answers[at.replace(at.get() + 1)]()
+        };
+        let got = crate::frame_of(next, || done.borrow_mut().push("configured"));
+        assert_eq!(
+            got.map(|window| assert!(window.is_none())),
+            want,
+            "case {n}"
+        );
+        assert_eq!(done.into_inner(), steps, "case {n}");
+    }
 }

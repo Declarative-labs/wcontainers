@@ -62,10 +62,10 @@ pub(crate) fn derive(
         let info = shader.info.get_entry_point(shader.entry_index);
         // Whether a texture's bit is set in the program's sampled textures and in the set's key.
         let bit_in = |image: naga::Handle<naga::GlobalVariable>, of: &dyn Fn(usize) -> u128| {
-            let Some(b) = &module.global_variables[image].binding else {
-                return false;
-            };
-            texture_bit(b.binding).is_some_and(|bit| of(b.group as usize) & (1u128 << bit) != 0)
+            let binding = module.global_variables[image].binding.as_ref();
+            binding.is_some_and(|b| {
+                texture_bit(b.binding).is_some_and(|bit| of(b.group as usize) & (1u128 << bit) != 0)
+            })
         };
         let sampled = |image| bit_in(image, &|g| sampled.get(g).copied().unwrap_or(0));
         let unfilterable = |image| {

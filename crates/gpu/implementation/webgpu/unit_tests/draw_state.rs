@@ -11,7 +11,7 @@
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
 use super::writes::device;
-use super::{TARGET_SIDE, draw};
+use super::{CHANNELS, TARGET_SIDE, draw};
 
 use wcontainers_gpu::{
     Gpu,
@@ -227,12 +227,11 @@ fn draws_past_their_limits_fail_the_device() {
     }
 }
 
-/// A draw's programs read the immediates it set, whether they declare one word or four: the first words of 7, 11, 13 and
-/// 9 are the target's first channels, the others zero.
+/// A draw's programs read the immediates it set, whether they declare one word or as many as the device takes: the four
+/// channels of texel `i` are the words from `4 i`, zero where there is none.
 #[test]
 fn a_draw_hands_its_programs_every_immediate_word() {
-    let given = [7u32, 11, 13, 9];
-    for (n, ty) in (1..).zip(super::WORDS) {
+    for (n, ty, word) in super::immediate_types(&device()) {
         let mut b = device();
         let mut r = rig(&mut b, ADDING_WGSL, false);
         let text = format!(
@@ -240,8 +239,15 @@ fn a_draw_hands_its_programs_every_immediate_word() {
              @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
                  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
              }}
-             @fragment fn ps() -> @location(0) vec4f {{ return vec4f(vec4u({})) / 255.0; }}",
-            super::widened(n)
+             @fragment fn ps(@builtin(position) p: vec4f) -> @location(0) vec4f {{
+                 var words: array<u32, {CHANNELS}>;
+                 {}
+                 let i = 4u * (u32(p.y) * {TARGET_SIDE}u + u32(p.x));
+                 return vec4f(vec4u(words[i], words[i + 1u], words[i + 2u], words[i + 3u])) / 255.0;
+             }}",
+            (0..n)
+                .map(|i| format!("words[{i}] = {};", word(i)))
+                .collect::<String>()
         );
         let [vertex, fragment] = [
             ("vs", ShaderStage::Vertex, 1),
@@ -254,16 +260,15 @@ fn a_draw_hands_its_programs_every_immediate_word() {
                 fragment: Some(&fragment),
             })
             .unwrap();
-        let immediates: Vec<u8> = given[..n].iter().flat_map(|w| w.to_le_bytes()).collect();
+        let immediates = super::immediates_of(n);
         begin(&mut b, &r);
         b.draw(&DrawCall {
             immediates: &immediates,
             ..call(&r)
         });
         b.end_pass();
-        let want = std::array::from_fn(|i| if i < n { given[i] as u8 } else { 0 });
-        let texel = vec![want; (TARGET_SIDE * TARGET_SIDE) as usize];
-        assert_eq!(texels(&mut b, &r), texel, "{ty}");
+        let want: Vec<u8> = (1..=n as u8).chain([0; CHANNELS]).take(CHANNELS).collect();
+        assert_eq!(texels(&mut b, &r).concat(), want, "{ty}");
         assert_eq!(b.status(), DeviceStatus::Ok, "{ty}");
     }
 }

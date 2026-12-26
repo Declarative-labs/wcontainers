@@ -240,7 +240,7 @@ pub enum SlowPath {
     /// through a buffer of its texels, copied from and to the texture around other uses.
     StorageFormatThroughBuffer,
     /// A copy between multisampled textures the back end cannot copy, made by drawing the source's
-    /// resolved value into every sample of the destination (a listed loss).
+    /// resolved value into every sample of the destination, which makes the samples of a pixel equal.
     MultisampleCopyResolved,
     /// Bytes a placed resource shares with another one written since, copied into it before its use.
     AliasCopied,
@@ -249,8 +249,9 @@ pub enum SlowPath {
     /// A pass ended and resumed with `Load` because a draw used a resource another way than an earlier
     /// draw of the pass wrote it as storage (WebGPU makes one pass one usage scope).
     UsageScopeSplit,
-    /// A buffer one draw uses both as writable storage and another way: the other use reads a copy made
-    /// before the pass.
+    /// A buffer one draw uses both as writable storage and another way, or the depth or stencil a pass has attached only to
+    /// read, where the API reads no attached texture (WebGL 2) or none whose other aspect the pass writes (WebGPU): the other
+    /// use reads a copy.
     UsageScopeCopied,
     /// Clip distances applied by the program: interpolated as ordinary perspective-correct values, the
     /// fragment discarded or its samples masked where one is negative.
@@ -265,8 +266,8 @@ pub enum SlowPath {
     /// A copy between a buffer and a texture whose row pitch the back end's API does not take, made
     /// through a buffer at a pitch it takes.
     RowsRepacked,
-    /// A resolve asked in the sRGB twin of the stored format averaged in the stored format, because the
-    /// back end cannot read its multisampled samples another way (a listed loss).
+    /// A resolve asked in the sRGB twin of the stored format averaged in the stored format, not in linear
+    /// light, because the back end cannot read its multisampled samples another way.
     ResolveInStoredFormat,
     /// A resolve made by a draw loading and averaging every sample, where the API's own resolve does
     /// not average in the format named (Chrome's WebGPU averages the stored values of an sRGB twin).
@@ -307,7 +308,7 @@ pub enum SlowPath {
     SequentialBuffersCopied,
     /// An indirect draw without indices fetching per-vertex streams, whose vertex count only the GPU
     /// knows: one reading past a stream's end is skipped whole by the back end, where the API reads
-    /// zeros (a listed loss; counted at each such draw, as any of them may).
+    /// zeros (counted at each such draw, as any of them may).
     IndirectFetchPastEnd,
     /// A storage buffer bound from below its view's start, with the rest added to every address in
     /// the program (`VariantFlags::STORAGE_OFFSET`).
@@ -322,7 +323,7 @@ pub enum SlowPath {
     /// feedback does not give.
     StreamOutAfterReplay,
     /// A frame shown stretched to a window of another size than its buffers, where the swap chain
-    /// asked for no stretching (a listed loss: the host's window scales whatever it shows).
+    /// asked for no stretching: the host's window scales whatever it shows.
     FrameStretched,
     /// A resource shared between devices that hold no common GPU memory, kept as one copy per
     /// device and copied through a read back at the API's synchronisation points.
@@ -646,7 +647,7 @@ pub const SLOW_PATH_REASONS: [&str; SLOW_PATH_COUNT] = [
     // UsageScopeSplit
     "pass split between a storage write and another use",
     // UsageScopeCopied
-    "buffer used two ways in one draw read from a copy",
+    "resource used two ways at once read from a copy",
     // ClipDistanceInShader
     "clip distances applied in the shader",
     // DepthClampInShader

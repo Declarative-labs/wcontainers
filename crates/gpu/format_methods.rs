@@ -39,6 +39,14 @@ mod tests {
             .collect()
     }
 
+    /// `Depth24Plus`'s depth as a back end stores it is a 24-bit unorm word (WebGPU's
+    /// `depth24plus` held as Direct3D's `D24_UNORM`): 24 bits, the largest word 2^24 - 1, 1.0.
+    #[test]
+    fn a_held_24_bit_depth_word_is_24_bits_wide() {
+        assert_eq!(Format::UNORM24_BITS, 24);
+        assert_eq!(Format::UNORM24_MAX, 0xff_ffff);
+    }
+
     /// A format's name lists the channels its texels hold, as DXGI's and WebGPU's names do
     /// (`x` padding, `e` a shared exponent; ASTC blocks hold all four); `components` names the same.
     #[test]
