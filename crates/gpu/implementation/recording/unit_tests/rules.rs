@@ -25,6 +25,10 @@ struct P { c: vec4<f32> }
 @fragment fn loads() -> @location(0) vec4<f32> {
     return textureLoad(t, vec2<i32>(0, 0), 0);
 }
+@group(0) @binding(36) var stencil: texture_2d<u32>;
+@fragment fn loads_stencil() -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(stencil, vec2<i32>(0, 0), 0));
+}
 @group(0) @binding(16) var s: sampler;
 @fragment fn sampled() -> @location(0) vec4<f32> {
     return textureSampleLevel(t, s, vec2<f32>(0.5), 0.0);
@@ -769,29 +773,46 @@ fn a_draw_reads_no_level_of_a_view_it_writes() {
     }
 }
 
-/// A depth attachment may also be bound for reading only where each aspect it has is read-only:
-/// `depth32float` and `depth24plus-stencil8` targets, each aspect read-only or not, their depth
-/// read through a `texture_2d<f32>` (which takes a depth format's depth). Refused as a read of a
-/// written attachment wherever one aspect is written.
+/// An aspect of a depth attachment may also be bound for reading where the pass only reads that aspect, whatever it does to
+/// the other: of `depth32float` the depth, of `depth24plus-stencil8` the depth or the stencil, each aspect read-only or not.
+/// Refused as a read of a written attachment where the aspect read is written.
 #[test]
-fn a_depth_attachment_is_read_only_where_each_of_its_aspects_is() {
-    let cases = [
-        (Format::Depth32Float, true, None),
-        (Format::Depth32Float, false, None),
-        (Format::Depth24PlusStencil8, true, Some(true)),
-        (Format::Depth24PlusStencil8, false, Some(true)),
-        (Format::Depth24PlusStencil8, true, Some(false)),
-    ];
-    for (format, depth_read_only, stencil_read_only) in cases {
+fn an_aspect_the_pass_only_reads_may_be_bound_for_reading() {
+    let mut cases = vec![(Format::Depth32Float, true, None, false)];
+    cases.push((Format::Depth32Float, false, None, false));
+    for bits in 0..8 {
+        let [depth, stencil, reads_stencil] = [1, 2, 4].map(|bit| bits & bit != 0);
+        cases.push((
+            Format::Depth24PlusStencil8,
+            depth,
+            Some(stencil),
+            reads_stencil,
+        ));
+    }
+    for (format, depth_read_only, stencil_read_only, reads_stencil) in cases {
         let mut d = Drawing::new();
-        let p = d.program("loads");
+        let p = d.program(if reads_stencil {
+            "loads_stencil"
+        } else {
+            "loads"
+        });
         let t = texture(&mut d.r, format, 2, ALL);
         let v = view(&mut d.r, &t, format);
+        let read = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: reads_stencil,
+        };
+        let read = d.r.create_view(&t, &read).unwrap();
         let set =
             d.r.create_binding_set(&[BindingEntry {
-                binding: 32,
+                binding: if reads_stencil { 36 } else { 32 },
                 stages: StageSet::FRAGMENT,
-                resource: BindingResource::Texture(&v),
+                resource: BindingResource::Texture(&read),
             }])
             .unwrap();
         let mut pass = PassDesc {
@@ -821,8 +842,14 @@ fn a_depth_attachment_is_read_only_where_each_of_its_aspects_is() {
         });
         d.r.begin_pass(&pass);
         d.draw(&p, Some(&set), Topology::TriangleList, false);
-        let case = format!("{format:?}, depth {depth_read_only}, stencil {stencil_read_only:?}");
-        if depth_read_only && stencil_read_only != Some(false) {
+        let case = format!(
+            "{format:?}, depth {depth_read_only}, stencil {stencil_read_only:?}, reads the stencil {reads_stencil}"
+        );
+        let only_read = match reads_stencil {
+            true => stencil_read_only == Some(true),
+            false => depth_read_only,
+        };
+        if only_read {
             d.r.end_pass();
             assert!(d.r.violations.is_empty(), "{case}: {:?}", d.r.violations);
         } else {

@@ -1111,19 +1111,23 @@ pub(crate) fn stream_usages(rec: &Recorder, call: &DrawCall<'_, Recorder>) -> Re
     Ok(())
 }
 
-/// Every (texture, subresource) the draw's bound views take in.
+/// Every (texture, subresource) the draw's bound views take in, and whether it is its stencil they read.
 pub(crate) fn bound_subresources(
     rec: &Recorder,
     sets: &[Option<Entries>; MAX_BINDING_SETS],
-) -> Result<Vec<(crate::recorder::Id, usize)>, Error> {
+) -> Result<Vec<(crate::recorder::Id, usize, bool)>, Error> {
     let mut subs = Vec::new();
     for (_, _, bound) in sets.iter().flatten().flatten() {
         if let Bound::Texture(view) = *bound {
             let v = view_obj(rec, view)?;
             let desc = texture_obj(rec, v.texture)?.desc;
+            let stencil = match FORMAT_FACTS[v.desc.format as usize].kind {
+                FormatKind::DepthStencil => v.desc.stencil,
+                kind => kind == FormatKind::Stencil,
+            };
             for mip in v.desc.base_mip..v.desc.base_mip + v.desc.mip_count {
                 for layer in v.desc.base_layer..v.desc.base_layer + v.desc.layer_count {
-                    subs.push((v.texture, subresource(&desc, mip, layer)));
+                    subs.push((v.texture, subresource(&desc, mip, layer), stencil));
                 }
             }
         }
@@ -1510,7 +1514,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
     for (buffer, start, end) in draw_reads(rec, call, &state)? {
         touch_use(rec, buffer, start, end);
     }
-    for (texture, sub) in bound_subresources(rec, &state.sets)? {
+    for (texture, sub, _) in bound_subresources(rec, &state.sets)? {
         touch_in(rec, texture, sub, 0, u64::MAX);
     }
     let pass = rec.pass.as_ref().ok_or("draw outside a pass")?;
@@ -1540,11 +1544,13 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
     let depth_view = pass.depth;
     let (pw, ph, samples) = (pass.width, pass.height, pass.samples);
     let read = bound_subresources(rec, &state.sets)?;
-    let take = |r: &mut Recorder, view, slice, read_only: bool| -> Result<Target, Error> {
+    // `written` says of depth (or the colour) and of stencil whether the draw may write it.
+    let take = |r: &mut Recorder, view, slice, written: [bool; 2]| -> Result<Target, Error> {
         let (texture, sub, slice) = attachment(r, view, slice)?;
         let format = view_obj(r, view)?.desc.format;
         let (width, height) = view_size(r, view)?;
-        if read.contains(&(texture, sub)) && !read_only {
+        let bound = |&(t, s, stencil)| (t, s) == (texture, sub) && written[usize::from(stencil)];
+        if read.iter().any(bound) {
             return Err("a subresource bound for reading while it is a written attachment".into());
         }
         let Some(Obj::Texture(t)) = r.objects[texture.0 as usize].as_mut() else {
@@ -1563,7 +1569,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
     };
     let mut result = Ok(());
     for c in color_views {
-        match c.map(|(v, s)| take(rec, v, s, false)).transpose() {
+        match c.map(|(v, s)| take(rec, v, s, [true; 2])).transpose() {
             Ok(t) => colors.push(t),
             Err(e) => {
                 result = Err(e);
@@ -1571,11 +1577,15 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
             }
         }
     }
-    // A depth attachment whose every aspect is read-only may also be bound for reading.
-    let depth_read_only =
-        |(_, d, s): DepthOps| d.is_none_or(|a| a.read_only) && s.is_none_or(|a| a.read_only);
+    // An aspect the pass only reads may also be bound for reading.
+    let written = |(_, d, s): DepthOps| {
+        [
+            d.is_some_and(|a| !a.read_only),
+            s.is_some_and(|a| !a.read_only),
+        ]
+    };
     let mut depth = match depth_view
-        .map(|o| take(rec, o.0, 0, depth_read_only(o)))
+        .map(|o| take(rec, o.0, 0, written(o)))
         .transpose()
     {
         Ok(d) => d,

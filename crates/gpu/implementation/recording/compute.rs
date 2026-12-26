@@ -187,7 +187,7 @@ pub(crate) fn capture_call(
         touch_use(rec, buffer, start, end);
     }
     // The bound buffers are among the reads; the bound textures are not.
-    for (texture, sub) in bound_subresources(rec, &state.sets).map_err(Ok)? {
+    for (texture, sub, _) in bound_subresources(rec, &state.sets).map_err(Ok)? {
         touch_in(rec, texture, sub, 0, u64::MAX);
     }
     let outputs = varyings(&state.vertex);
@@ -293,7 +293,7 @@ fn touch_bound(
             touch_use(rec, buffer, offset, offset + size);
         }
     }
-    for (texture, sub) in bound_subresources(rec, sets)? {
+    for (texture, sub, _) in bound_subresources(rec, sets)? {
         touch_in(rec, texture, sub, 0, u64::MAX);
     }
     Ok(())
