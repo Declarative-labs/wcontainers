@@ -55,6 +55,8 @@ on_each_device! {
     a_dispatch_reads_and_writes_what_is_bound
 }
 
+mod settings;
+
 /// The source of a program's stages: vertex, fragment, geometry, control, evaluation and compute.
 #[derive(Default)]
 struct Sources<'s> {
@@ -62,6 +64,8 @@ struct Sources<'s> {
     fragment: Option<&'s str>,
     compute: Option<&'s str>,
     geometry: Option<&'s str>,
+    control: Option<&'s str>,
+    evaluation: Option<&'s str>,
 }
 
 const NO_OUTPUT: StreamOutput = StreamOutput {
@@ -108,18 +112,27 @@ impl<B: HostWindows> Gl<B> {
 
     /// Binds a blend writing the channels `mask` of every target, added to what it holds where `adds`.
     fn blend(&self, mask: u32, adds: bool) {
+        self.blend_of(|state| {
+            for rt in &mut state.rt {
+                (rt.colormask, rt.blend_enable) = (mask, adds.into());
+            }
+        });
+    }
+
+    /// Binds a blend that adds what is drawn to what every target holds, once turned on, changed by `change`.
+    fn blend_of(&self, change: impl FnOnce(&mut BlendState)) {
         let one = values::Blendfactor(PIPE_BLENDFACTOR_ONE);
         let rt = RtBlendState {
-            blend_enable: adds.into(),
+            blend_enable: 0,
             rgb_func: PIPE_BLEND_ADD,
             rgb_src_factor: one,
             rgb_dst_factor: one,
             alpha_func: PIPE_BLEND_ADD,
             alpha_src_factor: one,
             alpha_dst_factor: one,
-            colormask: mask,
+            colormask: PIPE_MASK_RGBA,
         };
-        let state = BlendState {
+        let mut state = BlendState {
             independent_blend_enable: 0,
             logicop_enable: 0,
             logicop_func: values::Logicop(0),
@@ -133,12 +146,23 @@ impl<B: HostWindows> Gl<B> {
             is_yuv: 0,
             rt: [rt; 8],
         };
+        change(&mut state);
         let made = self.context.create_blend_state(&state).expect("a blend");
         self.context.bind_blend_state(Some(&made));
     }
 
     /// Binds a depth test by `depth` that writes, and a stencil test by `stencil` replacing it.
     fn depth_stencil(&self, depth: Option<u32>, stencil: Option<u32>) {
+        self.depth_stencil_of(depth, stencil, |_| {});
+    }
+
+    /// The same, changed by `change`.
+    fn depth_stencil_of(
+        &self,
+        depth: Option<u32>,
+        stencil: Option<u32>,
+        change: impl FnOnce(&mut DepthStencilAlphaState),
+    ) {
         let func = |f: Option<u32>| values::CompareFunc(f.unwrap_or(PIPE_FUNC_ALWAYS));
         let face = StencilState {
             enabled: stencil.is_some().into(),
@@ -149,7 +173,7 @@ impl<B: HostWindows> Gl<B> {
             valuemask: 0xff,
             writemask: 0xff,
         };
-        let state = DepthStencilAlphaState {
+        let mut state = DepthStencilAlphaState {
             stencil: [face; 2],
             alpha_enabled: 0,
             alpha_func: func(None),
@@ -161,13 +185,19 @@ impl<B: HostWindows> Gl<B> {
             depth_bounds_min: 0.0,
             depth_bounds_max: 1.0,
         };
+        change(&mut state);
         let made = self.context.create_depth_stencil_alpha_state(&state);
         let made = made.expect("a depth and stencil state");
         self.context.bind_depth_stencil_alpha_state(Some(&made));
     }
 
     fn raster(&self, scissor: bool) {
-        let state = RasterizerState {
+        self.raster_of(|state| state.scissor = scissor.into());
+    }
+
+    /// Binds a rasterizer state that fills every triangle, changed by `change`.
+    fn raster_of(&self, change: impl FnOnce(&mut RasterizerState)) {
+        let mut state = RasterizerState {
             flatshade: 0,
             light_twoside: 0,
             clamp_vertex_color: 0,
@@ -179,7 +209,7 @@ impl<B: HostWindows> Gl<B> {
             offset_point: 0,
             offset_line: 0,
             offset_tri: 0,
-            scissor: scissor.into(),
+            scissor: 0,
             poly_smooth: 0,
             poly_stipple_enable: 0,
             point_smooth: 0,
@@ -223,6 +253,7 @@ impl<B: HostWindows> Gl<B> {
             offset_clamp: 0.0,
             conservative_raster_dilate: 0.0,
         };
+        change(&mut state);
         let made = self.context.create_rasterizer_state(&state);
         self.context
             .bind_rasterizer_state(Some(&made.expect("a rasterizer state")));
@@ -235,8 +266,8 @@ impl<B: HostWindows> Gl<B> {
             sources.fragment,
             sources.compute,
             sources.geometry,
-            None,
-            None,
+            sources.control,
+            sources.evaluation,
         ]
         .map(|source| source.map(|text| CString::new(text).expect("a source")));
         let made = <Bridge as MesaCompiler>::new()
@@ -820,7 +851,9 @@ void main() {
         ),
         ..Sources::default()
     });
-    let from = [7u32, 0, 0, 0, 10, 20, 30, 40].map(u32::to_le_bytes).concat();
+    let from = [7u32, 0, 0, 0, 10, 20, 30, 40]
+        .map(u32::to_le_bytes)
+        .concat();
     let format = PIPE_FORMAT_R8G8B8A8_UINT;
     let mut template = template_of(PIPE_TEXTURE_2D, [4, 1, 1], 1, format);
     template.bind = PIPE_BIND_SHADER_IMAGE;
