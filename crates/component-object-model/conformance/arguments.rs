@@ -12,6 +12,7 @@ use super::interfaces::{
     NUMBERS, OPTION, PATH, Shape, TEXTS, Type, alias_of, ends_a_word, export_key, interface_of,
     key, key_of, letters, part_of,
 };
+use super::said::{Finding, Said, told};
 
 /// A choice of an argument, by its method's place and the part of the arguments chosen.
 pub type Choice<'a> = (&'a str, &'a str, &'a str);
@@ -430,7 +431,7 @@ impl Interfaces {
             _ if TEXTS.contains(&name) => allowed.add(part, TEXT_CHOICES),
             _ if NUMBERS.contains(&name) => allowed.add(part, NUMBER_CHOICES),
             _ => match (self.shapes.get(name), address) {
-                (Some(Shape::Number), _) => allowed.add(part, NUMBER_CHOICES),
+                (Some(Shape::Number(_)), _) => allowed.add(part, NUMBER_CHOICES),
                 (Some(Shape::Fields(fields)), _) => {
                     fields.iter().for_each(|(field, field_type)| {
                         self.allow(
@@ -530,12 +531,24 @@ impl Interfaces {
 /// Each method of the API's objects and library is listed with exactly the choices its types allow, or is in `LEFT_OUT`;
 /// the choices that never cross are exactly those of `NEVER_CROSSING`.
 pub fn differences(alias: &str, listed: &[Choice<'_>], never: &[Choice<'_>]) -> Vec<String> {
-    differences_from(
-        &Interfaces::of_every_api().allowed(alias),
+    told(differences_in(
+        &Interfaces::of_every_api(),
+        alias,
         LEFT_OUT,
         listed,
         never,
-    )
+    ))
+}
+
+/// Returns `differences`' of the API `alias` as `interfaces` declare it, less the methods `left_out`.
+pub(crate) fn differences_in(
+    interfaces: &Interfaces,
+    alias: &str,
+    left_out: &[(&str, &str)],
+    listed: &[Choice<'_>],
+    never: &[Choice<'_>],
+) -> Vec<Finding> {
+    differences_from(&interfaces.allowed(alias), left_out, listed, never)
 }
 
 /// Returns how `listed` and `never` differ from what `methods` allow, less the methods `left_out`.
@@ -544,7 +557,7 @@ fn differences_from(
     left_out: &[(&str, &str)],
     listed: &[Choice<'_>],
     never: &[Choice<'_>],
-) -> Vec<String> {
+) -> Vec<Finding> {
     let mut differences = Vec::new();
     let mut held: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
     for (place, part, choice) in listed.iter().chain(never) {
@@ -556,30 +569,28 @@ fn differences_from(
     for (method, allowed) in methods {
         let listed = held.remove(method);
         match (&listed, left_out.contains(method)) {
-            (None, false) => {
-                differences.push(format!("{method} is not listed, and nothing says why"))
-            }
-            (Some(_), true) => differences.push(format!("{method} is listed, and left out")),
+            (None, false) => differences.push(Said::NotListed.of(method, "")),
+            (Some(_), true) => differences.push(Said::ListedAndLeftOut.of(method, "")),
             (None, true) => {}
             (Some(listed), false) => {
                 differences.extend(
                     allowed
                         .unknown
                         .iter()
-                        .map(|unknown| format!("{method} {unknown} is of no form known here")),
+                        .map(|unknown| Said::OfNoForm.of(method, unknown)),
                 );
                 differences.extend(allowed.choices.difference(listed).map(|(part, choice)| {
-                    format!("{method} {part} may be {choice}, which is not listed")
+                    Said::ChoiceNotListed.of(method, format!("{part}: {choice}"))
                 }));
                 differences.extend(listed.difference(&allowed.choices).map(|(part, choice)| {
-                    format!("{method} {part} is listed as {choice}, which it may not be")
+                    Said::ChoiceNotAllowed.of(method, format!("{part}: {choice}"))
                 }));
             }
         }
     }
     differences.extend(
         held.keys()
-            .map(|method| format!("{method} is listed, and is no method")),
+            .map(|method| Said::ListedAsNoMethod.of(method, "")),
     );
     let stated: BTreeSet<Choice<'_>> = NEVER_CROSSING
         .iter()
@@ -590,7 +601,9 @@ fn differences_from(
     differences.extend(
         never
             .symmetric_difference(&stated)
-            .map(|choice| format!("{choice:?} is said never to cross in one list alone")),
+            .map(|(place, part, choice)| {
+                Said::NeverCrossesInOneList.of(place, format!("{part}: {choice}"))
+            }),
     );
     differences
 }
@@ -610,22 +623,28 @@ const MEMBER_TEXT: usize = 3;
 const NAMES: &str = "::names::";
 const KIND: &str = "_KIND";
 
-/// Returns how many arms a hostile crate's notes have, and each that notes another kind or member than it matches.
+/// Returns each arm of a hostile crate's notes that notes another kind or member than it matches, and whether there is none.
 ///
 /// `notes` is the crate's text; an arm is what it matches with what it notes, by name.
-pub fn arms_misnamed(notes: &str) -> (usize, Vec<(&str, &str)>) {
+pub fn arms_misnamed(notes: &str) -> Vec<String> {
+    told(arms_misnamed_in(notes))
+}
+
+fn arms_misnamed_in(notes: &str) -> Vec<Finding> {
     let arms = arms_noted(notes);
-    let named = |arm: &(&str, &str)| {
-        if arm.0 == FOREIGN_ARM.0 {
-            *arm == FOREIGN_ARM
+    if arms.is_empty() {
+        return vec![Said::NotesNoArm.of("the notes", "")];
+    }
+    let misnamed = arms.into_iter().filter(|(matched, noted)| {
+        if *matched == FOREIGN_ARM.0 {
+            *noted != FOREIGN_ARM.1
         } else {
-            letters(arm.0) == letters(arm.1)
+            letters(matched) != letters(noted)
         }
-    };
-    (
-        arms.len(),
-        arms.into_iter().filter(|arm| !named(arm)).collect(),
-    )
+    });
+    misnamed
+        .map(|(matched, noted)| Said::NotedAsAnother.of(noted, matched))
+        .collect()
 }
 
 /// Returns what each arm of a hostile crate's notes matches with what it notes, both by the name of the kind or member.

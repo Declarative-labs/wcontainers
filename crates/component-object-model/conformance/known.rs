@@ -1,12 +1,13 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! The known values a suite passes and an implementation for tests answers, no two of one type and one call alike.
+//! The known values a suite passes and an implementation for tests answers, no two of one call alike.
 //!
 //! A type of many values gives each draw its own. One of few (a Boolean, an enumeration) cannot, so a call is made in rounds
-//! (`in_rounds`), and any two draws of the type differ in one of them: a glue passing one for the other is seen.
+//! (`in_rounds`), and any two draws differ in one of them as C passes them, a number, a Boolean and a value of each enumeration
+//! alike: a glue passing one for the other is seen.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 
 thread_local! {
@@ -46,26 +47,60 @@ fn need(rounds: u32) {
     ROUNDS.set(ROUNDS.get().max(rounds));
 }
 
-/// Returns the code of the draw `at` of one of `count` values, and how many rounds tell it from every one before it.
+/// A draw of one of few values: the number C passes for each of them, and the code that says which it is in each round.
 ///
-/// The value of a round is that digit of the code, in base `count`. Of two values, no code is the same digit in every round: each
-/// draw is both.
-fn coded(at: usize, count: usize) -> (usize, u32) {
-    let (code, last) = if count == TRUTHS {
-        (at + 1, at + 2)
-    } else {
-        (at, at)
-    };
-    // (As many as `last` has digits in that base.)
-    (code, last.checked_ilog(count).unwrap_or_default() + 1)
+/// The value of a round is that digit of the code, in base of their count; past the code's last digit it is the first value.
+#[derive(Clone, Debug)]
+struct Choice {
+    numbers: Vec<i128>,
+    code: usize,
+}
+
+impl Choice {
+    /// Returns the place of its value in the round `round`.
+    fn place(&self, round: u32) -> usize {
+        let count = self.numbers.len();
+        count
+            .checked_pow(round)
+            .map_or(usize::MIN, |power| self.code / power % count)
+    }
+
+    fn number(&self, round: u32) -> i128 {
+        self.numbers[self.place(round)]
+    }
+
+    /// Returns what it is in each of the first `rounds` rounds.
+    fn first(&self, rounds: u32) -> Vec<i128> {
+        (0..rounds).map(|round| self.number(round)).collect()
+    }
+
+    /// Returns what it is in each round up to the last in which it is not its first value, which it is ever after.
+    fn always(&self) -> Vec<i128> {
+        let mut always = self.first(
+            self.code
+                .checked_ilog(self.numbers.len())
+                .map_or(0, |last| last + 1),
+        );
+        let after = self.numbers[0];
+        while always.last() == Some(&after) {
+            always.pop();
+        }
+        always.push(after);
+        always
+    }
 }
 
 /// A source of the known values of one call, or of one method's answer, drawn one after another.
 #[derive(Debug, Default)]
 pub struct KnownValues {
-    /// How many numbers were drawn, and how many of the choices of each count of values.
+    /// How many numbers were drawn or passed over, every choice, and the next code of a choice of each count of values.
     numbers: usize,
-    choices: BTreeMap<usize, usize>,
+    choices: Vec<Choice>,
+    codes: BTreeMap<usize, usize>,
+    /// How many rounds tell every two draws apart; what each choice is in those, and what it is in every round (`Choice::always`).
+    rounds: u32,
+    told: BTreeSet<Vec<i128>>,
+    always: BTreeSet<Vec<i128>>,
     /// Whether each value is nothing: zero, false and an empty text.
     nothing: bool,
 }
@@ -89,9 +124,24 @@ impl KnownValues {
 
     /// Returns the next number of a type that holds no more than `most`.
     ///
-    /// It counts on from `FIRST_NUMBER`. Where a small type's come round again, two that are one in the first round differ in the second.
+    /// It counts on from `FIRST_NUMBER`, over each that a choice is in every round. Where a small type's come round again, two that are
+    /// one in the first round differ in the second.
     fn number(&mut self, most: usize) -> usize {
-        let (at, span) = (self.numbers, most - 1);
+        let span = most - 1;
+        let next = |values: &KnownValues| {
+            vec![i128::try_from(FIRST_NUMBER + values.numbers).unwrap_or_default()]
+        };
+        while self.numbers < span && self.always.contains(&next(self)) {
+            self.numbers += 1;
+        }
+        while self.numbers < span
+            && self
+                .told
+                .contains(&next(self).repeat(usize::try_from(self.rounds).unwrap_or_default()))
+        {
+            self.add_a_round();
+        }
+        let at = self.numbers;
         self.numbers += 1;
         if at < span {
             return FIRST_NUMBER + at;
@@ -122,28 +172,60 @@ impl KnownValues {
         T::from(f32::from(whole) + 0.5)
     }
 
-    /// Returns which of `count` values is drawn next.
-    fn choose(&mut self, count: usize) -> usize {
-        let drawn = self.choices.entry(count).or_default();
-        let (code, rounds) = coded(*drawn, count);
-        *drawn += 1;
-        need(rounds);
-        code / count.pow(round()) % count
+    /// Has every two draws told apart by one round more.
+    fn add_a_round(&mut self) {
+        self.rounds += 1;
+        self.told = self
+            .choices
+            .iter()
+            .map(|choice| choice.first(self.rounds))
+            .collect();
+        need(self.rounds);
+    }
+
+    /// Returns whether `choice`, of two values or of a number drawn in the first round, is the same in each of the first `rounds` rounds.
+    fn is_one_drawn(&self, choice: &Choice, rounds: u32) -> bool {
+        let first = choice.number(0);
+        let is_a_number = usize::try_from(first)
+            .is_ok_and(|first| (FIRST_NUMBER..FIRST_NUMBER + self.numbers).contains(&first));
+        (is_a_number || choice.numbers.len() == TRUTHS)
+            && choice.first(rounds).iter().all(|number| *number == first)
+    }
+
+    /// Returns the place of the value drawn next among those C passes `numbers` for, of which two or more differ.
+    fn choose(&mut self, numbers: Vec<i128>) -> usize {
+        let count = numbers.len();
+        let mut choice = Choice {
+            numbers,
+            code: self.codes.get(&count).copied().unwrap_or_default(),
+        };
+        // The first that no choice before it is in every round, nor a number; and one of two values is both.
+        while self.always.contains(&choice.always())
+            || choice.always().len() == 1 && self.is_one_drawn(&choice, 1)
+        {
+            choice.code += 1;
+        }
+        while self.is_one_drawn(&choice, self.rounds)
+            || self.told.contains(&choice.first(self.rounds))
+        {
+            self.add_a_round();
+        }
+        self.codes.insert(count, choice.code + 1);
+        self.told.insert(choice.first(self.rounds));
+        self.always.insert(choice.always());
+        let place = choice.place(round());
+        self.choices.push(choice);
+        place
     }
 
     /// Returns the next Boolean: true in one round and false in another.
     pub fn truth(&mut self) -> bool {
-        self.is_known() && self.choose(TRUTHS) == 1
+        self.is_known() && self.choose(vec![0, 1]) == 1
     }
 
-    /// Returns the next of `values`, of which there are three or more.
-    pub fn one_of<T: Copy>(&mut self, values: &[T]) -> T {
-        values[self.choose(values.len())]
-    }
-
-    /// Returns the first of `values` where the next Boolean is true, else the second.
-    pub fn either<T>(&mut self, [first, second]: [T; TRUTHS]) -> T {
-        if self.truth() { first } else { second }
+    /// Returns the next of `values`, of which two or more differ in the `number` C passes for each; of two, each in one round.
+    pub fn one_of<T: Copy, N: Into<i128>>(&mut self, values: &[T], number: impl Fn(T) -> N) -> T {
+        values[self.choose(values.iter().map(|value| number(*value).into()).collect())]
     }
 
     pub fn text(&mut self) -> CString {

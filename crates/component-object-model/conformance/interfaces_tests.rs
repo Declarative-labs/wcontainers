@@ -133,7 +133,10 @@ fn each_declaration_is_read_as_what_it_is() {
             "direct3d_12::View"
         ]
     );
-    assert_eq!(shape("direct3d_12::Level"), Some(Shape::Number));
+    assert_eq!(
+        shape("direct3d_12::Level"),
+        Some(Shape::Number("i32".to_string()))
+    );
     assert_eq!(
         shape("direct3d_12::Pair"),
         Some(Shape::Fields(vec![
@@ -199,6 +202,28 @@ fn each_declaration_is_read_as_what_it_is() {
         read.traits["direct3d_12::Device1"].bases,
         ["direct3d_12::Device"]
     );
+}
+
+#[test]
+fn numbers_of_as_many_bits_are_one_type_in_c() {
+    let read = Interfaces::read([(
+        "a",
+        "pub struct Level(pub i32); pub struct Flags(pub u32); pub struct Handle(pub usize); pub struct Pair { pub x: u32 }",
+    )]);
+    assert_eq!(
+        ["a::Level", "a::Flags", "u32", "i32", "bool"].map(|name| read.passed_as(name)),
+        ["32 bits"; 5]
+    );
+    assert_eq!(
+        ["a::Handle", "u64", "i64", "usize", "isize"].map(|name| read.passed_as(name)),
+        ["64 bits"; 5]
+    );
+    assert_eq!(
+        ["u8", "i8", "u16", "i16"].map(|name| read.passed_as(name)),
+        ["8 bits", "8 bits", "16 bits", "16 bits"]
+    );
+    let as_named = ["f32", "f64", "CStr", "a::Pair", "a::Absent"];
+    assert_eq!(as_named.map(|name| read.passed_as(name)), as_named);
 }
 
 #[test]

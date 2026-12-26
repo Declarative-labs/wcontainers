@@ -101,7 +101,7 @@ impl wcontainers_direct3d_11_served::Serve for Panicking {
 
 #[test]
 fn the_suite_notes_a_call_that_panicked_as_one() {
-    let answers = wcontainers_direct3d_11_conformance::every_answer_of(Served(Panicking));
+    let answers = wcontainers_direct3d_11_conformance::drives::every_answer_of(&wcontainers_direct3d_11_conformance::suite(), Served(Panicking));
     let panicked = format!("{ID3D11_DEVICE_GET_EXCEPTION_MODE} on {DEVICE_KIND}: panicked");
     let answered = format!("{ID3D11_DEVICE_GET_FEATURE_LEVEL} on {DEVICE_KIND} -> ");
     assert!(answers.contains(&panicked), "{answers:?}");

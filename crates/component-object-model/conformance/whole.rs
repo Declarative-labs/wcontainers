@@ -7,406 +7,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::arguments::{KEPT, LEFT_OUT, NO_BREAK, NO_MODULE};
+use super::arguments::{KEPT, LEFT_OUT};
+use super::exceptions::{ANSWER, SHORT, Shortage, answered_by_a_glue, counted_together, named_of};
 use super::interfaces::{
     BOOL, DESCRIPTOR, GPU_ADDRESS, HELD_BYTES, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS,
     OPTION, PATH, RESULT, Shape, TEXTS, Type, alias_of, export_key, export_of, interface_of, key,
     key_of, part_of,
 };
+use super::said::{Finding, Said};
 use super::{NEW, RECEIVED, logged_lines, of_place, place_of};
 
-/// What a call leaves out: its method's place, the part of its arguments or answer, and what is said of that part.
-pub(crate) type Shortage<'a> = (&'a str, &'a str, &'a str);
-
-/// The part of a call that is its answer.
-pub const ANSWER: &str = "the answer";
 /// The part of a call that is all its arguments, and the one that is the object it is called on.
 const ARGUMENTS: &str = "the arguments";
 const RECEIVER: &str = "the object called on";
-
-/// What may be said of a part of a call.
-pub(crate) const NOT_COMPARED: &str = "is not compared";
-const NOT_LOGGED: &str = "is not logged";
-pub(crate) const NOT_SHOWN: &str = "is not shown whole";
-const NOT_WRITTEN: &str = "is not written with known bytes";
-const ANOTHER_LENGTH: &str = "is not logged by the number of bytes lent";
-const FAILURE: &str = "is a failure";
-pub const NONE: &str = "is none";
-const NEVER_NONE: &str = "is never none";
-const EMPTY: &str = "is empty";
-const ZERO: &str = "is zero";
-const FALSE: &str = "is false";
-const SAME: &str = "is the object of another part";
-const NOT_HELD: &str = "is an object the drive does not hold";
-const ANOTHER_KIND: &str = "is an object of another kind";
-const SAME_VALUE: &str = "hold one value in every round";
-const NEVER_FALSE: &str = "is never false";
-const ONE_ELEMENT: &str = "holds fewer than two elements";
-const SAME_LENGTH: &str = "are lists of one length";
-const NOT_ASKED: &str = "holds an object not asked which it is";
-const NEVER_NONE_BEFORE: &str = "is never none before an object";
-const NEVER_LONG: &str = "is never as long as a limit";
-const MADE_ONCE: &str = "is made once";
-const NEVER_MADE: &str = "is never made";
-const MADE_BY_ID: &str = "is made again only by its interface id, though a method creates one";
-
-/// The suites a shortage is found in, by the name their API's code gives the interface.
-const GRAPHICS: &[&str] = &["directx_graphics_infrastructure"];
-const DEVICES: &[&str] = &["direct3d_11"];
-const OF_GRAPHICS: &[&str] = &["directx_graphics_infrastructure", "direct3d_11"];
-const OF_COMMON: &[&str] = &["direct3d_11", "direct3d_12"];
-
-const NO_MAKER: &str = "no method of these APIs hands one out: the shader compiler and the root signature's serializer do";
-const RECORDED: &str = "the serving glue answers what it recorded when it made the object, and never asks the implementation";
-const BY_DESCRIPTION: &str = "its length follows from a description, not from a count: the glue takes that length and no other";
-const WIDE_TEXT: &str =
-    "it is a text: the C caller's limit sweep holds the serving glue's limit on its length";
-const FLAT: &str = "a texture of two dimensions has no depth: any other front is refused";
-
-/// The name of the list that follows, as a difference from it is told.
-const LIST_OF_SHORTAGES: &str = "SHORT";
-
-/// Everything a call of a suite's drives leaves out, each with the suites it is left out of and why.
-pub(crate) const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
-    (
-        OF_COMMON,
-        ("direct3d_common::Blob", "", NEVER_MADE),
-        NO_MAKER,
-    ),
-    (
-        OF_COMMON,
-        ("direct3d_common::DestructionNotifier", "", NEVER_MADE),
-        "no method of these APIs hands one out: it is only answered, by the other kinds",
-    ),
-    (
-        OF_GRAPHICS,
-        ("directx_graphics_infrastructure::Buffer", "", NEVER_MADE),
-        "it is the kind an API built on this one binds, whose own kinds the suite makes",
-    ),
-    (
-        OF_GRAPHICS,
-        ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        OF_GRAPHICS,
-        ("IDXGIInfoQueue::SetBreakOnID", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        OF_GRAPHICS,
-        ("IDXGIInfoQueue::SetBreakOnSeverity", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        OF_GRAPHICS,
-        ("IDXGISurface::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        OF_GRAPHICS,
-        ("IDXGISwapChain::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        GRAPHICS,
-        ("CreateDXGIFactory2", "flags", ZERO),
-        "the calling glue refuses the one flag there is, which asks for the debug layer",
-    ),
-    (
-        GRAPHICS,
-        ("IDXGISwapChain::GetBuffer", ANSWER, FAILURE),
-        "no API that binds a buffer is there: Direct3D 11's suite gets one",
-    ),
-    (
-        DEVICES,
-        ("IDXGISwapChain::GetBuffer", ANSWER, NOT_ASKED),
-        "a bound buffer is of a type DXGI gives no method to ask: the recorder's tests/hostile.rs tells which it is",
-    ),
-    (
-        DEVICES,
-        ("D3D11CreateDevice", "adapter", NONE),
-        "the hardware driver takes no adapter: D3D11CreateDeviceAndSwapChain is given one",
-    ),
-    (DEVICES, ("D3D11CreateDevice", "software", ZERO), NO_MODULE),
-    (
-        DEVICES,
-        ("D3D11CreateDeviceAndSwapChain", "software", ZERO),
-        NO_MODULE,
-    ),
-    (
-        DEVICES,
-        ("ID3D11InfoQueue::SetBreakOnCategory", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        DEVICES,
-        ("ID3D11InfoQueue::SetBreakOnID", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        DEVICES,
-        ("ID3D11InfoQueue::SetBreakOnSeverity", "b_enable", FALSE),
-        NO_BREAK,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Asynchronous::GetDataSize", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Buffer::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Query::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Resource::GetType", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Texture1D::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Texture2D::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Texture3D::GetDesc", "", NOT_COMPARED),
-        RECORDED,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device1::OpenSharedResourceByName",
-            "lp_name",
-            NEVER_LONG,
-        ),
-        WIDE_TEXT,
-    ),
-    (
-        DEVICES,
-        ("ID3D11DeviceContext2::BeginEventInt", "label", NEVER_LONG),
-        WIDE_TEXT,
-    ),
-    (
-        DEVICES,
-        ("ID3D11DeviceContext2::SetMarkerInt", "label", NEVER_LONG),
-        WIDE_TEXT,
-    ),
-    (
-        DEVICES,
-        ("ID3DUserDefinedAnnotation::BeginEvent", "name", NEVER_LONG),
-        WIDE_TEXT,
-    ),
-    (
-        DEVICES,
-        ("ID3DUserDefinedAnnotation::SetMarker", "name", NEVER_LONG),
-        WIDE_TEXT,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device::CreateBuffer",
-            "initial_data.sys_mem",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Device::CreateTexture1D", "initial_data", NEVER_LONG),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device::CreateTexture1D",
-            "initial_data[].sys_mem",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Device::CreateTexture2D", "initial_data", NEVER_LONG),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device::CreateTexture2D",
-            "initial_data[].sys_mem",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Device::CreateTexture3D", "initial_data", NEVER_LONG),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device::CreateTexture3D",
-            "initial_data[].sys_mem",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11DeviceContext::UpdateSubresource",
-            "src_data",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11DeviceContext1::UpdateSubresource1",
-            "src_data",
-            NEVER_LONG,
-        ),
-        BY_DESCRIPTION,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11Device::CreateTexture2D",
-            "desc.sample_desc.quality",
-            ZERO,
-        ),
-        "one sample has quality 0 alone",
-    ),
-    (
-        DEVICES,
-        ("ID3D11Device::SetExceptionMode", "raise_flags", ZERO),
-        "the calling glue refuses any flag, which would raise an exception through our frames",
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11DeviceContext::UpdateSubresource",
-            "dst_box.front",
-            ZERO,
-        ),
-        FLAT,
-    ),
-    (
-        DEVICES,
-        (
-            "ID3D11DeviceContext1::UpdateSubresource1",
-            "dst_box.front",
-            ZERO,
-        ),
-        FLAT,
-    ),
-    (
-        DEVICES,
-        ("ID3D11Device::CreateDepthStencilView", "resource", NOT_HELD),
-        "a texture of a format a depth stencil view may have is made for the call",
-    ),
-    (
-        DEVICES,
-        ("ID3D11DeviceContext::Map", "the answer.data", NOT_SHOWN),
-        "the memory lent is compared by what the program reads and writes of it (the recorder's tests/lending.rs)",
-    ),
-];
-
-/// What may be said of a part that holds nothing: a shortage only where it is so in every round of the call.
-const NOTHINGS: &[&str] = &[ZERO, FALSE, NONE, EMPTY];
-
-/// The lists one parameter of the header counts, so that they are of one length: the places of the methods, and their parts.
-pub(crate) const COUNTED_TOGETHER: &[(&[&str], &[&str])] = &[
-    (
-        &[
-            "ID3D12Device::GetCopyableFootprints",
-            "ID3D11DeviceContext::IAGetVertexBuffers",
-        ],
-        &THREE_ANSWERS,
-    ),
-    (
-        &[
-            "ID3D11DeviceContext1::VSGetConstantBuffers1",
-            "ID3D11DeviceContext1::HSGetConstantBuffers1",
-            "ID3D11DeviceContext1::DSGetConstantBuffers1",
-            "ID3D11DeviceContext1::GSGetConstantBuffers1",
-            "ID3D11DeviceContext1::PSGetConstantBuffers1",
-            "ID3D11DeviceContext1::CSGetConstantBuffers1",
-        ],
-        &THREE_ANSWERS,
-    ),
-    (
-        &[
-            "ID3D11DeviceContext1::VSSetConstantBuffers1",
-            "ID3D11DeviceContext1::HSSetConstantBuffers1",
-            "ID3D11DeviceContext1::DSSetConstantBuffers1",
-            "ID3D11DeviceContext1::GSSetConstantBuffers1",
-            "ID3D11DeviceContext1::PSSetConstantBuffers1",
-            "ID3D11DeviceContext1::CSSetConstantBuffers1",
-        ],
-        &["constant_buffers", "first_constant", "num_constants"],
-    ),
-    (
-        &["ID3D11DeviceContext::IASetVertexBuffers"],
-        &["vertex_buffers", "strides", "offsets"],
-    ),
-    (
-        &["ID3D11DeviceContext::SOSetTargets"],
-        &["so_targets", "offsets"],
-    ),
-    (
-        &[
-            "ID3D11DeviceContext::CSSetUnorderedAccessViews",
-            "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews",
-        ],
-        &["unordered_access_views", "uav_initial_counts"],
-    ),
-    (
-        &["ID3D11DeviceContext2::UpdateTileMappings"],
-        &[
-            "tiled_resource_region_start_coordinates",
-            "tiled_resource_region_sizes",
-        ],
-    ),
-    (
-        &["ID3D11DeviceContext2::UpdateTileMappings"],
-        &[
-            "range_flags",
-            "tile_pool_start_offsets",
-            "range_tile_counts",
-        ],
-    ),
-    (
-        &["ID3D11VideoContext3::DecoderBeginFrame1"],
-        &["histogram_offsets", "histogram_buffers"],
-    ),
-];
-
-/// The parts of an answer of three lists of one count.
-const THREE_ANSWERS: &[&str] = &["the answer.0", "the answer.1", "the answer.2"];
-
-/// Returns whether the lists `one` and `other` of the method at `place` are counted by one parameter (`COUNTED_TOGETHER`).
-pub(crate) fn counted_together(place: &str, one: &str, other: &str) -> bool {
-    COUNTED_TOGETHER.iter().any(|(of, lists)| {
-        of.iter().any(|of| key_of(of) == key_of(place))
-            && lists.contains(&one)
-            && lists.contains(&other)
-    })
-}
 
 /// The marks of a line the drive notes.
 pub const ANSWERED: &str = " -> ";
@@ -425,6 +38,8 @@ pub(crate) const SUCCESS: &str = "Ok(";
 pub(crate) const FAILED: &str = "Err(";
 const TRUE_TEXT: &str = "true";
 const FALSE_TEXT: &str = "false";
+/// The numbers C passes for false and for true.
+const TRUTHS: [&str; 2] = ["0", "1"];
 const IDENTITY: char = '#';
 /// What stands before the object a logged call was made on, after its arguments.
 pub(crate) const ON: &str = " on ";
@@ -494,9 +109,10 @@ fn calls(lines: &[String]) -> Vec<Call<'_>> {
 struct Leaf {
     /// The part it is, each element of a list by its place in it.
     path: String,
-    /// The name of its type, and its text.
+    /// What C passes for it (`Interfaces::passed_as`), and its text, a Boolean's the number C passes.
     ty: String,
     text: String,
+    is_truth: bool,
     /// Each C union it is read from, by its path, with the member it is of.
     members: Vec<(String, String)>,
 }
@@ -515,30 +131,30 @@ impl Leaf {
 
 /// One list a line shows: the part it is, its path, and how many elements it holds.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Listed {
-    pub part: String,
+pub(crate) struct Listed {
+    pub(crate) part: String,
     path: String,
-    pub count: usize,
+    pub(crate) count: usize,
 }
 
 /// A reader of the text a value is shown as, by the value's type.
-pub struct Shown<'a> {
+pub(crate) struct Shown<'a> {
     interfaces: &'a Interfaces,
     rest: &'a str,
     /// Whether each object is named, as the log of arguments names it; an answer says only that it is one.
     named: bool,
     /// Whether the lists and the objects alone are noted, as of a line at a limit, which may hold millions of values.
     counting: bool,
-    /// Each part that is short of a value, with what is said of it; and the path of each that holds nothing (`NOTHINGS`).
-    pub short: Vec<(String, &'static str)>,
-    empty: Vec<(String, String, &'static str)>,
+    /// Each part that is short of a value, with what is said of it; and the path of each that holds nothing (`Said::is_of_nothing`).
+    pub(crate) short: Vec<(String, Said)>,
+    empty: Vec<(String, String, Said)>,
     /// Each part that holds more than nothing: a number, true, a text, or an optional value given.
-    pub given: Vec<String>,
+    pub(crate) given: Vec<String>,
     /// Each object, as it is named, with the part it is; and the kinds each object only said to be one may be of.
     objects: Vec<(String, &'a str)>,
     unnamed: Vec<Vec<String>>,
     /// Every list and every array, and each of them that is a list.
-    pub lists: Vec<Listed>,
+    pub(crate) lists: Vec<Listed>,
     counted: Vec<Listed>,
     leaves: Vec<Leaf>,
     /// The path of each optional value that is none.
@@ -595,30 +211,38 @@ impl<'a> Shown<'a> {
         if self.counting {
             return;
         }
-        let text = before[..before.len() - self.rest.len()].to_string();
+        let is_truth = ty == BOOL;
+        let shown = &before[..before.len() - self.rest.len()];
+        let text = if is_truth {
+            TRUTHS[usize::from(shown == TRUE_TEXT)]
+        } else {
+            shown
+        }
+        .to_string();
         self.leaves.push(Leaf {
             path: self.path_of(part),
-            ty: ty.to_string(),
+            ty: self.interfaces.passed_as(ty).to_string(),
             text,
+            is_truth,
             members: self.members.clone(),
         });
     }
 
-    fn say(&mut self, part: &str, what: &'static str) {
+    fn say(&mut self, part: &str, said: Said) {
         if self.counting {
             return;
         }
-        if NOTHINGS.contains(&what) {
+        if said.is_of_nothing() {
             self.empty
-                .push((self.path_of(part), part.to_string(), what));
+                .push((self.path_of(part), part.to_string(), said));
         }
-        self.short.push((part.to_string(), what));
+        self.short.push((part.to_string(), said));
     }
 
-    /// Notes the value at `part`: one that is nothing is short of a value, as `what` says.
-    fn told(&mut self, part: &str, nothing: bool, what: &'static str) {
+    /// Notes the value at `part`: one that is nothing is short of a value, as `said` says.
+    fn told(&mut self, part: &str, nothing: bool, said: Said) {
         if nothing {
-            self.say(part, what);
+            self.say(part, said);
         } else if !self.counting {
             self.given.push(part.to_string());
         }
@@ -648,7 +272,7 @@ impl<'a> Shown<'a> {
             })
             .parse()
             .ok()?;
-        self.told(part, number == 0.0, ZERO);
+        self.told(part, number == 0.0, Said::IsZero);
         self.note_leaf(part, ty, before);
         Some(())
     }
@@ -670,7 +294,7 @@ impl<'a> Shown<'a> {
             .next()
             .unwrap_or_default();
         if !kinds.contains(&kind) {
-            self.say(part, ANOTHER_KIND);
+            self.say(part, Said::IsOfAnotherKind);
         }
         self.objects.push((part.to_string(), name));
         Some(())
@@ -713,7 +337,7 @@ impl<'a> Shown<'a> {
             self.counted.push(listed);
         }
         if count == 0 {
-            self.say(part, EMPTY);
+            self.say(part, Said::IsAnEmptyList);
         }
         read
     }
@@ -734,7 +358,7 @@ impl<'a> Shown<'a> {
             let whole = self.path_of(part);
             let part = part_of(part, field);
             if self.pass(&format!("{field}{FIELD}")).is_none() {
-                self.say(&part, NOT_SHOWN);
+                self.say(&part, Said::FieldNotShown);
                 continue;
             }
             if union {
@@ -795,7 +419,7 @@ impl<'a> Shown<'a> {
             (OPTION, Some(ty)) => {
                 if NO_VALUES.iter().any(|none| self.pass(none).is_some()) {
                     self.nones.push(self.path_of(part));
-                    self.say(part, NONE);
+                    self.say(part, Said::IsNone);
                     return Some(());
                 }
                 self.given.push(part.to_string());
@@ -810,7 +434,7 @@ impl<'a> Shown<'a> {
             }
             (RESULT, Some(ty)) => {
                 if self.rest.starts_with(FAILED) {
-                    self.say(part, FAILURE);
+                    self.say(part, Said::IsAFailure);
                     self.rest = "";
                     return Some(());
                 }
@@ -821,7 +445,7 @@ impl<'a> Shown<'a> {
             (LIST, Some(element)) => self.read_elements(part, element, address, true),
             (BOOL, _) => {
                 let is_false = self.pass(FALSE_TEXT).is_some();
-                self.told(part, is_false, FALSE);
+                self.told(part, is_false, Said::IsFalse);
                 if !is_false {
                     self.pass(TRUE_TEXT)?;
                 }
@@ -850,13 +474,13 @@ impl<'a> Shown<'a> {
             }
             _ if TEXTS.contains(&name) => {
                 let text = self.pass_until(|character| AFTER_A_VALUE.contains(&character));
-                self.told(part, text.is_empty(), EMPTY);
+                self.told(part, text.is_empty(), Said::IsAnEmptyText);
                 self.note_leaf(part, name, before);
                 Some(())
             }
             _ if NUMBERS.contains(&name) => self.read_number(part, name),
             _ => match (self.interfaces.shapes.get(name), address) {
-                (Some(Shape::Number), _) => {
+                (Some(Shape::Number(_)), _) => {
                     self.pass_until(|character| !character.is_alphanumeric());
                     self.pass(VALUES[0])?;
                     self.read_number(part, name)?;
@@ -901,13 +525,13 @@ fn may_be_nulled(ty: &Type) -> bool {
     }
 }
 
-/// What the calls of one API's drive leave out, by place, part and what is said of it.
+/// What the calls of one API's drive leave out.
 #[derive(Default)]
-pub struct Found(BTreeSet<(String, String, &'static str)>);
+pub(crate) struct Found(pub(crate) BTreeSet<Finding>);
 
 impl Found {
-    pub fn say(&mut self, place: &str, part: &str, what: &'static str) {
-        self.0.insert((place.to_string(), part.to_string(), what));
+    pub(crate) fn say(&mut self, place: &str, part: &str, said: Said) {
+        self.0.insert(said.of(place, part));
     }
 }
 
@@ -920,12 +544,12 @@ pub(crate) fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Ty
 fn read_answer_into<'a>(mut shown: Shown<'a>, ty: &Type) -> Shown<'a> {
     if *ty == Type::Tuple(Vec::new()) {
         if shown.rest != NOTHING {
-            shown.say(ANSWER, NOT_SHOWN);
+            shown.say(ANSWER, Said::NothingNotShown);
         }
         return shown;
     }
     if shown.read(ANSWER, ty, None).is_none() || !shown.rest.is_empty() {
-        shown.say(ANSWER, NOT_SHOWN);
+        shown.say(ANSWER, Said::AnswerNotShown);
     }
     shown
 }
@@ -937,7 +561,7 @@ fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>)
         if shown.pass(&[parameter, GIVEN].concat()).is_none()
             || shown.read(parameter, ty, None).is_none()
         {
-            shown.say(parameter, NOT_SHOWN);
+            shown.say(parameter, Said::ArgumentNotShown);
             // The next parameter is looked for from its name on.
             let next = method
                 .parameters
@@ -956,7 +580,7 @@ fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>)
         return shown;
     }
     if shown.pass(VALUES[1]).is_none() {
-        shown.say(ARGUMENTS, NOT_SHOWN);
+        shown.say(ARGUMENTS, Said::ArgumentsNotEnded);
         return shown;
     }
     let on = match kind {
@@ -966,7 +590,7 @@ fn read_arguments<'a>(mut shown: Shown<'a>, method: &Method, kind: Option<&str>)
         None => Some(()),
     };
     if on.is_none() || !shown.rest.is_empty() {
-        shown.say(RECEIVER, NOT_SHOWN);
+        shown.say(RECEIVER, Said::ReceiverNotShown);
     }
     shown
 }
@@ -989,7 +613,9 @@ fn own_line(received: &str, place: &str) -> Option<(String, Vec<String>)> {
     ))
 }
 
-/// Returns each two of the values `rounds` tell, one list a round, that are of one type and the same in every round, by their paths.
+/// Returns each two of the values `rounds` tell, one list a round, that are of one type in C and the same in every round, by their paths.
+///
+/// (Two enumerations are two types in Rust and one in C: a glue that passes one for the other compiles.)
 ///
 /// Two members of one C union are read from the same bytes, and may be. Two values that share no round are told of none.
 fn twins(rounds: &[Vec<Leaf>]) -> Vec<String> {
@@ -1048,10 +674,7 @@ fn twins(rounds: &[Vec<Leaf>]) -> Vec<String> {
 /// Returns each list `rounds` tell that holds one element alone where it holds any, and each two of one length in every round they share.
 ///
 /// `together`: whether two lists, by their parts, are counted by one parameter.
-fn short_lists(
-    rounds: &[Shown<'_>],
-    together: impl Fn(&str, &str) -> bool,
-) -> Vec<(String, &'static str)> {
+fn short_lists(rounds: &[Shown<'_>], together: impl Fn(&str, &str) -> bool) -> Vec<(String, Said)> {
     let mut lists: BTreeMap<&str, (&str, Vec<Option<usize>>)> = BTreeMap::new();
     for (round, shown) in rounds.iter().enumerate() {
         for list in shown.counted.iter().filter(|list| list.count > 0) {
@@ -1065,7 +688,7 @@ fn short_lists(
     let mut short = Vec::new();
     for (at, (path, (part, counts))) in lists.iter().enumerate() {
         if counts.iter().flatten().all(|count| *count < FEWEST) {
-            short.push(((*part).to_string(), ONE_ELEMENT));
+            short.push(((*part).to_string(), Said::OneElement));
         }
         for (other, (_, others)) in lists[..at]
             .iter()
@@ -1077,7 +700,7 @@ fn short_lists(
                 .filter_map(|(one, other)| Some(((*one)?, (*other)?)))
                 .peekable();
             if shared.peek().is_some() && shared.all(|(one, other)| one == other) {
-                short.push((format!("{other} and {path}"), SAME_LENGTH));
+                short.push((format!("{other} and {path}"), Said::OneLength));
             }
         }
     }
@@ -1087,16 +710,12 @@ fn short_lists(
 /// Says in `found` what the values `rounds` tell of a call of `place`, one a round, leave out: `asked` of the arguments, not of the answer.
 fn hold_values(place: &str, rounds: &[Shown<'_>], arguments: bool, found: &mut Found) {
     for shown in rounds {
-        for (part, what) in shown
-            .short
-            .iter()
-            .filter(|(_, what)| !NOTHINGS.contains(what))
-        {
-            found.say(place, part, what);
+        for (part, said) in shown.short.iter().filter(|(_, said)| !said.is_of_nothing()) {
+            found.say(place, part, *said);
         }
     }
-    for (part, what) in short_lists(rounds, |one, other| counted_together(place, one, other)) {
-        found.say(place, &part, what);
+    for (part, said) in short_lists(rounds, |one, other| counted_together(place, one, other)) {
+        found.say(place, &part, said);
     }
     let Some((first, others)) = rounds.split_first() else {
         return;
@@ -1111,17 +730,17 @@ fn hold_values(place: &str, rounds: &[Shown<'_>], arguments: bool, found: &mut F
     let leaves: Vec<Vec<Leaf>> = rounds.iter().map(|shown| shown.leaves.clone()).collect();
     twins(&leaves)
         .iter()
-        .for_each(|both| found.say(place, both, SAME_VALUE));
+        .for_each(|both| found.say(place, both, Said::OneValue));
     for leaf in leaves[0]
         .iter()
-        .filter(|leaf| arguments && leaf.ty == BOOL && leaf.text == TRUE_TEXT)
+        .filter(|leaf| arguments && leaf.is_truth && leaf.text == TRUTHS[1])
     {
         if !leaves
             .iter()
             .flatten()
-            .any(|other| other.path == leaf.path && other.text == FALSE_TEXT)
+            .any(|other| other.path == leaf.path && other.text == TRUTHS[0])
         {
-            found.say(place, &leaf.path, NEVER_FALSE);
+            found.say(place, &leaf.path, Said::NeverFalse);
         }
     }
 }
@@ -1148,13 +767,13 @@ fn hold_nulled(place: &str, rounds: &[Shown<'_>], method: &Method, found: &mut F
             .iter()
             .any(|shown| listed(shown) >= FEWEST && nones(shown) == listed(shown))
         {
-            found.say(place, parameter, NEVER_NONE);
+            found.say(place, parameter, Said::NeverNone);
         }
         if !rounds
             .iter()
             .any(|shown| none_at(shown, 0) && nones(shown) < listed(shown))
         {
-            found.say(place, parameter, NEVER_NONE_BEFORE);
+            found.say(place, parameter, Said::NeverNoneBefore);
         }
     }
 }
@@ -1175,7 +794,7 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
         .filter_map(|call| call.answer.map(bare))
         .collect();
     if answers.len() < rounds.len() {
-        found.say(place, ANSWER, NOT_COMPARED);
+        found.say(place, ANSWER, Said::AnswerNotCompared);
     }
     let answers: Vec<Shown<'_>> = answers
         .iter()
@@ -1203,11 +822,11 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
             });
             match known {
                 Some(lists) => lent.extend(lists),
-                None => found.say(place, parameter, NOT_WRITTEN),
+                None => found.say(place, parameter, Said::BytesNotWritten),
             }
         }
         let Some((line, after)) = own_line(call.received, place) else {
-            return found.say(place, "", NOT_LOGGED);
+            return found.say(place, "", Said::NotLogged);
         };
         for Listed {
             part: parameter,
@@ -1218,7 +837,7 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
             let logged =
                 |mark: &str| line.contains(&format!("{parameter}{GIVEN}{mark}{count}{BYTES}"));
             if !logged("") && !logged(SOME) {
-                found.say(place, parameter, ANOTHER_LENGTH);
+                found.say(place, parameter, Said::BytesOfAnotherLength);
             }
         }
         // Each object the answer holds is asked which it is, in order: the line it logs names it.
@@ -1236,10 +855,10 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
                 .any(|kind| object.starts_with(&format!("{IDENTITY}{kind}{AFTER_A_KIND}")))
         };
         if asked.len() != objects.len() || !objects.iter().zip(&asked).all(is_of) {
-            found.say(place, ANSWER, NOT_ASKED);
+            found.say(place, ANSWER, Said::NotAsked);
         }
         if asked.iter().collect::<BTreeSet<_>>().len() < asked.len() {
-            found.say(place, ANSWER, SAME);
+            found.say(place, ANSWER, Said::OneObjectAnswered);
         }
         lines.push(line);
     }
@@ -1254,10 +873,10 @@ fn hold(interfaces: &Interfaces, rounds: &[Call<'_>], method: &Method, found: &m
         let mut seen = BTreeSet::new();
         for (part, object) in &shown.objects {
             if !seen.insert(*object) {
-                found.say(place, part, SAME);
+                found.say(place, part, Said::OneObjectPassed);
             }
             if object.contains(&[AFTER_A_KIND.to_string().as_str(), NEW].concat()) {
-                found.say(place, part, NOT_HELD);
+                found.say(place, part, Said::NotHeld);
             }
         }
     }
@@ -1423,13 +1042,6 @@ fn limited_lists(
     }
 }
 
-/// Returns whether the list `part` of the method of key `place` is never driven at a limit, as `SHORT` says.
-pub(crate) fn is_long_elsewhere(place: &str, part: &str) -> bool {
-    SHORT
-        .iter()
-        .any(|(_, (of, list, what), _)| *what == NEVER_LONG && *list == part && key_of(of) == place)
-}
-
 /// Returns the name of every interface and export of the API `alias`: its kinds' and its library's, and those of the APIs it extends.
 ///
 /// An interface of no method of its own is left out.
@@ -1458,33 +1070,59 @@ pub fn interfaces_answered(alias: &str) -> BTreeSet<String> {
 ///
 /// No call of it reaches an implementation through both glues, or the glue answers it: `LEFT_OUT` and `SHORT` say why. (The
 /// immediate context the glue holds is compared all the same, as an object or none.)
-pub fn not_compared(alias: &str) -> BTreeSet<String> {
+pub(crate) fn not_compared(alias: &str) -> BTreeSet<String> {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
-    let short = SHORT
-        .iter()
-        .filter(|(suites, (.., what), _)| suites.contains(&alias) && *what == NOT_COMPARED)
-        .map(|(_, (place, ..), _)| *place);
     LEFT_OUT
         .iter()
         .filter(|(_, why)| *why != KEPT)
         .map(|(place, _)| *place)
-        .chain(short)
+        .chain(answered_by_a_glue(alias))
         .map(key_of)
         .filter(|place| methods.contains_key(place))
         .collect()
+}
+
+/// Returns each method of `held`, those a recorder's own test holds the answers of, that a drive compares, and each other `not_compared` names.
+pub(crate) fn held_otherwise(alias: &str, held: &[&str]) -> Vec<Finding> {
+    let (held, wanted): (BTreeSet<String>, _) = (
+        held.iter().map(|place| key_of(place)).collect(),
+        not_compared(alias),
+    );
+    let more = held
+        .difference(&wanted)
+        .map(|place| Said::HeldThoughCompared.of(place, ""));
+    more.chain(
+        wanted
+            .difference(&held)
+            .map(|place| Said::NotHeldHere.of(place, "")),
+    )
+    .collect()
 }
 
 /// Returns how the drive of the API `alias`'s suite differs from one whose every call is whole but for what `SHORT` names.
 ///
 /// `lines` is what the drive noted of a recorder called directly, `limits` what the limit drive noted, and `made` how many
 /// objects of each kind the suite made, with the method that made the second. A shortage `SHORT` does not name is told, and one it names that is not found.
-pub fn differences(
+pub(crate) fn differences(
     alias: &str,
     lines: &[String],
     limits: &[String],
     made: &[(&str, usize, &str)],
 ) -> Vec<String> {
+    differences_from(
+        shortages(alias, lines, limits, made),
+        &named_of(SHORT, alias),
+    )
+}
+
+/// Returns everything the calls of the drive of the API `alias`'s suite leave out (`differences`).
+pub(crate) fn shortages(
+    alias: &str,
+    lines: &[String],
+    limits: &[String],
+    made: &[(&str, usize, &str)],
+) -> Found {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
     let left_out: BTreeSet<String> = LEFT_OUT.iter().map(|(place, _)| key_of(place)).collect();
@@ -1510,7 +1148,7 @@ pub fn differences(
         ));
         match methods.get(&place) {
             Some((method, _)) => hold(&interfaces, rounds, method, &mut found),
-            None => found.say(rounds[0].place, "", NOT_SHOWN),
+            None => found.say(rounds[0].place, "", Said::CallsNoMethod),
         }
     }
     // A list is at a limit where it holds more than the drive's own calls give it.
@@ -1528,7 +1166,7 @@ pub fn differences(
         .flat_map(|line| limited_lists(line, &methods, &interfaces))
     {
         if named_twice {
-            found.say(&place, &part, SAME);
+            found.say(&place, &part, Said::OneObjectAtALimit);
         }
         let list = (place, part);
         if ordinary.get(&list).is_none_or(|most| count > *most) {
@@ -1545,7 +1183,7 @@ pub fn differences(
             .iter()
             .filter(|kind| kind.as_deref().is_none_or(|kind| count(kind) > 0))
             .collect();
-        for (drive, what) in [(false, NOT_COMPARED), (true, NEVER_NONE)]
+        for (drive, said) in [(false, Said::NotCompared), (true, Said::NotNulled)]
             .into_iter()
             .filter(|(drive, _)| !drive || nulled)
         {
@@ -1555,12 +1193,12 @@ pub fn differences(
                 .filter(|kind| !called.contains(&(place.clone(), (*kind).clone(), drive)))
                 .collect();
             if !missing.is_empty() && missing.len() == kinds.len() {
-                found.say(place, "", what);
+                found.say(place, "", said);
                 continue;
             }
             missing
                 .into_iter()
-                .for_each(|kind| found.say(place, kind.as_deref().unwrap_or_default(), what));
+                .for_each(|kind| found.say(place, kind.as_deref().unwrap_or_default(), said));
         }
         if called.iter().all(|(of, ..)| of != place) {
             continue;
@@ -1574,12 +1212,12 @@ pub fn differences(
         lists
             .into_iter()
             .filter(|part| !long.contains(&(place.clone(), part.clone())))
-            .for_each(|part| found.say(place, &part, NEVER_LONG));
+            .for_each(|part| found.say(place, &part, Said::NeverLong));
     }
     for kind in kinds_of(&interfaces, alias) {
         match count(&kind) {
-            0 => found.say(&kind, "", NEVER_MADE),
-            1 => found.say(&kind, "", MADE_ONCE),
+            0 => found.say(&kind, "", Said::NeverMade),
+            1 => found.say(&kind, "", Said::MadeOnce),
             _ => {
                 let by_id = made
                     .iter()
@@ -1589,27 +1227,12 @@ pub fn differences(
                         !left_out.contains(place) && creates(method, &kind)
                     })
                 {
-                    found.say(&kind, "", MADE_BY_ID);
+                    found.say(&kind, "", Said::MadeById);
                 }
             }
         }
     }
-    differences_from(
-        found,
-        &SHORT
-            .iter()
-            .filter(|(suites, ..)| suites.contains(&alias))
-            .map(|(_, shortage, _)| *shortage)
-            .collect::<Vec<_>>(),
-        LIST_OF_SHORTAGES,
-    )
-}
-
-/// Returns whether a suite of the API `alias` makes an object of `kind`: each but those `SHORT` names as never made.
-pub(crate) fn is_made(alias: &str, kind: &str) -> bool {
-    !SHORT.iter().any(|(suites, (of, _, what), _)| {
-        suites.contains(&alias) && *of == kind && *what == NEVER_MADE
-    })
+    found
 }
 
 /// The mark between the method that made an object and the kind its interface id asked for.
@@ -1628,27 +1251,24 @@ fn creates(method: &Method, kind: &str) -> bool {
 }
 
 /// Returns each shortage found that `named` does not name, and each it names that is not found.
-///
-/// `list` is what the named are listed as.
-pub(crate) fn differences_from(found: Found, named: &[Shortage<'_>], list: &str) -> Vec<String> {
-    let found: BTreeSet<(String, String, &str)> = found
+pub(crate) fn differences_from(found: Found, named: &[Shortage<'_>]) -> Vec<String> {
+    let found: BTreeSet<Finding> = found
         .0
         .into_iter()
-        .map(|(place, part, what)| (key_of(&place), part, what))
+        .map(|finding| finding.said.of(key_of(&finding.place), finding.part))
         .collect();
-    let named: BTreeSet<(String, String, &str)> = named
+    let named: BTreeSet<Finding> = named
         .iter()
-        .map(|(place, part, what)| (key_of(place), (*part).to_string(), *what))
+        .map(|(place, part, said)| said.of(key_of(place), part))
         .collect();
-    let tell = |(place, part, what): &(String, String, &str)| format!("{place} {part} {what}");
     let untold = found
         .difference(&named)
-        .map(|shortage| format!("{}, and nothing says why", tell(shortage)));
+        .map(|shortage| format!("{shortage}{}", Said::Unexplained));
     untold
         .chain(
             named
                 .difference(&found)
-                .map(|shortage| format!("{}, as {list} says, and it is not so", tell(shortage))),
+                .map(|shortage| format!("{shortage}{}", Said::NotSo)),
         )
         .collect()
 }

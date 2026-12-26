@@ -89,6 +89,8 @@ const NO_KIND: &[&str] = &["Api"];
 /// The numbers of Rust an argument may be.
 pub(crate) const NUMBERS: &[&str] = &["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64"];
 pub const BOOL: &str = "bool";
+/// What C passes for each integer of Rust and for a Win32 `BOOL`: as many bits, of whatever they count and whatever their sign.
+const BITS: &[(&[&str], &str)] = &[(&["u8", "i8"], "8 bits"), (&["u16", "i16"], "16 bits"), (&["u32", "i32", BOOL], "32 bits"), (&["u64", "i64", "usize", "isize"], "64 bits")];
 pub(crate) const OPTION: &str = "Option";
 pub const RESULT: &str = "Result";
 pub const LIST: &str = "Vec";
@@ -125,8 +127,8 @@ pub enum Type {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
-    /// One number: an enumeration or a handle.
-    Number,
+    /// One number, by its type: an enumeration's or a handle's.
+    Number(String),
     /// Every named value, all there at once.
     Fields(Vec<(String, Type)>),
     /// One of several members, by name.
@@ -381,12 +383,14 @@ impl Reader<'_> {
                 interfaces.traits.insert(name, read);
                 continue;
             }
-            let shape = if !self.passed(CURLY[0]) {
-                Shape::Number
-            } else if what == structure {
-                Shape::Fields(self.read_named_types(CURLY_CLOSE))
+            let shape = if self.passed(ROUND[0]) {
+                // `(pub i32)`.
+                self.passed(PUBLIC);
+                Shape::Number(self.next())
             } else {
-                Shape::Members(self.read_named_types(CURLY_CLOSE))
+                self.passed(CURLY[0]);
+                let named = self.read_named_types(CURLY_CLOSE);
+                if what == structure { Shape::Fields(named) } else { Shape::Members(named) }
             };
             interfaces.shapes.insert(name, shape);
         }
@@ -407,6 +411,15 @@ impl Interfaces {
 
     pub(crate) fn of_every_api() -> Interfaces {
         Interfaces::read(SOURCES.iter().flat_map(|(alias, texts)| texts.iter().map(move |text| (*alias, *text))))
+    }
+
+    /// Returns what C passes for a value of the type `name` that is one number: an integer's bits, or the type's own name.
+    ///
+    /// An enumeration, a Boolean, a handle and a plain number of as many bits are one type in C, so that a glue passing one for
+    /// another compiles.
+    pub(crate) fn passed_as<'a>(&'a self, name: &'a str) -> &'a str {
+        let number = if let Some(Shape::Number(number)) = self.shapes.get(name) { number } else { name };
+        BITS.iter().find(|(integers, _)| integers.contains(&number)).map_or(number, |(_, bits)| *bits)
     }
 
     /// Returns `traits` with every trait each extends, in order, each once; a name of no trait here is left out.

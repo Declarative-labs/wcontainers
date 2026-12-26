@@ -67,24 +67,24 @@ fn each_difference_is_told() {
     let methods = made_up().allowed("direct3d_12");
     let draw: [Choice<'_>; 3] = [("ID3D12Device::Draw", "", "called"), ("ID3D12Device::Draw", "count", "0"), ("ID3D12Device::Draw", "count", "other")];
     let left_out = [("ID3D12Device::Reset", "why"), ("ID3D12Device1::Draw1", "why"), ("D3D12CreateDevice", "why"), ("ID3D12Unanswered::Wait", "why")];
-    let differ = |left_out: &[(&str, &str)], listed: &[Choice<'_>], never: &[Choice<'_>]| differences_from(&methods, left_out, listed, never);
+    let differ = |left_out: &[(&str, &str)], listed: &[Choice<'_>], never: &[Choice<'_>]| told(differences_from(&methods, left_out, listed, never));
     assert_eq!(differ(&left_out, &draw, &[]), Vec::<String>::new());
-    assert_eq!(differ(&left_out[1..], &draw, &[]), ["id3d12device::reset is not listed, and nothing says why"]);
-    assert_eq!(differ(&left_out, &draw[..2], &[]), ["id3d12device::draw count may be other, which is not listed"]);
-    assert_eq!(differ(&left_out, &draw[1..], &[]), ["id3d12device::draw  may be called, which is not listed"]);
+    assert_eq!(differ(&left_out[1..], &draw, &[]), ["id3d12device::reset is not listed"]);
+    assert_eq!(differ(&left_out, &draw[..2], &[]), ["id3d12device::draw count: other is a choice not listed"]);
+    assert_eq!(differ(&left_out, &draw[1..], &[]), ["id3d12device::draw : called is a choice not listed"]);
     let more = |choice: Choice<'static>| [draw.as_slice(), &[choice]].concat();
-    assert_eq!(differ(&left_out, &more(("ID3D12Device::Draw", "count", "1")), &[]), ["id3d12device::draw count is listed as 1, which it may not be"]);
+    assert_eq!(differ(&left_out, &more(("ID3D12Device::Draw", "count", "1")), &[]), ["id3d12device::draw count: 1 is listed, and may not be"]);
     assert_eq!(differ(&left_out, &more(("ID3D12Device::Reset", "", "called")), &[]), ["id3d12device::reset is listed, and left out"]);
     assert_eq!(differ(&left_out, &more(("ID3D12Device::Stop", "", "called")), &[]), ["id3d12device::stop is listed, and is no method"]);
     let never = [draw[1]];
-    assert_eq!(differ(&left_out, &[draw[0], draw[2]], &never), ["(\"ID3D12Device::Draw\", \"count\", \"0\") is said never to cross in one list alone"]);
+    assert_eq!(differ(&left_out, &[draw[0], draw[2]], &never), ["ID3D12Device::Draw count: 0 is said never to cross in one list alone"]);
 }
 
 #[test]
 fn an_argument_of_no_form_is_told() {
     let mut read = Interfaces::default();
     read_more(&mut read, "direct3d_12", "pub trait Device { fn draw(&self, count: Missing); fn both(&self, pair: (u32, u32)); }");
-    assert_eq!(differences_from(&read.allowed("direct3d_12"), &[], &[("ID3D12Device::Draw", "", "called"), ("ID3D12Device::Both", "", "called")], &[]), ["id3d12device::both pair: 2 values at once is of no form known here", "id3d12device::draw count: direct3d_12::Missing is of no form known here"]);
+    assert_eq!(told(differences_from(&read.allowed("direct3d_12"), &[], &[("ID3D12Device::Draw", "", "called"), ("ID3D12Device::Both", "", "called")], &[])), ["id3d12device::both pair: 2 values at once is of no form known here", "id3d12device::draw count: direct3d_12::Missing is of no form known here"]);
 }
 
 #[test]
@@ -94,9 +94,9 @@ fn a_choice_that_never_crosses_is_held_to_its_own_api() {
     let methods = read.allowed("direct3d_11");
     let map = "ID3D11DeviceContext::Map";
     let listed = [(map, "", "called"), (map, "map_type", "other")];
-    assert_eq!(differences_from(&methods, &[], &listed, &[(map, "map_type", "0")]), Vec::<String>::new());
+    assert_eq!(differences_from(&methods, &[], &listed, &[(map, "map_type", "0")]), []);
     let all = [(map, "", "called"), (map, "map_type", "0"), (map, "map_type", "other")];
-    assert_eq!(differences_from(&methods, &[], &all, &[]), ["(\"ID3D11DeviceContext::Map\", \"map_type\", \"0\") is said never to cross in one list alone"]);
+    assert_eq!(told(differences_from(&methods, &[], &all, &[])), ["ID3D11DeviceContext::Map map_type: 0 is said never to cross in one list alone"]);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn an_empty_list_differs_at_every_method() {
     // d3dcommon.h's four methods, two of which are left out.
     assert_eq!(
         differences("direct3d_common", &[], &[]),
-        ["id3dblob::getbuffersize is not listed, and nothing says why", "id3ddestructionnotifier::unregisterdestructioncallback is not listed, and nothing says why"]
+        ["id3dblob::getbuffersize is not listed", "id3ddestructionnotifier::unregisterdestructioncallback is not listed"]
     );
 }
 
@@ -126,6 +126,7 @@ fn an_empty_list_differs_at_every_method() {
 fn an_arm_is_what_it_matches_and_what_it_notes() {
     let notes = "match &a { b::AnyRef::Texture1D(_) => b::names::TEXTURE_1D_KIND, b::AnyRef::Buffer(_) => {\n    b::names::DEVICE_KIND\n} b::AnyRef::Unknown(_) => FOREIGN, b::AnyRef::Unknown(_) => EMPTY, c::Err(_) => { self.calls += 1; } c::Err(_) => None, }\nmatch &p { b::P::Whole(member) => { chose(PLACE, \"p\", \"Text\"); } b::P::Whole(member) => format!(\"Whole({})\", 1), b::P::Text(member) => {\n chose(\n PLACE,\n \"p\",\n \"Text\",\n ); } }";
     assert_eq!(arms_noted(notes), [("Texture1D", "TEXTURE_1D"), ("Buffer", "DEVICE"), ("Unknown", "FOREIGN"), ("Unknown", "EMPTY"), ("Whole", "Text"), ("Text", "Text")]);
-    assert_eq!(arms_misnamed(notes), (6, vec![("Buffer", "DEVICE"), ("Unknown", "EMPTY"), ("Whole", "Text")]));
+    assert_eq!(arms_misnamed(notes), ["DEVICE Buffer", "EMPTY Unknown", "Text Whole"].map(|two| format!("{two} are what an arm notes and what it matches")));
+    assert_eq!(arms_misnamed("b::AnyRef::Buffer(_)"), ["the notes hold no arm"]);
 }
 

@@ -389,13 +389,10 @@ fn each_crate_is_held_to_the_interfaces_by_its_own_tests() {
         }
         // Each library is tested on Windows itself, where there is one.
         assert_eq!(texts.get(&format!("{folder}/implementation/direct/tests/system.rs")).is_some_and(|text| text.contains("#[test]")), folder != "direct3d-common", "{folder}: tests/system.rs");
-        // The bytes a suite or a recorder lends are tested where they are written: every read and write, inside and past the end.
-        for (of, bytes) in [("conformance/suite.rs", "struct SuiteBytes("), ("implementation/recorder/recorder.rs", "struct RecordedBytes(")] {
-            let lends = texts.get(&format!("{folder}/{of}")).is_some_and(|text| text.contains(bytes));
-            let (at, _) = of.rsplit_once('/').expect("a folder");
-            let tests = texts.get(&format!("{folder}/{at}/bytes_tests.rs")).map(|text| text.matches("#[test]").count());
-            assert_eq!(tests, lends.then_some(6), "{folder}: {of}");
-        }
+        // The bytes a recorder lends are tested beside it: every read and write, inside and past the end.
+        let lends = texts.get(&format!("{folder}/implementation/recorder/recorder.rs")).is_some_and(|text| text.contains("struct RecordedBytes("));
+        let tests = texts.get(&format!("{folder}/implementation/recorder/bytes_tests.rs")).map(|text| text.matches("#[test]").count());
+        assert_eq!(tests, lends.then_some(6), "{folder}: the recorder's bytes");
         let answers = &texts[&format!("{folder}/implementation/recorder/interface_answers.rs")];
         let listed: String = answers.split("fn every_kind_answers_the_interfaces_it_lists_and_no_other() {").nth(1).expect("the test").split_whitespace().collect();
         let interface = |path: &str| -> String {
@@ -600,7 +597,8 @@ fn the_written_direct3d_crates_leave_nothing_out() {
         }
     }
     // Direct3D 12's Unmap returns nothing and its answer is compared nowhere (the Mapped line): its calls are held to the log.
-    assert!(of("direct3d-12", "recorder/conformance_run.rs").contains("let logged: &[&'static str] = &[wcontainers_direct3d_12::names::ID3D12_RESOURCE_UNMAP];"));
+    let run: String = of("direct3d-12", "recorder/conformance_run.rs").split_whitespace().collect();
+    assert!(run.contains("logged:&[wcontainers_direct3d_12::names::ID3D12_RESOURCE_UNMAP,]"));
     let after_modules = |api: &str| texts[&format!("{api}/interface.rs")].lines().skip_while(|line| !line.starts_with("pub mod ")).find(|line| !line.starts_with("pub mod ")).map(str::to_string);
     assert_eq!(apis.map(after_modules), [const { Some(String::new()) }; 4]);
     // The fuzz of the methods taking a GPU address passes offsets past the end of the 256 bytes of the suite's buffers.
@@ -757,30 +755,96 @@ fn each_suite_calls_every_method_of_every_kind() {
     assert_eq!(counts.collect::<Vec<_>>(), [226, 1009, 51]);
 }
 
-/// The functions each suite's run through both glues calls, in order, the last asking which of them ran (`checks::STEPS`).
-const DRIVES_THROUGH_BOTH_GLUES: [&str; 5] = ["every_method_answers", "every_answer_and_argument_equals_the_reference", "every_other_answer_equals_the_reference", "every_limit_holds_through_both_glues", "every_step_ran"];
+/// The checks of the suites' crate, by its files, that each API's crates run, and the file of each whose test asserts that it finds nothing.
+///
+/// Those of a suite are run where the API has one, and those of the C caller by Direct3D 11's crate alone.
+const CHECKS_RUN: [(&str, &str, &str); 14] = [
+    ("drives.rs", "every_method_answers", "conformance/suite.rs"),
+    ("drives.rs", "differences_through_both_glues", "implementation/recorder/conformance_through_glues.rs"),
+    ("drives.rs", "calls_not_whole", "implementation/recorder/conformance_run.rs"),
+    ("drives.rs", "answers_not_otherwise", "implementation/recorder/conformance_run.rs"),
+    ("drives.rs", "answers_not_known", "implementation/recorder/conformance_run.rs"),
+    ("drives.rs", "answers_not_compared", "implementation/recorder/conformance_run.rs"),
+    ("limits.rs", "differences", "implementation/recorder/conformance_run.rs"),
+    ("shown.rs", "misshown", "implementation/recorder/logged.rs"),
+    ("logged.rs", "unlogged", "implementation/recorder/logged.rs"),
+    ("logged.rs", "unused", "implementation/hostile/tests/listed.rs"),
+    ("arguments.rs", "differences", "implementation/hostile/tests/listed.rs"),
+    ("arguments.rs", "arms_misnamed", "implementation/hostile/tests/noted.rs"),
+    ("swept.rs", "limits_differing", C_CALLER),
+    ("swept.rs", "ids_differing", C_CALLER),
+];
+/// (Two calls of the C caller's test stand in one list, whose every member is asserted to be nothing.)
+const C_CALLER: &str = "implementation/direct/tests/c_caller/main.rs";
+/// The checks `CHECKS_RUN` cannot hold in as many rows: the third of the C caller's, and the two readers of a drive's lines.
+const CHECKS_ELSE: [(&str, &str); 3] = [("swept.rs", "compared_differing"), ("drives.rs", "answers_of"), ("drives.rs", "every_answer_of")];
 
-/// The functions of a suite that make a run, or read one, for the recorder's own tests.
-const READ_BY_THE_RECORDER: [&str; 2] = ["every_answer_of", "every_answer_and_call_of"];
-
+/// Checks that each function of the suites' checks that tells what it finds is asserted to find nothing by the tests of each API it is of.
+///
+/// A check no test runs, or whose finding none asserts to be nothing, checks nothing.
 #[test]
 #[ignore = "needs GAC_WINMD"]
-fn each_run_through_both_glues_makes_every_drive() {
+fn each_check_of_the_suites_is_asserted_by_each_apis_tests() {
+    let (_, texts) = direct3d_set("checks");
+    let folder = "component-object-model/conformance/";
+    let mut declared: Vec<(String, String)> = Vec::new();
+    for (file, text) in texts.iter().filter_map(|(path, text)| Some((path.strip_prefix(folder)?, text))).filter(|(file, _)| file.ends_with(".rs")) {
+        for function in text.split("\npub fn ").skip(1) {
+            let head = function.split(" {\n").next().unwrap_or_default();
+            if head.ends_with("-> Vec<String>") {
+                declared.push((file.to_string(), head.split(['(', '<']).next().unwrap_or_default().to_string()));
+            }
+        }
+    }
+    let mut named: Vec<(String, String)> = CHECKS_RUN.iter().map(|(file, check, _)| (*file, *check)).chain(CHECKS_ELSE).map(|(file, check)| (file.to_string(), check.to_string())).collect();
+    declared.sort();
+    named.sort();
+    assert_eq!(declared, named);
+    let suites = ["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
+    for api in ["direct3d-common"].into_iter().chain(suites) {
+        for (file, check, test) in CHECKS_RUN {
+            let is_of_a_suite = !matches!(check, "unlogged" | "unused") && (file, check) != ("arguments.rs", "differences");
+            if test == C_CALLER && api != "direct3d-11" || is_of_a_suite && !suites.contains(&api) {
+                continue;
+            }
+            let text: String = texts.get(&format!("{api}/{test}")).unwrap_or_else(|| panic!("{api}: {test} is not written")).split_whitespace().collect();
+            let asserted = text.split("#[test]fn").skip(1).any(|test| {
+                let call = test.split("assert_eq!(").skip(1).any(|asserted| {
+                    let asserted = asserted.split("assert").next().unwrap_or_default();
+                    asserted.split('(').next().is_some_and(|path| path.split("::").last() == Some(check)) && (asserted.contains(",Vec::<String>::new()") || asserted.contains(",Vec::new()"))
+                });
+                call || test.contains(&format!("{check}(")) && test.contains("assert!(differing.iter().all(|(_,differing)|differing.is_empty()));")
+            });
+            assert!(asserted, "{api}: {test} asserts nothing of {check}");
+        }
+    }
+    let of_eleven: String = texts[&format!("direct3d-11/{C_CALLER}")].split_whitespace().collect();
+    assert!(of_eleven.contains("compared_differing(&optional,"), "the C caller's outs are held to nothing");
+}
+
+/// Checks what each run through both glues compares: the implementation served and called through them, with the same implementation called directly.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_run_through_both_glues_is_of_the_implementation_served() {
     let (_, texts) = direct3d_set("drives");
-    let name = |text: &str| text.split(['(', '<']).next().unwrap_or_default().to_string();
     for api in ["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"] {
-        let suite = &texts[&format!("{api}/conformance/suite.rs")];
-        let run = suite.split("$others:expr) => {").nth(1).and_then(|rest| rest.split("\n        }\n    };").next()).expect("the run of an implementation through both glues");
-        let called: Vec<String> = run.split("$crate::").skip(1).map(name).collect();
-        assert_eq!(called, DRIVES_THROUGH_BOTH_GLUES, "{api}");
-        let declared: BTreeSet<String> = suite.split("\npub fn every_").skip(1).map(|rest| format!("every_{}", name(rest))).collect();
-        assert_eq!(declared, DRIVES_THROUGH_BOTH_GLUES.iter().chain(&READ_BY_THE_RECORDER).map(|name| (*name).to_string()).collect(), "{api}");
-        let recorder = |file: &str| texts[&format!("{api}/implementation/recorder/{file}")].split_whitespace().collect::<String>();
-        let glues = recorder("conformance_through_glues.rs");
-        let crate_name = api.replace('-', "_");
-        let value = if api == "direct3d-11" { "recorder()".to_string() } else { format!("wcontainers_{crate_name}_recorder::Recorder") };
-        assert!(glues.contains(&format!("wcontainers_{crate_name}_conformance::tests!(wcontainers_{crate_name}_direct::served({value}),{value},")), "{api}: {glues}");
-        assert!(recorder("logged.rs").contains("#[test]fnevery_part_of_an_answer_is_shown_as_itself(){"), "{api}");
+        let crate_name = format!("wcontainers_{}", api.replace('-', "_"));
+        let squeezed = |file: &str| texts[&format!("{api}/{file}")].split_whitespace().collect::<String>();
+        let value = if api == "direct3d-11" { "recorder()".to_string() } else { format!("{crate_name}_recorder::Recorder") };
+        let suite = format!("&{crate_name}_conformance::suite()");
+        let run = format!("{suite},||{crate_name}_direct::served({value}),{suite},||{value},LOGS,&design");
+        assert!(squeezed("implementation/recorder/conformance_through_glues.rs").replace(",)", ")").contains(&run), "{api}");
+        let hostile = squeezed("implementation/hostile/conformance_through_glues.rs");
+        assert!(hostile.contains(&format!("{crate_name}_conformance::tests!({crate_name}_direct::served({crate_name}_hostile::HostileLibrary")), "{api}: {hostile}");
+        // Every way the recorder answers otherwise is set and compared, and the logs read are the recorder's own.
+        let through = squeezed("implementation/recorder/conformance_through_glues.rs");
+        for (what, through_glues, directly) in [("eachmethodfailing", "answer_failures", "answer_failures"), ("eachmethodansweringnothing", "answer_none", "answer_none"), ("eachlistofobjectsoneshort", "answer_one_short", "answer_last_none")] {
+            assert!(through.contains(&format!("\"{what}\",{crate_name}_recorder::{through_glues},{crate_name}_recorder::{directly},&[")), "{api}: {what}");
+        }
+        for file in ["conformance_run.rs", "conformance_through_glues.rs"] {
+            let logs = format!("{{logged:{crate_name}_recorder::arguments_logged,since:{crate_name}_recorder::received_since,calls:{crate_name}_recorder::calls,lists:{crate_name}_recorder::answer_lists_of,}}");
+            assert!(squeezed(&format!("implementation/recorder/{file}")).contains(&logs), "{api}: {file}");
+        }
     }
 }
 

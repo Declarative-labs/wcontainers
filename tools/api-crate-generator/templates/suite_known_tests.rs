@@ -1,4 +1,4 @@
-//! Tests of the known values: which each draw is, and that no two of one type are the same in every round.
+//! Tests of the known values: which each draw is, and that no two are the same in every round, as C passes them.
 
 use std::collections::BTreeSet;
 
@@ -48,19 +48,44 @@ fn each_boolean_is_both_and_differs_from_every_other() {
         assert_eq!((told.len(), each.len()), (rounds, count), "{count} Booleans");
         assert!(each.iter().all(|one| one.contains(&true) && one.contains(&false)), "{count} Booleans");
     }
-    assert_eq!(drawn(|values| values.either(["a", "b"])), ["a", "b"]);
+    assert_eq!(drawn(|values| values.one_of(&[7, 0], |of| of)), [0, 7], "one of two is both");
 }
 
 #[test]
 fn a_choice_counts_through_its_values() {
-    let of_three = |count: usize| drawn(|values| (0..count).map(|_| values.one_of(&['a', 'b', 'c'])).collect::<String>());
+    let of_three = |count: usize| drawn(|values| (0..count).map(|_| char::from(values.one_of(b"abc", |of| of))).collect::<String>());
     assert_eq!(of_three(1), ["a"]);
     assert_eq!(of_three(3), ["abc"]);
     assert_eq!(of_three(4), ["abca", "aaab"]);
     assert_eq!(of_three(9), ["abcabcabc", "aaabbbccc"]);
     assert_eq!(of_three(10).len(), 3);
-    // Those of another count of values are counted apart, and numbers and Booleans too.
-    assert_eq!(drawn(|values| (values.one_of(&[1, 2, 3]), values.one_of(&[1, 2, 3, 4]), values.draw::<u8>(), values.one_of(&[1, 2, 3]))), [(1, 1, 2, 2)]);
+}
+
+/// Two choices of other values, a choice and a number, and a choice and a Boolean are each told apart in some round where C passes the
+/// same number for both in another.
+#[test]
+fn a_choice_differs_from_every_other_draw_in_some_round() {
+    // The first of each is 1 in every round but for the second's, whose code is the next.
+    assert_eq!(drawn(|values| (values.one_of(&[1, 2, 3], |of| of), values.one_of(&[1, 2, 3, 4], |of| of))), [(1, 2)]);
+    // A number drawn before it: 2 in one round, and 1 in the next.
+    assert_eq!(drawn(|values| (values.draw::<u8>(), values.one_of(&[3, 1], |of| of))), [(2, 1), (2, 3)]);
+    assert_eq!(drawn(|values| (values.draw::<i32>(), values.one_of(&[2, 3, 4], |of| of))), [(2, 3)], "3 is no number drawn, and 2 in every round is");
+    assert_eq!(drawn(|values| (values.draw::<i32>(), values.draw::<i32>(), values.one_of(&[2, 3, 4], |of| of))), [(2, 3, 3), (2, 3, 2)]);
+    // And one drawn after it: over 2, which the choice is in every round, and 3 in the rounds that tell it.
+    assert_eq!(drawn(|values| (values.one_of(&[2, 3, 4], |of| of), values.draw::<i32>())), [(2, 3)]);
+    assert_eq!(drawn(|values| (values.one_of(&[7, 2], |of| of), values.draw::<i32>())), [(2, 2), (7, 2)]);
+    // A Boolean is 1 and 0, and a value of 1 in both rounds is not it.
+    assert_eq!(drawn(|values| (values.truth(), values.one_of(&[1, 5, 6], |of| of))), [(true, 1), (false, 1)]);
+    assert_eq!(drawn(|values| (values.truth(), values.one_of(&[1, 0], |of| of))), [(true, 1), (false, 0), (false, 1)]);
+    // Forty of each at once, each two apart.
+    let told = drawn(|values| (0..40_u8).flat_map(|_| [i128::from(values.one_of(&[1, 2, 3, 4, 5], |of| of)), i128::from(values.one_of(&[1, 2, 3, 4, 5, 6, 7, 8], |of| of)), i128::from(values.truth()), i128::from(values.draw::<i32>())]).collect::<Vec<i128>>());
+    let each: BTreeSet<Vec<i128>> = (0..160).map(|at| told.iter().map(|round| round[at]).collect()).collect();
+    assert_eq!((each.len(), told.len()), (160, 6));
+    // As many as the longest list at a limit holds.
+    let mut values = KnownValues::new();
+    (0..1 << 16).for_each(|_| assert!(values.one_of(&[1, 2, 3], |of| of) > 0));
+    assert_eq!(values.told.len(), 1 << 16);
+    in_rounds(|| {});
 }
 
 #[test]

@@ -8,8 +8,10 @@ use std::collections::BTreeMap;
 use super::Limit;
 use super::arguments::LEFT_OUT;
 use super::interfaces::{IN_PART, Interfaces, LIST, Method, NUMBERS, OPTION, RESULT, Type, key_of, letters};
+use super::exceptions::{ANSWER, counted_together, is_long_elsewhere, is_made};
 use super::logged::holds_an_object;
-use super::whole::{counted_together, is_long_elsewhere, is_made, lists_of, methods_of};
+use super::said::{Finding, Said, told};
+use super::whole::{lists_of, methods_of};
 
 /// How a row says what it limits: a count of the header's, one its page bounds, or a field of a description.
 const COUNTS: &[&str] = &["count ", "range "];
@@ -53,7 +55,7 @@ fn rows(interfaces: &Interfaces, place: &str, method: &Method) -> Rows {
     };
     let given: Vec<(&str, &Type)> = method.parameters.iter().map(|(name, ty)| (name.as_str(), ty)).collect();
     let (fields, mut lists): (Vec<String>, Vec<String>) = of(&given).into_iter().partition(|part| part.contains(IN_PART));
-    lists.extend(of(&[(super::whole::ANSWER, &method.answer)]));
+    lists.extend(of(&[(ANSWER, &method.answer)]));
     let counts = lists.iter().enumerate().filter(|(at, list)| !lists[..*at].iter().any(|before| counted_together(place, before, list))).count();
     Rows { counts, fields }
 }
@@ -63,6 +65,10 @@ fn rows(interfaces: &Interfaces, place: &str, method: &Method) -> Rows {
 /// A row names a count or a field of its method, answers what a refusal of the method's type does, and is asked how many first
 /// exactly where no parameter of the method, and no list it takes, carries the count.
 pub fn differences(alias: &str, limits: &[Limit<'_>]) -> Vec<String> {
+    told(differences_in(alias, limits))
+}
+
+fn differences_in(alias: &str, limits: &[Limit<'_>]) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let left_out: Vec<String> = LEFT_OUT.iter().map(|(place, _)| key_of(place)).collect();
     let mut given: BTreeMap<String, Vec<&Limit<'_>>> = BTreeMap::new();
@@ -76,27 +82,27 @@ pub fn differences(alias: &str, limits: &[Limit<'_>]) -> Vec<String> {
         let wanted = rows(&interfaces, &place, method);
         let (counts, fields): (Vec<&Limit<'_>>, Vec<&Limit<'_>>) = given.iter().copied().partition(|(_, what, ..)| COUNTS.iter().any(|count| what.starts_with(count)));
         if counts.len() != wanted.counts * kinds {
-            found.push(format!("{place}: {} counts at a limit, not {} on each of {kinds} kinds", counts.len(), wanted.counts));
+            found.push(Said::CountsAtALimit.of(&place, format!("{}, of {} on each of {kinds} kinds,", counts.len(), wanted.counts)));
         }
         let named: Vec<String> = fields.iter().map(|(_, what, ..)| what.trim_start_matches(FIELD).to_string()).collect();
         if named != wanted.fields {
-            found.push(format!("{place}: the fields {named:?} at a limit, not {:?}", wanted.fields));
+            found.push(Said::FieldsAtALimit.of(&place, format!("{named:?}, of {:?},", wanted.fields)));
         }
         let mut lists = Vec::new();
         method.parameters.iter().for_each(|(name, ty)| lists_of(&interfaces, name, ty, &mut lists));
         for (_, what, answer, asked_first) in given {
             let refusal = refused(&interfaces, &method.answer);
             if refusal.is_none() || answer.map(str::to_string) != refusal {
-                found.push(format!("{place} {what}: refused as {answer:?}, not {refusal:?}"));
+                found.push(Said::RefusedOtherwise.of(&place, format!("{what}: {answer:?}, for {refusal:?},")));
             }
             let count = COUNTS.iter().find_map(|count| what.strip_prefix(count));
             let asked = count.is_some_and(|count| lists.is_empty() && !method.parameters.iter().any(|(name, _)| letters(name) == letters(count)));
             if *asked_first != asked {
-                found.push(format!("{place} {what}: said to be asked how many first {asked_first}, not {asked}"));
+                found.push(Said::AskedOtherwise.of(&place, format!("{what}: {asked_first}")));
             }
         }
     }
-    found.extend(given.keys().map(|place| format!("{place} is at a limit, and is no method a call reaches")));
+    found.extend(given.keys().map(|place| Said::LimitOfNoMethod.of(place, "")));
     found
 }
 

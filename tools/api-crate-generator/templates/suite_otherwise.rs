@@ -6,35 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::interfaces::{Interfaces, LIST, OPTION, RESULT, Type, key_of, part_of};
-use super::whole::{ANSWER, ANSWERED, ELEMENTS_OF, FAILED, Found, NONE, NOT_COMPARED, NOT_SHOWN, Shortage, differences_from, is_made, methods_of, not_compared, read_answer};
+use super::exceptions::{ANSWER, STEADFAST, is_made, named_of};
+use super::said::Said;
+use super::whole::{ANSWERED, ELEMENTS_OF, FAILED, Found, differences_from, methods_of, not_compared, read_answer};
 use super::{RECEIVED, answer_place};
 
-/// What may be said of an answer that is not what was asked for.
-const NOT_FAILED: &str = "does not fail";
-const NOT_ITS_OWN: &str = "fails with another method's code";
-const SOMETHING: &str = "is not nothing";
-const NOT_ENDED: &str = "does not end in none";
-
-/// The name of the list that follows, as a difference from it is told.
-const LIST_OF_STEADFAST: &str = "STEADFAST";
-
 /// How many ways of answering otherwise the suites drive.
-const DRIVES: usize = 3;
-
-/// Everything an implementation asked to answer otherwise answers all the same, each with the suites it does so in and why.
-pub(crate) const STEADFAST: &[(&[&str], Shortage<'static>, &str)] = &[
-    (DEVICES, ("D3D11CreateDevice", "the answer.1", SOMETHING), ONE_ASKED),
-    (DEVICES, ("D3D11CreateDeviceAndSwapChain", "the answer.2", SOMETHING), ONE_ASKED),
-    (DEVICES, ("ID3D11DeviceContext::Map", "the answer.data", NOT_SHOWN), LENT),
-    (DEVICES, ("ID3D11DeviceContext::Map", "the answer.row_pitch", SOMETHING), LENT),
-    (DEVICES, ("ID3D11DeviceContext::Map", "the answer.depth_pitch", SOMETHING), LENT),
-];
-
-/// The suite these answers are found in, by the name its API's code gives the interface.
-const DEVICES: &[&str] = &["direct3d_11"];
-
-const ONE_ASKED: &str = "the feature level made is one of those asked for: the glue refuses any other";
-const LENT: &str = "the memory lent has the pitches of its texture: the serving glue refuses shorter ones (the recorder's tests/lending.rs)";
+pub(crate) const DRIVES: usize = 3;
 
 /// How a failure's code is shown: by its number, or in hexadecimal.
 const BY_NUMBER: &str = "HResult(";
@@ -72,7 +50,12 @@ fn answers(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
 /// `drives` is what the drive noted while each method that may fail fails, with a code no other answers; while each answer is
 /// nothing: none, zero or false in each of its parts but an object it must hold; and while each list of objects that may be
 /// none ends in one, and holds no other. What is otherwise and `STEADFAST` does not name is told, and what it names that is not so.
-pub fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
+pub(crate) fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
+    differences_from(answered_otherwise(alias, drives), &named_of(STEADFAST, alias))
+}
+
+/// Returns each answer of the API `alias`'s drives that is not what was asked for (`differences`).
+pub(crate) fn answered_otherwise(alias: &str, drives: &[Vec<String>; DRIVES]) -> Found {
     let interfaces = Interfaces::of_every_api();
     let methods = methods_of(&interfaces, alias);
     let not_compared = not_compared(alias);
@@ -83,36 +66,35 @@ pub fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
     let [failing, nothing, ended] = drives;
     for lines in drives {
         let answered: BTreeSet<String> = answers(lines).map(|(place, _)| key_of(place)).collect();
-        compared.iter().filter(|place| !answered.contains(**place)).for_each(|place| found.say(place, "", NOT_COMPARED));
+        compared.iter().filter(|place| !answered.contains(**place)).for_each(|place| found.say(place, "", Said::LeftOutOfADrive));
     }
     let of = |place: &str| methods.get(&key_of(place)).map(|(method, _)| &method.answer);
     for (place, answer) in answers(failing).filter(|(place, _)| matches!(of(place), Some(Type::Named(name, _)) if name == RESULT)) {
         match code(answer) {
-            None => found.say(place, ANSWER, NOT_FAILED),
-            Some(code) if codes.entry(code).or_insert_with(|| place.to_string()) != place => found.say(place, ANSWER, NOT_ITS_OWN),
+            None => found.say(place, ANSWER, Said::DoesNotFail),
+            Some(code) if codes.entry(code).or_insert_with(|| place.to_string()) != place => found.say(place, ANSWER, Said::FailsAsAnother),
             Some(_) => {}
         }
     }
     for (place, answer) in answers(nothing) {
         let Some(ty) = of(place) else { continue };
         let shown = read_answer(&interfaces, answer, ty);
-        shown.given.iter().for_each(|part| found.say(place, part, SOMETHING));
-        shown.short.iter().filter(|(_, what)| *what == NOT_SHOWN).for_each(|(part, _)| found.say(place, part, NOT_SHOWN));
+        shown.given.iter().for_each(|part| found.say(place, part, Said::IsSomething));
+        shown.short.iter().filter(|(_, said)| said.is_of_an_unshown_answer()).for_each(|(part, said)| found.say(place, part, *said));
     }
     for (place, answer) in answers(ended) {
         let Some(ty) = of(place) else { continue };
         let shown = read_answer(&interfaces, answer, ty);
         for part in lists_of_objects(ANSWER, ty) {
-            let (none, given) = (shown.short.iter().filter(|(of, what)| *of == part && *what == NONE).count(), shown.given.iter().filter(|of| **of == part).count());
+            let (none, given) = (shown.short.iter().filter(|(of, said)| *of == part && said.is_none()).count(), shown.given.iter().filter(|of| **of == part).count());
             // (A list of one is that none alone.)
             let asked = shown.lists.iter().find(|list| [&list.part, ELEMENTS_OF].concat() == part).map(|list| list.count);
             if none != 1 || asked != Some(none + given) {
-                found.say(place, &part, NOT_ENDED);
+                found.say(place, &part, Said::DoesNotEndInNone);
             }
         }
     }
-    let named: Vec<Shortage<'_>> = STEADFAST.iter().filter(|(suites, ..)| suites.contains(&alias)).map(|(_, shortage, _)| *shortage).collect();
-    differences_from(found, &named, LIST_OF_STEADFAST)
+    found
 }
 
 #[cfg(test)]

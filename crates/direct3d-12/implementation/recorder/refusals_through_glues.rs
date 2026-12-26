@@ -5,7 +5,8 @@
 
 #[test]
 fn no_call_reaches_a_refusal_of_the_serving_glue() {
-    let answers = wcontainers_direct3d_12_conformance::answers_of(
+    let answers = wcontainers_direct3d_12_conformance::drives::answers_of(
+        &wcontainers_direct3d_12_conformance::suite(),
         wcontainers_direct3d_12_direct::served(wcontainers_direct3d_12_recorder::Recorder),
     );
     assert!(!answers.is_empty());

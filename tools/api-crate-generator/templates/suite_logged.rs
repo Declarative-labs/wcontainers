@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
 use super::interfaces::{BOOL, FOREIGN, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters};
+use super::said::{Finding, Said, told};
 
 /// The logs an implementation writes to, each by the function that writes it.
 const LOG_OF_ARGUMENTS: &str = "record_arguments(";
@@ -131,7 +132,7 @@ pub(crate) fn holds_an_object(interfaces: &Interfaces, ty: &Type) -> bool {
 
 /// Returns whether a value of type `ty` is one number: a number, a Boolean, an enumeration's or a handle.
 fn is_a_number(interfaces: &Interfaces, ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, _) if name == BOOL || NUMBERS.contains(&name.as_str()) || interfaces.shapes.get(name) == Some(&Shape::Number))
+    matches!(ty, Type::Named(name, _) if name == BOOL || NUMBERS.contains(&name.as_str()) || matches!(interfaces.shapes.get(name), Some(Shape::Number(_))))
 }
 
 /// Returns whether a value of type `ty` is bytes the caller lends, and whether they may be none.
@@ -182,7 +183,7 @@ fn fields_shown(expression: &str) -> Vec<(&str, &str)> {
 /// How an address and a descriptor are shown: a format's text, and the object and the number of the value it is of.
 const PLACES: &[(&str, &str, &str)] = &[("\"{}atbyte{}\"", ".resource.identity()", ".offset"), ("\"{}at{}\"", ".heap.identity()", ".index")];
 
-/// Returns each address and descriptor `expression` shows otherwise than by its own object and its own number.
+/// Returns what is shown for each address and descriptor in `expression` that is not its own object and its own number.
 fn places_misnamed(expression: &str) -> Vec<String> {
     let mut misnamed = Vec::new();
     for (at, _) in expression.match_indices(FORMAT) {
@@ -190,13 +191,13 @@ fn places_misnamed(expression: &str) -> Vec<String> {
         let Some((_, object, number)) = PLACES.iter().find(|(text, ..)| given.first() == Some(text)) else { continue };
         let of = given.get(1).and_then(|named| inside(named, NAMED)).map(arguments).and_then(|named| named.get(1)?.strip_suffix(object)).unwrap_or_default();
         if of.is_empty() || given.get(2) != Some(&format!("{of}{number}").as_str()) || given.len() != 3 {
-            misnamed.push(format!("{} is shown as {}", number.trim_start_matches(IN_PART), given[1..].join(",")));
+            misnamed.push(given[1..].join(","));
         }
     }
     misnamed
 }
 
-/// Returns each field `expression` shows by another's value: what stands for a field reads that field of the value, and no other.
+/// Returns each field `expression` shows by another's value, with that: what stands for a field reads that field of the value, and no other.
 fn fields_misnamed(expression: &str) -> Vec<String> {
     let read = |value: &str| -> Option<String> {
         let value = BEFORE_A_VALUE.iter().fold(value, |value, mark| value.strip_prefix(mark).unwrap_or(value));
@@ -205,7 +206,7 @@ fn fields_misnamed(expression: &str) -> Vec<String> {
         value.split(IN_PART).nth(1).map(|field| word(field).to_string())
     };
     let misnamed = fields_shown(expression).into_iter().filter(|(field, value)| read(value).as_deref() != Some(*field));
-    misnamed.map(|(field, value)| format!("{field} by {value}")).collect()
+    misnamed.map(|(field, value)| format!("{field}: {value}")).collect()
 }
 
 /// Returns the parts of `text` between its commas, a last one that ends it left out.
@@ -224,7 +225,7 @@ fn names_its_receiver(body: &str, kind: &str) -> bool {
 }
 
 /// Returns each method of the API `alias` that a call reaches and `text` writes, with the kind it is written for, and each it does not write.
-fn reached<'a>(interfaces: &'a Interfaces, alias: &str, text: &'a str) -> (Vec<(String, &'a Method, &'a str, String)>, Vec<String>) {
+fn reached<'a>(interfaces: &'a Interfaces, alias: &str, text: &'a str) -> (Vec<(String, &'a Method, &'a str, String)>, Vec<Finding>) {
     let mut methods = Vec::new();
     let mut found = Vec::new();
     for Written { of, kind, name, body } in written(text) {
@@ -236,7 +237,7 @@ fn reached<'a>(interfaces: &'a Interfaces, alias: &str, text: &'a str) -> (Vec<(
         }
     }
     let own = interfaces.traits.iter().filter(|(of, _)| alias_of(of) == alias).flat_map(|(of, read)| read.methods.iter().map(move |method| [of.as_str(), &method.name].join(PATH)));
-    (methods, own.filter(|method| !found.contains(method)).map(|method| format!("{method} is not written")).collect())
+    (methods, own.filter(|method| !found.contains(method)).map(|method| Said::NotWritten.of(method, "")).collect())
 }
 
 /// Returns each parameter of a method of the API `alias` that the recorder `text` writes leaves out of a log.
@@ -245,22 +246,27 @@ fn reached<'a>(interfaces: &'a Interfaces, alias: &str, text: &'a str) -> (Vec<(
 /// that holds one field by field, each by its own; and then the object the method is called on. The log of calls shows each that is
 /// one number.
 pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
+    told(unlogged_in(alias, text))
+}
+
+fn unlogged_in(alias: &str, text: &str) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let (methods, mut found) = reached(&interfaces, alias, text);
     for (place, method, kind, body) in &methods {
         if !kind.is_empty() && !names_its_receiver(body, kind) {
-            found.push(format!("{place} is not logged with the object of the kind {kind} it is called on"));
+            found.push(Said::ReceiverNotLogged.of(place, kind));
         }
         let (arguments, calls) = (logged(body, LOG_OF_ARGUMENTS), logged(body, LOG_OF_CALLS));
         for (name, ty) in &method.parameters {
             let argument = arguments.get(name.as_str()).copied().unwrap_or_default();
             let held = shown_whole(&interfaces, name, ty).map_or_else(|| names_its_objects(argument, name), |whole| argument == whole);
             if !held {
-                found.push(format!("{place} {name} is logged as {argument:?}"));
+                found.push(Said::LoggedOtherwise.of(place, format!("{name}: {argument}")));
             }
-            found.extend(fields_misnamed(argument).into_iter().chain(places_misnamed(argument)).map(|field| format!("{place} {name} is logged with its field {field}")));
+            found.extend(fields_misnamed(argument).into_iter().map(|field| Said::LoggedByAnotherField.of(place, format!("{name}.{field}"))));
+            found.extend(places_misnamed(argument).into_iter().map(|shown| Said::LoggedAtAnotherPlace.of(place, format!("{name}: {shown}"))));
             if is_a_number(&interfaces, ty) && calls.get(name.as_str()) != Some(&name.as_str()) {
-                found.push(format!("{place} {name} is not in the log of calls"));
+                found.push(Said::NotInTheLogOfCalls.of(place, name));
             }
         }
     }
@@ -271,6 +277,10 @@ pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
 ///
 /// It uses each it is given (`touch`), and tells the log of calls each argument that is one number.
 pub fn unused(alias: &str, text: &str) -> Vec<String> {
+    told(unused_in(alias, text))
+}
+
+fn unused_in(alias: &str, text: &str) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let (methods, mut found) = reached(&interfaces, alias, text);
     for (place, method, _, body) in &methods {
@@ -282,7 +292,7 @@ pub fn unused(alias: &str, text: &str) -> Vec<String> {
                 None => !is_a_number(&interfaces, ty) || calls.get(name.as_str()) == Some(&name.as_str()),
             };
             if !used {
-                found.push(format!("{place} {name} is not used"));
+                found.push(Said::NotUsed.of(place, name));
             }
         }
     }
@@ -291,4 +301,4 @@ pub fn unused(alias: &str, text: &str) -> Vec<String> {
 
 #[cfg(test)]
 #[path = "logged_tests.rs"]
-mod logged_tests;
+pub(crate) mod logged_tests;

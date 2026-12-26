@@ -85,7 +85,7 @@ fn each_declaration_is_read_as_what_it_is() {
     let read = made_up();
     let shape = |name: &str| read.shapes.get(name).cloned();
     assert_eq!(read.shapes.keys().collect::<Vec<_>>(), ["component_object_model::Foreign", "direct3d_12::AnyRef", "direct3d_12::Level", "direct3d_12::Odd", "direct3d_12::Pair", "direct3d_12::Picked", "direct3d_12::View"]);
-    assert_eq!(shape("direct3d_12::Level"), Some(Shape::Number));
+    assert_eq!(shape("direct3d_12::Level"), Some(Shape::Number("i32".to_string())));
     assert_eq!(shape("direct3d_12::Pair"), Some(Shape::Fields(vec![("x".to_string(), named("u32")), ("y".to_string(), named("bool"))])));
     assert_eq!(shape("direct3d_12::Picked"), Some(Shape::Members(vec![("Whole".to_string(), named("direct3d_12::Pair")), ("Text".to_string(), named("CString"))])));
     let library = &read.traits["direct3d_12::Library"];
@@ -98,6 +98,16 @@ fn each_declaration_is_read_as_what_it_is() {
     assert_eq!((device.bases.len(), device.kinds.len(), device.methods.len()), (0, 0, 2), "its own Api is no kind of object");
     assert_eq!(device.methods[0].answer, Type::Tuple(Vec::new()), "a method that answers nothing");
     assert_eq!(read.traits["direct3d_12::Device1"].bases, ["direct3d_12::Device"]);
+}
+
+#[test]
+fn numbers_of_as_many_bits_are_one_type_in_c() {
+    let read = Interfaces::read([("a", "pub struct Level(pub i32); pub struct Flags(pub u32); pub struct Handle(pub usize); pub struct Pair { pub x: u32 }")]);
+    assert_eq!(["a::Level", "a::Flags", "u32", "i32", "bool"].map(|name| read.passed_as(name)), ["32 bits"; 5]);
+    assert_eq!(["a::Handle", "u64", "i64", "usize", "isize"].map(|name| read.passed_as(name)), ["64 bits"; 5]);
+    assert_eq!(["u8", "i8", "u16", "i16"].map(|name| read.passed_as(name)), ["8 bits", "8 bits", "16 bits", "16 bits"]);
+    let as_named = ["f32", "f64", "CStr", "a::Pair", "a::Absent"];
+    assert_eq!(as_named.map(|name| read.passed_as(name)), as_named);
 }
 
 #[test]

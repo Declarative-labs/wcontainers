@@ -3487,6 +3487,9 @@ name = "wcontainers-component-object-model-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -3624,7 +3627,6 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -3756,7 +3758,6 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -3949,7 +3950,6 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]

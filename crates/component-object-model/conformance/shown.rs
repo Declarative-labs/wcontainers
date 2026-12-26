@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use super::interfaces::{Interfaces, LIST, OPTION, PATH, RESULT, Type, letters};
 use super::logged::{holds_an_object, inside, split};
+use super::said::{Finding, Said, told};
 use super::whole::methods_of;
 
 /// The start of what notes a compared call's answer, and the text of the line.
@@ -80,6 +81,10 @@ fn bare(expression: &str) -> String {
 
 /// Returns each answer the `suite` of the API `alias` shows otherwise than its type says, and each method it shows none of whose answer holds an object.
 pub fn misshown(alias: &str, suite: &str) -> Vec<String> {
+    told(misshown_in(alias, suite))
+}
+
+fn misshown_in(alias: &str, suite: &str) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     // (A place's constant holds its letters and digits, and not the mark between its interface and its method.)
     let methods: BTreeMap<String, _> = methods_of(&interfaces, alias)
@@ -97,20 +102,20 @@ pub fn misshown(alias: &str, suite: &str) -> Vec<String> {
         shows = true;
         let of = letters(place.rsplit(PATH).next().unwrap_or_default());
         let Some(method) = methods.get(&of) else {
-            found.push(format!("{place} is no method's"));
+            found.push(Said::ShownOfNoMethod.of(place, ""));
             continue;
         };
         let given = noted.get(2).copied().unwrap_or_default();
         if bare(given) != bare(&shown(&interfaces, &method.answer, ANSWER, VARIABLE)) {
-            found.push(format!("{of} is shown as {given}"));
+            found.push(Said::ShownOtherwise.of(of, given));
         }
     }
     if !shows {
-        found.push(format!("the suite of {alias} shows no answer"));
+        found.push(Said::ShowsNoAnswer.of(alias, ""));
     }
     found
 }
 
 #[cfg(test)]
 #[path = "shown_tests.rs"]
-mod shown_tests;
+pub(crate) mod shown_tests;

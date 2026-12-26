@@ -7,7 +7,6 @@
 #![allow(
     unused_variables,
     unused_imports,
-    dead_code,
     unreachable_code,
     clippy::let_unit_value,
     clippy::unit_arg,
@@ -25,387 +24,24 @@
 use wcontainers_component_object_model as component_object_model;
 use wcontainers_directx_graphics_infrastructure as directx_graphics_infrastructure;
 
-// The checks every suite makes on its own results, one source for every suite (component-object-model's conformance
-// crate).
+// What every suite notes of its calls and holds of them, one source for every suite (component-object-model's conformance crate).
 use wcontainers_component_object_model_conformance as checks;
 
-use checks::known::{KnownValues, in_rounds, round};
-use checks::{
-    Change, Driven, Held, Met, NO_PLACE, Placement, answers_changed, changed, compare_limits,
-    compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label,
-    limit_line_place, made, needless, place_of, placement, ran, received_line, without_extra,
+use checks::answers::{
+    AN_OBJECT, Answers, NONE, answered, bytes, err, list, mapped, ok, one_call, one_limit, some,
+    tuple,
 };
+use checks::known::KnownValues;
+use checks::{Driven, Held, equals_its_clone, failure_is_negative, limit_label, made};
+
+pub use checks::drives;
 
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
-/// The caller's bytes: a buffer of ours, read and written in full.
-#[derive(Debug, Default)]
-struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
-
-/// How many bytes the suite lends where a method writes bytes of the caller's: no method takes two of them.
-const LENT_BYTES: usize = 256;
-
-fn bytes() -> SuiteBytes {
-    SuiteBytes(std::sync::Mutex::new(vec![u8::MIN; LENT_BYTES]))
-}
-
-impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
-    type MemoryWriter = MemoryWriter;
-
-    fn len(&self) -> u64 {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len() as u64
-    }
-
-    fn read_array_at<const LENGTH: usize>(
-        &self,
-        memory_writer: &mut MemoryWriter,
-        offset: u64,
-    ) -> [u8; LENGTH] {
-        let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
-        bytes
-    }
-
-    /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
-        let held = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let from = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get(offset..))
-            .unwrap_or_default();
-        let count = into.len().min(from.len());
-        into[..count].copy_from_slice(&from[..count]);
-    }
-}
-
-/// A write or a copy past the end keeps only the bytes that land inside.
-impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
-    fn write_array_at<const LENGTH: usize>(
-        &mut self,
-        memory_writer: &mut MemoryWriter,
-        offset: u64,
-        bytes: [u8; LENGTH],
-    ) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
-    }
-
-    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
-        let mut held = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let to = usize::try_from(offset)
-            .ok()
-            .and_then(|offset| held.get_mut(offset..))
-            .unwrap_or_default();
-        let count = bytes.len().min(to.len());
-        to[..count].copy_from_slice(&bytes[..count]);
-    }
-
-    fn copy_from(
-        &mut self,
-        memory_writer: &mut MemoryWriter,
-        offset: u64,
-        source: &Self,
-        source_offset: u64,
-        length: usize,
-    ) {
-        let moved: Vec<u8> = source
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .skip(usize::try_from(source_offset).unwrap_or(usize::MAX))
-            .take(length)
-            .copied()
-            .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &moved);
-    }
-}
-
-/// An answer the interface promises nothing more of than its type.
-fn answered<T>(answer: T) -> bool {
-    drop(answer);
-    true
-}
-
-/// What an answer's summary writes for an object: its identity is no value to compare.
-const AN_OBJECT: &str = "an object";
-
-/// What an answer's summary writes for no value.
-const NONE: &str = "None";
-
-/// The summary of a success holding `value`'s summary.
-fn ok(value: String) -> String {
-    format!("Ok({value})")
-}
-
-/// The summary of a failure: its code in hexadecimal.
-fn err(code: impl core::fmt::LowerHex) -> String {
-    format!("Err({code:#x})")
-}
-
-/// The summary of a value given.
-fn some(value: String) -> String {
-    format!("Some({value})")
-}
-
-/// The summary of a list, each element's summary in order.
-fn list(each: Vec<String>) -> String {
-    format!("[{}]", each.join(", "))
-}
-
-/// The summary of a tuple, each part's summary in order.
-fn tuple(parts: Vec<String>) -> String {
-    format!("({})", parts.join(", "))
-}
-
-/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
-fn mapped(row_pitch: impl core::fmt::Display, depth_pitch: impl core::fmt::Display) -> String {
-    format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
-}
-
-/// What each method both glues carry to the implementation answered, in the order called: the place and the answer's
-/// every field (`Debug`), an object in it named only as one (its identity is no value); and the caller's bytes after a
-/// method that writes them. The same drive made on an implementation directly and through both glues must give the same.
-/// Apart, every call's answer, compared or not, under its place and kind (`every_answer_of`).
-//
-// The last three fields: every call the implementation logged as another method's (`Answers::misplaced_since`), how many
-// calls of the method its log of calls held before the call, and every call that check held.
-#[derive(Debug, Default)]
-struct Answers(
-    std::sync::Mutex<Vec<String>>,
-    Option<Received>,
-    std::sync::atomic::AtomicUsize,
-    std::sync::Mutex<Met>,
-    std::sync::Mutex<Vec<String>>,
-    std::sync::Mutex<Vec<(String, String)>>,
-    std::sync::atomic::AtomicUsize,
-    std::sync::Mutex<Vec<String>>,
-);
-
-/// The implementation's own logs, read by the drive: of the arguments it received, and of its calls by place.
-///
-/// How many arguments' lines so far, and those after the first n; and, where the implementation keeps one, its log of
-/// calls of a place (`Interface::Method`, or an export).
-type Received = (
-    fn() -> usize,
-    fn(usize) -> Vec<String>,
-    Option<fn(&str) -> Vec<String>>,
-);
-
-impl Answers {
-    fn with_received(received: Received) -> Answers {
-        Answers(
-            std::sync::Mutex::default(),
-            Some(received),
-            std::sync::atomic::AtomicUsize::new(0),
-            std::sync::Mutex::default(),
-            std::sync::Mutex::default(),
-            std::sync::Mutex::default(),
-            std::sync::atomic::AtomicUsize::new(0),
-            std::sync::Mutex::default(),
-        )
-    }
-
-    /// Marks where the implementation's logs stand before the drive's call labeled `label`.
-    ///
-    /// A label is `Interface::Method on Kind`, or the export.
-    fn start_call(&self, label: &str) {
-        self.start();
-        if let Some((_, _, Some(calls))) = self.1 {
-            self.6.store(
-                calls(place_of(label)).len(),
-                std::sync::atomic::Ordering::SeqCst,
-            );
-        }
-    }
-
-    /// Notes the call labeled `label` as misplaced when the implementation logged it as another method's.
-    ///
-    /// A call is misplaced when the implementation logged arguments during it, but no line of the method's own place
-    /// among them, or no new call of it in its log of calls.
-    fn misplaced_since(&self, label: &str) {
-        let Some((_, since, Some(calls))) = self.1 else {
-            return;
-        };
-        let received = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
-        let place = place_of(label);
-        let before = self.6.load(std::sync::atomic::Ordering::SeqCst);
-        let found = placement(place, &received, before, calls(place).len());
-        if found != Placement::NotHeld {
-            self.7
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(label.to_string());
-        }
-        if let Placement::Misplaced(logged) = found {
-            self.5
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push((label.to_string(), logged));
-        }
-    }
-
-    fn misplaced(&self) -> Vec<(String, String)> {
-        self.5
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Returns the label of every call `misplaced_since` held.
-    fn held(&self) -> Vec<String> {
-        self.7
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Notes a call's answer among every call's (`every_answer_of`), of its first round: an implementation's own answer, the same in each.
-    fn every(&self, line: String) {
-        if round() > 0 {
-            return;
-        }
-        self.4
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(line);
-    }
-
-    /// How many of every call's answers are noted.
-    fn every_len(&self) -> usize {
-        self.4
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
-    }
-
-    /// Notes among every call's answers a call that panicked, or that noted none since `noted` (skipped for want of an
-    /// object: the implementation makes none of an argument's kind).
-    fn every_not_called_since(&self, noted: usize, place: &str, panicked: bool) {
-        if round() == 0
-            && let Some(line) = every_not_called_line(place, panicked, noted, self.every_len())
-        {
-            self.every(line);
-        }
-        self.misplaced_since(place);
-    }
-
-    fn every_lines(self) -> Vec<String> {
-        self.4
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Marks where the implementation's log of arguments stands before a compared call.
-    fn start(&self) {
-        if let Some((logged, _, _)) = self.1 {
-            self.2.store(logged(), std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
-    fn push(&self, line: String) {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(line);
-    }
-
-    /// The caller's bytes after the method.
-    fn bytes(&self, place: &str, bytes: &SuiteBytes) {
-        let held = bytes
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        self.push(format!("{place} wrote {held:?}"));
-    }
-
-    /// Whether the drive reads the implementation's logs, so that each object answered is asked which it is.
-    fn asks(&self) -> bool {
-        self.1.is_some()
-    }
-
-    /// Asks each object held which it is (`ask`), so that a line names it by its place among those of its kind.
-    fn meet(&self, ask: impl FnOnce()) {
-        let Some((logged, since, _)) = self.1 else {
-            return;
-        };
-        let from = logged();
-        ask();
-        self.3
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .meet(&since(from));
-    }
-
-    /// Notes what the implementation received during the call of `place` (`received_line`), when the drive reads its log of arguments.
-    fn received_since(&self, place: &str) {
-        if let Some((_, since, _)) = self.1 {
-            let logged = since(self.2.load(std::sync::atomic::Ordering::SeqCst));
-            let line = received_line(
-                place,
-                &mut self
-                    .3
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-                &logged,
-            );
-            self.push(line);
-        }
-    }
-
-    fn lines(self) -> Vec<String> {
-        self.0
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-}
-
-/// Makes the call labeled `label` in each round its values need (`in_rounds`), and notes what each answered and what the
-/// implementation received, where the suite compares the method's answer (`compared`).
-///
-/// A call skipped or panicked is noted too, so that the lines of two drives stand side by side.
-fn one_call(
-    driven: &mut Driven,
-    answers: &Answers,
-    label: &str,
-    compared: bool,
-    call: impl Fn(&str) -> bool,
-) {
-    in_rounds(|| {
-        let every = answers.every_len();
-        let panics = driven.panicked;
-        answers.start_call(label);
-        driven.attempt(|| call(label));
-        if compared {
-            answers.received_since(label);
-        }
-        answers.every_not_called_since(every, label, driven.panicked > panics);
-    });
-}
-
-/// Makes a call of the limit drive, and notes what the implementation received under `label`.
-fn one_limit(driven: &mut Driven, answers: &Answers, label: &str, call: impl FnOnce()) {
-    answers.start();
-    driven.attempt(|| {
-        call();
-        true
-    });
-    answers.received_since(label);
-}
-
 /// The objects of each kind the suite made, by kind (`k`): as many as a call names, each its own, so that a glue
 /// passing one for another is seen.
-struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> {
+pub struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> {
     api: A,
     k61: Held<<A as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>,
     k62: Held<<A as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Debug>,
@@ -433,8 +69,6 @@ struct Objects<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure
     >,
     /// The method each second object was made by, by its kind's name.
     seconds: Vec<(&'static str, &'static str)>,
-    /// No other drive runs in the process while these objects live (`checks::alone`).
-    alone: std::sync::MutexGuard<'static, ()>,
 }
 
 impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<A> {
@@ -458,7 +92,6 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
             k75: Held::none(),
             k76: Held::none(),
             seconds: Vec::new(),
-            alone: checks::alone(),
         }
     }
 
@@ -491,7 +124,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
     /// Makes an object of every kind it can, by every method that hands one out, in rounds until none is new: first by
     /// the methods that hand out an object of their own kind, then by those too that hand out an interface by id; then as many
     /// more of each as a call names.
-    fn make_all(&mut self) -> usize {
+    fn make_all(&mut self) {
         let o = self;
         for by_id in [false, true] {
             for _ in 0..6 {
@@ -1249,7 +882,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                             answer.ok()
                         })
                     };
@@ -1270,7 +903,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                             answer.ok()
                         })
                     };
@@ -1290,7 +923,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
                             answer.ok()
                         })
                     };
@@ -1312,7 +945,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                             answer.ok()
                         })
                     };
@@ -1332,7 +965,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                             answer.ok()
                         })
                     };
@@ -1354,7 +987,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                             answer.ok()
                         })
                     };
@@ -1375,7 +1008,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                             answer.ok()
                         })
                     };
@@ -1396,7 +1029,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                             answer.ok()
                         })
                     };
@@ -1417,7 +1050,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                             answer.ok()
                         })
                     };
@@ -1438,7 +1071,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
                             answer.ok()
                         })
                     };
@@ -1458,7 +1091,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                             answer.ok()
                         })
                     };
@@ -1480,7 +1113,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                             answer.ok()
                         })
                     };
@@ -1501,7 +1134,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
                             answer.ok()
                         })
                     };
@@ -1522,7 +1155,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
                             answer.ok()
                         })
                     };
@@ -1543,7 +1176,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                             answer.ok()
                         })
                     };
@@ -1565,7 +1198,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             let Some(this) = o.k66.as_ref() else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                            let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                             answer.ok()
                         })
                     };
@@ -1984,7 +1617,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), windowed: drawn.truth() }), o.k70.as_ref());
+                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0), windowed: drawn.truth() }), o.k70.as_ref());
                             answer.ok()
                         })
                     };
@@ -2105,7 +1738,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                             answer.ok()
                         })
                     };
@@ -2175,7 +1808,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                            let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                             answer.ok()
                         })
                     };
@@ -2289,7 +1922,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), flags: drawn.draw::<u32>() });
+                            let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), flags: drawn.draw::<u32>() });
                             answer.ok()
                         })
                     };
@@ -2733,7 +2366,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                            let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                             answer.ok()
                         })
                     };
@@ -3574,7 +3207,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                             }) else {
                                 return Default::default();
                             };
-                            let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT])]);
+                            let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0)]);
                             answer.ok()
                         })
                     };
@@ -8001,7 +7634,6 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
             k61: 3,
             ..Wanted::default()
         });
-        o.kinds_held()
     }
 
     /// Makes as many objects of each kind as the lists of the limit drive name, one past their limit.
@@ -8084,7 +7716,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
                         answer.ok()
                     })
                 };
@@ -8268,7 +7900,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
                         answer.ok()
                     })
                 };
@@ -8379,7 +8011,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
                         answer.ok()
                     })
                 };
@@ -8500,7 +8132,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
                         answer.ok()
                     })
                 };
@@ -8611,7 +8243,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
                         answer.ok()
                     })
                 };
@@ -8732,7 +8364,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
                         answer.ok()
                     })
                 };
@@ -8848,7 +8480,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
                         answer.ok()
                     })
                 };
@@ -8996,7 +8628,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
                         answer.ok()
                     })
                 };
@@ -9114,7 +8746,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
                         answer.ok()
                     })
                 };
@@ -9299,7 +8931,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), windowed: drawn.truth() }), o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0), windowed: drawn.truth() }), o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -9404,7 +9036,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -9468,7 +9100,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -9532,7 +9164,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), flags: drawn.draw::<u32>() });
+                        let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), flags: drawn.draw::<u32>() });
                         answer.ok()
                     })
                 };
@@ -9596,7 +9228,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         }) else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref());
+                        let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref());
                         answer.ok()
                     })
                 };
@@ -9625,7 +9257,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
                         answer.ok()
                     })
                 };
@@ -9746,7 +9378,7 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> Objects<
                         let Some(this) = o.k66.as_ref() else {
                             return Default::default();
                         };
-                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                        let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
                         answer.ok()
                     })
                 };
@@ -10057,7 +9689,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Adapter3::query_video_memory_info(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL]));
+                    let answer = directx_graphics_infrastructure::Adapter3::query_video_memory_info(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -10087,7 +9719,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL]), drawn.draw::<u64>());
+                    let answer = directx_graphics_infrastructure::Adapter3::set_video_memory_reservation(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, directx_graphics_infrastructure::enumerations::DXGI_MEMORY_SEGMENT_GROUP_LOCAL], |of| of.0), drawn.draw::<u64>());
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -10653,7 +10285,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Debug::report_live_objects(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_DETAIL, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_IGNORE_INTERNAL, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_ALL]));
+                    let answer = directx_graphics_infrastructure::Debug::report_live_objects(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_SUMMARY, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_DETAIL, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_IGNORE_INTERNAL, directx_graphics_infrastructure::enumerations::DXGI_DEBUG_RLO_ALL], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -10683,7 +10315,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION]));
+                    let answer = directx_graphics_infrastructure::DecodeSwapChain::present_buffer(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -10913,7 +10545,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_BT709, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_XVYCC]));
+                    let answer = directx_graphics_infrastructure::DecodeSwapChain::set_color_space(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_NOMINAL_RANGE, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_BT709, directx_graphics_infrastructure::enumerations::DXGI_MULTIPLANE_OVERLAY_YCBCR_FLAG_XVYCC], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -10972,7 +10604,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[o.k72.as_ref(), o.k72.second()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]), drawn.draw::<u32>());
+                let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[o.k72.as_ref(), o.k72.second()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH], |of| of.0), drawn.draw::<u32>());
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -10994,7 +10626,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None, drawn.later(o.k72.second())], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]), drawn.draw::<u32>());
+                let answer = directx_graphics_infrastructure::Device4::offer_resources1(this, &[None, drawn.later(o.k72.second())], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH], |of| of.0), drawn.draw::<u32>());
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -11093,7 +10725,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[o.k72.as_ref(), o.k72.second()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]));
+                let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[o.k72.as_ref(), o.k72.second()], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH], |of| of.0));
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -11115,7 +10747,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None, drawn.later(o.k72.second())], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH]));
+                let answer = directx_graphics_infrastructure::Device2::offer_resources(this, &[None, drawn.later(o.k72.second())], drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_OFFER_RESOURCE_PRIORITY_HIGH], |of| of.0));
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -11330,7 +10962,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
+                    let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -11960,7 +11592,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.either([directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE]), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                    let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE], |of| of.0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -12406,7 +12038,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), windowed: drawn.truth() }), o.k70.as_ref());
+                    let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_hwnd(this, v1, component_object_model::structures::Hwnd(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, Some(&directx_graphics_infrastructure::structures::SwapChainFullscreenDesc { refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0), windowed: drawn.truth() }), o.k70.as_ref());
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -12435,7 +12067,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
         let Some(v2) = (if let Some(x) = o.k61.second() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_core_window(this, v1, v2, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
         let _ = directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(object);
  } } } answer })
     });
@@ -12659,7 +12291,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k66.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::Factory2::create_swap_chain_for_composition(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
         let _ = directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(object);
  } } } answer })
     });
@@ -12809,7 +12441,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Factory::make_window_association(this, component_object_model::structures::Hwnd(drawn.draw()), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES, directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_ALT_ENTER, directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_PRINT_SCREEN, directx_graphics_infrastructure::enumerations::DXGI_MWA_VALID]));
+                    let answer = directx_graphics_infrastructure::Factory::make_window_association(this, component_object_model::structures::Hwnd(drawn.draw()), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_WINDOW_CHANGES, directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_ALT_ENTER, directx_graphics_infrastructure::enumerations::DXGI_MWA_NO_PRINT_SCREEN, directx_graphics_infrastructure::enumerations::DXGI_MWA_VALID], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -12910,7 +12542,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), flags: drawn.draw::<u32>() });
+                    let answer = directx_graphics_infrastructure::Factory::create_swap_chain(this, v1, &directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), output_window: component_object_model::structures::Hwnd(drawn.draw()), windowed: drawn.truth(), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), flags: drawn.draw::<u32>() });
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -13267,7 +12899,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         let mut drawn = KnownValues::new();
         let Some(this) = o.k67.as_ref() else { return Default::default(); };
         let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), buffer_count: drawn.draw::<u32>(), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH]), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD]), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE]), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::FactoryMedia::create_swap_chain_for_composition_surface_handle(this, v1, component_object_model::structures::Handle(drawn.draw()), &directx_graphics_infrastructure::structures::SwapChainDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), stereo: drawn.truth(), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() }, buffer_usage: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), buffer_count: drawn.draw::<u32>(), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SCALING_NONE, directx_graphics_infrastructure::enumerations::DXGI_SCALING_ASPECT_RATIO_STRETCH], |of| of.0), swap_effect: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, directx_graphics_infrastructure::enumerations::DXGI_SWAP_EFFECT_FLIP_DISCARD], |of| of.0), alpha_mode: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_PREMULTIPLIED, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_STRAIGHT, directx_graphics_infrastructure::enumerations::DXGI_ALPHA_MODE_IGNORE], |of| of.0), flags: drawn.draw::<u32>() }, o.k70.as_ref()); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); if answers.asks() { if let Ok(v0) = &answer { { let object = v0;
         let _ = directx_graphics_infrastructure::SwapChain3::get_current_back_buffer_index(object);
  } } } answer })
     });
@@ -13502,7 +13134,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::InfoQueue::add_storage_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
+                let answer = directx_graphics_infrastructure::InfoQueue::add_storage_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -13702,7 +13334,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::InfoQueue::push_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
+                let answer = directx_graphics_infrastructure::InfoQueue::push_storage_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -13796,7 +13428,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::InfoQueue::add_retrieval_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
+                let answer = directx_graphics_infrastructure::InfoQueue::add_retrieval_filter_entries(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -13996,7 +13628,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::InfoQueue::push_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION])], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE])], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
+                let answer = directx_graphics_infrastructure::InfoQueue::push_retrieval_filter(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, &directx_graphics_infrastructure::structures::InfoQueueFilter { allow_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] }, deny_list: directx_graphics_infrastructure::structures::InfoQueueFilterDesc { num_categories: drawn.draw::<u32>(), category_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0)], num_severities: drawn.draw::<u32>(), severity_list: vec![drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0)], num_i_ds: drawn.draw::<u32>(), id_list: vec![drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>(), drawn.draw::<i32>()] } });
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -14062,7 +13694,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), drawn.draw::<i32>(), &drawn.text());
+                    let answer = directx_graphics_infrastructure::InfoQueue::add_message(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), drawn.draw::<i32>(), &drawn.text());
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14092,7 +13724,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::add_application_message(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), &drawn.text());
+                    let answer = directx_graphics_infrastructure::InfoQueue::add_application_message(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), &drawn.text());
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14118,7 +13750,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]), false);
+                    let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0), false);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14148,7 +13780,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]), false);
+                    let answer = directx_graphics_infrastructure::InfoQueue::set_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0), false);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14218,7 +13850,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             answered({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION]));
+                    let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_category(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_MISCELLANEOUS, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_INITIALIZATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_CLEANUP, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_COMPILATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_CREATION, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_SETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_STATE_GETTING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_CATEGORY_RESOURCE_MANIPULATION], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14248,7 +13880,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             answered({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE]));
+                    let answer = directx_graphics_infrastructure::InfoQueue::get_break_on_severity(this, component_object_model::structures::Guid { data1: drawn.draw::<u32>(), data2: drawn.draw::<u16>(), data3: drawn.draw::<u16>(), data4: core::array::from_fn(|_| drawn.draw::<u8>()) }, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_INFO, directx_graphics_infrastructure::enumerations::DXGI_INFO_QUEUE_MESSAGE_SEVERITY_MESSAGE], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -14965,7 +14597,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT])]);
+                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &[drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0)]);
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -15055,7 +14687,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]), v1);
+                    let answer = directx_graphics_infrastructure::Output4::check_overlay_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709], |of| of.0), v1);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -15122,7 +14754,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output3::check_overlay_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), v1);
+                    let answer = directx_graphics_infrastructure::Output3::check_overlay_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), v1);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -15181,7 +14813,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+                    let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -15250,7 +14882,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]), stereo: drawn.truth() }, v1);
+                    let answer = directx_graphics_infrastructure::Output1::find_closest_matching_mode1(this, &directx_graphics_infrastructure::structures::ModeDesc1 { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0), stereo: drawn.truth() }, v1);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -15430,7 +15062,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+                    let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -15499,7 +15131,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) }, v1);
+                    let answer = directx_graphics_infrastructure::Output::find_closest_matching_mode(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0) }, v1);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -16831,7 +16463,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM]));
+                    let answer = directx_graphics_infrastructure::Resource::set_eviction_priority(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MINIMUM, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_LOW, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_NORMAL, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_HIGH, directx_graphics_infrastructure::enumerations::DXGI_RESOURCE_PRIORITY_MAXIMUM], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -17485,11 +17117,14 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Surface::map(
                     this,
-                    drawn.one_of(&[
-                        directx_graphics_infrastructure::enumerations::DXGI_MAP_READ,
-                        directx_graphics_infrastructure::enumerations::DXGI_MAP_WRITE,
-                        directx_graphics_infrastructure::enumerations::DXGI_MAP_DISCARD,
-                    ]),
+                    drawn.one_of(
+                        &[
+                            directx_graphics_infrastructure::enumerations::DXGI_MAP_READ,
+                            directx_graphics_infrastructure::enumerations::DXGI_MAP_WRITE,
+                            directx_graphics_infrastructure::enumerations::DXGI_MAP_DISCARD,
+                        ],
+                        |of| of.0,
+                    ),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -17964,7 +17599,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.either([directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS]), Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]));
+                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS], |of| of.0), Some(&[drawn.draw::<u8>(), drawn.draw::<u8>()]));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -17994,7 +17629,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.either([directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS]), None);
+                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS], |of| of.0), None);
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18052,7 +17687,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
+                    let answer = directx_graphics_infrastructure::SwapChain3::check_color_space_support(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18078,7 +17713,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709]));
+                    let answer = directx_graphics_infrastructure::SwapChain3::set_color_space1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P709, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RGB_STUDIO_G22_NONE_P2020, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_RESERVED, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601, directx_graphics_infrastructure::enumerations::DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18107,7 +17742,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::SwapChain3::resize_buffers1(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>(), &[drawn.draw::<u32>(), drawn.draw::<u32>()], &[if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }, if let Some(x) = o.k61.second() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }, if let Some(x) = o.k61.at(2) { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }]);
+                let answer = directx_graphics_infrastructure::SwapChain3::resize_buffers1(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.draw::<u32>(), &[drawn.draw::<u32>(), drawn.draw::<u32>()], &[if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }, if let Some(x) = o.k61.second() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }, if let Some(x) = o.k61.at(2) { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }]);
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -18551,7 +18186,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             failure_is_negative({
-                let answer = directx_graphics_infrastructure::SwapChain1::present1(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION]), &directx_graphics_infrastructure::structures::PresentParameters { dirty_rects_count: drawn.draw::<u32>(), dirty_rects: vec![component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }], scroll_rect: vec![component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }], scroll_offset: vec![component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }] });
+                let answer = directx_graphics_infrastructure::SwapChain1::present1(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION], |of| of.0), &directx_graphics_infrastructure::structures::PresentParameters { dirty_rects_count: drawn.draw::<u32>(), dirty_rects: vec![component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }], scroll_rect: vec![component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }, component_object_model::structures::Rect { left: drawn.draw::<i32>(), top: drawn.draw::<i32>(), right: drawn.draw::<i32>(), bottom: drawn.draw::<i32>() }], scroll_offset: vec![component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }, component_object_model::structures::Point { x: drawn.draw::<i32>(), y: drawn.draw::<i32>() }] });
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -18715,7 +18350,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain1::set_rotation(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_IDENTITY, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE90, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE180, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE270]));
+                    let answer = directx_graphics_infrastructure::SwapChain1::set_rotation(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_IDENTITY, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE90, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE180, directx_graphics_infrastructure::enumerations::DXGI_MODE_ROTATION_ROTATE270], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18774,7 +18409,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain::present(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION]));
+                    let answer = directx_graphics_infrastructure::SwapChain::present(this, drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_PRESENT_TEST, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_SEQUENCE, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTART, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_DO_NOT_WAIT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_PREFER_RIGHT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_STEREO_TEMPORARY_MONO, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_RESTRICT_TO_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_PRESENT_USE_DURATION], |of| of.0));
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18954,7 +18589,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain::resize_buffers(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.draw::<u32>());
+                    let answer = directx_graphics_infrastructure::SwapChain::resize_buffers(this, drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.draw::<u32>(), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.draw::<u32>());
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -18984,7 +18619,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             };
             failure_is_negative({
                 let answer = {
-                    let answer = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST]), scaling: drawn.either([directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED]) });
+                    let answer = directx_graphics_infrastructure::SwapChain::resize_target(this, &directx_graphics_infrastructure::structures::ModeDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: drawn.draw::<u32>(), denominator: drawn.draw::<u32>() }, format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), scanline_ordering: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_PROGRESSIVE, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_UPPER_FIELD_FIRST, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCANLINE_ORDER_LOWER_FIELD_FIRST], |of| of.0), scaling: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_CENTERED, directx_graphics_infrastructure::enumerations::DXGI_MODE_SCALING_STRETCHED], |of| of.0) });
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -20257,7 +19892,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                     return Default::default();
                 };
                 let _ = {
-                    let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, at_u32, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS]), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
+                    let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, at_u32, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_RENDER_TARGET_OUTPUT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_BACK_BUFFER, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHARED, directx_graphics_infrastructure::enumerations::DXGI_USAGE_READ_ONLY, directx_graphics_infrastructure::enumerations::DXGI_USAGE_DISCARD_ON_PRESENT, directx_graphics_infrastructure::enumerations::DXGI_USAGE_UNORDERED_ACCESS], |of| of.0), Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) }));
                     answers.push(format!(
                         "{} -> {}",
                         directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
@@ -20460,7 +20095,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                     return Default::default();
                 };
                 let _ = {
-                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &(0..at).map(|_| drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT])).collect::<Vec<_>>()[..]);
+                    let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &(0..at).map(|_| drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0)).collect::<Vec<_>>()[..]);
                     answers.push(format!(
                         "{} -> {}",
                         directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
@@ -20503,7 +20138,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                     return Default::default();
                 };
                 let _ = {
-                    let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+                    let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO], |of| of.0));
                     answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, format!("{:?}", &answer)));
                     answer
                 };
@@ -20529,7 +20164,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                     return Default::default();
                 };
                 let _ = {
-                    let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT]), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO]));
+                    let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_SINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_FLOAT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_UINT, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32_SINT], |of| of.0), drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_SCALING, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_STEREO, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_DISABLED_STEREO], |of| of.0));
                     answers.push(format!(
                         "{} -> {}",
                         directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
@@ -20706,7 +20341,7 @@ fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructur
                     return Default::default();
                 };
                 let _ = {
-                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.either([directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS]), Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]));
+                    let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(this, drawn.one_of(&[directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10, directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10PLUS], |of| of.0), Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]));
                     answers.push(format!(
                         "{} -> {}",
                         directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
@@ -20847,508 +20482,11 @@ pub const LIMITS: [checks::Limit<'static>; 14] = [
     ),
 ];
 
-/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
-/// answered and what the implementation received, in the order called.
-pub fn limits_received_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-    past: bool,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    lists: fn(Option<u32>),
-) -> Vec<String> {
-    limits_received(&many_of(api), past, (logged, since), lists)
-}
-
-/// Returns the objects of `api` the limit drive needs: as many of each kind as its lists hold.
-fn many_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-) -> Objects<A> {
-    let mut o = Objects::new(api);
-    o.make_all();
-    o.make_many();
-    o
-}
-
-/// Returns the lines of the limit drive on the objects `o` (`limits_received_of`).
-fn limits_received<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
+/// Returns how many objects of each kind `o` holds, by the kind's name, and the method that made the second (empty where there
+/// is none), which is passed where a call names two of one kind.
+fn objects_made<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     o: &Objects<A>,
-    past: bool,
-    (logged, since): (fn() -> usize, fn(usize) -> Vec<String>),
-    lists: fn(Option<u32>),
-) -> Vec<String> {
-    let answers = Answers::with_received((logged, since, None));
-    let driven = drive_limits(o, &answers, past, lists);
-    assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
-    answers.lines()
-}
-
-/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
-/// at the limit each call reaches the implementation, and every answer and every element the implementation received is
-/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one
-/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
-pub fn every_limit_holds_through_both_glues<
-    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
-    R: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
->(
-    api: impl Fn() -> A,
-    reference: impl Fn() -> R,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    lists: fn(Option<u32>),
-    extra: &[(&str, &str)],
-) {
-    let wanted = limits_received_of(reference(), false, logged, since, lists);
-    let o = many_of(api());
-    let [got, past] =
-        [false, true].map(|past| limits_through(&o, past, (logged, since), lists, extra));
-    let report = compare_limits(&wanted, &got, &past, &LIMITS);
-    ran(checks::EVERY_LIMIT);
-    println!(
-        "LIMITS directx-graphics-infrastructure: {} counts a glue limits driven through both glues ({} lines); differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
-        LIMITS.len(),
-        report.lengths.0,
-        report.differing.len(),
-        report.unreached.len(),
-        report.wrong_past.len()
-    );
-    for line in report.differing.iter().chain(&report.wrong_past) {
-        println!("LIMIT DIFFERS {line}");
-    }
-    for label in &report.unreached {
-        println!("LIMIT UNREACHED {label}");
-    }
-    assert_limits_hold(&report);
-    // (An API whose suite drives no limit has no comparison to check.)
-    if !LIMITS.is_empty() {
-        a_changed_argument_at_the_limit_is_reported([&wanted, &got, &past]);
-        a_changed_line_of_the_limit_drive_is_reported(&wanted, &got, &past);
-    }
-}
-
-/// Asserts that the limit drive's comparison found nothing (`compare_limits`).
-fn assert_limits_hold(report: &checks::LimitReport) {
-    assert_eq!(
-        report.lengths.0, report.lengths.1,
-        "through both glues, a different number of lines"
-    );
-    assert_eq!(
-        report.differing,
-        Vec::<String>::new(),
-        "at the limit, an answer or an argument differs through both glues"
-    );
-    assert_eq!(
-        report.unreached,
-        Vec::<String>::new(),
-        "at the limit, a call never reached the implementation"
-    );
-    assert_eq!(
-        report.wrong_past,
-        Vec::<String>::new(),
-        "one past the limit, a call reached the implementation or answered otherwise"
-    );
-}
-
-/// Checks that `assert_limits_hold` fails on `report`, which a change made: `what` names the change.
-fn assert_limits_fail(report: &checks::LimitReport, what: &str) {
-    let held = std::panic::catch_unwind(|| assert_limits_hold(report)).is_ok();
-    assert!(!held, "with {what}, the limit drive's assertion passes");
-}
-
-/// Returns the label of every call of the limit drive, in its order (`LIMITS`).
-fn limit_labels() -> Vec<String> {
-    LIMITS
-        .iter()
-        .map(|(place, what, _, _)| limit_label(place, what))
-        .collect()
-}
-
-/// Returns the lines of the limit drive on the objects `o`, of `api` through both glues, at each limit or one past it (`past`), less
-/// the calls the calling glue makes of its own (`extra`).
-fn limits_through<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    o: &Objects<A>,
-    past: bool,
-    (logged, since): (fn() -> usize, fn(usize) -> Vec<String>),
-    lists: fn(Option<u32>),
-    extra: &[(&str, &str)],
-) -> Vec<String> {
-    limits_received(o, past, (logged, since), lists)
-        .iter()
-        .map(|line| without_extra(line, limit_line_place(line), extra))
-        .collect()
-}
-
-/// How `changed_since` changes the lines it reads now.
-static CHANGE: std::sync::Mutex<Change> = std::sync::Mutex::new(Change::Unchanged);
-
-/// Sets how `changed_since` changes the lines it reads from now on.
-fn change_to(change: Change) {
-    *CHANGE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = change;
-}
-
-/// The implementation's own log of arguments, which `changed_since` reads.
-static UNCHANGED_SINCE: std::sync::Mutex<Option<fn(usize) -> Vec<String>>> =
-    std::sync::Mutex::new(None);
-
-/// Returns the implementation's log of arguments after the first `from`, changed as `CHANGE` says (`changed`).
-///
-/// It is what the implementation would have received from a glue that passed an argument otherwise.
-fn changed_since(from: usize) -> Vec<String> {
-    let since = *UNCHANGED_SINCE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let change = *CHANGE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    changed(change, since.map(|since| since(from)).unwrap_or_default())
-}
-
-/// Checks that the limit comparison reports each change of what the implementation received through both glues.
-///
-/// `wanted`, `got` and `past` are the lines the glues held: made directly, through both glues at each limit and one past it.
-/// Every line changed at the limit (a digit, then a character added) makes every call differ and nothing else; every
-/// line under no method's place, or under a longer method's name, also leaves every call unreached; a line added one
-/// past the limit makes every call not asked how many first reach the implementation. Each change fails the assertion.
-fn a_changed_argument_at_the_limit_is_reported([wanted, got, past]: [&[String]; 3]) {
-    let every = limit_labels();
-    let unasked: Vec<String> = LIMITS
-        .iter()
-        .filter(|(_, _, _, asked_first)| !asked_first)
-        .map(|(place, what, _, _)| {
-            format!(
-                "{}: the implementation received something",
-                limit_label(place, what)
-            )
-        })
-        .collect();
-    let none = Vec::<String>::new();
-    assert!(!every.is_empty(), "the limit drive makes no call");
-    // Each case: the change, whether it is made one past the limit, and the labels differing, unreached and wrong past it.
-    let cases = [
-        (Change::DigitChanged, false, &every, &none, &none),
-        (Change::CharacterAdded, false, &every, &none, &none),
-        (Change::PlaceRenamed, false, &every, &every, &none),
-        (Change::PlaceLengthened, false, &every, &every, &none),
-        (Change::LineAdded, true, &none, &none, &unasked),
-    ];
-    for (change, one_past, differing, unreached, wrong_past) in cases {
-        let lines = checks::received_changed(change, if one_past { past } else { got });
-        let report = if one_past {
-            compare_limits(wanted, got, &lines, &LIMITS)
-        } else {
-            compare_limits(wanted, &lines, past, &LIMITS)
-        };
-        println!(
-            "LIMIT CHANGE {change:?}, one past the limit {one_past}: {} calls, {} differing, {} unreached, {} wrong past the limit",
-            every.len(),
-            report.differing_labels.len(),
-            report.unreached.len(),
-            report.wrong_past.len()
-        );
-        assert_eq!(
-            &report.differing_labels, differing,
-            "changed {change:?}, the calls reported differing"
-        );
-        assert_eq!(
-            &report.unreached, unreached,
-            "changed {change:?}, the calls reported unreached"
-        );
-        assert_eq!(
-            &report.wrong_past, wrong_past,
-            "changed {change:?}, the calls reported wrong past the limit"
-        );
-        assert_limits_fail(
-            &report,
-            &format!("{change:?}, one past the limit {one_past}"),
-        );
-    }
-}
-
-/// Checks that the limit comparison reports each change of the drive's own lines, made to the lines `wanted`, `got`
-/// and `past` that the glues held: a line through both glues dropped at the end, or one added, changes only the counts
-/// of lines; the first line each call's implementation received named under no method's place in both drives makes only
-/// every call unreached; each refused answer one past the limit changed makes each call of one reported wrong. Each
-/// fails the assertion.
-fn a_changed_line_of_the_limit_drive_is_reported(
-    wanted: &[String],
-    got: &[String],
-    past: &[String],
-) {
-    let dropped = compare_limits(wanted, &got[..got.len().saturating_sub(1)], past, &LIMITS);
-    assert_eq!(
-        dropped.lengths,
-        (got.len().saturating_sub(1), wanted.len()),
-        "a line dropped, the counts of lines"
-    );
-    assert_limits_fail(&dropped, "a line dropped at the limit");
-    let mut longer = got.to_vec();
-    longer.push(NO_PLACE.to_string());
-    let added = compare_limits(wanted, &longer, past, &LIMITS);
-    assert_eq!(
-        added,
-        checks::LimitReport {
-            lengths: (got.len() + 1, wanted.len()),
-            ..checks::LimitReport::default()
-        },
-        "a line added, the report"
-    );
-    assert_limits_fail(&added, "a line added at the limit");
-    // The first line each call's implementation received named under no method's place, alike in both drives.
-    let elsewhere = |lines: &[String]| -> Vec<String> {
-        lines
-            .iter()
-            .map(|line| {
-                line.replacen(
-                    &format!("{}[\"", checks::RECEIVED),
-                    &format!("{}[\"{NO_PLACE}", checks::RECEIVED),
-                    1,
-                )
-            })
-            .collect()
-    };
-    let unreached = compare_limits(&elsewhere(wanted), &elsewhere(got), past, &LIMITS);
-    assert_eq!(
-        unreached,
-        checks::LimitReport {
-            lengths: (got.len(), wanted.len()),
-            unreached: limit_labels(),
-            ..checks::LimitReport::default()
-        },
-        "every call reaching another method alike in both drives, the report"
-    );
-    assert_limits_fail(
-        &unreached,
-        "every call reaching another method at the limit",
-    );
-    let answered: Vec<String> = LIMITS
-        .iter()
-        .filter_map(|(place, what, answer, _)| {
-            answer.map(|answer| {
-                format!(
-                    "{}: answered {place} -> {answer}{NO_PLACE}, not {answer}",
-                    limit_label(place, what)
-                )
-            })
-        })
-        .collect();
-    let changed_answers = compare_limits(wanted, got, &answers_changed(past, &LIMITS), &LIMITS);
-    println!(
-        "LIMIT LINES CHANGED: {} lines dropped to {}, added to {}; {} answers changed past the limit, {} reported",
-        got.len(),
-        dropped.lengths.0,
-        added.lengths.0,
-        answered.len(),
-        changed_answers.wrong_past.len()
-    );
-    assert!(
-        !answered.is_empty(),
-        "no call of the limit drive has a refused answer"
-    );
-    assert_eq!(
-        changed_answers.wrong_past, answered,
-        "the answers changed past the limit, the calls reported wrong"
-    );
-    assert_limits_fail(
-        &changed_answers,
-        "every refused answer changed past the limit",
-    );
-}
-
-/// Asserts that the drive through both glues noted what the drive made directly did (`compare_received`): no line differs
-/// and as many lines were noted (`got` and `wanted` of them).
-fn assert_answers_hold(differing: &[String], got: usize, wanted: usize) {
-    assert_eq!(
-        differing,
-        &[] as &[String],
-        "answers or arguments differ through both glues"
-    );
-    assert_eq!(
-        got, wanted,
-        "through both glues, a different number of answers"
-    );
-}
-
-/// Checks that the comparison of every answer and argument reports each change of the lines `got` that the glues held:
-/// every answer line changed (`NO_PLACE` added) makes each such line differ, and nothing else; the last line dropped
-/// changes only the count of lines. Each fails the assertion.
-fn an_answer_changed_through_both_glues_is_reported(
-    got: &[String],
-    wanted: &[String],
-    refused: &[&str],
-    extra: &[(&str, &str)],
-) {
-    let changed: Vec<String> = got
-        .iter()
-        .map(|line| {
-            if line.contains(" -> ") {
-                format!("{line}{NO_PLACE}")
-            } else {
-                line.clone()
-            }
-        })
-        .collect();
-    let expected: Vec<String> = changed
-        .iter()
-        .zip(wanted)
-        .enumerate()
-        .filter(|(_, (line, _))| line.contains(" -> "))
-        .map(|(at, (line, wanted_line))| {
-            format!("{at}: through both glues {line}, directly {wanted_line}")
-        })
-        .collect();
-    let (differing, _) = compare_received(&changed, wanted, refused, extra);
-    println!(
-        "ANSWER CHANGE: {} answer lines changed, {} reported differing",
-        expected.len(),
-        differing.len()
-    );
-    assert!(!expected.is_empty(), "the drive noted no answer");
-    assert_eq!(
-        differing, expected,
-        "every answer changed, the lines reported differing"
-    );
-    assert!(
-        std::panic::catch_unwind(|| assert_answers_hold(&differing, changed.len(), wanted.len()))
-            .is_err(),
-        "every answer changed, the assertion passes"
-    );
-    let dropped = &got[..got.len().saturating_sub(1)];
-    let (differing, _) = compare_received(dropped, wanted, refused, extra);
-    assert_eq!(
-        differing,
-        Vec::<String>::new(),
-        "the last line dropped, the lines reported differing"
-    );
-    assert!(
-        std::panic::catch_unwind(|| assert_answers_hold(&differing, dropped.len(), wanted.len()))
-            .is_err(),
-        "the last line dropped, the assertion passes"
-    );
-}
-/// Asserts that no call is misplaced: each was logged under its own method (`Answers::misplaced_since`).
-fn assert_placed(misplaced: &[(String, String)]) {
-    assert_eq!(
-        misplaced,
-        &[] as &[(String, String)],
-        "directly, a call was logged under another method than its own"
-    );
-}
-
-/// Returns one call of a place, whatever was called: a log of calls in which no call is ever new.
-fn the_same_calls(place: &str) -> Vec<String> {
-    vec![format!("{place}()")]
-}
-
-/// Checks that the drive reports misplaced every call the implementation logs as another method's.
-///
-/// With every line of the log of arguments under no method's place, then under a longer method's name that starts with
-/// the call's own, and then with no call ever new in the log of calls, every call the check holds is reported, the
-/// check holds at least one, and the assertion fails.
-fn a_misplaced_call_is_reported<
-    R: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
->(
-    reference: impl Fn() -> R,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    calls: fn(&str) -> Vec<String>,
-) {
-    *UNCHANGED_SINCE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(since);
-    let cases: [(&str, Change, fn(&str) -> Vec<String>); 3] = [
-        ("arguments logged as another's", Change::PlaceRenamed, calls),
-        (
-            "arguments logged under a longer method's name",
-            Change::PlaceLengthened,
-            calls,
-        ),
-        ("no new call logged", Change::Unchanged, the_same_calls),
-    ];
-    for (what, change, calls) in cases {
-        change_to(change);
-        let (_, misplaced, held) =
-            drive_received(reference(), (logged, changed_since, Some(calls)));
-        change_to(Change::Unchanged);
-        let reported: Vec<String> = misplaced.iter().map(|(label, _)| label.clone()).collect();
-        println!(
-            "MISPLACED CHECK, {what}: {} calls held, {} reported",
-            held.len(),
-            reported.len()
-        );
-        assert!(!held.is_empty(), "the check held no call");
-        assert_eq!(
-            reported, held,
-            "with {what}, the calls reported misplaced are not every call held"
-        );
-        assert!(
-            std::panic::catch_unwind(|| assert_placed(&misplaced)).is_err(),
-            "with {what}, no call is refused as misplaced"
-        );
-    }
-    *UNCHANGED_SINCE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-}
-/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
-pub const LIMITS_DRIVEN: usize = 14;
-
-/// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 237;
-
-/// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
-/// them: no method panics, a failure is negative, an object handed out equals its clone.
-pub fn every_method_answers<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-) {
-    let mut o = Objects::new(api);
-    let kinds = o.make_all();
-    let driven = drive(&o, &Answers::default());
-    println!(
-        "SUITE directx-graphics-infrastructure: kinds made {kinds}, calls {CALLS}: called {}, skipped {}, panicked {}",
-        driven.called, driven.skipped, driven.panicked
-    );
-    assert_eq!(driven.panicked, 0, "a method panicked");
-    assert_eq!(
-        driven.called + driven.skipped,
-        CALLS + driven.again,
-        "a call was neither made nor skipped"
-    );
-    ran(checks::EVERY_METHOD);
-}
-
-/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns what each
-/// method both glues carry to the implementation answered, in the order called.
-pub fn answers_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-) -> Vec<String> {
-    let mut o = Objects::new(api);
-    o.make_all();
-    let answers = Answers::default();
-    drive(&o, &answers);
-    answers.lines()
-}
-
-/// Makes an object of every kind and drives every method as `every_method_answers` does, and returns every call's
-/// answer, compared or not, each under its method and the kind of object it was called on (`Interface::Method on Kind`, or
-/// the export's name), in the order called; a call that panicked, or was skipped for want of an object, is noted as such.
-pub fn every_answer_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-) -> Vec<String> {
-    let mut o = Objects::new(api);
-    o.make_all();
-    let answers = Answers::default();
-    drive(&o, &answers);
-    answers.every_lines()
-}
-
-/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the
-/// second (empty where there is none), which is passed where a call names two of one kind.
-pub fn objects_made_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-) -> Vec<(&'static str, usize, &'static str)> {
-    let mut o = Objects::new(api);
-    o.make_all();
+) -> drives::ObjectsMade {
     let made_by = |kind: &str| {
         o.seconds
             .iter()
@@ -21439,211 +20577,37 @@ pub fn objects_made_of<A: directx_graphics_infrastructure::DirectXGraphicsInfras
     ]
 }
 
-/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).
-///
-/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each
-/// call the check held, and each call it found misplaced.
-pub fn every_answer_and_call_of<
-    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
->(
-    api: A,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    calls: fn(&str) -> Vec<String>,
-) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {
-    let mut o = Objects::new(api);
-    o.make_all();
-    let answers = Answers::with_received((logged, since, Some(calls)));
-    drive(&o, &answers);
-    let held = answers.held();
-    let misplaced = answers.misplaced();
-    (answers.every_lines(), held, misplaced)
-}
-
-/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and
-/// `since`: the implementation's own log of the arguments it received).
-pub fn answers_received_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-) -> Vec<String> {
-    drive_received(api, (logged, since, None)).0
-}
-
-/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.
-///
-/// The lines are what each compared call answered and what the implementation received; a call is held and found
-/// misplaced as `Answers::misplaced_since` says.
-fn drive_received<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-    received: Received,
-) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {
-    let mut o = Objects::new(api);
-    o.make_all();
-    let answers = Answers::with_received(received);
-    answers.meet(|| o.ask_all());
-    drive(&o, &answers);
-    let misplaced = answers.misplaced();
-    let held = answers.held();
-    (answers.lines(), misplaced, held)
-}
-
-/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is
-/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every
-/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the
-/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite
-/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs
-/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and
-/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.
-//
-// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).
-pub fn every_answer_and_argument_equals_the_reference<
-    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
-    R: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
->(
-    api: A,
-    reference: impl Fn() -> R,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    calls: fn(&str) -> Vec<String>,
-    refused: &[&str],
-    extra: &[(&str, &str)],
-) {
-    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));
-    let got = answers_received_of(api, logged, since);
-    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);
-    println!(
-        "ANSWERS AND ARGUMENTS directx-graphics-infrastructure: {} lines directly, {} through both glues; {} methods differing as src/api.rs SUITE_DIFFERENT states: {accepted:?}",
-        wanted.len(),
-        got.len(),
-        accepted.len()
-    );
-    for line in &differing {
-        println!("DIFFERS {line}");
-    }
-    for (label, logged) in &misplaced {
-        println!("MISPLACED {label}: {logged}");
-    }
-    assert_answers_hold(&differing, got.len(), wanted.len());
-    assert_eq!(
-        needless(&got, &wanted, &accepted, refused, extra),
-        Vec::<String>::new(),
-        "src/api.rs names a difference there is not"
-    );
-    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);
-    assert_placed(&misplaced);
-    a_misplaced_call_is_reported(reference, logged, since, calls);
-    ran(checks::EVERY_ANSWER);
-}
-
-/// As `answers_received_of`, the implementation answering otherwise during the drive: `set` sets that, and unsets it.
-pub fn answers_received_while<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
-    api: A,
-    set: fn(bool),
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-) -> Vec<String> {
-    let mut o = Objects::new(api);
-    o.make_all();
-    let answers = Answers::with_received((logged, since, None));
-    answers.meet(|| o.ask_all());
-    set(true);
-    drive(&o, &answers);
-    set(false);
-    answers.lines()
-}
-
-/// Drives `api` and `reference` alike while the implementation answers otherwise than known values, in each way of `others`,
-/// and compares every answer and argument as `every_answer_and_argument_equals_the_reference` does.
-///
-/// The methods `others` names differ there by design: src/api.rs `SUITE_ANSWERS`, each with the reason.
-pub fn every_other_answer_equals_the_reference<
-    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
-    R: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
->(
-    api: impl Fn() -> A,
-    reference: impl Fn() -> R,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
-    others: &[checks::OtherAnswers<'_>],
-    extra: &[(&str, &str)],
-) {
-    for (what, through, directly, refused) in others {
-        let wanted = answers_received_while(reference(), *directly, logged, since);
-        let got = answers_received_while(api(), *through, logged, since);
-        let (differing, accepted) = checks::compare_otherwise(&got, &wanted, refused, extra);
-        println!(
-            "ANSWERS AND ARGUMENTS directx-graphics-infrastructure, {what}: {} lines directly, {} through both glues; {} methods differing as src/api.rs SUITE_ANSWERS states: {accepted:?}",
-            wanted.len(),
-            got.len(),
-            accepted.len()
-        );
-        for line in &differing {
-            println!("DIFFERS {line}");
-        }
-        assert_answers_hold(&differing, got.len(), wanted.len());
-        assert_eq!(
-            checks::needless(&got, &wanted, &accepted, refused, &[]),
-            Vec::<String>::new(),
-            "src/api.rs names a difference there is not"
-        );
-        ran(what);
+/// Returns this suite over an implementation: an object of every kind it makes, and every method of every kind and every export
+/// called on them.
+pub fn suite<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>()
+-> drives::Suite<A, Objects<A>> {
+    drives::Suite {
+        alias: "directx_graphics_infrastructure",
+        limits: &LIMITS,
+        objects: |api| {
+            let mut objects = Objects::new(api);
+            objects.make_all();
+            objects
+        },
+        make_many: Objects::make_many,
+        ask_all: Objects::ask_all,
+        drive,
+        drive_limits,
+        objects_made,
     }
 }
 
-/// Checks that the run through both glues made every step it is to make, in order, and no other (`checks::STEPS`).
-pub fn every_step_ran() {
-    assert_eq!(
-        checks::steps_run(),
-        checks::STEPS,
-        "the steps of the run through both glues"
-    );
-}
-/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the
-/// implementation's logs, also compares every answer and argument of the value with the reference's.
+/// Runs the suite as a test on the value an implementation gives: every method answers, a failure is negative and an object handed
+/// out equals its clone.
 #[macro_export]
 macro_rules! tests {
     ($value:expr) => {
         #[test]
         fn every_method_answers() {
-            $crate::every_method_answers($value);
-        }
-    };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr, $others:expr) => {
-        // One test, so that no other drive adds to the implementation's log of arguments while it is read.
-        #[test]
-        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
-            $crate::every_method_answers($value);
-            $crate::every_answer_and_argument_equals_the_reference(
-                $value,
-                || $reference,
-                $logged,
-                $since,
-                $calls,
-                $refused,
-                $extra,
+            assert_eq!(
+                $crate::drives::every_method_answers(&$crate::suite(), $value),
+                Vec::<String>::new()
             );
-            $crate::every_other_answer_equals_the_reference(
-                || $value,
-                || $reference,
-                $logged,
-                $since,
-                $others,
-                $extra,
-            );
-            $crate::every_limit_holds_through_both_glues(
-                || $value,
-                || $reference,
-                $logged,
-                $since,
-                $lists,
-                $extra,
-            );
-            $crate::every_step_ran();
         }
     };
 }
-
-#[cfg(test)]
-#[path = "bytes_tests.rs"]
-mod bytes_tests;

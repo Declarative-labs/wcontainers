@@ -77,7 +77,8 @@ fn a_text_and_a_reference_are_noted_as_what_they_are() {
 
 #[test]
 fn every_kind_and_member_is_noted_by_its_own_name() {
-    let (arms, misnamed) = arms_misnamed(include_str!("../hostile.rs"));
-    assert!(arms > 0, "no arm was read");
-    assert_eq!(misnamed, []);
+    assert_eq!(
+        arms_misnamed(include_str!("../hostile.rs")),
+        Vec::<String>::new()
+    );
 }

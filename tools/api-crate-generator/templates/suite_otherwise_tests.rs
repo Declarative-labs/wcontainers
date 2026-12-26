@@ -32,7 +32,7 @@ fn told(alias: &str, place: &str, at: usize, lines: &[&str]) -> Vec<String> {
         let lines = if of == at { lines } else { &[] };
         drive.extend(lines.iter().map(|line| line.to_string()));
     }
-    let missing = "is not compared";
+    let missing = "is not compared in a drive";
     differences(alias, &drives).into_iter().filter(|line| line.starts_with(&key_of(place)) && !line.contains(missing)).collect()
 }
 
@@ -75,7 +75,7 @@ fn a_list_of_objects_ends_in_one_none() {
 #[test]
 fn a_drive_that_leaves_a_method_out_says_so() {
     let answered = |place: &str| vec![format!("{place} -> Err(HResult(-3))")];
-    let missing = "id3d12fence::seteventoncompletion  is not compared, and nothing says why".to_string();
+    let missing = "id3d12fence::seteventoncompletion is not compared in a drive, and nothing says why".to_string();
     let every = |drives: [Vec<String>; 3]| differences("direct3d_12", &drives).contains(&missing);
     let set = "ID3D12Fence::SetEventOnCompletion";
     assert!(!every([answered(set), answered(set), answered(set)]));
@@ -87,6 +87,6 @@ fn a_drive_that_leaves_a_method_out_says_so() {
     let told = differences("direct3d_12", &[Vec::new(), Vec::new(), Vec::new()]);
     assert!(!told.iter().any(|line| line.starts_with("id3d12resource::map ") || line.starts_with("id3dblob::")), "a method left out by name, and one of a kind never made: {told:?}");
     // What is named for one suite alone is held of it: with no call, each is not so.
-    let named = |alias: &str| differences(alias, &[Vec::new(), Vec::new(), Vec::new()]).into_iter().filter(|line| line.ends_with("as STEADFAST says, and it is not so")).count();
+    let named = |alias: &str| differences(alias, &[Vec::new(), Vec::new(), Vec::new()]).into_iter().filter(|line| line.ends_with(", as is said with a reason, and it is not so")).count();
     assert_eq!((named("direct3d_12"), named("direct3d_11")), (0, STEADFAST.len()));
 }

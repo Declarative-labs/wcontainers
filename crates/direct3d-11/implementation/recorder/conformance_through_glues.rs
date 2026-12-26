@@ -3,74 +3,91 @@
 //! The conformance suite of direct3d-11, run on this implementation through both glues (`served`), every answer and every
 //! argument the implementation received compared with the same call made on the implementation directly.
 
-wcontainers_direct3d_11_conformance::tests!(
-    wcontainers_direct3d_11_direct::served(recorder()),
-    recorder(),
-    wcontainers_direct3d_11_recorder::arguments_logged,
-    wcontainers_direct3d_11_recorder::received_since,
-    wcontainers_direct3d_11_recorder::calls,
-    &[
-        wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
-        wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
-        wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
-        wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
-        wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
-        wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
-    ],
-    &[
-        (
-            wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE,
-            "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
+#[test]
+fn every_answer_and_argument_through_both_glues_is_the_implementations() {
+    let design = wcontainers_direct3d_11_conformance::drives::Design {
+        refused: &[
+            wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+            wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+            wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+            wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+            wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+            wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+        ],
+        extra: &[
+            (
+                wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE,
+                "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)",
+            ),
+            (
+                wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
+                "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)",
+            ),
+        ],
+        others: &[
+            (
+                "each method failing",
+                wcontainers_direct3d_11_recorder::answer_failures,
+                wcontainers_direct3d_11_recorder::answer_failures,
+                &[
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                    wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP,
+                ],
+            ),
+            (
+                "each method answering nothing",
+                wcontainers_direct3d_11_recorder::answer_none,
+                wcontainers_direct3d_11_recorder::answer_none,
+                &[
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                    wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+                ],
+            ),
+            (
+                "each list of objects one short",
+                wcontainers_direct3d_11_recorder::answer_one_short,
+                wcontainers_direct3d_11_recorder::answer_last_none,
+                &[
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                    wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                    wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+                ],
+            ),
+        ],
+    };
+    assert_eq!(
+        wcontainers_direct3d_11_conformance::drives::differences_through_both_glues(
+            &wcontainers_direct3d_11_conformance::suite(),
+            || wcontainers_direct3d_11_direct::served(recorder()),
+            &wcontainers_direct3d_11_conformance::suite(),
+            || recorder(),
+            LOGS,
+            &design
         ),
-        (
-            wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
-            "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
-        )
-    ],
-    wcontainers_direct3d_11_recorder::answer_lists_of,
-    &[
-        (
-            "each method failing",
-            wcontainers_direct3d_11_recorder::answer_failures,
-            wcontainers_direct3d_11_recorder::answer_failures,
-            &[
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
-                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP
-            ]
-        ),
-        (
-            "each method answering nothing",
-            wcontainers_direct3d_11_recorder::answer_none,
-            wcontainers_direct3d_11_recorder::answer_none,
-            &[
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
-                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
-            ]
-        ),
-        (
-            "each list of objects one short",
-            wcontainers_direct3d_11_recorder::answer_one_short,
-            wcontainers_direct3d_11_recorder::answer_last_none,
-            &[
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
-                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
-                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
-            ]
-        ),
-    ]
-);
+        Vec::<String>::new()
+    );
+}
+
+/// The recorder's logs, which the drives read.
+const LOGS: wcontainers_component_object_model_conformance::answers::Logs =
+    wcontainers_component_object_model_conformance::answers::Logs {
+        logged: wcontainers_direct3d_11_recorder::arguments_logged,
+        since: wcontainers_direct3d_11_recorder::received_since,
+        calls: wcontainers_direct3d_11_recorder::calls,
+        lists: wcontainers_direct3d_11_recorder::answer_lists_of,
+    };
 
 /// Returns the recorder, whose getters of a bound object answer one from now on.
 fn recorder() -> wcontainers_direct3d_11_recorder::Recorder {

@@ -55,7 +55,7 @@ fn told(alias: &str, place: &str, at: usize, lines: &[&str]) -> Vec<String> {
         let lines = if of == at { lines } else { &[] };
         drive.extend(lines.iter().map(|line| line.to_string()));
     }
-    let missing = "is not compared";
+    let missing = "is not compared in a drive";
     differences(alias, &drives)
         .into_iter()
         .filter(|line| line.starts_with(&key_of(place)) && !line.contains(missing))
@@ -152,7 +152,8 @@ fn a_list_of_objects_ends_in_one_none() {
 fn a_drive_that_leaves_a_method_out_says_so() {
     let answered = |place: &str| vec![format!("{place} -> Err(HResult(-3))")];
     let missing =
-        "id3d12fence::seteventoncompletion  is not compared, and nothing says why".to_string();
+        "id3d12fence::seteventoncompletion is not compared in a drive, and nothing says why"
+            .to_string();
     let every = |drives: [Vec<String>; 3]| differences("direct3d_12", &drives).contains(&missing);
     let set = "ID3D12Fence::SetEventOnCompletion";
     assert!(!every([answered(set), answered(set), answered(set)]));
@@ -172,7 +173,7 @@ fn a_drive_that_leaves_a_method_out_says_so() {
     let named = |alias: &str| {
         differences(alias, &[Vec::new(), Vec::new(), Vec::new()])
             .into_iter()
-            .filter(|line| line.ends_with("as STEADFAST says, and it is not so"))
+            .filter(|line| line.ends_with(", as is said with a reason, and it is not so"))
             .count()
     };
     assert_eq!(

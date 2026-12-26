@@ -5,7 +5,8 @@
 
 #[test]
 fn no_call_reaches_a_refusal_of_the_serving_glue() {
-    let answers = wcontainers_directx_graphics_infrastructure_conformance::answers_of(
+    let answers = wcontainers_directx_graphics_infrastructure_conformance::drives::answers_of(
+        &wcontainers_directx_graphics_infrastructure_conformance::suite(),
         wcontainers_directx_graphics_infrastructure_direct::served(
             wcontainers_directx_graphics_infrastructure_recorder::Recorder,
         ),

@@ -8,8 +8,7 @@ use super::*;
 /// Returns what of `told` is of the method of key `place`.
 fn of<'a>(told: &'a [String], place: &str) -> Vec<&'a str> {
     told.iter()
-        .filter(|told| told.split(": ").next() == Some(place))
-        .map(String::as_str)
+        .filter_map(|told| told.strip_prefix(&format!("{place} ")))
         .collect()
 }
 
@@ -34,7 +33,7 @@ fn each_limit_a_method_draws_is_told_from_one_it_lacks() {
     assert_eq!(
         of(&told, "id3d12device::createrootsignature"),
         [
-            "id3d12device::createrootsignature: a count, fields and texts limited (true, 0, 0), drawn (false, 0, 0)"
+            "a count, fields and texts (false, 0, 0), of (true, 0, 0), are the limits drawn, not those its types have"
         ]
     );
     let told = limits_differing(&[
@@ -45,19 +44,19 @@ fn each_limit_a_method_draws_is_told_from_one_it_lacks() {
     assert_eq!(
         of(&told, &key_of(pipeline)),
         [
-            "id3d12device::createcomputepipelinestate: a count, fields and texts limited (false, 2, 0), drawn (false, 1, 0)"
+            "a count, fields and texts (false, 1, 0), of (false, 2, 0), are the limits drawn, not those its types have"
         ]
     );
     assert_eq!(
         of(&told, &key_of(set)),
         [
-            "id3d12graphicscommandlist::setdescriptorheaps: a count, fields and texts limited (true, 0, 0), drawn (true, 0, 1)"
+            "a count, fields and texts (true, 0, 1), of (true, 0, 0), are the limits drawn, not those its types have"
         ]
     );
     assert_eq!(
         of(&told, &key_of(shared)),
         [
-            "id3d11device1::opensharedresourcebyname: a count, fields and texts limited (false, 0, 1), drawn (false, 0, 0)"
+            "a count, fields and texts (false, 0, 0), of (false, 0, 1), are the limits drawn, not those its types have"
         ]
     );
     // A list the glue sizes by a description is limited by none; one that is answered is by its count.
@@ -83,7 +82,13 @@ fn a_text_is_told_from_a_list() {
 
 #[test]
 fn an_entry_that_answers_any_object_takes_an_id() {
-    let told = ids_differing(&[
+    let told_of = |with_id: &[&str]| -> Vec<String> {
+        ids_differing_in(with_id)
+            .into_iter()
+            .map(|finding| finding.place)
+            .collect()
+    };
+    let told = told_of(&[
         "ID3D12Device::CreateFence",
         "ID3D12Fence::GetCompletedValue",
     ]);
@@ -99,16 +104,19 @@ fn an_entry_that_answers_any_object_takes_an_id() {
     assert!(!told.contains(&"id3d12fence::signal".to_string()));
     // The swap chain's buffer is of one kind, and asked for by its id all the same.
     let buffer = "idxgiswapchain::getbuffer".to_string();
-    assert!(
-        told.contains(&buffer) && !ids_differing(&["IDXGISwapChain::GetBuffer"]).contains(&buffer)
-    );
+    assert!(told.contains(&buffer) && !told_of(&["IDXGISwapChain::GetBuffer"]).contains(&buffer));
 }
 
 #[test]
 fn an_entry_that_writes_several_outs_is_compared() {
     let footprints = "ID3D12Device::GetCopyableFootprints";
     let signal = "ID3D12Fence::GetCompletedValue";
-    let told = |optional: &[&str], compared: &[&str]| compared_differing(optional, compared);
+    let told = |optional: &[&str], compared: &[&str]| -> Vec<String> {
+        compared_differing_in(optional, compared)
+            .into_iter()
+            .map(|finding| finding.place)
+            .collect()
+    };
     assert_eq!(told(&[footprints], &[footprints]), Vec::<String>::new());
     assert_eq!(told(&[footprints], &[]), [key_of(footprints)]);
     assert_eq!(told(&[], &[footprints]), [key_of(footprints)]);

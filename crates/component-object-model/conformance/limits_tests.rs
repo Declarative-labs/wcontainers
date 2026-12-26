@@ -24,10 +24,7 @@ fn said(
     let key = key_of(place);
     differences(alias, &rows_of(place, rows))
         .into_iter()
-        .filter_map(|said| {
-            said.strip_prefix(&key)
-                .map(|said| said.trim_start_matches([':', ' ']).to_string())
-        })
+        .filter_map(|said| said.strip_prefix(&format!("{key} ")).map(str::to_string))
         .collect()
 }
 
@@ -71,11 +68,15 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
     assert_eq!(said("direct3d_12", place, &[whole]), Vec::<String>::new());
     assert_eq!(
         said("direct3d_12", place, &[]),
-        ["0 counts at a limit, not 1 on each of 1 kinds"]
+        [
+            "0, of 1 on each of 1 kinds, are the counts at a limit, and not as many as its lists have on each kind"
+        ]
     );
     assert_eq!(
         said("direct3d_12", place, &[whole, whole]),
-        ["2 counts at a limit, not 1 on each of 1 kinds"]
+        [
+            "2, of 1 on each of 1 kinds, are the counts at a limit, and not as many as its lists have on each kind"
+        ]
     );
     assert_eq!(
         said(
@@ -83,7 +84,9 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
             place,
             &[("count blobLengthInBytes", None, false)]
         ),
-        ["count blobLengthInBytes: refused as None, not Some(\"Err(0x80070057)\")"]
+        [
+            "count blobLengthInBytes: None, for Some(\"Err(0x80070057)\"), is not how a refusal of its type is shown"
+        ]
     );
     assert_eq!(
         said(
@@ -100,7 +103,7 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
             place,
             &[("count blobLengthInBytes", refused, true)]
         ),
-        ["count blobLengthInBytes: said to be asked how many first true, not false"]
+        ["count blobLengthInBytes: true is not whether it is asked how many first"]
     );
     let footprints = "ID3D12Device::GetCopyableFootprints";
     assert_eq!(
@@ -119,7 +122,9 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
             closed,
             &[("count None", Some("Err(HResult(-2147024809))"), true)]
         ),
-        ["1 counts at a limit, not 0 on each of 1 kinds"]
+        [
+            "1, of 0 on each of 1 kinds, are the counts at a limit, and not as many as its lists have on each kind"
+        ]
     );
 }
 
@@ -140,7 +145,7 @@ fn a_count_no_parameter_carries_is_asked_first() {
             place,
             &[("count pNumViewports", Some("[]"), false)]
         ),
-        ["count pNumViewports: said to be asked how many first false, not true"]
+        ["count pNumViewports: false is not whether it is asked how many first"]
     );
     // Whatever else it is asked with.
     let modes = "IDXGIOutput::GetDisplayModeList";
@@ -159,7 +164,7 @@ fn a_count_no_parameter_carries_is_asked_first() {
             modes,
             &[("count pNumModes", refused, false)]
         ),
-        ["count pNumModes: said to be asked how many first false, not true"]
+        ["count pNumModes: false is not whether it is asked how many first"]
     );
     let taken = "ID3D11DeviceContext::PSGetSamplers";
     assert_eq!(
@@ -193,7 +198,7 @@ fn a_description_has_a_row_for_each_field_that_points_at_a_list() {
     assert_eq!(
         said("direct3d_12", place, &rows[..1]),
         [
-            "the fields [\"desc.cs.shader_bytecode\"] at a limit, not [\"desc.cs.shader_bytecode\", \"desc.cached_pso.cached_blob\"]"
+            "[\"desc.cs.shader_bytecode\"], of [\"desc.cs.shader_bytecode\", \"desc.cached_pso.cached_blob\"], are the fields at a limit, and not those that point at a list"
         ]
     );
 }
@@ -214,8 +219,8 @@ fn each_kind_the_suite_makes_has_the_rows() {
     let child = said("direct3d_11", "ID3D11DeviceChild::SetPrivateData", &[]);
     assert!(
         child.len() == 1
-            && child[0].starts_with("0 counts at a limit, not 1 on each of ")
-            && !child[0].ends_with(" 1 kinds"),
+            && child[0].starts_with("0, of 1 on each of ")
+            && !child[0].contains(" of 1 kinds,"),
         "{child:?}"
     );
     assert!(

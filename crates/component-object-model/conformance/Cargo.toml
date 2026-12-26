@@ -10,6 +10,9 @@ path = "suite.rs"
 
 [dependencies]
 wcontainers-component-object-model = { path = ".." }
+wcontainers-volatile-bytes = { path = "../../volatile-bytes" }
+wcontainers-memory-write-logs = { path = "../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../memory-write-logs/implementation/atomic-invariant" }
 
 [lints]
 workspace = true

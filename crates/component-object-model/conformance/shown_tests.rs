@@ -32,7 +32,7 @@ fn each_answer_is_shown_by_its_type() {
 }
 
 /// The line that notes the answer of `ID3D12Fence::GetCompletedValue`, and of `ID3D12Device::CreateRootSignature` shown as `value` and `object`.
-fn suite(value: &str, object: &str) -> String {
+pub(crate) fn suite(value: &str, object: &str) -> String {
     format!(
         "answers.push(format!(\n \"{{}} -> {{}}\",\n direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,\n {value}\n));
          answers.push(format!(\"{{}} -> nothing\", direct3d_12::names::ID3D12_FENCE_SIGNAL));
@@ -51,7 +51,7 @@ fn an_answer_shown_otherwise_than_its_type_says_is_told() {
     );
     assert_eq!(
         told("format!(\"{:?}\", &other)", plain),
-        ["id3d12fencegetcompletedvalue is shown as format!(\"{:?}\",&other)"]
+        ["id3d12fencegetcompletedvalue format!(\"{:?}\",&other) is how its answer is shown"]
     );
     assert_eq!(told(plain, "2").len(), 1);
     assert_eq!(
@@ -59,11 +59,11 @@ fn an_answer_shown_otherwise_than_its_type_says_is_told() {
             "direct3d_12",
             &suite(plain, plain).replace("ID3D12_FENCE_GET", "ID3D12_FENCE_TAKE")
         ),
-        ["direct3d_12::names::ID3D12_FENCE_TAKE_COMPLETED_VALUE is no method's"]
+        ["direct3d_12::names::ID3D12_FENCE_TAKE_COMPLETED_VALUE is shown, and is no method's"]
     );
     assert_eq!(
         misshown("direct3d_12", "answers.push(1)"),
-        ["the suite of direct3d_12 shows no answer"]
+        ["direct3d_12 shows no answer"]
     );
 }
 

@@ -424,7 +424,7 @@ fn a_refusal_holds_nothing_and_any_value_is_seen() {
 fn every_method_not_served_refuses_on_every_kind_made() {
     // The suite writes an HRESULT in hexadecimal where the answer holds an object, as its Debug form where not.
     let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
-    let answers = wcontainers_direct3d_11_conformance::every_answer_of(api());
+    let answers = wcontainers_direct3d_11_conformance::drives::every_answer_of(&wcontainers_direct3d_11_conformance::suite(), api());
     // The kinds this front makes (each by its text in the API's `names` module); every method of each is called but one that takes an object of a kind no front of
     // ours makes (its type has no value, so no program can call it either), and none panics.
     let made = [DEVICE_KIND, DEVICE_CONTEXT_KIND, BUFFER_KIND, TEXTURE_1D_KIND, TEXTURE_2D_KIND, TEXTURE_3D_KIND, RENDER_TARGET_VIEW_KIND, DEPTH_STENCIL_VIEW_KIND];
@@ -1208,7 +1208,7 @@ fn every_dxgi_export_refuses_and_no_dxgi_object_is_made() {
     // This front serves none of DXGI: each of dxgi.dll's six exports the metadata names (the generated DXGI suite calls
     // each) refuses, and no object of DXGI's own kinds is made, so no method of one is called.
     let refused = [format!("Err({:#x})", E_NOTIMPL.0.cast_unsigned()), format!("Err({E_NOTIMPL:?})")];
-    let answers = wcontainers_directx_graphics_infrastructure_conformance::every_answer_of(api());
+    let answers = wcontainers_directx_graphics_infrastructure_conformance::drives::every_answer_of(&wcontainers_directx_graphics_infrastructure_conformance::suite(), api());
     let mut exports = 0;
     for line in &answers {
         assert!(!line.ends_with(": panicked"), "{line}");

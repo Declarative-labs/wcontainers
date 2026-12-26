@@ -34,191 +34,75 @@ fn reached() -> String {
     received("[\"I::M(a=1)\"]")
 }
 
+/// Returns what is told of `limits`, whose lines are `at` directly and through both glues, and `past` one past each.
+fn limited(at: [&[String]; 2], past: &[String], limits: &[Limit<'_>]) -> Vec<String> {
+    said::told(compare_limits(at[0], at[1], past, limits))
+}
+
+const UNREACHED: &str = "I::M count C does not reach the implementation at a limit";
+const REACHED_PAST: &str = "I::M count C reaches the implementation one past a limit";
+
 #[test]
-fn the_line_counts_are_through_both_glues_then_directly() {
-    let got = lines(&["a", "b", "c"]);
-    let wanted = lines(&["a"]);
-    let report = compare_limits(&wanted, &got, &[], &[]);
-    assert_eq!(report.lengths, (3, 1));
-    assert_eq!(report, LimitReport { lengths: (3, 1), ..LimitReport::default() });
+fn a_call_at_its_limit_is_the_same_and_reaches_the_implementation() {
+    let (right, past, one) = ([reached()], refused_past(REFUSED), one_limit(Some(REFUSED), false));
+    let told = |wanted: &[String], got: &[String]| limited([wanted, got], &past, &one);
+    assert_eq!(told(&right, &right), Vec::<String>::new());
+    let another = [received("[\"I::M(a=2)\"]")];
+    assert_eq!(told(&right, &another), [format!("{} for {} is not what the call made directly gives at a limit", another[0], right[0])]);
+    // Nothing received, another method's call, and a call under another label reach no implementation, whatever both drives note.
+    let under_another = format!("{}{RECEIVED}[\"I::M(a=1)\"]", limit_label(PLACE, "count D"));
+    for lines in [received("[]"), received("[\"J::N(a=1)\"]"), received("[\"I::MN(a=1)\"]"), under_another] {
+        assert_eq!(told(&[lines.clone()], &[lines]), [UNREACHED]);
+    }
+    // It is read from the lines through both glues.
+    assert!(told(&right, &[received("[]")]).contains(&UNREACHED.to_string()) && !told(&[received("[]")], &right).contains(&UNREACHED.to_string()));
+    // A line of many characters is shown to its first three hundred.
+    let long = [format!("{}{}", reached(), "y".repeat(300))];
+    let start = long[0].chars().take(300).collect::<String>();
+    assert_eq!(told(&right, &long), [format!("{start} for {} is not what the call made directly gives at a limit", right[0])]);
 }
 
 #[test]
-fn equal_lines_at_the_limit_differ_in_nothing() {
-    let at_limit = vec![reached()];
-    let report = compare_limits(&at_limit, &at_limit, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report, LimitReport { lengths: (1, 1), ..LimitReport::default() });
+fn a_call_one_past_its_limit_answers_a_refusal_and_reaches_no_implementation() {
+    let right = [reached()];
+    let told = |past: &[String], answer: Option<&'static str>, asked_first: bool| limited([&right, &right], past, &one_limit(answer, asked_first));
+    let answered = |answer: &str| format!("I::M count C {answer} is not how a glue refuses it one past a limit");
+    assert_eq!(told(&refused_past(REFUSED), Some(REFUSED), false), Vec::<String>::new());
+    assert_eq!(told(&[format!("{PLACE} -> {REFUSED}")], Some(REFUSED), false), ["I::M count C is not driven one past a limit"]);
+    let reaching = [format!("{PLACE} -> {REFUSED}"), reached()];
+    assert_eq!(told(&reaching, Some(REFUSED), false), [REACHED_PAST]);
+    assert_eq!(told(&reaching, Some(REFUSED), true), Vec::<String>::new(), "asked how many first");
+    assert_eq!(told(&refused_past("Ok(())"), Some(REFUSED), false), [answered("I::M -> Ok(())")]);
+    assert_eq!(told(&[received("[]")], Some(REFUSED), false), ["I::M count C is not how a glue refuses it one past a limit"], "no answer");
+    assert_eq!(told(&["anything".to_string(), received("[]")], None, false), Vec::<String>::new(), "no answer is asked of it");
+    // What the call wrote is passed over to its answer, and another method's line is none of it.
+    let after = |line: &str| [format!("{PLACE} -> {REFUSED}"), line.to_string(), received("[]")];
+    assert_eq!(told(&after("I::M wrote [1]"), Some(REFUSED), false), Vec::<String>::new());
+    assert_eq!(told(&after("J::N wrote [1]"), Some(REFUSED), false), [answered("J::N wrote [1]")]);
+    assert_eq!(told(&["I::M wrote [1]".to_string(), received("[]")], Some(REFUSED), false).len(), 1, "bytes with no answer before them");
 }
 
+/// Each of two calls, of two counts of one method and of two methods, is held by its own lines.
 #[test]
-fn a_line_changed_at_the_limit_differs_under_its_label() {
-    let wanted = vec![reached(), "x".to_string()];
-    let got = vec![received("[\"I::M(a=2)\"]"), "x".to_string()];
-    let report = compare_limits(&wanted, &got, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.differing, vec![format!("0: through both glues {}, directly {}", got[0], wanted[0])]);
-    assert_eq!(report.differing_labels, vec![limit_label(PLACE, WHAT)]);
-    assert_eq!(report.unreached, Vec::<String>::new());
-    assert_eq!(report.wrong_past, Vec::<String>::new());
-}
-
-#[test]
-fn a_line_noted_under_another_label_through_both_glues_differs_under_that_label() {
-    // The line through both glues is of the same call, but noted under what another call limits: `differing_labels`
-    // holds the label the glues noted it under, the line through both glues' own.
-    let wanted = vec![reached()];
-    let got = vec![format!("{}{RECEIVED}[\"I::M(a=1)\"]", limit_label(PLACE, "count D"))];
-    let report = compare_limits(&wanted, &got, &[], &[]);
-    assert_eq!(report.differing, vec![format!("0: through both glues {}, directly {}", got[0], wanted[0])]);
-    assert_eq!(report.differing_labels, vec!["I::M count D".to_string()]);
-}
-
-#[test]
-fn a_differing_line_is_shown_to_its_first_three_hundred_characters() {
-    let long = "y".repeat(301);
-    let report = compare_limits(&lines(&["x"]), &[long], &[], &[]);
-    assert_eq!(report.differing, vec![format!("0: through both glues {}, directly x", "y".repeat(300))]);
-}
-
-#[test]
-fn a_call_whose_implementation_received_nothing_at_the_limit_is_unreached() {
-    let at_limit = vec![received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.unreached, vec![limit_label(PLACE, WHAT)]);
-    assert_eq!(report.wrong_past, Vec::<String>::new());
-}
-
-#[test]
-fn a_call_whose_implementation_received_another_method_at_the_limit_is_unreached() {
-    let at_limit = vec![received("[\"J::N(a=1)\"]")];
-    let report = compare_limits(&at_limit, &at_limit, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.unreached, vec![limit_label(PLACE, WHAT)]);
-}
-
-#[test]
-fn a_call_reached_only_under_another_label_is_unreached() {
-    let at_limit = vec![format!("{}{RECEIVED}[\"I::M(a=1)\"]", limit_label(PLACE, "count D"))];
-    let report = compare_limits(&at_limit, &at_limit, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.unreached, vec![limit_label(PLACE, WHAT)]);
-}
-
-#[test]
-fn a_call_reached_only_directly_at_the_limit_is_unreached() {
-    // Whether the call reached the implementation is read from the lines through both glues.
-    let wanted = vec![reached()];
-    let got = vec![received("[]")];
-    let report = compare_limits(&wanted, &got, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.unreached, vec![limit_label(PLACE, WHAT)]);
-    let report = compare_limits(&got, &wanted, &refused_past(REFUSED), &one_limit(Some(REFUSED), false));
-    assert_eq!(report.unreached, Vec::<String>::new());
-}
-
-#[test]
-fn a_call_is_found_past_the_limit_by_its_whole_label_and_not_by_a_longer_one() {
-    // Two counts of one method, the second's name the first's and more: each call one past the limit is found by its
-    // label and what the implementation received, never by the longer label's line.
-    let longer = "count CD";
-    let limits = [(PLACE, WHAT, Some(REFUSED), false), (PLACE, longer, Some(REFUSED), false)];
-    let at_limit = vec![reached(), format!("{}{RECEIVED}[\"I::M(a=1)\"]", limit_label(PLACE, longer))];
-    let past = vec![
-        format!("{PLACE} -> {REFUSED}"),
-        format!("{}{RECEIVED}[\"I::M(a=2)\"]", limit_label(PLACE, longer)),
-        format!("{PLACE} -> {REFUSED}"),
-        received("[]"),
-    ];
-    let report = compare_limits(&at_limit, &at_limit, &past, &limits);
-    assert_eq!(report.wrong_past, vec!["I::M count CD: the implementation received something".to_string()]);
-}
-
-#[test]
-fn a_call_with_no_line_one_past_the_limit_is_not_driven() {
-    let at_limit = vec![reached()];
-    let past = lines(&[&format!("{PLACE} -> {REFUSED}")]);
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: not driven", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn a_call_one_past_the_limit_that_reaches_the_implementation_is_wrong() {
-    let at_limit = vec![reached()];
-    let past = vec![format!("{PLACE} -> {REFUSED}"), reached()];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: the implementation received something", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn a_call_asked_how_many_first_may_reach_the_implementation_one_past_the_limit() {
-    let at_limit = vec![reached()];
-    let past = vec![format!("{PLACE} -> {REFUSED}"), reached()];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), true));
-    assert_eq!(report.wrong_past, Vec::<String>::new());
-}
-
-#[test]
-fn a_call_one_past_the_limit_with_another_answer_is_wrong() {
-    let at_limit = vec![reached()];
-    let past = refused_past("Ok(())");
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: answered {PLACE} -> Ok(()), not {REFUSED}", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn a_call_one_past_the_limit_with_no_answer_line_before_it_is_wrong() {
-    let at_limit = vec![reached()];
-    let past = vec![received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: answered nothing, not {REFUSED}", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn a_call_one_past_the_limit_after_another_line_is_wrong() {
-    let at_limit = vec![reached()];
-    let past = vec![format!("{PLACE} -> {REFUSED}"), "J::N wrote [1]".to_string(), received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: answered J::N wrote [1], not {REFUSED}", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn the_bytes_a_call_wrote_are_passed_over_to_its_answer() {
-    let at_limit = vec![reached()];
-    let past = vec![format!("{PLACE} -> {REFUSED}"), format!("{PLACE} wrote [1]"), format!("{PLACE} wrote [2]"), received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, Vec::<String>::new());
-}
-
-#[test]
-fn bytes_written_with_no_answer_before_them_answer_nothing() {
-    let at_limit = vec![reached()];
-    let past = vec![format!("{PLACE} wrote [1]"), received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(Some(REFUSED), false));
-    assert_eq!(report.wrong_past, vec![format!("{}: answered nothing, not {REFUSED}", limit_label(PLACE, WHAT))]);
-}
-
-#[test]
-fn a_call_of_no_refused_answer_is_not_held_to_one() {
-    let at_limit = vec![reached()];
-    let past = vec!["anything".to_string(), received("[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &one_limit(None, false));
-    assert_eq!(report.wrong_past, Vec::<String>::new());
-}
-
-#[test]
-fn each_call_is_compared_on_its_own_lines() {
+fn a_call_is_found_by_its_whole_label() {
+    let longer = |list: &str| format!("{}{RECEIVED}{list}", limit_label(PLACE, "count CD"));
+    let limits = [(PLACE, WHAT, Some(REFUSED), false), (PLACE, "count CD", Some(REFUSED), false)];
+    let at = [reached(), longer("[\"I::M(a=1)\"]")];
+    let refusal = format!("{PLACE} -> {REFUSED}");
+    assert_eq!(limited([&at, &at], &[refusal.clone(), longer("[\"I::M(a=2)\"]"), refusal.clone(), received("[]")], &limits), ["I::M count CD reaches the implementation one past a limit"]);
+    let other = |list: &str| format!("{}{RECEIVED}{list}", limit_label(OTHER, WHAT));
     let limits = [(PLACE, WHAT, Some(REFUSED), false), (OTHER, WHAT, Some("Ok(())"), false)];
-    let other_received = format!("{}{RECEIVED}", limit_label(OTHER, WHAT));
-    let at_limit = vec![reached(), format!("{other_received}[\"J::N(b=1)\"]")];
-    let past = vec![format!("{PLACE} -> {REFUSED}"), received("[]"), format!("{OTHER} -> Ok(())"), format!("{other_received}[]")];
-    let report = compare_limits(&at_limit, &at_limit, &past, &limits);
-    assert_eq!(report, LimitReport { lengths: (2, 2), ..LimitReport::default() });
-    let wrong = vec![format!("{PLACE} -> {REFUSED}"), received("[]"), format!("{OTHER} -> {REFUSED}"), format!("{other_received}[]")];
-    let report = compare_limits(&at_limit, &at_limit, &wrong, &limits);
-    assert_eq!(report.wrong_past, vec![format!("{}: answered {OTHER} -> {REFUSED}, not Ok(())", limit_label(OTHER, WHAT))]);
+    let at = [reached(), other("[\"J::N(b=1)\"]")];
+    let past = |answer: &str| [refusal.clone(), received("[]"), format!("{OTHER} -> {answer}"), other("[]")];
+    assert_eq!(limited([&at, &at], &past("Ok(())"), &limits), Vec::<String>::new());
+    assert_eq!(limited([&at, &at], &past(REFUSED), &limits), [format!("J::N count C J::N -> {REFUSED} is not how a glue refuses it one past a limit")]);
 }
 
 #[test]
-fn a_label_is_the_method_then_what_is_limited() {
-    assert_eq!(limit_label(PLACE, WHAT), "I::M count C");
-    assert_eq!(limit_line_label(&received("[]")), "I::M count C");
-    assert_eq!(limit_line_label("I::M count C"), "I::M count C");
+fn two_drives_note_as_many_lines() {
+    let of = |got: usize, wanted: usize| not_as_many(&vec![String::new(); got], &vec![String::new(); wanted]).map(|finding| finding.to_string());
+    assert_eq!([of(3, 3), of(0, 0)], [None, None]);
+    assert_eq!([of(3, 1), of(1, 3)], ["3 and 1", "1 and 3"].map(|two| Some(format!("{two} are the numbers of lines through both glues and directly"))));
 }
 
 #[test]
@@ -339,7 +223,7 @@ fn received_lines_are_compared_after_extra_calls_and_refused_places() {
     let wanted = lines(&["I::M -> 1", "I::M on K: the implementation received [\"I::M(a=1)\"]", "J::N on K: the implementation received [\"J::N(b=1)\"]", "J::N -> 2"]);
     let got = lines(&["I::M -> 1", "I::M on K: the implementation received [\"I::Get()\", \"I::M(a=1)\"]", "J::N on K: the implementation received [\"J::N(b=9)\"]", "J::N -> 3"]);
     let (differing, accepted) = compare_received(&got, &wanted, &[OTHER], &[(PLACE, "I::Get()")]);
-    assert_eq!(differing, vec!["3: through both glues J::N -> 3, directly J::N -> 2".to_string()]);
+    assert_eq!(said::told(differing), ["J::N -> 3 for J::N -> 2 is not what the call made directly gives"]);
     assert_eq!(accepted, vec![OTHER.to_string()]);
     let (differing, accepted) = compare_received(&got, &wanted, &[], &[]);
     assert_eq!(differing.len(), 3);
@@ -361,7 +245,7 @@ fn a_line_differs_by_design_by_the_label_through_both_glues() {
     let got = lines(&["J::N on K: the implementation received []"]);
     assert_eq!(compare_received(&got, &wanted, &[OTHER], &[]), (Vec::new(), vec![OTHER.to_string()]));
     let (differing, accepted) = compare_received(&wanted, &got, &[OTHER], &[]);
-    assert_eq!(differing, vec![format!("0: through both glues {}, directly {}", wanted[0], got[0])]);
+    assert_eq!(said::told(differing), [format!("{} for {} is not what the call made directly gives", wanted[0], got[0])]);
     assert_eq!(accepted, Vec::<String>::new());
 }
 
@@ -370,7 +254,7 @@ fn a_method_differing_by_design_twice_in_a_row_is_named_once() {
     let wanted = lines(&["J::N: the implementation received [1]", "J::N: the implementation received [2]", "I::M: the implementation received [1]", "J::N: the implementation received [3]"]);
     let got = lines(&["J::N: the implementation received [9]", "J::N: the implementation received [8]", "I::M: the implementation received [7]", "J::N: the implementation received [6]"]);
     let (differing, accepted) = compare_received(&got, &wanted, &[OTHER, PLACE], &[]);
-    assert_eq!(differing, Vec::<String>::new());
+    assert_eq!(differing, []);
     assert_eq!(accepted, lines(&["J::N", "I::M", "J::N"]));
 }
 
@@ -378,8 +262,9 @@ fn a_method_differing_by_design_twice_in_a_row_is_named_once() {
 fn a_method_named_may_answer_otherwise_and_no_other() {
     let wanted = lines(&["J::N -> None", "J::N on K: the implementation received [1]", "I::M -> 1", "I::M on K: the implementation received [2]", "J::N -> None"]);
     let got = lines(&["J::N -> Some(an object)", "J::N on K: the implementation received []", "I::M -> 2", "I::M on K: the implementation received [3]", "J::N -> None"]);
-    let differing = lines(&["0: through both glues I::M -> 2, directly I::M -> 1", "1: through both glues I::M on K: the implementation received [3], directly I::M on K: the implementation received [2]"]);
-    assert_eq!(compare_otherwise(&got, &wanted, &[OTHER], &[]), (differing, vec![OTHER.to_string()]));
+    let (differing, accepted) = compare_otherwise(&got, &wanted, &[OTHER], &[]);
+    let told = ["I::M -> 2 for I::M -> 1", "I::M on K: the implementation received [3] for I::M on K: the implementation received [2]"];
+    assert_eq!((said::told(differing), accepted), (told.map(|two| format!("{two} is not what the call made directly gives")).to_vec(), vec![OTHER.to_string()]));
     assert_eq!(compare_otherwise(&got, &wanted, &[OTHER, PLACE], &[]), (Vec::new(), lines(&[PLACE, OTHER])));
     assert_eq!(compare_otherwise(&wanted, &wanted, &[OTHER], &[]), (Vec::new(), Vec::new()));
     // A call of the calling glue's own is taken out here too.
@@ -427,20 +312,6 @@ fn held_objects_are_given_in_the_order_made() {
 }
 
 #[test]
-fn the_steps_run_are_told_in_order_and_once() {
-    ran("one");
-    ran("two");
-    assert_eq!(steps_run(), ["one", "two"]);
-    assert_eq!(steps_run(), Vec::<String>::new());
-}
-
-/// The run through both glues is these drives, each once, those of other answers by what SUITE_ANSWERS says of them.
-#[test]
-fn the_steps_are_the_six_drives_of_the_run() {
-    assert_eq!(STEPS, ["each method answers", "each answer and argument compared", "each method failing", "each method answering nothing", "each list of objects one short", "each list at its limit"]);
-}
-
-#[test]
 fn a_zero_is_seen_in_every_form_of_an_answer() {
     assert!(holds_a_zero("I::M -> 0"));
     assert!(holds_a_zero("I::M -> Ok(Desc { width: 0, depth: 1 })"));
@@ -459,60 +330,6 @@ fn no_other_number_reads_as_zero() {
     assert!(!holds_a_zero("I::M on api::Kind: not called, for want of an object 0"));
     // A zero before the answer is not the answer's.
     assert!(!holds_a_zero("I::0 -> 1"));
-}
-
-#[test]
-fn the_last_value_digit_is_after_the_bracket_and_outside_identities() {
-    assert_eq!(last_value_digit("I1::M(a=12, b=#K@34)"), Some((9, '2')));
-    assert_eq!(last_value_digit("I::M(#K@3)"), None);
-    assert_eq!(last_value_digit("I::M3"), None);
-    assert_eq!(last_value_digit("I1::M(#K@3)"), None);
-    assert_eq!(last_value_digit("I::M(#K@3 5)"), Some((10, '5')));
-    assert_eq!(last_value_digit("I::M(a=7, b=#K11::L@34, c=x) on #K11::L@35"), Some((7, '7')), "no digit of a kind's name");
-}
-
-#[test]
-fn each_change_changes_every_line_as_it_says() {
-    let given = lines(&["I::M(a=12)", "J::N(#K@3)"]);
-    assert_eq!(changed(Change::Unchanged, given.clone()), given);
-    assert_eq!(changed(Change::DigitChanged, given.clone()), lines(&["I::M(a=13)", "J::N(#K@3)NoInterface::NoMethod"]));
-    assert_eq!(changed(Change::DigitChanged, lines(&["I::M(a=9)"])), lines(&["I::M(a=:)"]));
-    assert_eq!(changed(Change::CharacterAdded, given.clone()), lines(&["I::M(a=12)NoInterface::NoMethod", "J::N(#K@3)NoInterface::NoMethod"]));
-    assert_eq!(changed(Change::PlaceRenamed, given.clone()), lines(&["NoInterface::NoMethod(a=12)", "NoInterface::NoMethod(#K@3)"]));
-    assert_eq!(changed(Change::PlaceLengthened, given.clone()), lines(&["I::MNoInterface::NoMethod(a=12)", "J::NNoInterface::NoMethod(#K@3)"]));
-    assert_eq!(changed(Change::LineAdded, given), lines(&["I::M(a=12)", "J::N(#K@3)", "NoInterface::NoMethod()"]));
-    assert_eq!(changed(Change::LineAdded, Vec::new()), lines(&["NoInterface::NoMethod()"]));
-    assert_eq!(changed(Change::PlaceRenamed, lines(&["no bracket"])), lines(&["no bracket"]));
-    assert_eq!(changed(Change::PlaceLengthened, lines(&["no bracket"])), lines(&["no bracket"]));
-}
-
-#[test]
-fn what_was_received_is_changed_line_by_line() {
-    let given = vec!["I::M -> 1".to_string(), received("[\"I::M(a=1)\", \"J::N(b=2)\"]"), received("[]")];
-    assert_eq!(received_changed(Change::Unchanged, &given), given);
-    assert_eq!(received_changed(Change::DigitChanged, &given), ["I::M -> 1".to_string(), received("[\"I::M(a=2)\", \"J::N(b=3)\"]"), received("[]")]);
-    assert_eq!(received_changed(Change::LineAdded, &given), ["I::M -> 1".to_string(), received("[\"I::M(a=1)\", \"J::N(b=2)\", \"NoInterface::NoMethod()\"]"), received("[\"NoInterface::NoMethod()\"]")]);
-}
-
-#[test]
-fn only_a_refused_answer_line_is_changed() {
-    let past = vec![format!("{PLACE} -> {REFUSED}"), received("[]"), format!("{PLACE} -> Ok(())"), format!("{OTHER} -> {REFUSED}")];
-    let limits = [(PLACE, WHAT, Some(REFUSED), false), (OTHER, WHAT, None, false)];
-    assert_eq!(answers_changed(&past, &limits), vec![format!("{PLACE} -> {REFUSED}{NO_PLACE}"), received("[]"), format!("{PLACE} -> Ok(())"), format!("{OTHER} -> {REFUSED}")]);
-}
-
-#[test]
-fn a_drive_counts_each_call_by_how_it_ended() {
-    let mut driven = Driven::default();
-    driven.attempt(|| true);
-    driven.attempt(|| false);
-    driven.attempt(|| false);
-    driven.attempt(|| panic!("a planted panic"));
-    assert_eq!(driven, Driven { again: 0, called: 2, skipped: 2, panicked: 1 });
-    // A call made in two rounds is made again in the second, called or not.
-    let mut twice = Driven::default();
-    known::in_rounds(|| twice.attempt(|| known::KnownValues::new().truth()));
-    assert_eq!(twice, Driven { again: 1, called: 1, skipped: 1, panicked: 0 });
 }
 
 #[test]
@@ -588,13 +405,6 @@ fn no_other_answer_is_one_number() {
 }
 
 #[test]
-fn an_answer_of_one_number_is_the_first_known_value_whatever_bytes_the_method_wrote() {
-    let lines = lines(&["I::M -> Ok(2)", "J::N -> 3", "J::N wrote [2, 3]", "I::M -> Ok(Hdc(1))", "I::M -> Desc { a: 1 }", "I::M wrote [1]", "J::N -> 2", "I::M wrote [1]", "J::N -> Ok(Hdc(2))"]);
-    assert_eq!(not_first_known_values(&lines), (5, vec!["J::N -> 3".to_string(), "I::M -> Ok(Hdc(1))".to_string()]));
-    assert_eq!(not_first_known_values(&[]), (0, Vec::new()));
-}
-
-#[test]
 fn a_known_byte_is_one_past_the_salt_and_twenty_nine_times_its_place_within_a_hundred_and_twenty_six() {
     // recorder.rs `known_byte`: 1 + (salt + 29 * at) % 126, worked out by hand.
     assert_eq!(known_byte(1, 0), 2);
@@ -607,10 +417,23 @@ fn a_known_byte_is_one_past_the_salt_and_twenty_nine_times_its_place_within_a_hu
     assert_eq!(known_byte(126, 0), 1);
 }
 
+/// Returns what is told of a recorder's `answers`, each by the end of what is said.
+fn unknown(answers: &[&str]) -> Vec<String> {
+    said::told(answers_unknown(&lines(answers)))
+}
+
+#[test]
+fn an_answer_of_one_number_is_the_first_known_value_whatever_bytes_the_method_wrote() {
+    let told = unknown(&["I::M -> Ok(2)", "J::N -> 3", "J::N wrote [3, 32]", "I::M -> Ok(Hdc(1))", "I::M -> Desc { a: 1 }", "J::N -> 2", "J::N -> Ok(Hdc(2))"]);
+    assert_eq!(told, ["J::N -> 3", "I::M -> Ok(Hdc(1))"].map(|line| format!("{line} is one number, and not the first known value")));
+    assert_eq!(unknown(&["I::M -> [1, 0]"]), ["I::M -> [1, 0] holds a zero"]);
+    assert_eq!(unknown(&[]), ["the recorder answers no call"]);
+}
+
 /// The first bytes a call writes are of the first number drawn, 2, and each other's of the next: 1 + (2 + 29 * at) % 126, worked out by hand.
 #[test]
 fn written_bytes_are_the_known_bytes_of_the_numbers_drawn() {
-    let noted = lines(&[
+    let noted = [
         "I::M -> Ok(())",
         "I::M wrote [3, 32, 61, 90, 119, 22]",
         "I::M wrote [4, 33, 62]",
@@ -621,16 +444,13 @@ fn written_bytes_are_the_known_bytes_of_the_numbers_drawn() {
         "J::N wrote [3, 32]",
         "J::N wrote [4, 33, 62, 0]",
         "J::N -> 2",
-    ]);
-    let (written, other) = not_known_bytes(&noted);
-    assert_eq!(written, 6);
-    assert_eq!(other, vec![noted[4].clone(), noted[5].clone(), noted[8].clone()]);
-    assert_eq!(not_known_bytes(&lines(&["I::M -> 2"])), (0, Vec::new()));
+    ];
+    assert_eq!(unknown(&noted), [noted[4], noted[5], noted[8]].map(|line| format!("{line} is not the known bytes of the number drawn")));
 }
 
 #[test]
 fn an_answer_holds_only_where_it_is_its_places_text_exactly() {
-    let lines = lines(&[
+    let noted = lines(&[
         "I::M on K -> (None, [])",
         "I::M on K with every object element and optional list none -> (None, [])",
         "I::M on K -> (None, [None])",
@@ -645,16 +465,13 @@ fn an_answer_holds_only_where_it_is_its_places_text_exactly() {
         "J::N on K -> Ok(Hdc(1)) ",
         "K::O wrote [1]",
     ]);
-    let report = held_answers(&lines, &[(PLACE, "(None, [])"), (OTHER, "Ok(Hdc(1))")]);
-    assert_eq!(
-        report,
-        HeldReport {
-            answered: 10,
-            unreached: Vec::new(),
-            other: vec![lines[2].clone(), lines[3].clone(), lines[4].clone(), lines[5].clone(), lines[9].clone(), lines[10].clone(), lines[11].clone()]
-        }
-    );
-    assert_eq!(held_answers(&lines, &[]), HeldReport::default());
+    let told = |places: &[(&str, &str)], logged: &[&str], unmade: &[&str]| said::told(answers_held(&noted, places, logged, unmade));
+    assert_eq!(told(&[(PLACE, "(None, [])"), (OTHER, "Ok(Hdc(1))")], &[], &[]), [2, 3, 4, 5, 9, 10, 11].map(|at| format!("{} is not the text of the recorder's answer", noted[at])));
+    assert_eq!(told(&[], &[], &[]), Vec::<String>::new());
+    // A line that notes a call not made, or bytes, answers nothing.
+    let unreached = |place: &str| format!("{place} is answered by no call");
+    assert_eq!(told(&[("K::O", "1")], &["I::MNO", "I::MN"], &[]), [unreached("K::O"), unreached("I::MNO")]);
+    assert_eq!(told(&[], &[], &["K::O", "I::MN"]), ["I::MN is of a kind the suite makes none of, and is reached"]);
 }
 
 #[test]
@@ -669,15 +486,26 @@ fn a_call_of_no_result_is_logged_only_where_its_own_call_was_placed() {
     ]);
     let held = lines(&["I::M on K", "I::M on L", "J::N on K", "K::OP on K", "L::P on L"]);
     let misplaced = vec![("J::N on K".to_string(), "logged twice".to_string())];
-    let places = [PLACE, OTHER, "K::O", "K::OP", "L::P"];
-    // K::O is answered by no line; J::N's call was misplaced; L::P's call was not held (another kind's label was).
-    assert_eq!(not_logged(&answers, &places, &held, &misplaced), vec!["K::O".to_string(), answers[2].clone(), answers[5].clone()]);
-    // Every call held and none misplaced.
-    assert_eq!(not_logged(&answers, &[PLACE, "K::OP"], &held, &[]), Vec::<String>::new());
-    // A call held on one kind holds no call of another kind.
-    assert_eq!(not_logged(&answers, &[PLACE], &held[..1], &[]), vec![answers[1].clone()]);
-    // A call of a place not listed is not looked at.
-    assert_eq!(not_logged(&answers, &["K::OP"], &held[3..4], &[]), Vec::<String>::new());
+    let told = |places: &[&str], held: &[String], misplaced: &[(String, String)]| said::told(not_logged(&answers, places, held, misplaced));
+    let wrong = |labels: &[&str]| labels.iter().map(|label| format!("{label} is a call not logged as its own")).collect::<Vec<_>>();
+    // J::N's call was misplaced; L::P's call was not held (another kind's label was); K::O was not called.
+    assert_eq!(told(&[PLACE, OTHER, "K::O", "K::OP", "L::P"], &held, &misplaced), wrong(&["J::N on K", "L::P on K"]));
+    assert_eq!(told(&[PLACE, "K::OP"], &held, &[]), wrong(&[]));
+    assert_eq!(told(&[PLACE], &held[..1], &[]), wrong(&["I::M on L"]), "a call held on one kind holds none of another");
+    assert_eq!(told(&["K::OP"], &held[3..4], &[]), wrong(&[]), "a call of a place not listed is not looked at");
+}
+
+#[test]
+fn a_drive_counts_each_call_by_how_it_ended() {
+    let mut driven = Driven::default();
+    assert_eq!(said::told(driven.wrong()), ["a drive that skipped 0 called no method"]);
+    driven.attempt(|| false);
+    assert_eq!(said::told(driven.wrong()), ["a drive that skipped 1 called no method"]);
+    driven.attempt(|| true);
+    driven.attempt(|| false);
+    assert_eq!((driven, driven.wrong()), (Driven { called: 1, skipped: 2, panicked: 0 }, Vec::new()));
+    driven.attempt(|| panic!("a planted panic"));
+    assert_eq!((driven, said::told(driven.wrong())), (Driven { called: 2, skipped: 2, panicked: 1 }, vec!["1 calls panicked".to_string()]));
 }
 
 #[test]
@@ -705,29 +533,17 @@ fn a_drive_holds_the_process_alone_until_its_guard_is_dropped() {
 }
 
 #[test]
-fn a_place_no_line_answers_is_unreached() {
-    let lines = lines(&[
-        "I::M on K: not called, for want of an object",
-        "I::MN on K -> 1",
-        "J::N on K -> Err(HResult(-2147467263))",
-        "K::O wrote [1]",
-    ]);
-    let report = held_answers(&lines, &[(PLACE, "Ok(())"), (OTHER, "Err(HResult(-2147467263))")]);
-    assert_eq!(report, HeldReport { answered: 1, unreached: vec!["I::M".to_string()], other: Vec::new() });
-    assert_eq!(unreached(&lines, &["I::M", "J::N", "K::O", "I::MN"]), vec!["I::M".to_string(), "K::O".to_string()]);
-}
-
-#[test]
 fn a_difference_named_and_not_there_is_told() {
     let received = |place: &str, calls: &str| format!("{place} on api::Kind: the implementation received [{calls}]");
     let wanted = [received(PLACE, "\"I::M()\"")];
     let extra = [(PLACE, "K::P(a=true)")];
     let got = |calls: &str| [received(PLACE, calls)];
-    assert_eq!(needless(&got("\"K::P(a=true)\", \"I::M()\""), &wanted, &[PLACE.to_string()], &[PLACE], &extra), Vec::<String>::new());
-    assert_eq!(needless(&got("\"I::M()\""), &wanted, &[PLACE.to_string()], &[PLACE], &extra), ["I::M is received without K::P(a=true)"]);
-    assert_eq!(needless(&got("\"K::P(a=true)\""), &wanted, &[], &[PLACE], &extra), ["I::M does not differ"]);
+    let told = |calls: &str, accepted: &[String]| said::told(needless(&got(calls), &wanted, accepted, &[PLACE], &extra));
+    assert_eq!(told("\"K::P(a=true)\", \"I::M()\"", &[PLACE.to_string()]), Vec::<String>::new());
+    assert_eq!(told("\"I::M()\"", &[PLACE.to_string()]), ["I::M K::P(a=true) is received without the call said to be the calling glue's own"]);
+    assert_eq!(told("\"K::P(a=true)\"", &[]), ["I::M is said to differ by design, and does not"]);
     // (Another API's suite calls it, not this one's.)
-    assert_eq!(needless(&got(""), &wanted, &[], &[OTHER], &[(OTHER, "K::P()")]), Vec::<String>::new());
+    assert_eq!(needless(&got(""), &wanted, &[], &[OTHER], &[(OTHER, "K::P()")]), []);
 }
 
 #[test]

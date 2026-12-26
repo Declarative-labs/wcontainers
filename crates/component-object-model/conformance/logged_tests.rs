@@ -6,7 +6,7 @@ use super::super::interfaces::interfaces_tests::typed;
 use super::*;
 
 /// Two of d3dcommon.h's methods, as a recorder writes them once rustfmt has set the text.
-const RECORDED: &str = r#"
+pub(crate) const RECORDED: &str = r#"
 trait Recorded: direct3d_common::Direct3DCommon {
     fn record(call: String);
 }
@@ -64,18 +64,19 @@ fn an_argument_logged_otherwise_is_told() {
     };
     assert_eq!(
         arguments("0"),
-        [format!("{UNREGISTER} callback_id is logged as \"0\"")]
+        [format!(
+            "{UNREGISTER} callback_id: 0 is what is logged for it"
+        )]
     );
     assert_eq!(
         arguments("callback_id + 1"),
         [format!(
-            "{UNREGISTER} callback_id is logged as \"callback_id+1\""
+            "{UNREGISTER} callback_id: callback_id+1 is what is logged for it"
         )]
     );
     // The object called on is of the block's own kind, and is this one.
-    let on = |kind: &str| {
-        format!("{UNREGISTER} is not logged with the object of the kind {kind} it is called on")
-    };
+    let on =
+        |kind: &str| format!("{UNREGISTER} {kind} is not logged with the object it is called on");
     assert_eq!(
         otherwise("DESTRUCTION_NOTIFIER_KIND", "BLOB_KIND"),
         [on("DestructionNotifier")]
@@ -261,18 +262,18 @@ fn a_field_shown_by_another_is_told() {
     assert_eq!(told(text), Vec::<String>::new());
     assert_eq!(
         told(&text.replace("desc.mask, desc.node", "desc.node, desc.node")),
-        ["mask by desc.node"]
+        ["mask: desc.node"]
     );
     assert_eq!(
         told(&text.replace("desc.mask, desc.node", "desc.node, desc.mask")),
-        ["mask by desc.node", "node by desc.mask"]
+        ["mask: desc.node", "node: desc.mask"]
     );
     assert_eq!(told(&text.replace("desc.root.", "desc.other.")).len(), 1);
     let made = "views.iter().map(|value| format!(\"{:?}\", a::View { at: format!(\"{} at byte {}\", named(K, value.at.resource.identity()), value.at.offset), size: value.size })).collect::<Vec<_>>()";
     assert_eq!(told(made), Vec::<String>::new());
     assert_eq!(
         told(&made.replace("size: value.size", "size: value.stride")),
-        ["size by value.stride"]
+        ["size: value.stride"]
     );
     assert_eq!(
         told(&made.replace("named(K, value.at.", "named(K, value.end.")).len(),
@@ -282,7 +283,7 @@ fn a_field_shown_by_another_is_told() {
     assert_eq!(told(member), Vec::<String>::new());
     assert_eq!(
         told(&member.replace("member.resource", "member.before")),
-        ["resource by member.before.as_ref()"]
+        ["resource: member.before.as_ref()"]
     );
     assert_eq!(told("named(K, a.identity())"), Vec::<String>::new());
 }
@@ -299,13 +300,13 @@ fn an_address_or_a_descriptor_shown_by_another_is_told() {
     );
     assert_eq!(
         told(&address.replace("a.offset", "b.offset")),
-        ["offset is shown as named(K,a.resource.identity()),b.offset"]
+        ["named(K,a.resource.identity()),b.offset"]
     );
     assert_eq!(told(&address.replace("a.resource", "b.resource")).len(), 1);
     assert_eq!(told(&address.replace("a.offset", "16")).len(), 1);
     assert_eq!(
         told(&descriptor.replace("object.index", "1")),
-        ["index is shown as named(K,object.heap.identity()),1"]
+        ["named(K,object.heap.identity()),1"]
     );
     assert_eq!(
         told(&descriptor.replace("named(K, object.heap.identity())", "0")).len(),

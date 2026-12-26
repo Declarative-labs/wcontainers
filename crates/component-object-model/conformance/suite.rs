@@ -2,54 +2,33 @@
 //!
 //! The checks every conformance suite of a COM API makes on its own results, and the recorders' tests on their answers.
 //!
-//! Each is a function of the lines the drives noted alone, so that checks_tests.rs decides every condition by lines made for it.
+//! Each comparison here is a function of the lines the drives noted alone, so that checks_tests.rs decides every condition by lines made
+//! for it.
 
+pub mod answers;
 pub mod arguments;
+pub mod drives;
+mod exceptions;
 mod interfaces;
 pub mod known;
 pub mod limits;
 pub mod logged;
-pub mod otherwise;
+#[cfg(test)]
+mod made_up;
+mod otherwise;
+mod said;
 pub mod shown;
+#[cfg(test)]
+mod stand_ins;
 pub mod swept;
 pub mod whole;
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use said::{Finding, Said};
 use whole::{ANSWERED, FAILED, ON, SUCCESS, WROTE};
 
 pub use interfaces::key_of as method_key;
-
-/// The steps of a suite's run through both glues, by what the implementation does during each drive.
-pub const EVERY_METHOD: &str = "each method answers";
-pub const EVERY_ANSWER: &str = "each answer and argument compared";
-pub const EVERY_LIMIT: &str = "each list at its limit";
-
-/// Every step of a suite's run through both glues, in order (a suite's `every_step_ran`).
-pub const STEPS: &[&str] = &[
-    EVERY_METHOD,
-    EVERY_ANSWER,
-    "each method failing",
-    "each method answering nothing",
-    "each list of objects one short",
-    EVERY_LIMIT,
-];
-
-thread_local! {
-    /// The steps run on this thread that `steps_run` has not told yet.
-    static RAN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Notes that the run made the step `step`, once its checks held.
-pub fn ran(step: &str) {
-    RAN.with_borrow_mut(|ran| ran.push(step.to_string()));
-}
-
-/// Returns the steps run on this thread since it was last asked, in order.
-pub fn steps_run() -> Vec<String> {
-    RAN.take()
-}
 
 /// The objects of one kind a suite made, in the order made.
 #[derive(Debug)]
@@ -97,107 +76,75 @@ impl<T> Held<T> {
 }
 
 /// What the text of a line of what the implementation received holds after its label.
-pub const RECEIVED: &str = ": the implementation received ";
+pub(crate) const RECEIVED: &str = ": the implementation received ";
 
 /// A call of the limit drive: its method, what is limited, its answer when a glue refuses it, and whether it is asked how many first.
 pub type Limit<'a> = (&'a str, &'a str, Option<&'a str>, bool);
-
-/// What the limit drive's comparison found (`compare_limits`): every list is empty when the glues hold every limit.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct LimitReport {
-    /// How many lines the drive noted through both glues, then directly.
-    pub lengths: (usize, usize),
-    /// Each line through both glues that differs from the same line directly, by its place in the drive, with both.
-    pub differing: Vec<String>,
-    /// The label of each line in `differing`, as the glues noted it (`limit_line_label`), in the same order.
-    pub differing_labels: Vec<String>,
-    /// The label of each call made at the limit that never reached the implementation through both glues.
-    pub unreached: Vec<String>,
-    /// Each call one past the limit that reached the implementation or answered otherwise than a glue's refusal.
-    pub wrong_past: Vec<String>,
-}
 
 /// The label a call of the limit drive notes what the implementation received under: its method, then what is limited.
 pub fn limit_label(place: &str, what: &str) -> String {
     format!("{place} {what}")
 }
 
-/// Returns the label a line of what the implementation received notes a call under: the text before what it received.
-pub(crate) fn limit_line_label(line: &str) -> &str {
-    line.split_once(RECEIVED).map_or(line, |(label, _)| label)
-}
-
 /// Returns the method's place of a line the limit drive notes: the first word, whichever kind of line it is.
-pub fn limit_line_place(line: &str) -> &str {
+pub(crate) fn limit_line_place(line: &str) -> &str {
     line.split(' ').next().unwrap_or(line)
 }
 
 /// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
-pub fn place_of(label: &str) -> &str {
+pub(crate) fn place_of(label: &str) -> &str {
     label.split_once(ON).map_or(label, |(place, _)| place)
 }
 
-/// Compares the limit drive's lines, each call of `limits` in the drive's order.
+/// Returns what is wrong of the limit drive's lines, each call of `limits` in the drive's order.
 ///
 /// `wanted` are made directly at each limit, `got` through both glues at it, and `past` through both glues one past it.
 /// At the limit, every line must be the same and every call must reach the implementation (its received list starts with
 /// a line of its own method). One past it, every call must be driven, the implementation must receive nothing unless it
 /// is asked how many first, and a call with a refused answer must answer it (the caller's bytes the call wrote are noted
 /// between its answer and what the implementation received).
-pub fn compare_limits(
+pub(crate) fn compare_limits(
     wanted: &[String],
     got: &[String],
     past: &[String],
     limits: &[Limit<'_>],
-) -> LimitReport {
-    let mut report = LimitReport {
-        lengths: (got.len(), wanted.len()),
-        ..LimitReport::default()
-    };
-    for (at, (got_line, wanted_line)) in got.iter().zip(wanted).enumerate() {
-        if got_line != wanted_line {
-            report.differing.push(format!(
-                "{at}: through both glues {}, directly {}",
-                shortened(got_line),
-                shortened(wanted_line)
-            ));
-            report
-                .differing_labels
-                .push(limit_line_label(got_line).to_string());
-        }
-    }
+) -> Vec<Finding> {
+    let mut found: Vec<Finding> = got
+        .iter()
+        .zip(wanted)
+        .filter(|(got, wanted)| got != wanted)
+        .map(|(got, wanted)| {
+            Said::DiffersAtALimit.of(shortened(got), format!("for {}", shortened(wanted)))
+        })
+        .collect();
     for &(place, what, answer, asked_first) in limits {
-        let label = limit_label(place, what);
-        let reached = format!("{label}{RECEIVED}[\"{place}(");
-        if !got.iter().any(|line| line.starts_with(&reached)) {
-            report.unreached.push(label.clone());
+        let received = format!("{}{RECEIVED}", limit_label(place, what));
+        if !got
+            .iter()
+            .any(|line| line.starts_with(&format!("{received}[\"{place}(")))
+        {
+            found.push(Said::UnreachedAtALimit.of(place, what));
         }
-        let received = format!("{label}{RECEIVED}");
         let Some(at) = past.iter().position(|line| line.starts_with(&received)) else {
-            report.wrong_past.push(format!("{label}: not driven"));
+            found.push(Said::NotDrivenPast.of(place, what));
             continue;
         };
         if !asked_first && past[at] != format!("{received}[]") {
-            report
-                .wrong_past
-                .push(format!("{label}: the implementation received something"));
+            found.push(Said::ReceivedPast.of(place, what));
         }
         if let Some(answer) = answer {
             // What a call wrote stands between its answer and what the implementation received.
-            let wrote = format!("{place} wrote ");
+            let wrote = format!("{place}{WROTE}");
             let line = past[..at]
                 .iter()
                 .rfind(|line| !line.starts_with(&wrote))
-                .map(String::as_str);
-            if line != Some(format!("{place} -> {answer}").as_str()) {
-                report.wrong_past.push(format!(
-                    "{label}: answered {}, not {answer}",
-                    shortened(line.unwrap_or("nothing"))
-                ));
+                .map_or("", String::as_str);
+            if line != format!("{place}{ANSWERED}{answer}") {
+                found.push(Said::AnsweredPast.of(format!("{place} {what}"), shortened(line)));
             }
         }
     }
-    report
+    found
 }
 
 /// The most characters of a line a report shows.
@@ -214,7 +161,7 @@ pub(crate) fn of_place(line: &str, place: &str) -> bool {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Placement {
+pub(crate) enum Placement {
     /// The implementation logged no argument during the call: nothing to check.
     NotHeld,
     /// Logged under its own method in both logs.
@@ -227,7 +174,7 @@ pub enum Placement {
 ///
 /// A call is held when the implementation logged arguments during it, and then misplaced when no line among them is of
 /// its own place, or when its log of calls did not gain exactly one call of it.
-pub fn placement(
+pub(crate) fn placement(
     place: &str,
     received: &[String],
     calls_before: usize,
@@ -252,16 +199,17 @@ static DRIVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Waits until no other drive of any suite runs in the process, and keeps it so until the guard is dropped.
 ///
-/// An implementation's logs outlive a drive, so each drive holds this guard while its objects live (a suite's
-/// `Objects`): no other test's calls reach the logs it reads.
-pub fn alone() -> std::sync::MutexGuard<'static, ()> {
+/// An implementation's logs outlive a drive, so each drive holds this guard while its objects live (drives.rs `with_objects`): no
+/// other test's calls reach the logs it reads.
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> {
     DRIVING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Whether a drive holds `alone`'s guard now, on any thread.
-pub fn driving() -> bool {
+#[cfg(test)]
+fn driving() -> bool {
     matches!(DRIVING.try_lock(), Err(std::sync::TryLockError::WouldBlock))
 }
 
@@ -299,7 +247,7 @@ fn is_the_call(logged: &str, call: &str) -> bool {
 }
 
 /// Returns `line` without the calls the calling glue makes of its own for `place` (`extra`), on whichever object each is made.
-pub fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
+pub(crate) fn without_extra(line: &str, place: &str, extra: &[(&str, &str)]) -> String {
     let own: Vec<&str> = extra
         .iter()
         .filter(|(of, _)| *of == place)
@@ -333,18 +281,24 @@ pub(crate) fn refused_by_design(line: &str, refused: &[&str]) -> bool {
         })
 }
 
+/// Returns the numbers of the lines of two drives where they are not the same.
+pub(crate) fn not_as_many(got: &[String], wanted: &[String]) -> Option<Finding> {
+    (got.len() != wanted.len())
+        .then(|| Said::NotAsManyLines.of(got.len(), format!("and {}", wanted.len())))
+}
+
 /// Returns each line the drive through both glues noted otherwise than the one made directly, and each method that differs by design.
 ///
 /// The calls the calling glue makes of its own are taken out first (`without_extra`).
-pub fn compare_received(
+pub(crate) fn compare_received(
     got: &[String],
     wanted: &[String],
     refused: &[&str],
     extra: &[(&str, &str)],
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<Finding>, Vec<String>) {
     let mut differing = Vec::new();
     let mut accepted: Vec<String> = Vec::new();
-    for (at, (got_line, wanted_line)) in got.iter().zip(wanted).enumerate() {
+    for (got_line, wanted_line) in got.iter().zip(wanted) {
         if got_line == wanted_line {
             continue;
         }
@@ -355,29 +309,28 @@ pub fn compare_received(
         if refused_by_design(got_line, refused) {
             accepted.push(place.to_string());
         } else {
-            differing.push(format!(
-                "{at}: through both glues {got_line}, directly {wanted_line}"
-            ));
+            differing.push(Said::Differs.of(got_line, format!("for {wanted_line}")));
         }
     }
     accepted.dedup();
     (differing, accepted)
 }
 
-/// One way an implementation answers otherwise: what is said of it, what sets it through both glues and directly, and what differs by design.
-pub type OtherAnswers<'a> = (&'a str, fn(bool), fn(bool), &'a [&'a str]);
-
 /// Returns what `compare_received` does where the implementation answers otherwise, as a method `refused` names may too.
-pub fn compare_otherwise(
+pub(crate) fn compare_otherwise(
     got: &[String],
     wanted: &[String],
     refused: &[&str],
     extra: &[(&str, &str)],
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<Finding>, Vec<String>) {
     let (mut held, mut held_directly, mut accepted) = (Vec::new(), Vec::new(), Vec::new());
     for (got_line, wanted_line) in got.iter().zip(wanted) {
         let place = answer_place(got_line);
-        if got_line != wanted_line && refused.contains(&place) {
+        // (A line that differs by the calling glue's own calls alone is one that does not.)
+        if without_extra(got_line, place, extra) != *wanted_line
+            && got_line != wanted_line
+            && refused.contains(&place)
+        {
             accepted.push(place.to_string());
         } else {
             held.push(got_line.clone());
@@ -395,13 +348,13 @@ pub fn compare_otherwise(
 /// Returns each entry of `refused` and `extra` that explains nothing, though the drive calls its method.
 ///
 /// It names a call that does not differ (`accepted`: those that do), or one of the calling glue's own that was not received.
-pub fn needless(
+pub(crate) fn needless(
     got: &[String],
     wanted: &[String],
     accepted: &[String],
     refused: &[&str],
     extra: &[(&str, &str)],
-) -> Vec<String> {
+) -> Vec<Finding> {
     let called = |place: &str| {
         wanted
             .iter()
@@ -420,20 +373,20 @@ pub fn needless(
     let refused = refused
         .iter()
         .filter(|place| called(place) && !accepted.iter().any(|accepted| accepted == *place))
-        .map(|place| format!("{place} does not differ"));
+        .map(|place| Said::DoesNotDiffer.of(place, ""));
     refused
         .chain(
             extra
                 .iter()
                 .filter(|(place, call)| called(place) && !received(place, call))
-                .map(|(place, call)| format!("{place} is received without {call}")),
+                .map(|(place, call)| Said::ReceivedWithout.of(place, call)),
         )
         .collect()
 }
 
 /// The objects a drive's calls name: the number of each among those of its kind, by its kind and its identity.
 #[derive(Debug, Default)]
-pub struct Met {
+pub(crate) struct Met {
     /// Those the drive holds, of each kind that can be asked which object it is.
     held: BTreeMap<String, BTreeMap<u64, usize>>,
     /// Those of every other kind met so far.
@@ -442,7 +395,7 @@ pub struct Met {
 
 impl Met {
     /// Notes the object each of `lines` was called on, as the implementation logged them while each object held was asked in order.
-    pub fn meet(&mut self, lines: &[String]) {
+    pub(crate) fn meet(&mut self, lines: &[String]) {
         let mut asked: BTreeMap<&str, usize> = BTreeMap::new();
         for object in lines.iter().filter_map(|line| {
             line.rfind(ON_AN_OBJECT)
@@ -495,7 +448,7 @@ fn objects(text: &str) -> impl Iterator<Item = Object<'_>> {
 /// held is named by its place among those held (`Met`), and one the drive does not hold by the order those first met in the call were
 /// made in (`NEW`), so that a list reversed, or one object passed for another in every call alike, is seen. An object of a kind that
 /// cannot be asked is numbered on from call to call, those first met in one by the order they were made in.
-pub fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
+pub(crate) fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
     let mut first_met: BTreeMap<&str, std::collections::BTreeSet<u64>> = BTreeMap::new();
     for Object { kind, identity, .. } in lines.iter().flat_map(|line| objects(line)) {
         if !met.held.contains_key(kind)
@@ -553,7 +506,7 @@ pub fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
 /// Returns whether the answer of a line `answers_of` notes holds a number that is zero.
 ///
 /// The answer is the text after ` -> `; a number is a word of digits, a sign and a point alone.
-pub fn holds_a_zero(line: &str) -> bool {
+pub(crate) fn holds_a_zero(line: &str) -> bool {
     let Some((_, answer)) = line.split_once(ANSWERED) else {
         return false;
     };
@@ -572,17 +525,14 @@ pub fn holds_a_zero(line: &str) -> bool {
 /// What one drive did: methods called, skipped for want of an object or an argument, and calls that panicked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Driven {
-    /// How many of the calls called or skipped were made again, in a round after the first (known.rs `in_rounds`).
-    pub again: usize,
-    pub called: usize,
-    pub skipped: usize,
-    pub panicked: usize,
+    called: usize,
+    skipped: usize,
+    panicked: usize,
 }
 
 impl Driven {
     /// Makes `call`, which answers whether it was made: a call that panicked was made, and is counted as panicked too.
     pub fn attempt(&mut self, call: impl FnOnce() -> bool) {
-        self.again += usize::from(known::round() > 0);
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
             Ok(true) => self.called += 1,
             Ok(false) => self.skipped += 1,
@@ -591,6 +541,18 @@ impl Driven {
                 self.panicked += 1;
             }
         }
+    }
+
+    /// Returns what is wrong of a drive that did this: a call panicked, or none was made.
+    pub(crate) fn wrong(self) -> Vec<Finding> {
+        let panicked = (self.panicked > 0).then(|| Said::Panicked.of(self.panicked, ""));
+        panicked
+            .into_iter()
+            .chain(
+                (self.called == 0)
+                    .then(|| Said::CalledNothing.of("a drive that skipped", self.skipped)),
+            )
+            .collect()
     }
 }
 
@@ -622,7 +584,7 @@ pub fn equals_its_clone<T: Clone + Eq>(object: T) -> bool {
 }
 
 /// Returns the line of a call of `place` that panicked, or that noted no answer (`noted` before it, `now` after) for want of an object.
-pub fn every_not_called_line(
+pub(crate) fn every_not_called_line(
     place: &str,
     panicked: bool,
     noted: usize,
@@ -636,7 +598,7 @@ pub fn every_not_called_line(
 }
 
 /// Returns the line of what was received during the call of `place`: each line `numbered`, one asked again in a row once.
-pub fn received_line(place: &str, met: &mut Met, logged: &[String]) -> String {
+pub(crate) fn received_line(place: &str, met: &mut Met, logged: &[String]) -> String {
     let mut received = numbered(met, logged);
     received.dedup();
     format!("{place}{RECEIVED}{received:?}")
@@ -671,22 +633,19 @@ pub(crate) fn one_number(line: &str) -> Option<u64> {
     }
 }
 
-/// Returns how many answers of `lines` are one number (`one_number`), and each that is not its method's first known value.
+/// Returns each answer of `lines` that is one number (`one_number`) and not its method's first known value.
 ///
 /// A method draws its answer from a new source (known.rs), apart from the one of the caller's bytes it writes.
-pub fn not_first_known_values(lines: &[String]) -> (usize, Vec<String>) {
-    let mut numbers = 0;
-    let mut other = Vec::new();
-    for line in lines {
-        let Some(number) = one_number(line) else {
-            continue;
-        };
-        numbers += 1;
-        if usize::try_from(number).ok() != Some(known::FIRST_NUMBER) {
-            other.push(line.clone());
-        }
-    }
-    (numbers, other)
+fn not_first_known_values(lines: &[String]) -> Vec<Finding> {
+    let is_another = |line: &&String| {
+        one_number(line)
+            .is_some_and(|number| usize::try_from(number).ok() != Some(known::FIRST_NUMBER))
+    };
+    lines
+        .iter()
+        .filter(is_another)
+        .map(|line| Said::NotTheFirstValue.of(line, ""))
+        .collect()
 }
 
 /// How many values a known byte of the recorder's is one of, from 1 (recorder.rs `known_byte`).
@@ -696,15 +655,14 @@ const RECORDER_BYTE_SPAN: usize = 126;
 const RECORDER_BYTE_STRIDE: usize = 29;
 
 /// Returns the known byte the recorder writes at `at` of the caller's bytes of salt `salt` (recorder.rs `known_byte`).
-pub fn known_byte(salt: usize, at: usize) -> usize {
+pub(crate) fn known_byte(salt: usize, at: usize) -> usize {
     1 + (salt + at * RECORDER_BYTE_STRIDE) % RECORDER_BYTE_SPAN
 }
 
-/// Returns how many of `lines` hold the caller's bytes a method wrote, and each whose bytes are not the recorder's known ones.
+/// Returns each of `lines` whose bytes, the caller's that a method wrote, are not the recorder's known ones.
 ///
 /// A method that writes several of the caller's bytes draws a number for each, from the first number on.
-pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
-    let mut written = 0;
+fn not_known_bytes(lines: &[String]) -> Vec<Finding> {
     let mut other = Vec::new();
     let mut before = 0;
     for line in lines {
@@ -712,201 +670,111 @@ pub fn not_known_bytes(lines: &[String]) -> (usize, Vec<String>) {
             before = 0;
             continue;
         };
-        written += 1;
         let known: Vec<usize> = (0..bytes.split(',').count())
             .map(|at| known_byte(known::FIRST_NUMBER + before, at))
             .collect();
         before += 1;
         if bytes != format!("{known:?}") {
-            other.push(line.clone());
+            other.push(Said::NotTheKnownBytes.of(line, ""));
         }
     }
-    (written, other)
+    other
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct HeldReport {
-    /// How many answers of the places were held: every line of one.
-    pub answered: usize,
-    /// Each place no line answers (a line that notes a call not made answers nothing).
-    pub unreached: Vec<String>,
-    /// Each line held whose answer is not its place's text.
-    pub other: Vec<String>,
-}
-
-/// Returns each of `places` that no line of `lines` answers (a line that notes a call not made answers nothing).
-pub fn unreached(lines: &[String], places: &[&str]) -> Vec<String> {
-    places
-        .iter()
-        .filter(|place| {
-            !lines
-                .iter()
-                .any(|line| answer_place(line) == **place && line.contains(ANSWERED))
-        })
-        .map(|place| place.to_string())
-        .collect()
-}
-
-/// Holds each answer of a method of `places`, of every call's answers (`every_answer_of`), to the text it is listed with.
+/// Returns what of a recorder's `answers`, those both glues carry, is not its known values: no number in one is zero (`holds_a_zero`), one
+/// of one number is its method's first known value, and the bytes written are the known ones.
 ///
-/// The text is the recorder's answer (recorder.rs), the same at every call.
-pub fn held_answers(lines: &[String], places: &[(&str, &str)]) -> HeldReport {
-    let names: Vec<&str> = places.iter().map(|(place, _)| *place).collect();
-    let mut report = HeldReport {
-        unreached: unreached(lines, &names),
-        ..HeldReport::default()
-    };
-    for &(place, text) in places {
-        for (line, answer) in lines
-            .iter()
-            .filter(|line| answer_place(line) == place)
-            .filter_map(|line| line.split_once(ANSWERED).map(|(_, answer)| (line, answer)))
-        {
-            report.answered += 1;
-            if answer != text {
-                report.other.push(line.clone());
-            }
-        }
-    }
-    report
-}
-
-/// Returns each place of `places` that no line answers, then each line of one whose call was not placed (`placement`).
-///
-/// `held`: the label of every call the drive's check of the implementation's logs held; `misplaced`: of each it found
-/// misplaced, with what was logged. A placed call logged its arguments under its own place, and one new call of it.
-pub fn not_logged(
-    lines: &[String],
-    places: &[&str],
-    held: &[String],
-    misplaced: &[(String, String)],
-) -> Vec<String> {
-    let mut found = unreached(lines, places);
-    for line in lines
+/// A glue that zeroes a value, or a recorder that draws another first, is seen by these alone.
+pub(crate) fn answers_unknown(answers: &[String]) -> Vec<Finding> {
+    let mut found: Vec<Finding> = answers
         .iter()
-        .filter(|line| places.contains(&answer_place(line)))
-    {
-        let Some((label, _)) = line.split_once(ANSWERED) else {
-            continue;
-        };
-        let placed = held.iter().any(|call| call == label)
-            && !misplaced.iter().any(|(call, _)| call == label);
-        if !placed {
-            found.push(line.clone());
-        }
+        .filter(|line| holds_a_zero(line))
+        .map(|line| Said::HoldsAZero.of(line, ""))
+        .collect();
+    found.extend(not_first_known_values(answers));
+    found.extend(not_known_bytes(answers));
+    if answers.is_empty() {
+        found.push(Said::AnswersNothing.of("", "the recorder"));
     }
     found
 }
 
-/// The place `Change` writes: no method's.
-pub const NO_PLACE: &str = "NoInterface::NoMethod";
-
-/// A change the suite makes to what the implementation received, to show that its comparison sees it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Change {
-    /// Nothing.
-    Unchanged,
-    /// The last digit of each line's arguments the next character, or, in a line of none, `NO_PLACE` added.
-    DigitChanged,
-    /// `NO_PLACE` added at the end of each line, so that the line is longer.
-    CharacterAdded,
-    /// Each line's place replaced by `NO_PLACE`.
-    PlaceRenamed,
-    /// Each line's place followed by `NO_PLACE`: a longer method's name that starts with the place.
-    PlaceLengthened,
-    /// A line of `NO_PLACE` added, even to none.
-    LineAdded,
+/// Returns each of `places` that no line of `lines` answers (a line that notes a call not made answers nothing).
+fn unreached<'p>(lines: &[String], places: &[&'p str]) -> Vec<&'p str> {
+    places
+        .iter()
+        .copied()
+        .filter(|place| {
+            !lines
+                .iter()
+                .any(|line| answer_place(line) == *place && line.contains(ANSWERED))
+        })
+        .collect()
 }
 
-/// Returns where the last digit of `line`'s arguments is that names no object (`#Kind@identity`), and the digit.
+/// Returns each answer of a method of `places`, of every call's answers, that is not the text it is listed with, each method of those and
+/// of `logged` that no line answers, and each of `unmade` that one does.
 ///
-/// The arguments follow the place's opening bracket. The drive numbers identities by the order the objects were made in, so a
-/// changed one may read the same.
-pub(crate) fn last_value_digit(line: &str) -> Option<(usize, char)> {
-    let arguments = &line[line.find('(')?..];
-    // (What stands between two names, before the first and after the last: a line at a limit holds many.)
-    let starts = std::iter::once(usize::MIN).chain(objects(arguments).map(|object| object.at.end));
-    let ends = objects(arguments)
-        .map(|object| object.at.start)
-        .chain([arguments.len()]);
-    let digit = starts
-        .zip(ends)
-        .filter_map(|(start, end)| {
-            Some(
-                start
-                    + arguments[start..end].rfind(|character: char| character.is_ascii_digit())?,
-            )
-        })
-        .last()?;
-    Some((
-        line.len() - arguments.len() + digit,
-        arguments[digit..].chars().next()?,
-    ))
-}
-
-pub fn changed(change: Change, mut lines: Vec<String>) -> Vec<String> {
-    match change {
-        Change::Unchanged => {}
-        Change::LineAdded => lines.push(format!("{NO_PLACE}()")),
-        Change::PlaceRenamed => {
-            for line in &mut lines {
-                if let Some((_, arguments)) = line.split_once('(') {
-                    *line = format!("{NO_PLACE}({arguments}");
-                }
-            }
-        }
-        Change::PlaceLengthened => {
-            for line in &mut lines {
-                if let Some((place, arguments)) = line.split_once('(') {
-                    *line = format!("{place}{NO_PLACE}({arguments}");
-                }
-            }
-        }
-        Change::CharacterAdded => lines.iter_mut().for_each(|line| line.push_str(NO_PLACE)),
-        Change::DigitChanged => {
-            for line in &mut lines {
-                // The digit's next character (nine's is a colon), in the digit's one byte (an ASCII digit's): the line keeps
-                // its length. A line of no digit among its arguments is changed as it can be: longer.
-                match last_value_digit(line).and_then(|(at, digit)| {
-                    char::from_u32(u32::from(digit) + 1).map(|next| (at, next))
-                }) {
-                    Some((at, next)) => line.replace_range(at..=at, &next.to_string()),
-                    None => line.push_str(NO_PLACE),
-                }
-            }
-        }
-    }
-    lines
-}
-
-/// Returns `lines` as a glue that passed an argument otherwise would have had them noted (`changed`).
-pub fn received_changed(change: Change, lines: &[String]) -> Vec<String> {
-    let of = |line: &String| {
-        let Some((label, received)) = line.split_once(RECEIVED) else {
-            return line.clone();
-        };
-        let logged = logged_lines(received)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        format!("{label}{RECEIVED}{}", shown_lines(&changed(change, logged)))
+/// The text is the recorder's answer (recorder.rs), the same at every call; `logged` have none, and `unmade` are of a kind the suite
+/// makes no object of.
+pub(crate) fn answers_held(
+    lines: &[String],
+    places: &[(&str, &str)],
+    logged: &[&str],
+    unmade: &[&str],
+) -> Vec<Finding> {
+    let reached: Vec<&str> = places
+        .iter()
+        .map(|(place, _)| *place)
+        .chain(logged.iter().copied())
+        .collect();
+    let mut found: Vec<Finding> = unreached(lines, &reached)
+        .into_iter()
+        .map(|place| Said::Unreached.of(place, ""))
+        .collect();
+    let never = unreached(lines, unmade);
+    found.extend(
+        unmade
+            .iter()
+            .filter(|place| !never.contains(place))
+            .map(|place| Said::ReachedOfNoKind.of(place, "")),
+    );
+    let answers = lines
+        .iter()
+        .filter_map(|line| Some((line, answer_place(line), line.split_once(ANSWERED)?.1)));
+    let is_another = |place: &str, answer: &str| {
+        places
+            .iter()
+            .any(|(of, text)| *of == place && *text != answer)
     };
-    lines.iter().map(of).collect()
+    found.extend(
+        answers
+            .filter(|(_, place, answer)| is_another(place, answer))
+            .map(|(line, ..)| Said::AnsweredOtherwise.of(line, "")),
+    );
+    found
 }
 
-/// Returns `past` as a glue that answered each call past its limit otherwise than its refusal would have had it noted.
-pub fn answers_changed(past: &[String], limits: &[Limit<'_>]) -> Vec<String> {
-    past.iter()
-        .map(|line| {
-            let refused = limits.iter().any(|(place, _, answer, _)| {
-                answer.is_some_and(|answer| *line == format!("{place} -> {answer}"))
-            });
-            if refused {
-                format!("{line}{NO_PLACE}")
-            } else {
-                line.clone()
-            }
-        })
+/// Returns each line of a method of `places` whose call was not placed (`placement`).
+///
+/// `held`: the label of every call the drive's check of the implementation's logs held; `misplaced`: of each it found
+/// misplaced, with what was logged. A placed call logged its arguments under its own place, and one new call of it.
+pub(crate) fn not_logged(
+    lines: &[String],
+    places: &[&str],
+    held: &[String],
+    misplaced: &[(String, String)],
+) -> Vec<Finding> {
+    let of_a_place = lines
+        .iter()
+        .filter(|line| places.contains(&answer_place(line)))
+        .filter_map(|line| line.split_once(ANSWERED));
+    let placed = |label: &str| {
+        held.iter().any(|call| call == label) && !misplaced.iter().any(|(call, _)| call == label)
+    };
+    of_a_place
+        .filter(|(label, _)| !placed(label))
+        .map(|(label, _)| Said::LoggedAsNoCall.of(label, ""))
         .collect()
 }
 

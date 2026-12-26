@@ -8,8 +8,10 @@
 use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
+use super::exceptions::is_long_elsewhere;
 use super::interfaces::{BOOL, IN_PART, Interfaces, Method, NUMBERS, Shape, TEXTS, Type, key_of};
-use super::whole::{holds_bytes, is_long_elsewhere, lists_of, methods_of};
+use super::said::{Finding, Said, told};
+use super::whole::{holds_bytes, lists_of, methods_of};
 
 /// The APIs the C caller calls, each by the name its code gives the interface.
 const APIS: &[&str] = &[
@@ -75,6 +77,10 @@ fn limited(interfaces: &Interfaces, place: &str, method: &Method) -> Limited {
 
 /// Returns each method the C caller's `limits` (its place, and what is limited) draw otherwise than its types say.
 pub fn limits_differing(limits: &[(&str, &str)]) -> Vec<String> {
+    told(limits_differing_in(limits))
+}
+
+fn limits_differing_in(limits: &[(&str, &str)]) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let of = |place: &str| -> Limited {
         let mut drawn = Limited::default();
@@ -92,13 +98,20 @@ pub fn limits_differing(limits: &[(&str, &str)]) -> Vec<String> {
         .filter(|(_, wanted, drawn)| wanted != drawn);
     differing
         .map(|(place, wanted, drawn)| {
-            format!("{place}: a count, fields and texts limited {wanted:?}, drawn {drawn:?}")
+            Said::LimitsDrawnOtherwise.of(
+                place,
+                format!("a count, fields and texts {drawn:?}, of {wanted:?},"),
+            )
         })
         .collect()
 }
 
 /// Returns each method that `with_id` names (an entry the C caller passes an interface's id) otherwise than its answer says.
 pub fn ids_differing(with_id: &[&str]) -> Vec<String> {
+    told(ids_differing_in(with_id))
+}
+
+fn ids_differing_in(with_id: &[&str]) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let named: Vec<String> = with_id.iter().map(|place| key_of(place)).collect();
     let any_object = |ty: &Type| matches!(ty, Type::Named(name, _) if name.ends_with(ANY_OBJECT));
@@ -112,7 +125,7 @@ pub fn ids_differing(with_id: &[&str]) -> Vec<String> {
     swept(&interfaces)
         .into_iter()
         .filter(|(place, method)| (takes(method) != otherwise(place)) != named.contains(place))
-        .map(|(place, _)| place)
+        .map(|(place, _)| Said::IdOtherwise.of(place, ""))
         .collect()
 }
 
@@ -143,6 +156,10 @@ fn is_of_one_size(interfaces: &Interfaces, ty: &Type) -> bool {
 /// Its other outs are compared where it writes several, bytes the caller lends among them, and one it answers is of one size. (A
 /// Boolean answered alone is the method's status.)
 pub fn compared_differing(optional: &[&str], compared: &[&str]) -> Vec<String> {
+    told(compared_differing_in(optional, compared))
+}
+
+fn compared_differing_in(optional: &[&str], compared: &[&str]) -> Vec<Finding> {
     let interfaces = Interfaces::of_every_api();
     let keys =
         |places: &[&str]| -> Vec<String> { places.iter().map(|place| key_of(place)).collect() };
@@ -168,7 +185,7 @@ pub fn compared_differing(optional: &[&str], compared: &[&str]) -> Vec<String> {
     swept(&interfaces)
         .into_iter()
         .filter(|(place, method)| wanted(place, method) != compared.contains(place))
-        .map(|(place, _)| place)
+        .map(|(place, _)| Said::OutsOtherwise.of(place, ""))
         .collect()
 }
 

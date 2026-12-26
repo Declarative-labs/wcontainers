@@ -47,7 +47,8 @@ fn a_reference_is_noted_as_the_kind_it_names() {
 
 #[test]
 fn every_kind_and_member_is_noted_by_its_own_name() {
-    let (arms, misnamed) = arms_misnamed(include_str!("../hostile.rs"));
-    assert!(arms > 0, "no arm was read");
-    assert_eq!(misnamed, []);
+    assert_eq!(
+        arms_misnamed(include_str!("../hostile.rs")),
+        Vec::<String>::new()
+    );
 }
