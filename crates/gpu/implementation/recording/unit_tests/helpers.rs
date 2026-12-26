@@ -1885,6 +1885,29 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         k.r.violations,
         ["a program whose workgroup shares memory is not run by the recording back end"]
     );
+    // Its sum is copied where the front wants it, and read back, as its usage allows: a sum put in it comes out.
+    let sum = counter.sum_buffer.expect("the summing buffer");
+    k.r.write_buffer(&sum, 0, &41u64.to_le_bytes(), WriteMode::Ordered);
+    let wanted = BufferDesc {
+        size: 24,
+        usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        intent: MapIntent::Rarely,
+    };
+    let wanted = k.r.create_buffer(&wanted).unwrap();
+    counter.running = true;
+    let written = counter.end_into(&mut k.r, &mut passes, &wanted, 16);
+    assert_eq!(written, Ok(()));
+    counter.running = true;
+    assert_eq!(counter.end(&mut k.r, &mut passes), Ok(41));
+    let mut held = [0; 24];
+    let source = ReadSource::Buffer {
+        buffer: &wanted,
+        offset: 0,
+        size: 24,
+    };
+    k.r.read_back_now(&source, &mut held).unwrap();
+    assert_eq!(held.as_chunks::<8>().0.last(), Some(&41u64.to_le_bytes()));
+    assert_eq!(k.r.violations.len(), 1, "{:?}", k.r.violations);
 }
 
 /// Where a pixel of the counting target reaches the counting format's exact bound (2048 in
