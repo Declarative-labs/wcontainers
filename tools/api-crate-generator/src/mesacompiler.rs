@@ -1442,6 +1442,9 @@ mod made_up_bridges {
         let header = read(&["struct inner { uint32_t a; };\nstruct passed { struct inner a; };\nstruct counts { uint32_t total; };\nvoid wc_use(const struct passed *passed, uint32_t count);\nuint32_t wc_fill(struct counts *counts, uint32_t capacity);\n".to_string()]);
         assert_eq!(super::passed_in(&header), ["passed", "inner"]);
         assert_eq!(super::read_out(&header), ["counts"]);
+        // Only one that is passed in goes back into the form C lays out.
+        let (_, _, implementation) = written("struct wc_passed { uint32_t a; };\nstruct wc_counts { uint32_t total; };\nvoid wc_use(const struct wc_passed *passed, uint32_t count);\nbool wc_fill(struct wc_counts *counts, uint32_t capacity);\n", "ways").expect("the made-up bridge is written");
+        assert_eq!(implementation.lines().filter(|line| line.starts_with("impl From<")).collect::<Vec<_>>(), ["impl From<&Passed> for PassedMirror {"]);
     }
 
     /// Checks how each C return is declared.

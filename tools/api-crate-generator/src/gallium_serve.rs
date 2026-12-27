@@ -2717,7 +2717,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{CLEAR_DEPTH_STENCIL, COPY_REGION, DRAW_STRUCTURES, Declared, SLICE, Served, across, c_carried, c_fixed, c_trampoline, counts_c, entry_types, failed, lending_copies, rust_function, served_structures};
+    use super::{Arg, CLEAR_DEPTH_STENCIL, COPY_REGION, DRAW_STRUCTURES, Declared, SET_CONSTANT_BUFFER, SET_VERTEX_BUFFERS, SLICE, Served, across, c_carried, c_fixed, c_trampoline, counts_c, entry_types, failed, lending_copies, rust_function, served_structures};
     use crate::gallium::{PLAN, Role};
 
     /// An entry refuses a structure exactly where its owned value can be refused: answering 0 where the entry answers,
@@ -2775,6 +2775,9 @@ mod tests {
         assert!(cleared.contains("dst: FlatSurface, clear_flags: u32, depth: f64, stencil: u32, dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: u8) {"), "{cleared}");
         let made = ["        let held = Held::<G>::new();", "        let dst = dst.owned(&held);", "        let Some(render_condition_enabled) = flag(render_condition_enabled) else { return };", "        context.clear_depth_stencil(&dst, clear_flags, depth, stencil, dstx, dsty, width, height, render_condition_enabled);"];
         assert_eq!(cleared.lines().skip(5).take(made.len()).collect::<Vec<_>>(), made);
+        // What is held is made where a structure, a list of them or one that may be missing is read, and nowhere else.
+        let held = [&[Arg::Number("n")][..], COPY_REGION, SET_VERTEX_BUFFERS, SET_CONSTANT_BUFFER].map(|args| entry("p", args).matches("Held::<G>::new()").count());
+        assert_eq!(held, [0, 1, 1, 1]);
     }
 
     /// The readers: a name is given as the bytes C keeps; a flag as a byte; a value of the context as it is, refused with
