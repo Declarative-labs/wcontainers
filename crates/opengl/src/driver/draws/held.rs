@@ -603,7 +603,7 @@ fn the_pass_goes_on_across_what_needs_no_other<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// A new context blends by a constant of nothing, compares a stencil with nothing and draws no patch; a second viewport or
-/// scissor set changes nothing of the first.
+/// scissor, set by itself or after the first, changes nothing of the first.
 fn a_context_starts_with_nothing_set<B: HostWindows>(gl: &Gl<B>) {
     let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
     let depth = gl.texture(PIPE_TEXTURE_2D, both, [SIDE, SIDE, 1], 1, 0);
@@ -632,21 +632,21 @@ fn a_context_starts_with_nothing_set<B: HostWindows>(gl: &Gl<B>) {
         "a constant of nothing"
     );
     gl.blend(0xf, false);
-    let first = [ScissorState {
+    let first = ScissorState {
         minx: 0,
         miny: 0,
         maxx: 4,
         maxy: 2,
-    }];
-    let second = [ScissorState {
+    };
+    let second = ScissorState {
         minx: 0,
         miny: 0,
         maxx: 1,
         maxy: 1,
-    }];
+    };
     gl.raster(true);
-    gl.context.set_scissor_states(0, &first);
-    gl.context.set_scissor_states(1, &second);
+    gl.context.set_scissor_states(0, &[first, second]);
+    gl.context.set_scissor_states(1, &[second, second]);
     let viewport = ViewportState {
         scale: [0.5, 0.5, 0.5],
         translate: [0.5, 0.5, 0.5],
@@ -655,6 +655,12 @@ fn a_context_starts_with_nothing_set<B: HostWindows>(gl: &Gl<B>) {
         swizzle_z: values::ViewportSwizzle(4),
         swizzle_w: values::ViewportSwizzle(6),
     };
+    let whole = ViewportState {
+        scale: [2.0, 2.0, 0.5],
+        translate: [2.0, 2.0, 0.5],
+        ..viewport
+    };
+    gl.context.set_viewport_states(0, &[whole, viewport]);
     gl.context.set_viewport_states(1, &[viewport]);
     square(gl);
     let (even, odd) = ([255; 4], [100; 4]);
@@ -833,10 +839,12 @@ layout(local_size_x = 4) in;
 layout(r32ui, binding = 0) uniform uimage2D one;
 layout(r32ui, binding = 1) uniform uimage2D same;
 layout(r32ui, binding = 2) uniform uimage2D other;
+layout(r32ui, binding = 3) uniform uimage2D again;
 void main() {
+    imageAtomicAdd(other, ivec2(0, 1), 1000u);
     imageAtomicAdd(one, ivec2(0, 1), 1u);
     imageAtomicAdd(same, ivec2(0, 1), 10u);
-    imageAtomicAdd(other, ivec2(0, 1), 1000u);
+    imageAtomicAdd(again, ivec2(0, 1), 5000u);
 }",
         ),
         ..Sources::default()
@@ -847,8 +855,9 @@ void main() {
     };
     let both = PIPE_IMAGE_ACCESS_READ | PIPE_IMAGE_ACCESS_WRITE;
     let stage = S::MESA_SHADER_COMPUTE;
-    let images = [of(1, both), of(1, both), of(2, both)];
-    gl.context.set_shader_images(stage, 0, 3, 0, Some(&images));
+    // The texels of the first between two others', then the second's, which are those of the first or of the last before.
+    let images = [of(1, both), of(1, both), of(2, both), of(2, both)];
+    gl.context.set_shader_images(stage, 0, 4, 0, Some(&images));
     gl.context.launch_grid(&GridInfo {
         variable_shared_mem: 0,
         work_dim: 1,
@@ -863,7 +872,7 @@ void main() {
         indirect_draw_count_offset: 0,
         indirect_draw_count: None,
     });
-    for (layer, changed) in [(0, 0), (1, 44), (2, 4000)] {
+    for (layer, changed) in [(0, 0), (1, 44), (2, 24000)] {
         let mut want = [100 * layer; 4];
         want[2] += changed;
         let want = want.map(u32::to_le_bytes).concat();

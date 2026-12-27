@@ -21,7 +21,7 @@ on_each_device! {
 }
 
 /// A blend that weighs one colour by the constant's colour and the other by its alpha does so for a constant of two different
-/// ones, into one target; into two, a device without a factor of the alpha refuses it where the two differ and blends where they
+/// ones, into one target, of a program that writes its depth as well; into two, a device without a factor of the alpha refuses it where the two differ and blends where they
 /// do not.
 fn a_constants_colour_and_alpha_weigh_one_blend<B: HostWindows>(gl: &Gl<B>) {
     let [colour, alpha, less] = [
@@ -70,7 +70,7 @@ fn a_constants_colour_and_alpha_weigh_one_blend<B: HostWindows>(gl: &Gl<B>) {
             "#version 330
 layout(location = 0) out vec4 first;
 layout(location = 1) out vec4 second;
-void main() { first = vec4(0.5, 0.5, 0.5, 0.25); second = first; }",
+void main() { first = vec4(0.5, 0.5, 0.5, 0.25); second = first; gl_FragDepth = 0.5; }",
         );
         own.blend_of(|state| {
             for rt in &mut state.rt {

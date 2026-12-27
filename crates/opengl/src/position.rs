@@ -181,3 +181,81 @@ fn returned(
     );
     value
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value of every return of `block`, wherever it is.
+    fn returns(block: &Block) -> Vec<Handle<Expression>> {
+        let of = |statement: &Statement| match statement {
+            Statement::Return { value } => value.iter().copied().collect(),
+            Statement::Block(b) => returns(b),
+            Statement::If { accept, reject, .. } => [returns(accept), returns(reject)].concat(),
+            Statement::Switch { cases, .. } => {
+                cases.iter().flat_map(|c| returns(&c.body)).collect()
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => [returns(body), returns(continuing)].concat(),
+            _ => Vec::new(),
+        };
+        block.iter().flat_map(of).collect()
+    }
+
+    /// Every return gives a position made anew of the one it gave, in whichever branch, case or loop it is, and the other values it
+    /// gave as they were, whichever place the position has among them.
+    #[test]
+    fn each_returns_position_is_transformed() {
+        let source = "struct Out {
+    @location(0) before: vec2<f32>,
+    @builtin(position) place: vec4<f32>,
+    @location(1) after: f32,
+}
+@vertex fn main(@builtin(vertex_index) n: u32) -> Out {
+    let own = Out(vec2<f32>(1.0), vec4<f32>(2.0), 3.0);
+    switch n {
+        case 0u: { return own; }
+        case 1u, 2u: { return own; }
+        default: { if n > 5u { return own; } else { if n < 4u { return own; } } }
+    }
+    loop { if n == 3u { return own; } { return own; } }
+    return own;
+}";
+        let mut module = naga::front::wgsl::parse_str(source).expect("a program");
+        let before = module.entry_points[0].function.expressions.len();
+        let turned = PositionTransform {
+            flip_y: true,
+            half_z: true,
+            reverse_z: true,
+            fixed_point_size: false,
+        };
+        transform(&mut module, turned).expect("a position");
+        let capabilities = naga::valid::Capabilities::all();
+        let flags = naga::valid::ValidationFlags::all();
+        let checked = naga::valid::Validator::new(flags, capabilities).validate(&module);
+        checked.unwrap_or_else(|e| panic!("{e:?}"));
+        let function = &module.entry_points[0].function;
+        let given = returns(&function.body);
+        assert_eq!(given.len(), 7);
+        for value in given {
+            assert!(value.index() >= before, "a return as it was");
+            let Expression::Compose { components, .. } = &function.expressions[value] else {
+                panic!("no result made anew");
+            };
+            // The first and the last member are the old result's, and the position between them is made of four parts.
+            let members = components.iter().map(|c| &function.expressions[*c]);
+            let kinds: Vec<_> = members
+                .map(|e| match e {
+                    Expression::AccessIndex { index, .. } => Some(*index),
+                    Expression::Compose { components, .. } => {
+                        assert_eq!(components.len(), 4);
+                        None
+                    }
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(kinds, [Some(0), None, Some(2)]);
+        }
+    }
+}

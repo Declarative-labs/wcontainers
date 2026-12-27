@@ -462,6 +462,16 @@ void main() {
         square(gl);
         let query = gl.ended(query);
         let mut bytes = [0; 8];
+        // A time that is only ended comes no sooner.
+        let stamp = Q::PIPE_QUERY_TIMESTAMP;
+        let stamp = gl.context.create_query_end_only_query(stamp, 0);
+        let stamp = stamp.expect("a timestamp");
+        assert!(gl.context.end_query_end_only_query(&stamp));
+        let ask = |wait| {
+            let c = &gl.context;
+            c.get_query_result_end_only_query(&stamp, wait, &mut [0; 8])
+        };
+        assert!(!ask(false), "a time known at once");
         let known = gl.context.get_query_result(&query, false, &mut bytes);
         assert!(!known, "{kind:?} known at once");
         let known = gl.context.get_query_result(&query, false, &mut bytes);
@@ -473,6 +483,8 @@ void main() {
             _ => answer > 1_000_000,
         };
         assert!(right, "{kind:?}: {answer}");
+        assert!(ask(true));
+        gl.context.destroy_query_end_only_query(stamp);
         gl.context.destroy_query(query);
     }
     gl.ok();

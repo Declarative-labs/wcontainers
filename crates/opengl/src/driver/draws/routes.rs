@@ -661,6 +661,53 @@ void main() {{
     let cut = || by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None);
     assert_eq!(taken(gl, cut), none, "the largest index past the vertices");
     gl.ok();
+    // Of several ranges the one whose base makes the largest a vertex, among others whose base does not.
+    let based = |bases: [i32; 3]| {
+        let bytes = [0u16, 1, 65535, 3].map(u16::to_le_bytes).concat();
+        let held = gl.buffer(&bytes);
+        let info = DrawInfo {
+            index_size: 2,
+            index: DrawInfoIndex {
+                resource: Some(&held),
+                user: None,
+            },
+            ..drawn(P::MESA_PRIM_TRIANGLE_STRIP)
+        };
+        gl.draw(&info, &bases.map(|base| (0, 4, base)));
+    };
+    check(
+        "the largest index of one range among others",
+        &|| many(65536),
+        &|| based([4, 0, 4]),
+        vec![R::RestartRewrite, R::ReadBackWait],
+    );
+    reset();
+    many(65536);
+    assert_eq!(taken(gl, || based([4, 8, 4])), none, "of none of them");
+    // A second stream by vertex that ends before it.
+    reset();
+    many(65536);
+    let (long, short) = (gl.buffer(&halves(4).repeat(16384)), gl.buffer(&[0; 64]));
+    gl.vertices(
+        &[(&long, 0, 4), (&short, 0, 8)],
+        &[
+            (0, 0, PIPE_FORMAT_R16G16_SNORM, 0),
+            (1, 0, PIPE_FORMAT_R32G32_FLOAT, 0),
+        ],
+    );
+    assert_eq!(taken(gl, cut), none, "past the second stream's vertices");
+    gl.ok();
+    check(
+        "vertices past the end between ranges that are not",
+        &|| attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, halves(4), "given.xy"),
+        &|| {
+            gl.draw(
+                &drawn(P::MESA_PRIM_TRIANGLE_STRIP),
+                &[(0, 4, 0), (0, 5, 0), (0, 4, 0)],
+            )
+        },
+        vec![R::VertexPulledInShader],
+    );
     check(
         "the largest index of a list",
         &|| many(65536),

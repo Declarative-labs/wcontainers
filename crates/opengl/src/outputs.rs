@@ -446,6 +446,30 @@ mod tests {
         assert_eq!(second.map(|s| s.kind), Some(ScalarKind::Sint));
     }
 
+    /// Every return gives the new result, in whichever branch, case or loop it is.
+    #[test]
+    fn each_return_gives_the_result_that_is_fitted() {
+        let source = "struct Out { @location(0) colour: vec2<f32> }
+@fragment fn main(@location(0) @interpolate(flat) n: i32) -> Out {
+    switch n {
+        case 0: { return Out(vec2<f32>(0.0)); }
+        case 1, 2: { return Out(vec2<f32>(1.0)); }
+        default: { if n > 5 { return Out(vec2<f32>(2.0)); } else { if n < 0 { return Out(vec2<f32>(3.0)); } } }
+    }
+    loop { if n == 3 { return Out(vec2<f32>(4.0)); } { return Out(vec2<f32>(5.0)); } }
+    return Out(vec2<f32>(6.0));
+}";
+        let mut module = naga::front::wgsl::parse_str(source).expect("a program");
+        fit(&mut module, &vec![(0, ScalarKind::Float)]);
+        // A return of the old result is none of the new one's type.
+        valid(&module);
+        let (got, _) = members(&module);
+        let [(offset, size, naga::Binding::Location { location, .. })] = got[..] else {
+            panic!("{got:?}");
+        };
+        assert_eq!((offset, size, location), (0, 16, 0));
+    }
+
     /// A second source stands beside the colour at location 0 and what is no colour, in place of the colours after it; a program
     /// without a colour there has none to give.
     #[test]
