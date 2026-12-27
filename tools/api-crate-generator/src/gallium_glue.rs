@@ -642,7 +642,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
         let fields = fields(name, header)?;
         // A structure the driver fills only goes to Mesa (its `_to` below), and one no served pointer takes is copied by
         // nothing: no copy from Mesa.
-        if !filled_or_held(name) && served.contains(name.as_str()) {
+        if copied_from_mesa(name, &served) {
             let mut body = String::new();
             for field in fields.iter().filter(|field| !read_by_union(name, field, header)) {
                 c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut body)?;
@@ -665,7 +665,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
     let mut prototypes = String::new();
-    for name in writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served.contains(name.as_str())) {
+    for name in writer.done.iter().filter(|name| copied_from_mesa(name, &served)) {
         let _ = writeln!(prototypes, "void {}_from(const struct {name} *in, struct {} *out);", c_flat(name), c_flat(name));
     }
     write(
@@ -695,7 +695,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     // (Each structure with a flattening function: `served` here is the serving glue's report, so the structures are asked
     // again.)
     let served_structures: BTreeSet<&str> = crate::gallium_serve::served_structures().into_iter().collect();
-    let copied: Vec<&String> = writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served_structures.contains(name.as_str())).collect();
+    let copied: Vec<&String> = writer.done.iter().filter(|name| copied_from_mesa(name, &served_structures)).collect();
     let (flat_c_filled, flat_rust_filled, flat_report) = flat_filled(header, &copied)?;
     write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FUZZ FILLED */\n", &fuzz_fills(header, &copied)?).replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c).replace("/* FLAT FILLED */\n", &flat_c_filled)))?;
     write(direct.join(TESTS_FOLDER).join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust).replace("// FLAT FILLED\n", &flat_rust_filled)))?;
@@ -712,11 +712,16 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     Ok(flat_report + &format!("GALLIUM GLUE: {} flat structures ({from_mesa} with a function copying them from Mesa's), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), counted.join(" ")))
 }
 
+/// Returns whether flat.c copies Mesa's structure `name` (`_from`): one of `served` alone, whole, that the driver does not fill.
+fn copied_from_mesa(name: &str, served: &BTreeSet<&str>) -> bool {
+    !name.contains('.') && !filled_or_held(name) && served.contains(name)
+}
+
 /// Whether flat.c copies a structure's flat form back into Mesa's (`_to`): one the driver fills (Mesa reads it from the
 /// implementation), and every plain one Mesa passes, whose copy back the plain copies' test holds to its copy from Mesa
 /// (the calling glue's way, an implementation's structure to Mesa's).
 fn back_copied(name: &str, header: &Header, served: &BTreeSet<&str>) -> bool {
-    crate::gallium::FILLED.iter().any(|filled| filled.structure == name) || (!filled_or_held(name) && served.contains(name) && plain(name, header))
+    crate::gallium::FILLED.iter().any(|filled| filled.structure == name) || (copied_from_mesa(name, served) && plain(name, header))
 }
 
 /// Whether a structure's flat copy holds numbers, flags and colors alone, through structures held by value (no object,
@@ -991,7 +996,7 @@ pub(crate) fn caps_filled(header: &Header) -> Result<(String, String), String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, array_length, array_lengths, c_copy, c_number, counts_missing, field_layouts, fields, filled_or_held, flat_value, keys_of, mesa_layout, names_keys, names_objects, object_read, owned_value, read_by_union, refuses};
+    use super::{CAPS_SEEDS, FILLED_STATES, Field, Kind, MemoryLength, PROGRAM_FILLS, Writer, array_length, array_lengths, back_copied, c_copy, c_number, caller_fills, caps_filled, copied_from_mesa, counts_missing, field_layouts, fields, filled_or_held, flat_filled, flat_value, fuzz_fills, keys_of, mesa_layout, names_keys, names_objects, object_read, owned_value, plain, program_fills, read_by_union, refuses, resource_fills};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -1116,6 +1121,91 @@ mod tests {
         let declared = Kind::Number { rust: "u32", bits: None, value: Some("values::Format".to_string()) };
         assert_eq!(flat_value(&field(declared, &[]), "owned.x", 0), "owned.x.0");
         assert_eq!(flat_value(&field(Kind::Nested("pipe_mesh_caps".to_string()), &[]), "owned.x", 0), "FlatMeshCaps::of(&owned.x)");
+    }
+
+    /// Checks which structures are copied from Mesa's, and which back: each one the driver fills, and each served one of plain values alone.
+    #[test]
+    fn structures_copied_each_way() {
+        let header = read(&["struct pipe_resource;\nunion word { unsigned a; float b; };\nstruct whole { unsigned a:3; bool b; };\nstruct around { struct whole a; };\nstruct named { struct pipe_resource *r; unsigned a; };\nstruct deep { struct named a; };\nstruct mixed { union word a; };\nstruct left { unsigned a; };".to_string()]);
+        assert_eq!(["whole", "around", "named", "deep", "mixed"].map(|name| plain(name, &header)), [true, true, false, false, false]);
+        let served = BTreeSet::from(["whole", "named", "pipe_caps", "pipe_mesh_caps", "whole.a"]);
+        assert_eq!(["whole", "named", "left", "pipe_caps", "whole.a"].map(|name| copied_from_mesa(name, &served)), [true, true, false, false, false]);
+        assert_eq!(["whole", "named", "left", "pipe_caps", "pipe_mesh_caps"].map(|name| back_copied(name, &header, &served)), [true, false, false, true, false]);
+    }
+
+    /// Checks that a count, and no other field of its structure, is held to the length of the array it counts.
+    #[test]
+    fn an_owned_count_is_held_to_its_array() {
+        let header = read(&["struct pipe_framebuffer_state { uint16_t width; uint8_t nr_cbufs; unsigned cbufs[8]; };".to_string()]);
+        let name = "pipe_framebuffer_state".to_string();
+        let mut writer = Writer { header: &header, taken: BTreeSet::from([name.clone()]), done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        writer.structure(&name);
+        let owned: Vec<&str> = writer.rust.lines().skip_while(|line| !line.contains("pub fn owned")).filter(|line| line.contains(": ")).skip(1).take(3).map(str::trim).collect();
+        assert_eq!(owned, ["width: self.width,", "nr_cbufs: counting(self.nr_cbufs, self.cbufs.len())?,", "cbufs: self.cbufs,"]);
+        assert_eq!(writer.failures, Vec::<String>::new());
+    }
+
+    /// Returns a header with each of `structures` holding one whole number of four bytes, which the filling gives 2,147,549,184 and its place.
+    fn each_of_one_number<'n>(structures: impl IntoIterator<Item = &'n str>) -> crate::cheader::Header {
+        let declared: BTreeSet<String> = structures.into_iter().map(|name| format!("struct {name} {{ unsigned a; }};\n")).collect();
+        read(&[declared.into_iter().collect()])
+    }
+
+    #[test]
+    fn each_state_of_the_first_case_is_filled_and_expected() {
+        let (c, rust) = caller_fills(&each_of_one_number(FILLED_STATES.iter().map(|state| state.2))).expect("filled");
+        assert!(c.contains("static void filled_blend(struct pipe_blend_state *blend)\n{\n    memset(blend, 0, sizeof *blend);\n    blend->a = 2147549185u;\n}\n"), "{c}");
+        assert!(c.contains("static void filled_vertex_elements(struct pipe_vertex_element elements[2])\n{\n    memset(elements, 0, 2 * sizeof elements[0]);\n    elements[0].a = 2147549190u;\n    elements[1].a = 2147549191u;\n}\n"), "{c}");
+        assert!(rust.contains("    \"create_blend_state arg1 BlendState { a: 2147549185 }\",\n"), "{rust}");
+        assert!(rust.contains("    \"create_vertex_elements_state arg2 [VertexElement { a: 2147549190 }, VertexElement { a: 2147549191 }]\",\n"), "{rust}");
+    }
+
+    #[test]
+    fn a_program_s_plain_data_and_a_resource_are_filled_and_expected() {
+        let (c, rust) = program_fills(&each_of_one_number(PROGRAM_FILLS.iter().map(|fill| fill.2))).expect("filled");
+        assert!(c.ends_with("static void filled_compute_state(struct pipe_compute_state *state)\n{\n    memset(state, 0, sizeof *state);\n    state->a = 2147556186u;\n}\n\n"), "{c}");
+        assert!(rust.contains("const SHADER_FILLED: &str = \"ShaderState { a: 2147556185 }\";\n") && rust.contains("const COMPUTE_FILLED: &str = \"ComputeState { a: 2147556186 }\";\n"), "{rust}");
+        let (c, rust) = resource_fills(&read(&["struct pipe_resource { unsigned a; unsigned b; };".to_string()])).expect("filled");
+        assert!(c.contains("    templat->a = 2147554185u;\n    templat->b = 2147554186u;\n}\n"), "{c}");
+        assert!(c.ends_with("    int status = 0;\n    if (status == 0 && made->a != 2147554185u)\n        status = 1;\n    if (status == 0 && made->b != 2147554186u)\n        status = 2;\n    return status;\n}\n\n"), "{c}");
+        assert!(rust.ends_with("const RESOURCE_FILLED: &str = \"resource_create templat ResourceTemplate { a: 2147554185, b: 2147554186 }\";\n"), "{rust}");
+    }
+
+    /// Checks that each capability of each seed, of two stages, of the screen and of the compute shaders, is checked under a number of its own.
+    #[test]
+    fn each_capability_is_checked_by_its_own_number() {
+        let mut header = each_of_one_number(["pipe_shader_caps", "pipe_caps", "pipe_compute_caps"]);
+        header.known_numbers.insert("MESA_SHADER_MESH_STAGES".to_string(), 2);
+        let (c, rust) = caps_filled(&header).expect("filled");
+        // (The first seed counts from 0, each later one from 2; nine later seeds change narrow fields alone.)
+        assert_eq!(CAPS_SEEDS.map(|(start, seed)| [start, u64::from(seed)]), [[0, 0], [2, 0], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [2, 8], [2, 9]]);
+        let checked: Vec<&str> = c.lines().filter(|line| line.contains("!= ")).map(str::trim).collect();
+        assert_eq!(checked[..5], ["if (status == 0 && screen->shader_caps[0].a != 2147549185u)", "if (status == 0 && screen->shader_caps[1].a != 2147549186u)", "if (status == 0 && screen->caps.a != 2147549187u)", "if (status == 0 && screen->compute_caps.a != 2147549188u)", "if (status == 0 && screen->shader_caps[0].a != 2147549187u)"]);
+        let numbers: Vec<&str> = c.lines().filter_map(|line| line.trim().strip_prefix("status = ")).collect();
+        assert_eq!(numbers, (1..=44).map(|number| format!("{number};")).collect::<Vec<_>>());
+        assert!(c.contains("int status = seed < 0 || seed >= 11 ? -1 : 0;"), "{c}");
+        for row in ["pub const CAPS_SEEDS: usize = 11;", "        (0, 1) => ShaderCaps { a: 2147549186 },", "        0 => Caps { a: 2147549187 },", "        0 => ComputeCaps { a: 2147549188 },"] {
+            assert!(rust.contains(row), "{row}: {rust}");
+        }
+    }
+
+    /// Checks that each plain structure, and no other, is filled for each of the ten seeds, and drawn by the fuzzer.
+    #[test]
+    fn each_plain_structure_is_filled_for_each_seed() {
+        let header = read(&["struct pipe_resource;\nstruct named { struct pipe_resource *r; };\nstruct first { unsigned a; };\nstruct second { unsigned b; };".to_string()]);
+        let names = ["first", "named", "second"].map(str::to_string);
+        let (c, rust, report) = flat_filled(&header, &names.each_ref()).expect("filled");
+        assert_eq!(report, "FLAT FILLED: 2 plain structures, 10 seeds each; left out 0\n");
+        assert!(c.contains("    if (seed >= 10)\n        return 1;\n    switch (which * 10 + seed) {\n    case 0: {\n        struct first in;\n"), "{c}");
+        let cases: Vec<String> = c.lines().filter_map(|line| line.trim().strip_prefix("case ")).map(str::to_string).collect();
+        assert_eq!(cases, (0..20).map(|case| format!("{case}: {{")).collect::<Vec<_>>());
+        assert!(c.contains("    case 10: {\n        struct second in;\n        struct wc_flat_second out;\n        memset(&in, 0, sizeof in);\n        in.b = 2147558185u;\n"), "{c}");
+        assert!(rust.contains("    (\"first\", 0, 9, \"First { a: 2147558185 }\"),\n    (\"second\", 1, 0, \"Second { b: 2147558185 }\"),\n"), "{rust}");
+        assert!(rust.contains("        1 => Some(format!(\"{:?}\", read_flat::<flat::FlatSecond>(bytes).owned(&held))),\n"), "{rust}");
+        let drawn = fuzz_fills(&header, &names.each_ref()).expect("drawn");
+        let functions: Vec<&str> = drawn.lines().filter(|line| line.starts_with("static ")).collect();
+        assert_eq!(functions, ["static __attribute__((unused)) void wc_fuzz_first(struct wc_fuzz *f, struct first *in)", "static __attribute__((unused)) void wc_fuzz_second(struct wc_fuzz *f, struct second *in)"]);
+        assert!(drawn.ends_with("{\n    memset(in, 0, sizeof *in);\n    in->b = wc_fuzz_bits(f, 32);\n}\n\n"), "{drawn}");
     }
 
     /// A bit-field's value is checked against its width only where the width is narrower than the number and the

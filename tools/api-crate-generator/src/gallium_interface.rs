@@ -1707,7 +1707,7 @@ mod made_up_structures {
 mod filled_structures {
     use std::collections::BTreeSet;
 
-    use super::{Filling, Structures, filled, filled_seeded, fuzz_filled, number, signature, zero_of};
+    use super::{Filling, Structures, filled, filled_seeded, fuzz_filled, number, number_bits, signature, values_name, zero_of};
     use crate::cheader::{Header, read};
     use crate::gallium::{Entry, Role};
 
@@ -1854,6 +1854,25 @@ mod filled_structures {
         let line = |text: &str| text.lines().nth(1).map(str::to_string);
         assert_eq!(line(&filled(&header, "pipe_framebuffer_state", "x->", &mut 0).expect("filled").0).as_deref(), Some("    x->nr_cbufs = 8;"));
         assert_eq!(line(&fuzz_filled(&header, "pipe_framebuffer_state", "x->").expect("filled")).as_deref(), Some("    x->nr_cbufs = wc_fuzz_below(f, 10);"));
+    }
+
+    /// Checks that each word of a color is past every narrower type, that a fraction is kept, and that a narrow declared value is one of its type.
+    #[test]
+    fn colors_fractions_and_narrow_declared_values_are_filled() {
+        let mut header = read(&["union pipe_color_union { float f[4]; };\nenum pipe_format { PIPE_FORMAT_NONE };\nstruct s { union pipe_color_union c; float f; enum pipe_format h:8; };".to_string()]);
+        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), "u32"));
+        let (assignments, debug, _) = filled(&header, "s", "x->", &mut 0).expect("filled");
+        assert_eq!(assignments, "    x->c.ui[0] = 65537u;\n    x->c.ui[1] = 65538u;\n    x->c.ui[2] = 65539u;\n    x->c.ui[3] = 65540u;\n    x->f = 1005.25f;\n    x->h = 7;\n");
+        assert_eq!(debug, "S { c: [65537, 65538, 65539, 65540], f: 1005.25, h: Format(7) }");
+        let (assignments, debug, rust) = filled_seeded(&header, "s", "x->", &mut 0, 1).expect("filled");
+        assert!(assignments.ends_with("    x->h = 1;\n") && debug.ends_with("h: Format(1) }") && rust.ends_with("h: values::Format(1) }"), "{assignments}{debug}{rust}");
+    }
+
+    #[test]
+    fn each_type_has_its_bits_and_its_zero() {
+        assert_eq!(["u8", "i16", "u32", "i64", "values::Format", "f32"].map(number_bits), [Some(8), Some(16), Some(32), Some(64), Some(32), None]);
+        assert_eq!([values_name("values::Format"), values_name("u32")], [Some("Format"), None]);
+        assert_eq!(["bool", "f32", "u16", "values::Format", "MeshCaps", "[[u32; 4]; 2]"].map(zero_of), ["false", "0.0", "0", "values::Format(0)", "MeshCaps::default()", "[[0; 4]; 2]"]);
     }
 
     /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one
