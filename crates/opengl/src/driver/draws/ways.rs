@@ -357,15 +357,18 @@ fn every_way_draws_the_same_cells<B: HostWindows>(gl: &Gl<B>) {
                 }
             });
             let what = format!("{name}, upside down {upside_down}, {scale} from {middle}, {first}");
-            super::settings::filled(gl, &target, [1; 4]);
-            let far = 0.9f32.to_le_bytes().repeat(16);
-            gl.write(&deep, 0, [0, 0, 0, SIDE, SIDE, 1], &far, 4 * SIDE);
             let info = DrawInfo {
                 instance_count: 2,
                 ..drawn(way.mode)
             };
-            let ranges = [(vertices, 2 * vertices, 0), (9 * vertices, 3 * vertices, 0)];
+            // Without indices nothing is added to a vertex's number.
+            let ranges = [(vertices, 2 * vertices, 7), (9 * vertices, 3 * vertices, 7)];
             let draw = || gl.draw(&info, &ranges);
+            // Once uncounted, which leaves nothing a counted draw would take for its own.
+            draw();
+            super::settings::filled(gl, &target, [1; 4]);
+            let far = 0.9f32.to_le_bytes().repeat(16);
+            gl.write(&deep, 0, [0, 0, 0, SIDE, SIDE, 1], &far, 4 * SIDE);
             if way.counted {
                 let made = gl.counted(values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED, draw);
                 assert_eq!(made, 2 * cells.len() as u64, "{what}");
@@ -539,7 +542,7 @@ void main() {
         super::settings::filled(gl, &target, [0; 4]);
         let counts = || gl.driver.shared.backend().slow_paths().counts;
         let before = counts();
-        gl.draw(&info, &[(0, count, 0)]);
+        gl.draw(&info, &[(0, count, if size == 0 { 7 } else { 0 })]);
         let after = counts();
         let more = |route: &SlowPath| after[*route as usize] > before[*route as usize];
         let taken: Vec<_> = routes.into_iter().filter(more).collect();

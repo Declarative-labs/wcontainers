@@ -54,6 +54,7 @@ where
     gl.context.destroy();
     let left = gl.driver.shared.backend().held();
     assert_eq!(left, before, "objects held before and after");
+    gl.driver.destroy();
 }
 
 /// The recording device, counting its objects.

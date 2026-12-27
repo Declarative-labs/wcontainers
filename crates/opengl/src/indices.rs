@@ -98,7 +98,7 @@ pub fn primitives(mode: mesa_prim, count: u32) -> u32 {
 
 /// Refuses `count` vertices of `mode` whose list of indices could be longer than `largest` bytes,
 /// before it is made: a guest names any count.
-pub fn listable(mode: mesa_prim, count: u32, largest: u64) -> Result<(), String> {
+fn listable(mode: mesa_prim, count: u32, largest: u64) -> Result<(), String> {
     let indices = u64::from(primitives(mode, count)) * u64::from(TRIANGLE_ADJACENCY);
     if indices * size_of::<u32>() as u64 > largest {
         return refused(format_args!(
@@ -278,30 +278,32 @@ fn as_it_comes(
 
 /// The vertices `first..first + count` drawn as `mode` without indices, as indices that draw them
 /// (as lists only where `lists_only`) with the host's provoking vertex `host` where OpenGL's is
-/// `api`; none where they make no whole primitive.
+/// `api`; none where they make no whole primitive. Refused where no buffer of `largest` bytes might
+/// hold them.
 pub fn generated(
     mode: mesa_prim,
     first: u32,
     count: u32,
     lists_only: bool,
-    api: ProvokingVertex,
-    host: ProvokingVertex,
-) -> Option<Rewritten> {
+    (api, host): (ProvokingVertex, ProvokingVertex),
+    largest: u64,
+) -> Result<Option<Rewritten>, String> {
     if primitives(mode, count) == 0 {
-        return None;
+        return Ok(None);
     }
+    listable(mode, count, largest)?;
     // Below the largest index of 16 bits, at which the host's strips restart.
     let format = match u64::from(first) + u64::from(count) <= u64::from(u16::MAX) {
         true => IndexFormat::U16,
         false => IndexFormat::U32,
     };
     let vertex = |place: u32| first.wrapping_add(place);
-    Some(if as_it_comes(mode, lists_only, api, host) {
+    Ok(Some(if as_it_comes(mode, lists_only, api, host) {
         Rewritten::new(mode, format, (0..whole(mode, count)).map(vertex))
     } else {
         let places = listed(mode, count, api, host);
         Rewritten::new(list_of(mode).0, format, places.map(vertex))
-    })
+    }))
 }
 
 /// The indices `bytes` of `format`, each as a number.
@@ -325,7 +327,8 @@ pub fn numbers(bytes: &[u8], format: IndexFormat) -> Vec<u32> {
 /// A draw's indices `bytes` of `format`, drawn as `mode`, as indices that draw them as OpenGL does on
 /// the host: cut at each index equal to `restart` where one is given, as lists only where `lists_only`
 /// (the host's strips restart at the largest value) or where they are cut, and with the host's
-/// provoking vertex `host` where OpenGL's is `api`; none where they make no whole primitive.
+/// provoking vertex `host` where OpenGL's is `api`; none where they make no whole primitive. Refused
+/// where no buffer of `largest` bytes might hold them.
 pub fn translated(
     mode: mesa_prim,
     bytes: &[u8],
@@ -333,8 +336,10 @@ pub fn translated(
     restart: Option<u32>,
     lists_only: bool,
     (api, host): (ProvokingVertex, ProvokingVertex),
-) -> Option<Rewritten> {
+    largest: u64,
+) -> Result<Option<Rewritten>, String> {
     let indices = numbers(bytes, format);
+    listable(mode, indices.len() as u32, largest)?;
     let format = match format {
         IndexFormat::U8 => IndexFormat::U16,
         wider => wider,
@@ -344,24 +349,28 @@ pub fn translated(
         .filter(|piece| primitives(mode, piece.len() as u32) > 0)
         .collect();
     if pieces.is_empty() {
-        return None;
+        return Ok(None);
     }
     // Strips cut apart are one strip no more; a list's unfinished primitive goes with its piece.
     if as_it_comes(mode, lists_only || pieces.len() > 1, api, host) {
         let kept = |piece: &[u32]| whole(mode, piece.len() as u32) as usize;
         let indices = pieces.iter().flat_map(|piece| &piece[..kept(piece)]);
-        return Some(Rewritten::new(mode, format, indices.copied()));
+        return Ok(Some(Rewritten::new(mode, format, indices.copied())));
     }
     let indices = pieces.iter().flat_map(|piece| {
         listed(mode, piece.len() as u32, api, host).map(|place| piece[place as usize])
     });
-    Some(Rewritten::new(list_of(mode).0, format, indices))
+    let made = Rewritten::new(list_of(mode).0, format, indices);
+    Ok(Some(made))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ProvokingVertex::{First, Last};
+
+    /// The bytes of a buffer that holds every list made here.
+    const MANY: u64 = 1 << 20;
 
     /// The vertices of each primitive of `n` vertices drawn as `mode`, for each pair of conventions.
     fn lists(
@@ -370,7 +379,9 @@ mod tests {
         api: ProvokingVertex,
         host: ProvokingVertex,
     ) -> Vec<Vec<u32>> {
-        let made = generated(mode, 10, n, true, api, host).expect("a whole primitive");
+        let made = generated(mode, 10, n, true, (api, host), MANY)
+            .expect("a list")
+            .expect("a whole primitive");
         let (list, each) = list_of(mode);
         assert_eq!(made.primitive, list);
         let indices = numbers(made.indices(), made.format);
@@ -489,12 +500,18 @@ mod tests {
             (MESA_PRIM_TRIANGLES_ADJACENCY, 6),
             (MESA_PRIM_TRIANGLE_STRIP_ADJACENCY, 6),
         ] {
-            assert_eq!(generated(mode, 0, least - 1, false, Last, Last), None);
+            assert_eq!(
+                generated(mode, 0, least - 1, false, (Last, Last), MANY),
+                Ok(None)
+            );
             assert_eq!(primitives(mode, least - 1), 0, "{mode}");
             // A loop of two vertices goes there and back.
             let one = if mode == MESA_PRIM_LINE_LOOP { 2 } else { 1 };
             assert_eq!(primitives(mode, least), one, "{mode}");
-            assert!(generated(mode, 0, least, false, Last, Last).is_some());
+            assert!(
+                generated(mode, 0, least, false, (Last, Last), MANY)
+                    .is_ok_and(|made| made.is_some())
+            );
         }
         let after = primitives(MESA_PRIM_TRIANGLE_STRIP_ADJACENCY, 7);
         assert_eq!(after, 1, "one vertex of the next of a strip with adjacency");
@@ -512,7 +529,9 @@ mod tests {
                 restart,
                 lists_only,
                 (Last, Last),
+                MANY,
             )
+            .expect("a list")
             .map(|r| {
                 assert_eq!(r.format, IndexFormat::U16);
                 (r.primitive, numbers(r.indices(), r.format))
@@ -540,8 +559,13 @@ mod tests {
             None,
             false,
             (Last, First),
+            MANY,
         )
+        .expect("a list")
         .expect("two lines");
+        // Six bytes of four are too few for the longest list of a triangle.
+        let short = translated(strip, &whole, IndexFormat::U8, None, true, (Last, Last), 47);
+        assert!(short.is_err());
         assert_eq!(
             lines.indices(),
             [7, 0x1_0000, 9, u32::MAX].map(u32::to_le_bytes).concat()
@@ -552,7 +576,9 @@ mod tests {
     #[test]
     fn adjacent_vertices_are_dropped() {
         let own = |mode, n| {
-            let made = generated(mode, 0, n, true, Last, Last).expect("whole primitives");
+            let made = generated(mode, 0, n, true, (Last, Last), MANY)
+                .expect("a list")
+                .expect("whole primitives");
             let made = without_adjacency(made);
             (made.primitive, numbers(made.indices(), made.format))
         };
@@ -562,7 +588,8 @@ mod tests {
         assert_eq!(own(MESA_PRIM_TRIANGLES_ADJACENCY, 12), triangles);
         assert_eq!(own(MESA_PRIM_LINES, 4), (MESA_PRIM_LINES, vec![0, 1, 2, 3]));
         for (first, format) in [(0xfffc, IndexFormat::U16), (0xfffd, IndexFormat::U32)] {
-            let made = generated(MESA_PRIM_TRIANGLES, first, 3, false, Last, Last);
+            let made = generated(MESA_PRIM_TRIANGLES, first, 3, false, (Last, Last), MANY)
+                .expect("a list");
             let made = made.expect("a triangle");
             assert_eq!(made.format, format, "from {first}");
             assert_eq!(
@@ -577,7 +604,9 @@ mod tests {
     #[test]
     fn a_draw_is_made_over_only_where_it_must() {
         let made = |mode, lists, api, host| {
-            let r = generated(mode, 4, 8, lists, api, host).expect("primitives");
+            let r = generated(mode, 4, 8, lists, (api, host), MANY)
+                .expect("a list")
+                .expect("primitives");
             (r.primitive, r.count())
         };
         for (mode, kept, listed) in [

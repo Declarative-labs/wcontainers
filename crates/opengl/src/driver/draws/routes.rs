@@ -444,6 +444,102 @@ void main() {
         &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3], None),
         vec![R::IndexWidened],
     );
+    // The last vertex, numbered as the largest of 16 bits, is the fourth corner's.
+    let numbered_largest = || {
+        gl.program(&Sources {
+            vertex: Some(
+                "#version 330
+void main() {
+    int n = gl_VertexID == 65535 ? 2 : gl_VertexID;
+    gl_Position = vec4(vec2(n & 1, n >> 1) * 2.0 - 1.0, 0.5, 1.0);
+}",
+            ),
+            fragment: Some(white),
+            ..Sources::default()
+        });
+    };
+    check(
+        "the largest index without a restart",
+        &numbered_largest,
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None),
+        // A device that always restarts there is given a list.
+        match gl
+            .driver
+            .shared
+            .caps
+            .features
+            .contains(Features::RESTART_SWITCH)
+        {
+            true => none.clone(),
+            false => vec![R::RestartRewrite],
+        },
+    );
+    // The same of vertices of a stream, which holds the largest or ends before it: then the index is no vertex's, and the strip may
+    // be cut there.
+    let many = |count: usize| {
+        let corners = halves(4);
+        let mut bytes = corners.repeat(count / 4);
+        bytes.truncate(4 * count);
+        bytes[4 * (count - 1)..].copy_from_slice(&corners[8..12]);
+        attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, bytes, "given.xy");
+    };
+    if !gl
+        .driver
+        .shared
+        .caps
+        .features
+        .contains(Features::RESTART_SWITCH)
+    {
+        check(
+            "the largest index of as many vertices",
+            &|| many(65536),
+            &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None),
+            vec![R::RestartRewrite],
+        );
+        reset();
+        many(65532);
+        let cut = || by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None);
+        assert_eq!(taken(gl, cut), none, "the largest index past the vertices");
+        gl.ok();
+    }
+    check(
+        "the largest index of a list",
+        &numbered_largest,
+        &|| by(P::MESA_PRIM_TRIANGLES, 2, &[0, 1, 65535, 65535, 1, 3], None),
+        none.clone(),
+    );
+    check(
+        "bytes that restart at their largest",
+        &nothing,
+        &|| {
+            by(
+                P::MESA_PRIM_TRIANGLE_STRIP,
+                1,
+                &[0, 1, 2, 255, 2, 1, 3],
+                Some(255),
+            )
+        },
+        vec![R::IndexWidened],
+    );
+    check(
+        "adjacency by vertices",
+        &|| {
+            gl.program(&Sources {
+                vertex: Some(
+                    "#version 330
+void main() {
+    int corners[6] = int[](0, 1, 2, 2, 1, 3);
+    int n = gl_VertexID % 2 == 0 ? corners[gl_VertexID / 2] : 0;
+    gl_Position = vec4(vec2(n & 1, n >> 1) * 2.0 - 1.0, 0.5, 1.0);
+}",
+                ),
+                fragment: Some(white),
+                ..Sources::default()
+            });
+        },
+        &|| gl.draw(&drawn(P::MESA_PRIM_TRIANGLES_ADJACENCY), &[(0, 12, 0)]),
+        vec![R::AdjacencyDropped],
+    );
     check(
         "adjacency",
         &nothing,

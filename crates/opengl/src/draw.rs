@@ -14,8 +14,8 @@ use wcontainers_gpu::{
     reflect::DOMAIN_PATCHES_BINDING, reflect::DOMAIN_POINTS_BINDING, reflect::HELPER_SET,
     reflect::HelperSlot, reflect::HelperValue, reflect::Interpolation, reflect::LinkedValues,
     reflect::ReflectedBinding, reflect::Reflection, reflect::SLOT_KINDS, reflect::SlotKind,
-    reflect::SourceStage, reflect::StageExtras, reflect::VariantFlags, reflect::VariantKey,
-    resource::AddressMode, resource::BindingEntry, resource::BindingResource,
+    reflect::SourceStage, reflect::StageExtras, reflect::StageValue, reflect::VariantFlags,
+    reflect::VariantKey, resource::AddressMode, resource::BindingEntry, resource::BindingResource,
     resource::BorderColor, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
     resource::Filter, resource::MapIntent, resource::ReadSource, resource::SamplerDesc,
     resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
@@ -191,6 +191,8 @@ pub(crate) struct Built<B: Gpu> {
     uniform_sizes: HashMap<u32, u32>,
     /// How a fragment program interpolates each input, by location.
     inputs: Vec<Interpolated>,
+    /// The locations the program that is drawn writes.
+    outputs: Vec<u32>,
     /// The helper constants the program reads, and their block's bytes.
     helpers: Vec<HelperSlot>,
     helper_size: u32,
@@ -298,6 +300,8 @@ pub(crate) struct Variant {
     /// Where a point's square passes `gl_PointCoord` (fragment programs, which read the centre's
     /// without one).
     point_coord: Option<u32>,
+    /// The inputs of a fragment program the stage before writes nothing to, by location.
+    unwritten: Vec<u32>,
     /// A fragment program's counting form, which a counted occlusion query draws again
     /// (`OcclusionCountReplay`).
     counting: bool,
@@ -614,6 +618,13 @@ fn flat_inputs(inputs: &[Interpolated]) -> bool {
         .any(|&(_, interpolation, _)| interpolation == Some(naga::Interpolation::Flat))
 }
 
+/// The locations a program writes.
+fn written_locations(module: &naga::Module) -> Vec<u32> {
+    let at_locations = |v: &StageValue| v.system.is_none();
+    let outputs = stream::outputs(module).into_iter();
+    outputs.filter(at_locations).map(|v| v.location).collect()
+}
+
 /// How an entry point interpolates each input it reads at a location.
 fn input_interpolation(module: &naga::Module) -> Vec<Interpolated> {
     let mut found = Vec::new();
@@ -774,107 +785,105 @@ fn fit_stages(module: &mut naga::Module, variant: &Variant) -> Result<(), String
     }
     read_named_layer(module, variant.named_layer);
     read_point_coord(module, variant.point_coord);
+    read_unwritten(module, &variant.unwritten);
     Ok(())
+}
+
+/// Gives a program `value` (of its type, made in `module`) in place of the input `is` tells.
+fn read_instead(
+    module: &mut naga::Module,
+    is: impl Fn(&naga::Binding) -> bool,
+    value: impl FnOnce(&mut naga::Module, naga::Handle<naga::Type>) -> naga::Expression,
+) {
+    let mut arguments = match module.entry_points.first() {
+        Some(entry) => entry.function.arguments.iter(),
+        None => return,
+    };
+    let Some(index) = arguments.position(|a| a.binding.as_ref().is_some_and(&is)) else {
+        return;
+    };
+    let ty = module.entry_points[0].function.arguments.remove(index).ty;
+    let value = value(module, ty);
+    let index = index as u32;
+    for (_, e) in module.entry_points[0].function.expressions.iter_mut() {
+        match e {
+            naga::Expression::FunctionArgument(i) if *i == index => *e = value.clone(),
+            naga::Expression::FunctionArgument(i) if *i > index => *i -= 1,
+            _ => {}
+        }
+    }
+}
+
+/// Reads the input the route left at `from` at the location `to`, where the stage before passes it.
+fn read_at(module: &mut naga::Module, from: u32, to: u32) {
+    let arguments = module.entry_points.iter_mut();
+    for a in arguments.flat_map(|entry| &mut entry.function.arguments) {
+        if let Some(naga::Binding::Location { location, .. }) = &mut a.binding
+            && *location == from
+        {
+            *location = to;
+        }
+    }
+}
+
+/// Whether a binding is of `location`.
+fn is_at(binding: &naga::Binding, at: u32) -> bool {
+    matches!(binding, naga::Binding::Location { location, .. } if *location == at)
 }
 
 /// A fragment program's `gl_PointCoord` (the route's input at `POINT_COORD_INPUT`) read where a
 /// point's square passes it, at `at`; the centre's, as a point of one pixel has, without one.
 fn read_point_coord(module: &mut naga::Module, at: Option<u32>) {
-    let is_coord = |a: &naga::FunctionArgument| {
-        matches!(
-            a.binding,
-            Some(naga::Binding::Location {
-                location: wcontainers_nir::direct::POINT_COORD_INPUT,
-                ..
-            })
-        )
-    };
-    for entry in &mut module.entry_points {
-        let function = &mut entry.function;
-        let Some(index) = function.arguments.iter().position(is_coord) else {
-            continue;
-        };
-        if let Some(at) = at {
-            if let Some(naga::Binding::Location { location, .. }) =
-                &mut function.arguments[index].binding
-            {
-                *location = at;
-            }
-            continue;
-        }
-        let ty = function.arguments[index].ty;
-        let centre = naga::Literal::F32(POINT_CENTRE);
-        let init = match module.types[ty].inner {
-            naga::TypeInner::Vector { size, .. } => {
-                let value = module
-                    .global_expressions
-                    .append(naga::Expression::Literal(centre), naga::Span::UNDEFINED);
-                naga::Expression::Splat { size, value }
-            }
-            _ => naga::Expression::Literal(centre),
-        };
-        let init = module
-            .global_expressions
-            .append(init, naga::Span::UNDEFINED);
-        let constant = module.constants.append(
-            naga::Constant {
+    let input = wcontainers_nir::direct::POINT_COORD_INPUT;
+    if let Some(at) = at {
+        return read_at(module, input, at);
+    }
+    read_instead(
+        module,
+        |b| is_at(b, input),
+        |module, ty| {
+            let mut constant = |e| module.global_expressions.append(e, naga::Span::UNDEFINED);
+            let centre = constant(naga::Expression::Literal(naga::Literal::F32(POINT_CENTRE)));
+            let init = constant(naga::Expression::Compose {
+                ty,
+                components: vec![centre; naga::VectorSize::Bi as usize],
+            });
+            let constant = naga::Constant {
                 name: None,
                 ty,
                 init,
-            },
-            naga::Span::UNDEFINED,
-        );
-        function.arguments.remove(index);
-        let index = index as u32;
-        for (_, e) in function.expressions.iter_mut() {
-            match e {
-                naga::Expression::FunctionArgument(i) if *i == index => {
-                    *e = naga::Expression::Constant(constant);
-                }
-                naga::Expression::FunctionArgument(i) if *i > index => *i -= 1,
-                _ => {}
-            }
-        }
-    }
+            };
+            let constant = module.constants.append(constant, naga::Span::UNDEFINED);
+            naga::Expression::Constant(constant)
+        },
+    );
 }
 
 /// A fragment program's `gl_Layer` (the route's input at `NAMED_LAYER_INPUT`) read where the
 /// geometry program's pass-through passes the layer it names, at `at`; zero, as OpenGL reads it,
 /// where no earlier stage names one.
 fn read_named_layer(module: &mut naga::Module, at: Option<u32>) {
-    let is_layer = |a: &naga::FunctionArgument| {
-        matches!(
-            a.binding,
-            Some(naga::Binding::Location {
-                location: wcontainers_nir::direct::NAMED_LAYER_INPUT,
-                ..
-            })
-        )
-    };
-    for entry in &mut module.entry_points {
-        let function = &mut entry.function;
-        let Some(index) = function.arguments.iter().position(is_layer) else {
-            continue;
-        };
-        if let Some(at) = at {
-            if let Some(naga::Binding::Location { location, .. }) =
-                &mut function.arguments[index].binding
-            {
-                *location = at;
-            }
-            continue;
-        }
-        function.arguments.remove(index);
-        let index = index as u32;
-        for (_, e) in function.expressions.iter_mut() {
-            match e {
-                naga::Expression::FunctionArgument(i) if *i == index => {
-                    *e = naga::Expression::Literal(naga::Literal::I32(0));
-                }
-                naga::Expression::FunctionArgument(i) if *i > index => *i -= 1,
-                _ => {}
-            }
-        }
+    let input = wcontainers_nir::direct::NAMED_LAYER_INPUT;
+    match at {
+        Some(at) => read_at(module, input, at),
+        None => read_instead(
+            module,
+            |b| is_at(b, input),
+            |_, ty| naga::Expression::ZeroValue(ty),
+        ),
+    }
+}
+
+/// A fragment program's inputs at `locations`, which the stage before writes nothing to (programs
+/// compiled apart need not agree, and OpenGL leaves such an input open), read as zeros: the host
+/// takes no such program.
+fn read_unwritten(module: &mut naga::Module, locations: &[u32]) {
+    for &at in locations {
+        read_instead(
+            module,
+            |b| is_at(b, at),
+            |_, ty| naga::Expression::ZeroValue(ty),
+        );
     }
 }
 
@@ -998,6 +1007,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     let sampled = sampled_kinds(&module.module);
     let input_kinds = input_kinds(&module.module);
     let inputs = input_interpolation(&module.module);
+    let outputs = written_locations(&module.module);
     let pulled = bindings
         .iter()
         .filter_map(|b| match b.added {
@@ -1013,6 +1023,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         bindings,
         uniform_sizes,
         inputs,
+        outputs,
         helpers,
         helper_size,
         pulled,
@@ -1028,9 +1039,10 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
 
 /// A program converted for the stage helper, the first of whose forms the helper runs (or draws, of
 /// an evaluation program), binding its resources in `set`; `shader` is what a draw of what the helper
-/// made runs.
+/// made runs, which writes the locations `outputs`.
 fn staged<B: Gpu>(
     shader: Option<B::Shader>,
+    outputs: Vec<u32>,
     mut converted: Converted,
     set: u32,
     tessellator: Option<Tessellator>,
@@ -1050,6 +1062,7 @@ fn staged<B: Gpu>(
         sampled_kinds: sampled_kinds(&form.module),
         bindings: reflection.bindings,
         inputs: Vec::new(),
+        outputs,
         helpers: reflection.helpers,
         helper_size: reflection.helper_size,
         pulled: Vec::new(),
@@ -1107,7 +1120,13 @@ fn convert_geometry<B: Gpu>(
         .create_shader(&drawn)
         .map_err(|e| format!("{e:?}"))?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Compute);
-    staged(Some(shader), converted, set, None)
+    staged(
+        Some(shader),
+        written_locations(&drawn.module),
+        converted,
+        set,
+        None,
+    )
 }
 
 /// A tessellation control program through route B in the stage helper's compute form, for input
@@ -1131,7 +1150,7 @@ fn convert_control<B: Gpu>(
     let converted = wcontainers_nir::direct::hull(routed, bindings, tessellator, &rewrites, key)
         .map_err(|e| e.to_string())?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Compute);
-    staged(None, converted, set, None)
+    staged(None, Vec::new(), converted, set, None)
 }
 
 /// A tessellation evaluation program through route B in the vertex form that draws the
@@ -1169,7 +1188,8 @@ fn convert_evaluation<B: Gpu>(
     converted.reflection.outputs = stream::outputs(&drawn.module);
     let shader = backend.create_shader(drawn).map_err(|e| format!("{e:?}"))?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Vertex);
-    staged(Some(shader), converted, set, Some(tessellator))
+    let outputs = written_locations(&drawn.module);
+    staged(Some(shader), outputs, converted, set, Some(tessellator))
 }
 
 /// Whether a draw's forced early tests can give another result than tests after the program: a
@@ -2343,9 +2363,10 @@ fn draw<B: Gpu>(
     } else {
         (mode == MESA_PRIM_POINTS).then_some(&api_vs)
     };
+    let sized = backend.caps().features.contains(Features::POINT_SIZE);
     let squares = match (pointed, &geometry_shader) {
-        // Points that are not rasterized are not drawn as squares.
-        _ if raster.discard => None,
+        // Points that are not rasterized, or that the host sizes, are not drawn as squares.
+        _ if raster.discard || sized => None,
         (Some(before), _) => squares_for(context.programs, backend, before, &fs)?
             .map(|(before, geometry, at)| (Some(before), geometry, at, 0)),
         (None, Some(Drawn::Given(g))) if g.prepared.makes_points => {
@@ -2425,6 +2446,7 @@ fn draw<B: Gpu>(
         ));
     }
     let inputs = built_fragment.inputs.clone();
+    let read: Vec<u32> = inputs.iter().map(|&(location, ..)| location).collect();
     // The stage helper's primitives are listed turned where the draw takes flat values it reads
     // from the other vertex.
     let staged_provoking = Provoking {
@@ -2501,7 +2523,15 @@ fn draw<B: Gpu>(
         (None, None) => (&vs, vertex.clone(), Stage::Vertex),
     };
     let first_id = first_shader.id();
-    programs.built_for(backend, first_shader, &first_variant)?;
+    let written = &programs
+        .built_for(backend, first_shader, &first_variant)?
+        .outputs;
+    let unwritten: Vec<u32> = read.into_iter().filter(|l| !written.contains(l)).collect();
+    let fragment = Variant {
+        unwritten,
+        ..fragment
+    };
+    programs.built_for(backend, fragment_shader, &fragment)?;
     if !first_variant.swizzles.is_empty() || !fragment.swizzles.is_empty() {
         backend.record_slow_path(SlowPath::SwizzleInShader);
     }
@@ -2824,8 +2854,10 @@ fn draw<B: Gpu>(
             || drops_adjacency
             || provoking.is_some()
             || indices::restarts_otherwise(mode, restart)
-            // Restart at an index other than the largest, where the host restarts.
+            // Restart at an index other than the largest, where the host restarts, or none asked for
+            // where it does and a vertex has that number.
             || info.restarts_elsewhere()
+            || cut_unasked(backend, topology, info, elements, bound.vertex_buffers, draws)
             || needs_widening(backend, info.format));
     let read = if rewritten_on_host && matches!(info.indices, Indices::Buffer(_)) {
         Some(read_indices(context.tracker, backend, info, draws)?)
@@ -3226,7 +3258,7 @@ fn helper_indices<B: Gpu>(
             | MESA_PRIM_TRIANGLE_STRIP_ADJACENCY
     );
     let indexed = info.indexed();
-    let restarts_as_helper = info.restart.is_some() == strip && !info.restarts_elsewhere();
+    let restarts = indexed && (info.restart.is_some() != strip || info.restarts_elsewhere());
     // The helper reads 16- and 32-bit indices.
     let widened = info.format == IndexFormat::U8;
     // The helper gives an odd triangle of a strip its first vertex first, as Direct3D does;
@@ -3237,23 +3269,23 @@ fn helper_indices<B: Gpu>(
             MESA_PRIM_TRIANGLE_STRIP | MESA_PRIM_TRIANGLE_STRIP_ADJACENCY
         );
     let in_memory = matches!(info.indices, Indices::Memory(_));
-    let own = !indexed || (!in_memory && !widened && restarts_as_helper);
-    if !fan && !reordered && own {
+    if !(fan || reordered || restarts || widened || in_memory) {
         return Ok(HelperIndices::Own);
     }
     let paths = [
         (fan, SlowPath::FanConverted),
         (reordered, SlowPath::ProvokingRewrite),
-        (indexed && !restarts_as_helper, SlowPath::RestartRewrite),
+        (restarts, SlowPath::RestartRewrite),
         (widened, SlowPath::IndexWidened),
     ];
     for (_, path) in paths.into_iter().filter(|&(taken, _)| taken) {
         backend.record_slow_path(path);
     }
     let read;
+    let conventions = (provoking, provoking);
+    let largest = backend.caps().limits.max_buffer_size;
     let rewritten = if !indexed {
-        indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
-        indices::generated(mode, d.start, d.count, true, provoking, provoking)
+        indices::generated(mode, d.start, d.count, true, conventions, largest)
     } else {
         let bytes = match info.memory(d)? {
             Some(bytes) => bytes,
@@ -3262,15 +3294,22 @@ fn helper_indices<B: Gpu>(
                 read.as_slice()
             }
         };
-        indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
-        let conventions = (provoking, provoking);
-        indices::translated(mode, bytes, info.format, info.restart, true, conventions)
+        let restart = info.restart;
+        indices::translated(
+            mode,
+            bytes,
+            info.format,
+            restart,
+            true,
+            conventions,
+            largest,
+        )
     };
-    Ok(rewritten.map_or(HelperIndices::Nothing, HelperIndices::Rewritten))
+    Ok(rewritten?.map_or(HelperIndices::Nothing, HelperIndices::Rewritten))
 }
 
-/// The geometry program drawing a vertex or evaluation program's points as squares where the
-/// back end draws points of one size and these are larger (`PointsAsQuads`), the program before
+/// The geometry program drawing a vertex or evaluation program's points as squares for a
+/// back end that draws points of one size (`PointsAsQuads`), the program before
 /// it (`vs` or its copy also writing its point size where the squares read it), and where the
 /// squares pass `gl_PointCoord`; `None` for points of one pixel.
 fn squares_for<B: Gpu>(
@@ -3279,9 +3318,6 @@ fn squares_for<B: Gpu>(
     vs: &Rc<Shader>,
     fs: &Shader,
 ) -> Result<Option<(Drawn, Drawn, u32)>, String> {
-    if backend.caps().features.contains(Features::POINT_SIZE) {
-        return Ok(None);
-    }
     // After every generic location either program uses.
     let at = vs.prepared.generic_end.max(fs.prepared.generic_end);
     let made = match programs.squares.entry((vs.prepared.key, at)) {
@@ -3389,9 +3425,6 @@ fn geometry_squares_for<B: Gpu>(
     gs: &Shader,
     fs: &Shader,
 ) -> Result<Option<(Drawn, u32, u32)>, String> {
-    if backend.caps().features.contains(Features::POINT_SIZE) {
-        return Ok(None);
-    }
     let at = gs.prepared.generic_end.max(fs.prepared.generic_end);
     let block = crate::caps::uniform_blocks(backend.caps());
     let made = match programs.squares.entry((gs.prepared.key, at)) {
@@ -4072,6 +4105,19 @@ fn masked_blocks<B: Gpu>(
     mask: Option<u32>,
     squared: bool,
 ) -> Result<RasterBlocks<B::Raster>, String> {
+    if mask.is_some() && !backend.caps().features.contains(Features::SAMPLE_MASK) {
+        return refused(format_args!("a sample mask on a back end without one"));
+    }
+    let mut made = |desc: RasterDesc| -> Result<B::Raster, String> {
+        if let Some(block) = programs.masked.get(&desc) {
+            return Ok(block.clone());
+        }
+        let block = backend
+            .create_raster(&desc)
+            .map_err(|e| format!("a rasterizer state: {e:?}"))?;
+        programs.masked.insert(desc, block.clone());
+        Ok(block)
+    };
     if squared {
         // Points drawn as squares: filled, never culled, unbiased and facing front, as OpenGL
         // draws points (`Nir::point_square` turns them counter-clockwise).
@@ -4085,39 +4131,16 @@ fn masked_blocks<B: Gpu>(
             sample_mask: mask.unwrap_or(u32::MAX),
             ..raster.desc
         };
-        if mask.is_some() && !backend.caps().features.contains(Features::SAMPLE_MASK) {
-            return refused(format_args!("a sample mask on a back end without one"));
-        }
-        let block = match programs.masked.get(&desc) {
-            Some(block) => block.clone(),
-            None => {
-                let block = backend
-                    .create_raster(&desc)
-                    .map_err(|e| format!("a rasterizer state: {e:?}"))?;
-                programs.masked.insert(desc, block.clone());
-                block
-            }
-        };
-        return Ok(RasterBlocks { block, faces: None });
+        return Ok(RasterBlocks {
+            block: made(desc)?,
+            faces: None,
+        });
     }
     let Some(mask) = mask else {
         return Ok(RasterBlocks {
             block: raster.block.clone(),
             faces: raster.faces.clone(),
         });
-    };
-    if !backend.caps().features.contains(Features::SAMPLE_MASK) {
-        return refused(format_args!("a sample mask on a back end without one"));
-    }
-    let mut made = |desc: RasterDesc| -> Result<B::Raster, String> {
-        if let Some(block) = programs.masked.get(&desc) {
-            return Ok(block.clone());
-        }
-        let block = backend
-            .create_raster(&desc)
-            .map_err(|e| format!("a rasterizer state: {e:?}"))?;
-        programs.masked.insert(desc, block.clone());
-        Ok(block)
     };
     let desc = RasterDesc {
         sample_mask: mask,
@@ -4148,8 +4171,8 @@ fn face_passes<'a, B: Gpu>(
     reference: [u8; 2],
 ) -> Result<Vec<FacePass<'a, B>>, String> {
     // Mesa sets the back face's reference only for a two-sided test (st/mesa's clear by a quad
-    // leaves it zero).
-    let reference = if depth_stencil.two_sided {
+    // leaves it zero), and without the test the references read nothing: the back end takes one.
+    let reference = if depth_stencil.stencil && depth_stencil.two_sided {
         reference
     } else {
         [reference[0]; 2]
@@ -4158,12 +4181,6 @@ fn face_passes<'a, B: Gpu>(
         && (depth_stencil.faces.is_some() || reference[0] != reference[1])
         && !backend.caps().features.contains(Features::STENCIL_PER_FACE);
     if !split {
-        // Without the stencil test the references read nothing; the back end takes one.
-        let reference = if depth_stencil.stencil {
-            reference
-        } else {
-            [reference[0]; 2]
-        };
         return Ok(vec![(&depth_stencil.block, &raster.block, reference)]);
     }
     let face = |i: usize, block: &'a B::Raster| {
@@ -4310,6 +4327,7 @@ fn draw_ranges<B: Gpu>(
     let mode = info.mode;
     let strip = matches!(topology, Topology::LineStrip | Topology::TriangleStrip);
     let restart_switch = backend.caps().features.contains(Features::RESTART_SWITCH);
+    let largest = backend.caps().limits.max_buffer_size;
     let same = Provoking {
         api: host_provoking,
         host: host_provoking,
@@ -4328,8 +4346,9 @@ fn draw_ranges<B: Gpu>(
             let p = provoking.unwrap_or(same);
             // Lists with adjacency, whose adjacent vertices are then dropped.
             let lists = drops_adjacency;
-            indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
-            if let Some(r) = indices::generated(mode, d.start, d.count, lists, p.api, p.host) {
+            let conventions = (p.api, p.host);
+            let made = indices::generated(mode, d.start, d.count, lists, conventions, largest)?;
+            if let Some(r) = made {
                 let r = indices::without_adjacency(r);
                 draw_rewritten(backend, counting, base, &r, 0, info)?;
             }
@@ -4403,11 +4422,17 @@ fn draw_ranges<B: Gpu>(
                 let Provoking { api, host } = provoking.unwrap_or(same);
                 let lists = lists_only || drops_adjacency;
                 let conventions = (api, host);
-                indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
                 let restart = info.restart;
-                let rewritten =
-                    indices::translated(mode, indices, format, restart, lists, conventions);
-                if let Some(r) = rewritten {
+                let made = indices::translated(
+                    mode,
+                    indices,
+                    format,
+                    restart,
+                    lists,
+                    conventions,
+                    largest,
+                )?;
+                if let Some(r) = made {
                     let r = indices::without_adjacency(r);
                     draw_rewritten(backend, counting, base, &r, d.index_bias, info)?;
                 }
@@ -4462,11 +4487,6 @@ fn draw_ranges<B: Gpu>(
                 },
             )?;
             continue;
-        }
-        if needs_widening(backend, format) {
-            return refused(format_args!(
-                "indices of one byte in a buffer on a back end without them"
-            ));
         }
         let (buffer, _) = info
             .index_buffer()?
@@ -4526,15 +4546,64 @@ fn pulled_inputs<B: Gpu>(
             StepMode::Vertex => vertices,
             StepMode::Instance(n) => info.instance_count.div_ceil(n),
         };
-        // The bytes from the first element read to the end of the last.
-        let steps = u64::from(read.saturating_sub(1)) * u64::from(layout.stride);
-        let end = from + steps + u64::from(a.offset) + u64::from(a.format.bytes());
-        let past = read != 0 && end > whole_words(&bound.resource);
+        let past = u64::from(read) > held_elements(a, layout, bound, from);
         if past || !from.is_multiple_of(VERTEX_ALIGNMENT.into()) {
             note(a.location, SlowPath::VertexPulledInShader);
         }
     }
     (pulled, paths)
+}
+
+/// How many elements of the stream `layout`, from `from` in the buffer of `vertex` on, hold all of
+/// `attribute`: without end where every one is the first.
+fn held_elements<B: Gpu>(
+    attribute: &VertexAttribute,
+    layout: VertexStream,
+    vertex: &Vertex<B>,
+    from: u64,
+) -> u64 {
+    let span = u64::from(attribute.offset) + u64::from(attribute.format.bytes());
+    let left = whole_words(&vertex.resource).checked_sub(from + span);
+    left.map_or(0, |left| match layout.stride {
+        0 => u64::MAX,
+        stride => left / u64::from(stride) + 1,
+    })
+}
+
+/// Whether the host cuts a strip of `info` at its largest index, for which OpenGL draws the vertex of
+/// that number: a host without the switch always cuts there, and every stream read by vertex goes as
+/// far.
+fn cut_unasked<B: Gpu>(
+    backend: &B,
+    topology: Topology,
+    info: &Call<'_, B>,
+    elements: &Elements<B>,
+    streams: &[Option<Vertex<B>>],
+    draws: &[DrawStartCountBias],
+) -> bool {
+    let strip = matches!(topology, Topology::LineStrip | Topology::TriangleStrip);
+    if !strip
+        || !info.indexed()
+        || info.restart.is_some()
+        || backend.caps().features.contains(Features::RESTART_SWITCH)
+    {
+        return false;
+    }
+    let mut vertices = u64::MAX;
+    for a in elements.desc.attributes.iter().flatten() {
+        let stream = usize::from(a.stream);
+        let bound = streams.get(stream).and_then(Option::as_ref);
+        if let (Some(bound), Some(layout)) = (bound, elements.desc.streams[stream])
+            && layout.step == StepMode::Vertex
+        {
+            let from = u64::from(bound.offset);
+            vertices = vertices.min(held_elements(a, layout, bound, from));
+        }
+    }
+    let largest = i64::from(INDEX_FORMATS[info.format as usize].restart_value);
+    draws.iter().any(|d| {
+        u64::try_from(largest + i64::from(d.index_bias)).is_ok_and(|vertex| vertex < vertices)
+    })
 }
 
 /// Whether a module binds arrays of resources, which the shaders crate's rewrite splits into a
@@ -4954,5 +5023,47 @@ mod tests {
             assert_eq!(unit_of(&bindings, sampler, slot), unit, "slot {slot}");
         }
         assert_eq!(unit_of(&bindings, texture, 0), Some(1));
+    }
+
+    /// An array of textures, of samplers or of images is a binding an element, at places and units one after another; blocks,
+    /// buffers of storage and what a rewrite added stay one.
+    #[test]
+    fn arrays_are_split_into_their_elements() {
+        let of = |kind, register, binding, count, added| ReflectedBinding {
+            kind,
+            space: 0,
+            register,
+            count,
+            set: 0,
+            binding,
+            added,
+            stride: 0,
+        };
+        let stream = Some(AddedBinding::PulledStream(1));
+        let made = elements(vec![
+            of(SlotKind::Texture, 3, 35, 2, None),
+            of(SlotKind::Sampler, 3, 19, 2, None),
+            of(SlotKind::Storage, 5, 165, 3, None),
+            of(SlotKind::Storage, 64, 192, 2, None),
+            of(SlotKind::Uniform, 1, 1, 2, None),
+            of(SlotKind::Texture, 9, 41, 2, stream),
+        ]);
+        let made: Vec<_> = made
+            .iter()
+            .map(|b| (b.register, b.binding, b.count))
+            .collect();
+        let want = [
+            (3, 35, 1),
+            (4, 36, 1),
+            (3, 19, 1),
+            (4, 20, 1),
+            (5, 165, 1),
+            (6, 166, 1),
+            (7, 167, 1),
+            (64, 192, 2),
+            (1, 1, 2),
+            (9, 41, 2),
+        ];
+        assert_eq!(made, want);
     }
 }

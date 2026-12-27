@@ -22,6 +22,12 @@ on_each_device! {
     a_packed_attribute_stands_beside_others
     a_dispatch_reads_channels_as_its_view_says
     an_array_of_textures_is_read_by_every_stage
+    each_face_keeps_to_its_own_bits_of_the_stencil
+    integers_are_wrapped_and_levelled_as_their_sampler_says
+    an_image_without_a_format_is_written_in_its_own
+    a_target_a_pixel_wide_is_fetched
+    patches_are_of_the_size_that_is_set
+    programs_compiled_apart_meet
 }
 
 fn bound_view<B: HostWindows>(
@@ -115,7 +121,7 @@ fn a_scissor_before_any_is_set_holds_no_pixel<B: HostWindows>(gl: &Gl<B>) {
     gl.ok();
 }
 
-/// Targets of two sizes, one a level and a layer of its texture, are drawn where both have pixels (what the rest then holds
+/// Targets of two sizes, one a level and a layer of its texture and one seen in another format than its own, are drawn where both have pixels (what the rest then holds
 /// OpenGL leaves open), and their other parts keep what they hold.
 fn targets_of_unlike_sizes_are_drawn_where_both_are<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
@@ -146,6 +152,7 @@ fn targets_of_unlike_sizes_are_drawn_where_both_are<B: HostWindows>(gl: &Gl<B>) 
     };
     cbufs[1] = Surface {
         texture: Some(&second),
+        format: values::Format(PIPE_FORMAT_R8G8B8A8_UINT),
         ..surface(Some(&second), 0, 0)
     };
     gl.context.set_framebuffer_state(&FramebufferState {
@@ -167,8 +174,8 @@ fn targets_of_unlike_sizes_are_drawn_where_both_are<B: HostWindows>(gl: &Gl<B>) 
         "0.0",
         "#version 330
 layout(location = 0) out vec4 first;
-layout(location = 1) out vec4 second;
-void main() { first = vec4(1.0); second = vec4(0.2); }",
+layout(location = 1) out uvec4 second;
+void main() { first = vec4(1.0); second = uvec4(51u); }",
     );
     square(gl);
     for (got, wide, drawn) in [
@@ -812,5 +819,296 @@ void main() {{ colour = vec4(passed + read(), 0.0, 1.0); }}"
     gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
     let want = [255, 3, 0, 255].repeat(16);
     near(&gl.texels(&target, 0, 0, 4), &want, "all ten");
+    gl.ok();
+}
+
+/// Each face of a stencil test takes the bits of its own masks, though both have one reference, and none of them where the state
+/// culls it; a point and a line are front faces.
+fn each_face_keeps_to_its_own_bits_of_the_stencil<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
+    let deep = gl.texture(PIPE_TEXTURE_2D, both, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], Some(&deep));
+    gl.vertices(&[], &[]);
+    // Triangle 0 covers the left half facing front, triangle 1 the right half facing back; vertex 6 is a pixel's middle of each
+    // half, and from it on a line across.
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+void main() {
+    vec2 at[8] = vec2[](vec2(-1.0, -9.0), vec2(0.0, 0.0), vec2(-1.0, 9.0), vec2(1.0, -9.0), vec2(0.0, 0.0),
+                        vec2(1.0, 9.0), vec2(-1.0, -0.25), vec2(1.0, -0.25));
+    gl_Position = vec4(at[gl_VertexID], 0.0, 1.0);
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    // Of a triangle's pixels the two in the middle rows nearest its side.
+    let (front, back) = (0x0fu8, 0xf0u8);
+    for (mode, first, count, cull, left, right) in [
+        (P::MESA_PRIM_TRIANGLES, 0, 6, PIPE_FACE_NONE, front, back),
+        (P::MESA_PRIM_TRIANGLES, 0, 6, PIPE_FACE_FRONT, 0, back),
+        (P::MESA_PRIM_TRIANGLES, 0, 6, PIPE_FACE_BACK, front, 0),
+        (P::MESA_PRIM_LINES, 6, 2, PIPE_FACE_FRONT, front, front),
+    ] {
+        for (reads, references) in [(0xff, [0xffu8, 0xff]), (0xff, [0xff, 0xfe])] {
+            gl.context
+                .clear(PIPE_CLEAR_STENCIL, 0, 0, None, &[0; 4], 0.0, 0);
+            gl.raster_of(|state| (state.cull_face, state.front_ccw) = (cull, 0));
+            gl.depth_stencil_of(None, Some(PIPE_FUNC_ALWAYS), |state| {
+                for (face, mask) in state.stencil.iter_mut().zip([front, back]) {
+                    (face.writemask, face.valuemask) = (mask.into(), reads);
+                }
+            });
+            gl.context.set_stencil_ref(StencilRef {
+                ref_value: references,
+            });
+            gl.draw(&drawn(mode), &[(first, count, 0)]);
+            let got = gl.aspect(&deep, 0, 0, 1, true);
+            let what = format!("{mode:?} culling {cull}, {references:?}");
+            assert_eq!([got[4], got[7]], [left, right], "{what}: {got:?}");
+        }
+    }
+    gl.ok();
+}
+
+/// Integers are taken from the texel a wrap names, or are the border's, of the level the sampler lets the program have.
+fn integers_are_wrapped_and_levelled_as_their_sampler_says<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32G32B32A32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, word, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    let format = PIPE_FORMAT_R8G8B8A8_UINT;
+    let texture = gl.texture(PIPE_TEXTURE_2D, format, [4, 4, 1], 3, 0);
+    for level in 0..3u32 {
+        let side = 4 >> level;
+        let texels: Vec<u8> = (0..side * side)
+            .flat_map(|n| [(n % side) as u8, (n / side) as u8, level as u8, 200])
+            .collect();
+        gl.write(&texture, level, [0, 0, 0, side, side, 1], &texels, 4 * side);
+    }
+    let view = view_of(
+        gl,
+        &texture,
+        (PIPE_TEXTURE_2D, format),
+        [0, 2],
+        [0, 0],
+        PLAIN,
+    );
+    // Column x is texel 4 x - 6 of level 0's row 1; the upper rows ask for a level.
+    over(
+        gl,
+        "0.0",
+        "#version 330
+in vec2 pixel;
+uniform usampler2D one;
+layout(location = 0) out uvec4 colour;
+void main() { colour = textureLod(one, vec2(floor(pixel.x) - 1.375, 0.375), floor(pixel.y)); }",
+    );
+    let border = [77u32, 78, 79, 80];
+    for (wrap, texel) in [
+        (PIPE_TEX_WRAP_REPEAT, [Some(2u32); 4]),
+        (
+            PIPE_TEX_WRAP_CLAMP_TO_EDGE,
+            [Some(0), Some(0), Some(2), Some(3)],
+        ),
+        (
+            PIPE_TEX_WRAP_MIRROR_REPEAT,
+            [Some(2), Some(1), Some(2), Some(1)],
+        ),
+        (PIPE_TEX_WRAP_CLAMP_TO_BORDER, [None, None, Some(2), None]),
+    ] {
+        for (least, most) in [(0.0f32, 1000.0f32), (1.0, 1.0)] {
+            bound_view(gl, &view, |state| {
+                (state.wrap_s, state.wrap_t) = (values::TexWrap(wrap), values::TexWrap(wrap));
+                (state.border_color, state.border_color_is_integer) = (border, 1);
+                state.min_mip_filter = values::TexMipfilter(PIPE_TEX_MIPFILTER_NEAREST);
+                (state.min_lod, state.max_lod) = (least, most);
+            });
+            square(gl);
+            let mut want = Vec::new();
+            for y in 0..4u32 {
+                let level = (y as f32).clamp(least, most).min(2.0) as u32;
+                for texel in texel {
+                    want.extend(match texel {
+                        Some(x) => [x >> level, 1 >> level, level, 200],
+                        None => border,
+                    });
+                }
+            }
+            let want: Vec<u8> = want.into_iter().flat_map(u32::to_le_bytes).collect();
+            let what = format!("wrap {wrap}, {least} to {most}");
+            assert_eq!(gl.texels(&target, 0, 0, 16), want, "{what}");
+        }
+    }
+    gl.ok();
+}
+
+/// An image a program only writes, and names no format of, is written in the format it is seen in, of a texture and of a buffer.
+fn an_image_without_a_format_is_written_in_its_own<B: HostWindows>(gl: &Gl<B>) {
+    let compute = "#version 430
+layout(local_size_x = 1) in;
+layout(binding = 0) writeonly uniform KIND first;
+layout(binding = 1) writeonly uniform KIND second;
+void main() {
+    int n = int(gl_GlobalInvocationID.x);
+    imageStore(first, PLACE, vec4(1.0, 0.5, 0.0, 1.0));
+    imageStore(second, PLACE, vec4(0.25, 0.5, 0.75, 1.0));
+}";
+    let made = |format| {
+        let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, format);
+        template.bind = PIPE_BIND_SHADER_IMAGE;
+        Arc::new(gl.driver.resource_create(&template).expect("a texture"))
+    };
+    let (bytes, single) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_FLOAT);
+    let stage = S::MESA_SHADER_COMPUTE;
+    let run = |kind: &str, place: &str, images: &[ImageView<'_, Resource<B>>]| {
+        let source = compute.replace("KIND", kind).replace("PLACE", place);
+        gl.program(&Sources {
+            compute: Some(&source),
+            ..Sources::default()
+        });
+        gl.context.set_shader_images(stage, 0, 2, 0, Some(images));
+        gl.context.launch_grid(&GridInfo {
+            variable_shared_mem: 0,
+            work_dim: 1,
+            block: [1; 3],
+            last_block: [0; 3],
+            grid: [2, 1, 1],
+            grid_base: [0; 3],
+            indirect: None,
+            indirect_offset: 0,
+            indirect_stride: 0,
+            draw_count: 0,
+            indirect_draw_count_offset: 0,
+            indirect_draw_count: None,
+        });
+    };
+    let (first, second) = (made(bytes), made(single));
+    let image = |of, format| super::seen::image(of, format, (0, 0), [0, 0]);
+    run(
+        "image2D",
+        "ivec2(n, 0)",
+        &[image(&first, bytes), image(&second, single)],
+    );
+    let texel = [255u8, 128, 0, 255];
+    near(&gl.texels(&first, 0, 0, 4), &texel.repeat(2), "of bytes");
+    assert_eq!(gl.texels(&second, 0, 0, 4), floats(&[0.25, 0.25]));
+    gl.ok();
+}
+
+/// A program fetches a target whose level is a pixel high, each pixel its own.
+fn a_target_a_pixel_wide_is_fetched<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let texture = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [16, 2, 2], 3, 0);
+    // Level 2 is of four texels by one.
+    let texels: Vec<u8> = (0..4u8).flat_map(|n| [50 * n, 10, 20, 255]).collect();
+    gl.write(&texture, 2, [0, 0, 1, 4, 1, 1], &texels, 16);
+    gl.write(&texture, 2, [0, 0, 0, 4, 1, 1], &[3; 16], 16);
+    let surface = |texture: Option<&'_ Held<B>>| Surface {
+        reference: Reference { count: 0 },
+        format: values::Format(if texture.is_some() { format } else { 0 }),
+        nr_samples: 0,
+        first_layer: 1,
+        last_layer: 1,
+        level: 2,
+        texture: None,
+    };
+    let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None));
+    cbufs[0] = Surface {
+        texture: Some(&texture),
+        ..surface(Some(&texture))
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: 4,
+        height: 1,
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 1,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs,
+        zsbuf: surface(None),
+        resolve: None,
+    });
+    over(
+        gl,
+        "0.0",
+        "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = colour.gbra; }",
+    );
+    square(gl);
+    let want: Vec<u8> = (0..4u8).flat_map(|n| [10, 20, 50 * n, 255]).collect();
+    near(&gl.texels(&texture, 2, 1, 4), &want, "turned");
+    assert_eq!(gl.texels(&texture, 2, 0, 4), [3; 16]);
+    gl.ok();
+}
+
+/// Before the size of a patch is set none is drawn, and of fewer vertices than it none.
+fn patches_are_of_the_size_that_is_set<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    let way = super::ways::bound(gl, "by tessellation");
+    gl.context.set_patch_vertices(0);
+    for (size, count, draws) in [(0, 3, false), (2, 1, false), (1, 1, true)] {
+        gl.context.set_patch_vertices(size);
+        gl.draw(&drawn(way.mode), &[(3, count, 0)]);
+        let got = gl.texels(&target, 0, 0, 4);
+        let want = [0, 0, 0, if draws { 60 } else { 0 }];
+        let reds = [got[0], got[4], got[8], got[12]];
+        assert_eq!(reds, want, "{count} vertices in patches of {size}");
+    }
+    gl.ok();
+}
+
+/// Programs compiled each by itself are drawn together: an input the one before writes nothing to is some value, and every other
+/// is its own, a point's coordinate too.
+fn programs_compiled_apart_meet<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 430
+layout(location = 0) out vec4 given;
+void main() {
+    given = vec4(0.2, 0.4, 0.0, 0.0);
+    gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+    gl_PointSize = 4.0;
+}",
+        ),
+        ..Sources::default()
+    });
+    gl.program(&Sources {
+        fragment: Some(
+            "#version 430
+layout(location = 0) in vec4 given;
+layout(location = 3) in vec4 unwritten;
+layout(location = 0) out vec4 colour;
+void main() {
+    vec2 at = gl_PointCoord;
+    colour = vec4(given.xy, at.x > 0.5 ? 1.0 : 0.0, 1.0);
+    if (unwritten.x > 5e30) colour = vec4(0.0);
+}",
+        ),
+        ..Sources::default()
+    });
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+    let row = [
+        [51, 102, 0, 255],
+        [51, 102, 0, 255],
+        [51, 102, 255, 255],
+        [51, 102, 255, 255],
+    ];
+    near(
+        &gl.texels(&target, 0, 0, 4),
+        &row.concat().repeat(4),
+        "a point",
+    );
     gl.ok();
 }

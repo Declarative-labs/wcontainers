@@ -123,11 +123,7 @@ pub fn texel_layout<B: Gpu>(image: &Image<B>) -> Result<TexelLayout, String> {
     let range = image.u.tex;
     let mip = range.level;
     let size = |n: u32| (n >> mip).max(1);
-    let layers = if range.single_layer_view {
-        1
-    } else {
-        range.last_layer + 1 - range.first_layer
-    };
+    let layers = range.last_layer + 1 - range.first_layer;
     Ok(TexelLayout {
         mip,
         first: range.first_layer,

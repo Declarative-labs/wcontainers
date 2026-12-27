@@ -12,6 +12,7 @@ on_each_device! {
     a_query_counts_what_its_draws_leave;
     a_count_takes_the_samples_a_draw_keeps
     more_draws_than_are_held_are_counted
+    a_fan_or_a_loop_is_counted_as_it_is_drawn
     a_condition_is_known_before_the_draw_it_decides
     an_answer_not_waited_for_comes_in_time
 }
@@ -165,10 +166,10 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
         level: 0,
         texture: None,
     };
-    for ([width, height], samples, want) in [([3, 2], 0, 6), ([2, 3], 0, 6), ([1, 4], 4, 16)] {
+    for ([width, height], samples, want) in [([3u16, 2], 0, 6), ([2, 3], 0, 6), ([2, 4], 4, 32)] {
         gl.context.set_framebuffer_state(&FramebufferState {
-            width,
-            height,
+            width: width.into(),
+            height: height.into(),
             layers: 0,
             samples,
             nr_cbufs: 0,
@@ -180,10 +181,114 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
             zsbuf: surface(),
             resolve: None,
         });
-        // Of what the program sees only the pixels nearer than `width` to the left are there.
         over(gl, "0.0", WHITE);
         let got = counted(&|| square(gl));
         assert_eq!(got, want, "{width} by {height} of {samples} samples");
+        // The first column alone.
+        gl.raster(true);
+        let column = ScissorState {
+            minx: 0,
+            miny: 0,
+            maxx: 1,
+            maxy: 9,
+        };
+        gl.context.set_scissor_states(0, &[column]);
+        let got = counted(&|| square(gl));
+        assert_eq!(
+            got,
+            want / u64::from(width),
+            "a column of {width} by {height}"
+        );
+        gl.raster(false);
+    }
+    gl.ok();
+}
+
+/// A fan and a loop are drawn, and counted while they are, by vertices and by indices of each width, once an instance; a loop
+/// draws the line back to its first vertex. (Which line has a corner's pixel, if any, is the device's to say.)
+fn a_fan_or_a_loop_is_counted_as_it_is_drawn<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    // Vertex 1 on goes round the picture's middle or its pixels' outer ones, a row further up each instance.
+    let vertex = |by: &str| {
+        format!(
+            "#version 330
+flat out int each;
+void main() {{
+    int n = gl_VertexID - 1;
+    vec2 corner = vec2(n == 1 || n == 2, n > 1);
+    gl_Position = vec4({by}, 0.0, 1.0);
+    each = gl_InstanceID;
+}}"
+        )
+    };
+    let fragment = "#version 330
+flat in int each;
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(51 * (each + 1), 0, 0, 255) / 255.0; }";
+    let (fan, line) = (P::MESA_PRIM_TRIANGLE_FAN, P::MESA_PRIM_LINE_LOOP);
+    let ring = "(corner * 3.0 + 0.5) / 2.0 - 1.0";
+    let half = "corner * vec2(2.0, 1.0) - 1.0 + vec2(0.0, gl_InstanceID)";
+    for (mode, places, instances, passed, rows) in [
+        (fan, half, 2u32, 16u64, [51u8, 51, 102, 102].map(|r| [r; 4])),
+        (
+            line,
+            ring,
+            1,
+            0,
+            [[51; 4], [51, 0, 0, 51], [51, 0, 0, 51], [51; 4]],
+        ),
+    ] {
+        gl.program(&Sources {
+            vertex: Some(&vertex(places)),
+            fragment: Some(fragment),
+            ..Sources::default()
+        });
+        gl.vertices(&[], &[]);
+        for size in [0u16, 1, 2, 4] {
+            for user in [false, true] {
+                let bytes: Vec<u8> = [9u32, 1, 2, 3, 4]
+                    .iter()
+                    .flat_map(|i| i.to_le_bytes().into_iter().take(size.into()))
+                    .collect();
+                let held = gl.buffer(&[bytes.as_slice(), &[0; 4]].concat());
+                let info = DrawInfo {
+                    index_size: size,
+                    has_user_indices: user && size != 0,
+                    instance_count: instances,
+                    index: DrawInfoIndex {
+                        resource: (size != 0 && !user).then_some(&held),
+                        user: (size != 0 && user).then_some(&bytes),
+                    },
+                    ..drawn(mode)
+                };
+                for counts in [false, true] {
+                    filled(gl, &target, [0; 4]);
+                    let draw = || gl.draw(&info, &[(1, 4, 0)]);
+                    let what = format!("{mode:?} by {size} bytes, in memory {user}, {counts}");
+                    let got = match counts {
+                        true => Some(gl.counted(Q::PIPE_QUERY_OCCLUSION_COUNTER, draw)),
+                        false => {
+                            draw();
+                            None
+                        }
+                    };
+                    let picture = gl.texels(&target, 0, 0, 4);
+                    let mut reds: Vec<u8> = picture.chunks(4).map(|t| t[0]).collect();
+                    let lit = reds.iter().filter(|r| **r != 0).count() as u64;
+                    if mode == line {
+                        for corner in [0, 3, 12, 15] {
+                            reds[corner] = 51;
+                        }
+                    }
+                    assert_eq!(reds, rows.concat(), "{what}");
+                    // As many samples as pixels, but the corners' that two lines may both have.
+                    let most = if mode == fan { passed } else { lit + 4 };
+                    let got = got.unwrap_or(lit);
+                    assert!((lit..=most).contains(&got), "{what}: {got} of {lit}");
+                }
+            }
+        }
     }
     gl.ok();
 }
@@ -208,6 +313,9 @@ fn more_draws_than_are_held_are_counted<B: HostWindows>(gl: &Gl<B>) {
             &ranges[..if want == 2060 { 3 } else { 1 }],
         );
     }
+    // Two vertices are no triangle: nothing is made of them.
+    let whole = super::ways::bound(gl, "by a geometry program of triangles");
+    gl.draw(&drawn(whole.mode), &[(3, 2, 0)]);
     let ended = gl.ended(other);
     assert_eq!(gl.result(&ended), 2);
     let generated = gl.ended(generated);

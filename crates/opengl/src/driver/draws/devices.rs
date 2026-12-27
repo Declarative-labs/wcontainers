@@ -166,6 +166,30 @@ fn samples_are_copied_where_programs_run_for_each() {
     );
 }
 
+/// A mask of samples is refused on a device without one, and nothing to one where it leaves none out.
+#[test]
+fn a_mask_of_samples_is_refused_where_there_is_none() {
+    on(
+        |caps| caps.features -= Features::SAMPLE_MASK,
+        |gl| {
+            let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+            for (mask, refused) in [(u32::MAX, false), (0b1111, false), (0b0011, true)] {
+                let own = beside(gl);
+                let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+                let many = own.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+                own.framebuffer(&[&many], None);
+                own.raster_of(|state| state.multisample = 1);
+                own.context.set_sample_mask(mask);
+                square(&own);
+                let status = own.context.get_device_reset_status();
+                assert_eq!(status == guilty, refused, "{mask:#b}");
+                own.context.destroy();
+            }
+            gl.ok();
+        },
+    );
+}
+
 /// A stream the program fetches itself, of more bytes than a device binds as storage, is bound as far as it goes.
 #[test]
 fn a_fetched_stream_is_bound_as_far_as_storage_goes() {

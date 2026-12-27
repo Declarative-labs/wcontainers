@@ -38,6 +38,27 @@ void main() {{ colour = vec4(texelFetch(one, ivec2(0), 0)); }}"
     square(gl);
 }
 
+/// Draws a square with a texture of `format` bound at `unit`, and a sampler changed by `change`.
+fn sampled_at<B: HostWindows>(
+    gl: &Gl<B>,
+    unit: u32,
+    format: u32,
+    change: impl FnOnce(&mut SamplerState),
+) {
+    let texture = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    let own = (PIPE_TEXTURE_2D, format);
+    let view = view_of(gl, &texture, own, [0, 0], [0, 0], PLAIN);
+    let mut state = plain_sampler();
+    change(&mut state);
+    let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
+    let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+    gl.context
+        .bind_sampler_states(fragment, unit, &[Some(&sampler)]);
+    gl.context
+        .set_sampler_views(fragment, unit, 1, 0, Some(&[Some(&view)]));
+    square(gl);
+}
+
 /// Draws into a framebuffer of no surface and of that size.
 fn empty<B: HostWindows>(gl: &Gl<B>, [width, height]: [u16; 2]) {
     let surface = || Surface {
@@ -135,7 +156,7 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 54] = [
+    let calls: [(&str, Call<B>); 59] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -204,6 +225,46 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
             numbers_of(gl, PIPE_FORMAT_Z32_FLOAT, target);
         }),
         ("a draw into nothing", |gl, _, _| empty(gl, [0, 0])),
+        ("patches of bytes of indices", |gl, _, buffer| {
+            super::ways::bound(gl, "by tessellation");
+            let info = DrawInfo {
+                index_size: 1,
+                index: DrawInfoIndex {
+                    resource: Some(buffer),
+                    user: None,
+                },
+                ..drawn(P::MESA_PRIM_PATCHES)
+            };
+            gl.draw(&info, &[(0, 1, 0)]);
+        }),
+        ("patches of indices in memory", |gl, _, _| {
+            super::ways::bound(gl, "by tessellation");
+            let info = DrawInfo {
+                index_size: 4,
+                has_user_indices: true,
+                index: DrawInfoIndex {
+                    resource: None,
+                    user: Some(&[0; 4]),
+                },
+                ..drawn(P::MESA_PRIM_PATCHES)
+            };
+            gl.draw(&info, &[(0, 1, 0)]);
+        }),
+        ("a bias to a level of integers", |gl, _, _| {
+            sampled_at(gl, 0, PIPE_FORMAT_R8G8B8A8_UINT, |state| {
+                state.lod_bias = 1.0
+            });
+        }),
+        ("a bias at a unit no program has", |gl, _, _| {
+            sampled_at(gl, 20, PIPE_FORMAT_R8G8B8A8_UNORM, |state| {
+                state.lod_bias = 1.0
+            });
+        }),
+        ("a border at a unit no program has", |gl, _, _| {
+            sampled_at(gl, 20, PIPE_FORMAT_R8G8B8A8_UNORM, |state| {
+                state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+            });
+        }),
         ("a draw into no row", |gl, _, _| empty(gl, [3, 0])),
         ("a draw into no column", |gl, _, _| empty(gl, [0, 3])),
         ("a count of a strip that restarts", |gl, _, buffer| {

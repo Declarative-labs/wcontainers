@@ -55,6 +55,15 @@ fn a_stream_past_its_buffers_end_harms_nothing<B: HostWindows>(gl: &Gl<B>) {
                     ..drawn(P::MESA_PRIM_POINTS)
                 };
                 gl.draw(&info, &[(0, 1, 0)]);
+                let by_index = DrawInfo {
+                    index_size: 4,
+                    index: DrawInfoIndex {
+                        resource: Some(&elements),
+                        user: None,
+                    },
+                    ..info
+                };
+                gl.draw(&by_index, &[(0, 1, 0)]);
                 if (offset, lead, first) == (0, 0, 0) {
                     assert_eq!(gl.texels(&target, 0, 0, 4)[..4], [0, 0, 0, 9]);
                 }
@@ -268,7 +277,7 @@ fn programs_before_the_rasterizer_write_images<B: HostWindows>(gl: &Gl<B>) {
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
     gl.context.set_patch_vertices(1);
-    let format = PIPE_FORMAT_R32_UINT;
+    let word = PIPE_FORMAT_R32_UINT;
     let vertex = |writes: bool| {
         format!(
             "#version 430
@@ -332,45 +341,48 @@ void main() {
             vertices(P::MESA_PRIM_PATCHES, &[0]),
         ),
     ] {
-        let mut template = template_of(PIPE_TEXTURE_2D, [4, 2, 1], 1, format);
-        template.bind = PIPE_BIND_SHADER_IMAGE;
-        let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
-        gl.write(&told, 0, [0, 0, 0, 4, 2, 1], &[0; 32], 16);
-        let stage = match tessellated {
-            true => values::MesaShaderStage::MESA_SHADER_TESS_EVAL,
-            false => values::MesaShaderStage::MESA_SHADER_VERTEX,
-        };
-        let view = image(&told, format, (0, 0), [0, 0]);
-        gl.context.set_shader_images(stage, 0, 1, 0, Some(&[view]));
-        gl.program(&Sources {
-            vertex: Some(&vertex(!tessellated)),
-            geometry: halved.then_some(geometry),
-            control: tessellated.then_some(control),
-            evaluation: tessellated.then_some(evaluation),
-            fragment: Some(WHITE),
-            ..Sources::default()
-        });
-        filled(gl, &target, [0; 4]);
-        let info = DrawInfo {
-            instance_count: rows.len() as u32,
-            ..drawn(mode)
-        };
-        gl.draw(&info, &[(0, if tessellated { 1 } else { 4 }, 0)]);
-        let row = if halved { "##.." } else { "####" };
-        let got = gl.texels(&target, 0, 0, 4);
-        assert_eq!(got, picture([row; 4], [255; 4]), "{what}");
-        let want: Vec<u8> = (0..8u32)
-            .flat_map(|n| {
-                if rows.contains(&(n / 4)) {
-                    10 + n % 4
-                } else {
-                    0
-                }
-                .to_le_bytes()
-            })
-            .collect();
-        assert_eq!(gl.texels(&told, 0, 0, 4), want, "written by {what}");
-        gl.context.set_shader_images(stage, 0, 0, 1, None);
+        // Of numbers, and of colours seen as numbers.
+        for held in [word, PIPE_FORMAT_R8G8B8A8_UNORM] {
+            let mut template = template_of(PIPE_TEXTURE_2D, [4, 2, 1], 1, held);
+            template.bind = PIPE_BIND_SHADER_IMAGE;
+            let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+            gl.write(&told, 0, [0, 0, 0, 4, 2, 1], &[0; 32], 16);
+            let stage = match tessellated {
+                true => values::MesaShaderStage::MESA_SHADER_TESS_EVAL,
+                false => values::MesaShaderStage::MESA_SHADER_VERTEX,
+            };
+            let view = image(&told, word, (0, 0), [0, 0]);
+            gl.context.set_shader_images(stage, 0, 1, 0, Some(&[view]));
+            gl.program(&Sources {
+                vertex: Some(&vertex(!tessellated)),
+                geometry: halved.then_some(geometry),
+                control: tessellated.then_some(control),
+                evaluation: tessellated.then_some(evaluation),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            filled(gl, &target, [0; 4]);
+            let info = DrawInfo {
+                instance_count: rows.len() as u32,
+                ..drawn(mode)
+            };
+            gl.draw(&info, &[(0, if tessellated { 1 } else { 4 }, 0)]);
+            let row = if halved { "##.." } else { "####" };
+            let got = gl.texels(&target, 0, 0, 4);
+            assert_eq!(got, picture([row; 4], [255; 4]), "{what}");
+            let want: Vec<u8> = (0..8u32)
+                .flat_map(|n| {
+                    if rows.contains(&(n / 4)) {
+                        10 + n % 4
+                    } else {
+                        0
+                    }
+                    .to_le_bytes()
+                })
+                .collect();
+            assert_eq!(gl.texels(&told, 0, 0, 4), want, "written by {what}");
+            gl.context.set_shader_images(stage, 0, 0, 1, None);
+        }
     }
     gl.ok();
 }
