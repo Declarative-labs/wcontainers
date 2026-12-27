@@ -17,7 +17,7 @@ wcontainers-processor-architecture = { path = "../processor-architecture" }
 wcontainers-sink = { path = "../sink" }
 wcontainers-slice = { path = "../slice" }
 wcontainers-volatile-bytes = { path = "../volatile-bytes" }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
 verify = true

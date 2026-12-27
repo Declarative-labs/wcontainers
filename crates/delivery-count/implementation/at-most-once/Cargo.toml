@@ -13,7 +13,7 @@ path = "implementation.rs"
 
 [dependencies]
 wcontainers-delivery-count = { path = "../.." }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false }
 
 [package.metadata.verus]
 verify = true

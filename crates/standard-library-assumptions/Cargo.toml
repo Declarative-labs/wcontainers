@@ -13,7 +13,7 @@ std = []
 [dependencies]
 # The traits of serde without its derive, so that building this crate alone and building it under another crate are the same build.
 serde_core = { version = "1.0.229", default-features = false, features = ["alloc", "result"] }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 
 [package.metadata.verus]
 verify = true

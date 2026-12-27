@@ -380,7 +380,7 @@ impl<
             Some(GroupKey { address_space, .. }) => address_space,
             None => None,
         };
-        self.keys[cell] = Some(GroupKey { turn: Some(turn), address_space });
+        set_value(&mut self.keys[cell], Some(GroupKey { turn: Some(turn), address_space }));
         proof {
             assert(before.keys@[cell as int] matches Some(key) ==> key.is_of_machine(
                 before.constant@.machine,
@@ -1024,9 +1024,10 @@ fn look_at_task<
                             );
                         }
                         if !is_refused {
+                            drop_value(lacked);
                             return Looked::ToJoin;
                         }
-                        *missing = Some(lacked);
+                        set_value(missing, Some(lacked));
                     }
                 }
             }
@@ -1176,6 +1177,7 @@ pub(crate) fn find_task<
             );
         }
         if steps_left == u64::MIN {
+            drop_value(missing);
             return Found::Nothing { is_certain: false };
         }
         steps_left = steps_left - 1;
@@ -1193,6 +1195,7 @@ pub(crate) fn find_task<
                         );
                     }
                 }
+                drop_value(missing);
                 return Found::Nothing { is_certain };
             },
             Some(cell) => cell,
@@ -1238,6 +1241,7 @@ pub(crate) fn find_task<
                                     copies,
                                 );
                             }
+                            drop_value(missing);
                             return Found::Ready { cell, previous };
                         },
                         Looked::ToJoin => {
@@ -1247,6 +1251,7 @@ pub(crate) fn find_task<
                                     copies,
                                 );
                             }
+                            drop_value(missing);
                             return Found::ToJoin { cell };
                         },
                         Looked::Passed { is_proven } => {

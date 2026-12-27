@@ -5,8 +5,9 @@
 [env]
 RUSTC_BOOTSTRAP = "1"
 
+# Verus adds the same feature to each crate, so the second one is allowed.
 [target.'cfg(all())']
-rustflags = ["-Zcrate-attr=feature(register_tool)", "-Zcrate-attr=register_tool(reviewable)"]
+rustflags = ["-Zcrate-attr=feature(register_tool)", "-Zcrate-attr=register_tool(reviewable)", "-Aduplicate_features"]
 
 [build]
 rustdocflags = ["-Zcrate-attr=feature(register_tool)", "-Zcrate-attr=register_tool(reviewable)"]

@@ -13,6 +13,7 @@ use crate::awaited_changes::AwaitedChanges;
 use crate::group_keys::{GroupKey, has_key_that_refuses_core};
 use crate::model::AllowedCores;
 use crate::spin_lock::{AnyValue, SpinLock};
+use crate::value_drop::drop_value;
 
 verus! {
 
@@ -127,7 +128,10 @@ impl CoreWakers {
             is_told_of_turns: false,
             is_called: false,
         };
-        try_push_vector(&mut self.entries, entry).is_ok()
+        let pushed = try_push_vector(&mut self.entries, entry);
+        let kept = pushed.is_ok();
+        drop_value(pushed);
+        kept
     }
 
     /// Calls each waiting logical core that may run the task and need not await a change of its address spaces, and returns whether there is one.
@@ -261,6 +265,7 @@ impl WaitingCores {
         let kept = self.wakers.value_mut(&mut guard).keep(core_index, &mut spare);
         self.may_wait.store(true);
         self.wakers.unlock(guard);
+        drop_value(spare);
         kept
     }
 

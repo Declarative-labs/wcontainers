@@ -9,7 +9,7 @@ path = "interface.rs"
 [dependencies]
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 thiserror = { version = "2.0.21", default-features = false }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 wcontainers-infallible-iterator = { path = "../infallible-iterator" }
 wcontainers-memory-shard = { path = "../memory-shard" }
 wcontainers-sink = { path = "../sink" }
