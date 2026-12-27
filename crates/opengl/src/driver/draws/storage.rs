@@ -84,7 +84,7 @@ fn a_block_longer_than_its_range_of_storage_keeps_to_it<B: HostWindows>(gl: &Gl<
     };
     // The programs are made by a context whose first run of them, as the tests' compiler numbers their blocks, is refused.
     let own = super::contexts::beside(gl);
-    for length in ["8", ""] {
+    for (length, first) in [("8", 30), ("", 0)] {
         own.program(&Sources {
             compute: Some(&format!(
                 "#version 430
@@ -105,7 +105,9 @@ void main() {{
             ..Sources::default()
         });
         own.context.launch_grid(&group);
-        own.context.set.borrow_mut().programs.blocks_after_images();
+        let mut set = own.context.set.borrow_mut();
+        set.programs.blocks_after_images(first);
+        drop(set);
         for (from_range, given, into_range, taken) in [
             ((0u32, 32u32), 8usize, (256u32, 32u32), 8usize),
             ((256, 16), 4, (0, 32), 8),
@@ -129,7 +131,7 @@ void main() {{
                 bound(&from, from_range.0, from_range.1),
             ];
             own.context
-                .set_shader_buffers(stage, 0, 2, Some(&ranges), 0b01);
+                .set_shader_buffers(stage, first, 2, Some(&ranges), 0b01);
             own.context.launch_grid(&group);
             let mut want = held;
             for n in 0..taken {
@@ -148,7 +150,7 @@ void main() {{
             assert_eq!(status, DeviceStatus::Ok, "{what}");
         }
     }
-    own.context.set_shader_buffers(stage, 0, 2, None, 0);
+    own.context.set_shader_buffers(stage, 0, 32, None, 0);
     // Two draws whose program reads eight words of a range of three, and of one past its buffer's end.
     let target = own.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT, [SIDE, SIDE, 1], 1, 0);
     own.framebuffer(&[&target], None);
@@ -163,7 +165,7 @@ layout(location = 0) out uvec4 colour;
 void main() { colour = uvec4(from[int(pixel.x) + 4 * (int(pixel.y) % 2)]); }",
     );
     super::settings::square(&own);
-    own.context.set.borrow_mut().programs.blocks_after_images();
+    own.context.set.borrow_mut().programs.blocks_after_images(0);
     for (offset, rows) in [(256, [[65u32, 66, 67, 0], [0; 4]]), (1024, [[0; 4]; 2])] {
         let range = [bound(&from, offset, 12)];
         own.context

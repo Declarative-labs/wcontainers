@@ -957,8 +957,8 @@ void main() {
 }
 
 /// An image a draw reads or writes through a copy is copied after the draws before it, whose pass is open until then: one changed
-/// at once, one seen in another format, and one of texels the program writes through another. An image of its own at the unit
-/// before is none of them.
+/// at once, one seen in another format, and one of texels the program writes through another. Images of their own at the units
+/// before are none of them.
 fn an_image_copied_for_a_draw_ends_the_pass_before_it<B: HostWindows>(gl: &Gl<B>) {
     let word = PIPE_FORMAT_R32_UINT;
     let made = |format, first: u8| {
@@ -998,18 +998,20 @@ fn an_image_copied_for_a_draw_ends_the_pass_before_it<B: HostWindows>(gl: &Gl<B>
             true,
         ),
     ] {
-        let (plain, other) = (made(word, 1), made(format, 40));
+        let (plain, spare, other) = (made(word, 1), made(word, 2), made(format, 40));
         // The program's own numbers of pixels, from the first row the driver tells it of.
         let source = format!(
             "#version 430
 in vec2 pixel;
 layout(r32ui, binding = 0) writeonly uniform uimage2D plain;
-layout(r32ui, binding = 1) {qualifier} uniform uimage2D other;
+layout(r32ui, binding = 1) writeonly uniform uimage2D spare;
+layout(r32ui, binding = 2) {qualifier} uniform uimage2D other;
 layout(location = 0) out vec4 colour;
 void main() {{
     ivec2 at = ivec2(pixel);
     uint before = {body};
     imageStore(plain, at, uvec4(9u));
+    imageStore(spare, at, uvec4(8u));
     colour = vec4(float(before) / 255.0, 0.0, 0.0, 1.0);
 }}"
         );
@@ -1018,9 +1020,9 @@ void main() {{
             ..image(texture, word, (0, 0), [0, 0])
         };
         let seen = if own { &plain } else { &other };
-        let images = [of(&plain, write), of(seen, access)];
+        let images = [of(&plain, write), of(&spare, write), of(seen, access)];
         gl.context
-            .set_shader_images(fragment, 0, 2, 0, Some(&images));
+            .set_shader_images(fragment, 0, 3, 0, Some(&images));
         // A draw of the left half alone, and the one that is given the images after it, over the right.
         for (half, program) in [(0, WHITE), (2, source.as_str())] {
             gl.raster(true);
@@ -1047,7 +1049,7 @@ void main() {{
             assert_eq!(gl.texels(&other, 0, 0, 4), row.repeat(4), "{what}");
         }
     }
-    gl.context.set_shader_images(fragment, 0, 0, 2, None);
+    gl.context.set_shader_images(fragment, 0, 0, 3, None);
     gl.ok();
 }
 

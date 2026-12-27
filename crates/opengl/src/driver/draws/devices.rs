@@ -222,6 +222,66 @@ void main() { gl_Position = vec4(at + vec2(gl_InstanceID % 2, 0.0), 0.0, 1.0); }
     );
 }
 
+/// A device that adds up no more than two thousand samples of a pixel at once counts more in parts: by its instances where each
+/// reads its own element, which a draw whose elements are read by two does not say, and refuses.
+#[test]
+fn a_count_past_what_a_device_adds_up_is_made_in_parts() {
+    fn less(caps: &mut Caps) {
+        let single = wcontainers_gpu::format::Format::R32Float as usize;
+        caps.formats.uses[single] -= wcontainers_gpu::caps::FormatUse::BLEND;
+    }
+    on(
+        less,
+        super::counts::a_count_takes_every_instance_over_one_pixel,
+    );
+    on(less, |gl| {
+        let own = beside(gl);
+        let target = own.target();
+        own.framebuffer(&[&target], None);
+        own.program(&Sources {
+            vertex: Some(
+                "#version 330
+layout(location = 0) in float far;
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, far, 1.0); }",
+            ),
+            fragment: Some(WHITE),
+            ..Sources::default()
+        });
+        let places = own.buffer(&vec![0; 4 * 2500]);
+        own.vertices(&[(&places, 0, 4)], &[(0, 0, PIPE_FORMAT_R32_FLOAT, 2)]);
+        let info = DrawInfo {
+            instance_count: 5000,
+            ..drawn(P::MESA_PRIM_TRIANGLES)
+        };
+        let query = own.begun(values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER);
+        own.draw(&info, &[(0, 3, 0)]);
+        own.context.destroy_query_active_query(query);
+        let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+        assert_eq!(own.context.get_device_reset_status(), guilty);
+        own.context.destroy();
+        gl.ok();
+    });
+}
+
+/// A device that draws wide lines is told how wide each is.
+#[test]
+fn a_device_of_wide_lines_is_told_their_width() {
+    on(
+        |caps| {
+            caps.features |= Features::WIDE_LINES;
+            caps.limits.max_line_width = 8.0;
+        },
+        |gl| {
+            for width in [1.0f32, 5.0] {
+                let made = gl.raster_made(|state| state.line_width = width);
+                let made = made.expect("a rasterizer state");
+                assert_eq!(f32::from_bits(made.desc.line_width), width);
+            }
+            gl.ok();
+        },
+    );
+}
+
 /// A device that turns restarts off is handed a strip's largest index as it is, from memory and from a buffer.
 #[test]
 fn a_largest_index_is_handed_to_a_device_that_turns_restarts_off() {

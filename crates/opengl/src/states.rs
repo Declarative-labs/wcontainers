@@ -146,6 +146,12 @@ impl<B: Gpu> Drop for Elements<B> {
 }
 
 impl<B: Gpu> Elements<B> {
+    /// Whether no stream the device reads by instance steps by more than one.
+    pub fn instances_step_by_one(&self) -> bool {
+        let mut streams = self.desc.streams.iter().flatten();
+        streams.all(|s| matches!(s.step, StepMode::Vertex | StepMode::Instance(1)))
+    }
+
     /// The format each input reads, by location.
     pub fn format(&self, location: u32) -> Option<VertexFormat> {
         self.desc

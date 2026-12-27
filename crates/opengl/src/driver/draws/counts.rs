@@ -16,6 +16,7 @@ on_each_device! {
     a_condition_is_known_before_the_draw_it_decides
     a_count_keeps_to_the_level_and_layer_drawn_into
     an_answer_not_yet_there_holds_up_nothing
+    a_count_takes_every_instance_over_one_pixel
     an_answer_not_waited_for_comes_in_time
 }
 
@@ -474,6 +475,39 @@ void main() {
         assert!(right, "{kind:?}: {answer}");
         gl.context.destroy_query(query);
     }
+    gl.ok();
+}
+
+/// A count of one triangle drawn thousands of times over takes every sample of every instance, more than some devices add up in
+/// one place at once, each instance with its own number and its own element of a stream.
+pub(super) fn a_count_takes_every_instance_over_one_pixel<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let instances = 5000u32;
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+layout(location = 0) in float number;
+void main() {
+    // An instance whose number is not its element's is nowhere.
+    float far = number == float(gl_InstanceID) ? 0.0 : 9.0;
+    gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, far, 1.0);
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    let numbers: Vec<f32> = (0..instances).map(|n| n as f32).collect();
+    let held = gl.buffer(&floats(&numbers));
+    gl.vertices(&[(&held, 0, 4)], &[(0, 0, PIPE_FORMAT_R32_FLOAT, 1)]);
+    let info = DrawInfo {
+        instance_count: instances,
+        ..drawn(P::MESA_PRIM_TRIANGLES)
+    };
+    let counted = gl.counted(Q::PIPE_QUERY_OCCLUSION_COUNTER, || {
+        gl.draw(&info, &[(0, 3, 0)]);
+    });
+    assert_eq!(counted, 16 * u64::from(instances));
     gl.ok();
 }
 

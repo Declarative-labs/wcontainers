@@ -3015,6 +3015,7 @@ fn draw<B: Gpu>(
                 program,
                 alpha_to_coverage,
                 writes_depth_stencil: depth_stencil.depth || depth_stencil.stencil,
+                instances_step_by_one: elements.instances_step_by_one(),
             }),
             None => None,
         };
@@ -3198,6 +3199,9 @@ struct Counting<'a, B: Gpu> {
     alpha_to_coverage: bool,
     /// The depth or stencil test is on, so the draw may write them.
     writes_depth_stencil: bool,
+    /// No stream the device reads by instance steps by more than one: the draw's later instances
+    /// alone read what they read in it.
+    instances_step_by_one: bool,
 }
 
 /// Draws `call`, counted where a counted query runs.
@@ -3214,7 +3218,7 @@ fn host_draw<B: Gpu>(
         counting: c.program,
         alpha_to_coverage: c.alpha_to_coverage,
         writes_depth_stencil: c.writes_depth_stencil,
-        instances_step_by_one: false,
+        instances_step_by_one: c.instances_step_by_one,
     };
     let failed = |e| format!("a counted draw: {e:?}");
     c.counter
@@ -4899,12 +4903,12 @@ pub(crate) mod tests {
 
     impl<B: Gpu> Programs<B> {
         /// Numbers the blocks of storage of every program made so far as st/mesa does, after the
-        /// images: the tests' compiler counts them with those, from one on.
-        pub(crate) fn blocks_after_images(&mut self) {
+        /// images, from the slot `first` on: the tests' compiler counts them with those, from one on.
+        pub(crate) fn blocks_after_images(&mut self, first: u32) {
             let made = self.built.values_mut();
             let blocks = made.flat_map(|built| &mut built.bindings);
             for b in blocks.filter(|b| b.kind == SlotKind::Storage && b.added.is_none()) {
-                b.register += PIPE_MAX_SHADER_IMAGES - 1;
+                b.register += PIPE_MAX_SHADER_IMAGES + first - 1;
             }
         }
 
