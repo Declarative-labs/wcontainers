@@ -107,6 +107,7 @@ mod shapes;
 mod short;
 mod staged;
 mod stages;
+mod streamed;
 
 /// The source of a program's stages: vertex, fragment, geometry, control, evaluation and compute.
 #[derive(Default)]

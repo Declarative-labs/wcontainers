@@ -909,7 +909,7 @@ fn read_named_layer(module: &mut naga::Module, at: Option<u32>) {
 
 /// One stage's program through the NIR route, for `variant`.
 fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result<Built<B>, String> {
-    // A geometry program writes its records' depth as written; its pass-through transforms it. The
+    // A geometry program writes its records' position as written; its pass-through transforms it. The
     // key is of what is drawn: the pass-through's transform is the variant's.
     let settings = DrawSettings {
         transform: match shader.stage() {
@@ -1102,9 +1102,9 @@ fn convert_geometry<B: Gpu>(
         ));
     };
     let mut drawn = passthrough.clone();
-    let depth = depth_steps(variant.transform);
-    if depth != PositionTransform::default() {
-        crate::position::transform(&mut drawn.module, depth)?;
+    let steps = drawn_from_records(variant.transform);
+    if steps != PositionTransform::default() {
+        crate::position::transform(&mut drawn.module, steps)?;
         drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
     }
     let shader = backend
@@ -3644,7 +3644,7 @@ fn run_stages<B: Gpu>(
             r.count(),
         ),
     };
-    let (streamed, locations) = streamed_variant(vertex, elements);
+    let (streamed, locations) = streamed_variant(vertex, elements, geometry.is_none());
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &streamed)?;
     let vertex_key = (vs.id(), streamed);
@@ -3840,7 +3840,7 @@ fn run_tessellated<B: Gpu>(
             "patches from indices in memory or of single bytes (not built)"
         ));
     }
-    let (streamed, locations) = streamed_variant(vertex, elements);
+    let (streamed, locations) = streamed_variant(vertex, elements, false);
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &streamed)?;
     let tessellator = programs
@@ -3852,10 +3852,10 @@ fn run_tessellated<B: Gpu>(
         ..control.clone()
     };
     programs.built_for(backend, tcs, &control)?;
-    // The evaluation program's compute form, which a later stage or stream output reads, writes
-    // its depth as written; its drawn form, which reads the patches and points, transforms it.
+    // The evaluation program's compute form, which stream output reads, writes its position as
+    // written; its drawn form, which reads the patches and points, transforms it.
     let computed = Variant {
-        transform: if later {
+        transform: if later && geometry.is_none() {
             recorded_transform(evaluation.transform)
         } else {
             evaluation.transform
@@ -4063,9 +4063,13 @@ fn domain_read<B: Gpu>(binding: u32, range: &BufferRange<B::Buffer>) -> BindingE
 }
 
 /// The variant of a vertex program the stage helper runs, and the locations of its inputs: every
-/// input fetched in it, its position streamed as written (before the host's depth range and
-/// flips, which a stage after it or the stream's reader takes).
-fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Variant, Vec<u32>) {
+/// input fetched in it, its position as a stage after it takes it, or as written where it is
+/// streamed itself (`last`).
+fn streamed_variant<B: Gpu>(
+    vertex: &Variant,
+    elements: &Elements<B>,
+    last: bool,
+) -> (Variant, Vec<u32>) {
     let mut locations: Vec<u32> = elements
         .desc
         .attributes
@@ -4081,13 +4085,18 @@ fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Varian
             .collect(),
         interpolation: Vec::new(),
         streamed: true,
-        transform: streamed_transform(vertex.transform),
+        transform: if last {
+            recorded_transform(vertex.transform)
+        } else {
+            streamed_transform(vertex.transform)
+        },
         ..vertex.clone()
     };
     (variant, locations)
 }
 
-/// The position's transform of a vertex program the stage helper runs: none, the point size kept.
+/// The position's transform of a program a later stage takes the position of as a vertex program's:
+/// none, the point size kept.
 fn streamed_transform(drawn: PositionTransform) -> PositionTransform {
     PositionTransform {
         fixed_point_size: drawn.fixed_point_size,
@@ -4095,20 +4104,19 @@ fn streamed_transform(drawn: PositionTransform) -> PositionTransform {
     }
 }
 
-/// The position's transform of an evaluation or geometry program whose records a later stage or
-/// stream output reads: y as drawn (the stage helper takes these records' y as the draw's), depth
-/// as written.
+/// The position's transform of the last program before the rasterizer whose records are streamed: the
+/// position as written. The route turns y over on its way out, so it is turned over before.
 fn recorded_transform(drawn: PositionTransform) -> PositionTransform {
     PositionTransform {
-        half_z: false,
-        reverse_z: false,
-        ..drawn
+        flip_y: true,
+        ..streamed_transform(drawn)
     }
 }
 
-/// What the draw of such records still applies: the depth steps.
-fn depth_steps(drawn: PositionTransform) -> PositionTransform {
+/// What the draw of such records still applies: the depth steps, and y as drawn.
+fn drawn_from_records(drawn: PositionTransform) -> PositionTransform {
     PositionTransform {
+        flip_y: !drawn.flip_y,
         half_z: drawn.half_z,
         reverse_z: drawn.reverse_z,
         ..PositionTransform::default()

@@ -14,7 +14,7 @@ on_each_device! {
 
 /// The vertices of each primitive `mode` makes of `n`, by their places, in the order a geometry program is given them
 /// (OpenGL 4.6, 10.1, and its table 10.2 for a strip of triangles with adjacency).
-fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
+pub(super) fn decomposed(mode: P, n: usize) -> Vec<Vec<usize>> {
     let lists = |of: usize| {
         (0..n / of)
             .map(|i| (of * i..of * (i + 1)).collect())
