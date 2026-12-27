@@ -12,11 +12,18 @@ use super::draw;
 use super::writes::device;
 
 use wcontainers_gpu::{
-    Gpu, Object,
-    draw::{ColorAttachment, DrawCall, DrawRange, LoadOp, PassDesc, StoreOp, VertexBinding},
+    Gpu, MAX_BINDING_SETS, Object,
+    draw::{
+        ColorAttachment, DispatchCall, DispatchGroups, DrawCall, DrawRange, LoadOp, PassDesc,
+        StoreOp, VertexBinding,
+    },
     error::DeviceStatus,
     format::Format,
-    resource::{BufferUsage, TextureUsage},
+    resource::{
+        BindingEntry, BindingResource, BufferRange, BufferUsage, Extent, Origin, ReadSource,
+        TextureRegion, TextureUsage,
+    },
+    shader::{Program, ShaderStage, StageSet},
     state::{StepMode, Topology, VertexFormat},
 };
 use wcontainers_gpu_webgpu::WebGpu;
@@ -106,4 +113,139 @@ fn shadows_go_with_their_buffer_or_layout() {
     assert_eq!(b.vertices.held(), (0, 0), "the layout destroyed");
     b.destroy(Object::Buffer(second));
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A buffer that a program writes as storage is converted anew for the draws after it, though another set of the same range, which
+/// its programs only read, lives and was made first; and a set is taken by no program that writes what the set only lets it read,
+/// nor the reverse.
+#[test]
+fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
+    const STORAGE: u32 = 160;
+    let compute = |b: &mut WebGpu, access: &str, body: &str| {
+        let source = format!(
+            "@group(0) @binding({STORAGE}) var<storage, {access}> all: array<u32>;
+@group(0) @binding(161) var<storage, read_write> told: array<u32>;
+@compute @workgroup_size(4) fn go(@builtin(local_invocation_index) i: u32) {{ {body} }}"
+        );
+        let shader = draw::shader(b, &source, "go", ShaderStage::Compute).unwrap();
+        b.create_program(&Program::Compute(&shader)).unwrap()
+    };
+    let mut b = device();
+    let program = draw::program(&mut b, POINTS_WGSL).unwrap();
+    let blend = b.create_blend(&draw::opaque()).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b
+        .create_vertex_layout(&draw::layout(
+            &[(4, StepMode::Vertex)],
+            &[(0, 0, VertexFormat::Uint8x3)],
+        ))
+        .unwrap();
+    let usage = TextureUsage::RENDER.union(TextureUsage::COPY_SRC);
+    let (texture, view) = draw::texture_2d(&mut b, Format::Rgba8Uint, 4, 1, usage).unwrap();
+    let usage = BufferUsage::VERTEX.union(BufferUsage::STORAGE);
+    let stream = draw::buffer(&mut b, &[1; 16], usage).unwrap();
+    let told = draw::buffer(&mut b, &[0; 16], BufferUsage::STORAGE).unwrap();
+    let mut set = |b: &mut WebGpu, writable| {
+        let entry = |binding, buffer, writable| BindingEntry {
+            binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer,
+                    offset: 0,
+                    size: 16,
+                },
+                writable,
+            },
+        };
+        let entries = [entry(STORAGE, &stream, writable), entry(161, &told, true)];
+        b.create_binding_set(&entries).unwrap()
+    };
+    let [read, written] = [false, true].map(|writable| set(&mut b, writable));
+    let shown = |b: &mut WebGpu| -> Vec<u8> {
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear([0; 4]),
+            store: StoreOp::Store,
+        });
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &stream,
+                offset: 0,
+            })],
+            index: None,
+            topology: Topology::PointList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        let mut texels = vec![0; 16];
+        let region = TextureRegion {
+            texture: &texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x: 0, y: 0, z: 0 },
+            stencil: false,
+        };
+        let extent = Extent {
+            width: 4,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        b.read_back_now(&ReadSource::Texture { region, extent }, &mut texels)
+            .unwrap();
+        texels
+    };
+    let run = |b: &mut WebGpu, program: &<WebGpu as Gpu>::Program, set| {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(set);
+        b.dispatch(&DispatchCall {
+            program,
+            bindings,
+            immediates: &[],
+            groups: DispatchGroups::Direct([1, 1, 1]),
+        })
+    };
+    let reads = compute(&mut b, "read", "told[i] = all[i];");
+    let writes = compute(
+        &mut b,
+        "read_write",
+        "told[i] = 1u; all[i] = 0x07060504u + i;",
+    );
+    assert_eq!(shown(&mut b), [1, 1, 1, 1].repeat(4));
+    run(&mut b, &reads, &read).unwrap();
+    run(&mut b, &writes, &written).unwrap();
+    let after: Vec<u8> = (0..4).flat_map(|i| [4 + i, 5, 6, 1]).collect();
+    assert_eq!(shown(&mut b), after);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    for (program, set) in [(&reads, &written), (&writes, &read)] {
+        let refused = run(&mut b, program, set).is_err() || b.status() != DeviceStatus::Ok;
+        assert!(refused, "a set for another access");
+    }
 }
