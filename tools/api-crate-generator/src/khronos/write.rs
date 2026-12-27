@@ -1776,6 +1776,175 @@ mod argument_tests {
     }
 }
 
+/// Tests of what the suite passes to each method and of what the stand-in library logs of it.
+#[cfg(test)]
+mod suite_tests {
+    use super::super::classify::{Method, Part, Return, Scalar};
+    use super::super::registry::{Command, Param};
+    use super::super::sets::OPENGL_ES;
+    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, pixel_bytes, pixel_value, slice_length, variants};
+    use crate::rust_types::{BOOL, F32, I32, I64, U32};
+
+    const WORD: Scalar = Scalar { rust: U32, c: U32 };
+    const SIGNED: Scalar = Scalar { rust: I32, c: I32 };
+    const FRACTION: Scalar = Scalar { rust: F32, c: F32 };
+
+    /// Returns a method `glMadeUp` of `parts`, each a parameter named by its place.
+    fn made_up(parts: Vec<Part>, ret: Return) -> Method {
+        let params = (0..parts.len()).map(|at| Param { name: format!("a{at}"), ptype: "GLsizei".to_string(), ..Param::default() }).collect();
+        Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret, extensions: Vec::new(), draw: false }
+    }
+
+    #[test]
+    fn any_two_flags_differ_in_some_call_and_each_is_both() {
+        let flag = || Part::Value(Scalar { rust: BOOL, c: U8.c });
+        let calls = [0, 1, 2, 3, 5].map(|flags| variants(&made_up((0..flags).map(|_| flag()).chain([Part::Value(WORD)]).collect(), Return::Unit)));
+        assert_eq!(calls, [1, 2, 2, 4, 6]);
+        let of = |rank: usize| [0, 1, 2, 3].map(|variant| flag_value(rank, variant));
+        assert_eq!([0, 1, 2].map(of), [[true, false, true, false], [false, true, true, false], [true, false, false, true]]);
+    }
+
+    #[test]
+    fn each_element_is_its_own_and_logged_as_the_library_reads_it() {
+        // One, and 37 for each method, 7 for each argument and one for each element before it: 1 + 37 + 14 + 3.
+        let of = |rust: &'static str, element: usize| element_value(&Scalar { rust, c: rust }, 1, 2, element).ok();
+        let told = |text: &str, logged: &str| Some((text.to_string(), logged.to_string()));
+        assert_eq!([of(U32, 3), of(I64, 3), of(U8.rust, 3)], [told("55_u32", "55"), told("55_i64", "55"), told("56_u8", "56")]);
+        assert_eq!([of(F32, 3), of(BOOL, 2), of(BOOL, 3), of("char", 3)], [told("55.5_f32", "0x425e0000"), told("true", "1"), told("false", "0"), None]);
+        assert_eq!(element_value(&U8, 7, 0, 0).ok(), told("10_u8", "10"), "a byte counts round at 251");
+        assert!(element_value(&FRACTION, 2_000, 0, 0).is_err(), "past what a float holds exactly");
+        assert_eq!(given_values(&WORD, 0, 0, 2, 3), Ok(("vec![1_u32, 2_u32]".to_string(), "[1,2,0]".to_string())));
+        assert_eq!(given_values(&FRACTION, 0, 0, 1, 2), Ok(("vec![1.5_f32]".to_string(), "[0x3fc00000,0x0]".to_string())));
+    }
+
+    /// Checks a transfer of 2 by 3 (by 4) pixels of four bytes; GL_RGBA is 0x1908 and GL_UNSIGNED_BYTE 0x1401 (gl.xml).
+    #[test]
+    fn a_transfer_is_of_rgba_bytes_of_three_unlike_sizes() {
+        assert_eq!([pixel_bytes(false), pixel_bytes(true)], [24, 96]);
+        let values = |parts: Vec<Part>| {
+            let method = made_up(parts, Return::Unit);
+            (0..method.parts.len()).map(|at| pixel_value(&method, at).map_or(String::new(), |(text, logged)| format!("{text} {logged}"))).collect::<Vec<_>>()
+        };
+        let word = || Part::Value(SIGNED);
+        let unpack = Part::PixelUnpack { width: 1, height: 2, depth: Some(3), format: 4, type_: 5 };
+        assert_eq!(values(vec![word(), word(), word(), word(), word(), word(), unpack]), ["", "2 2", "3 3", "4 4", "constants::RGBA 6408", "constants::UNSIGNED_BYTE 5121", ""]);
+        let pack = Part::PixelPack { width: 0, height: 1, format: 2, type_: 3 };
+        assert_eq!(values(vec![word(), word(), word(), word(), pack]), ["2 2", "3 3", "constants::RGBA 6408", "constants::UNSIGNED_BYTE 5121", ""]);
+        assert_eq!(values(vec![word(), word()]), ["", ""]);
+    }
+
+    #[test]
+    fn no_two_counts_of_a_call_are_equal() {
+        let count = |slice: usize, multiplier: usize| Part::CountOf { slice, multiplier, scalar: SIGNED };
+        let slice = || Part::SliceIn { elem: WORD };
+        let method = made_up(vec![count(1, 4), slice(), count(3, 1), slice(), slice()], Return::Unit);
+        assert_eq!([1, 3, 4].map(|at| slice_length(&method, at)), [8, 3, 2]);
+    }
+
+    #[test]
+    fn a_logged_line_is_a_text_or_formatted_as_the_test_runs() {
+        let mut logged = Logged { text: "glMadeUp".to_string(), runtime: Vec::new() };
+        logged.word("{1}");
+        assert_eq!(logged.expression(), "\"glMadeUp {1}\"");
+        logged.at_runtime("bytes(&a1)".to_string());
+        assert_eq!(logged.expression(), "&format!(\"glMadeUp {{1}} {}\", bytes(&a1))");
+        assert_eq!(["i32", "u32", "f32", "i64", "isize", "u64", "u8", "char"].map(|c| log_kind(&Scalar { rust: U32, c }).ok()), [Some('i'), Some('u'), Some('f'), Some('I'), Some('I'), Some('U'), Some('b'), None]);
+    }
+
+    #[test]
+    fn everything_given_back_is_checked() {
+        let checks = |parts: Vec<Part>, ret: Return, extension: Option<&str>| given_back_checks(&Method { extensions: extension.map(str::to_string).into_iter().collect(), ..made_up(parts, ret) }, &["outs;".to_string()]);
+        assert_eq!(checks(vec![Part::Value(WORD)], Return::Unit, None), "outs;");
+        assert_eq!(checks(vec![], Return::Text, None), "let returned = answer;\n        calls.returned_text(\"glMadeUp\", returned.as_deref());\n        outs;");
+        assert_eq!(checks(vec![], Return::Handle("Sync"), None), "let returned = answer;\n        calls.returned_handle(\"glMadeUp\", returned.is_some());\n        outs;");
+        assert_eq!(checks(vec![Part::Value(WORD), Part::SingleOut(WORD)], Return::Unit, None), "let out_1 = answer;\n        calls.wrote(\"glMadeUp\", 1, &[out_1]);\n        outs;");
+        assert_eq!(checks(vec![Part::SingleOut(WORD)], Return::Value(WORD), None), "let (returned, out_0) = answer;\n        calls.returned(\"glMadeUp\", &returned);\n        calls.wrote(\"glMadeUp\", 0, &[out_0]);\n        outs;");
+        let unnamed = "calls.failed(\"glMadeUp answered None with its extensions named\");";
+        assert_eq!(checks(vec![], Return::Unit, Some("GL_X")), format!("if answer.is_none() {{ {unnamed} }}\n        outs;"));
+        assert_eq!(checks(vec![], Return::Value(WORD), Some("GL_X")), format!("if let Some(answer) = answer {{\n        let returned = answer;\n        calls.returned(\"glMadeUp\", &returned);\n        outs;\n        }} else {{\n            {unnamed}\n        }}"));
+    }
+
+    #[test]
+    fn each_argument_is_passed_logged_and_checked() {
+        let count = |slice: usize| Part::CountOf { slice, multiplier: 1, scalar: SIGNED };
+        let method = made_up(vec![count(1), Part::SliceIn { elem: WORD }, count(3), Part::SliceOut { elem: WORD }, Part::TextIn, Part::BytesIn, Part::GuardedOut { elem: WORD, by: 0, guard: 3, refused: Vec::new() }, Part::BoundedIn { elem: WORD, most: 3 }, Part::ArrayBufferOffset], Return::Unit);
+        let lines = [
+            "    {",
+            "        let a1 = vec![45_u32, 46_u32];",
+            "        let mut a3 = vec![0_u32; 3];",
+            "        let a5: Vec<u8> = vec![74_u8, 75_u8];",
+            "        let mut a6 = vec![0_u32; 3];",
+            "        let a7 = vec![87_u32, 88_u32];",
+            "        gl.made_up(&a1, &mut a3, c\"first text of 1\", &a5, &mut a6, &a7, 16);",
+            "        calls.expect(\"glMadeUp\", &format!(\"glMadeUp 2 [45,46] 3 p 'first text of 1' {} p [87,88,0] 16\", bytes(&a5)));",
+            "        calls.wrote(\"glMadeUp\", 3, &a3);",
+            "        calls.wrote(\"glMadeUp\", 6, &a6);",
+            "    }",
+        ];
+        assert_eq!(argument_call(&OPENGL_ES, &method, 1, 0, false).expect("written").lines().collect::<Vec<_>>(), lines);
+    }
+
+    #[test]
+    fn each_transfer_is_passed_and_logged() {
+        let word = || Part::Value(SIGNED);
+        let method = made_up(vec![word(), word(), word(), word(), Part::PixelUnpack { width: 0, height: 1, depth: None, format: 2, type_: 3 }, Part::CompressedUnpack, Part::SizeOf { data: 5, scalar: SIGNED }, Part::OptionalBytes { size: 9 }, Part::SingleOut(WORD), word()], Return::Unit);
+        let lines = [
+            "    {",
+            "        let a4 = patterned(ROOM, 20);",
+            "        let a5 = patterned(COMPRESSED, 21);",
+            "        let a7 = patterned(ROOM, 23);",
+            "        let answer = gl.made_up(2, 3, constants::RGBA, constants::UNSIGNED_BYTE, PixelUnpack::Bytes(&a4), CompressedPixelUnpack::Bytes(&a5), Some(a7.as_slice()), 1110);",
+            "        calls.expect(\"glMadeUp\", &format!(\"glMadeUp 2 3 6408 5121 {} {} 8 {} p 1110\", bytes(&a4[..24]), bytes(&a5), bytes(&a7[..1110])));",
+            "        let out_8 = answer;",
+            "        calls.wrote(\"glMadeUp\", 8, &[out_8]);",
+            "    }",
+        ];
+        assert_eq!(argument_call(&OPENGL_ES, &method, 1, 0, false).expect("written").lines().collect::<Vec<_>>(), lines);
+        let refused = made_up(vec![], Return::Value(WORD));
+        assert_eq!(argument_call(&OPENGL_ES, &refused, 1, 0, true).as_deref(), Ok("    {\n        let answer = gl.made_up();\n        calls.not_reached(\"glMadeUp\");\n        if answer.is_some() { calls.failed(\"glMadeUp answered with none of its extensions named\"); }\n    }\n"));
+    }
+
+    #[test]
+    fn the_stand_in_reads_writes_and_logs_what_each_parameter_reaches() {
+        let count = |slice: usize| Part::CountOf { slice, multiplier: 4, scalar: SIGNED };
+        let method = made_up(vec![count(1), Part::SliceIn { elem: WORD }, count(3), Part::SliceOut { elem: WORD }, Part::TextIn, Part::SingleOut(WORD), Part::BoundedIn { elem: WORD, most: 3 }, Part::GuardedOut { elem: WORD, by: 0, guard: 3, refused: Vec::new() }, Part::Value(FRACTION)], Return::Value(WORD));
+        let lines = [
+            "static uint32_t fake_glMadeUp(int32_t p0, const uint32_t * p1, int32_t p2, uint32_t * p3, const uint8_t * p4, uint32_t * p5, const uint32_t * p6, uint32_t * p7, float p8) {",
+            "    fake_log(\"glMadeUp %lld %s %lld %s %s %s %s %s %.9g\", (long long)p0, fake_values(p1, (p0 > 0 ? (size_t)p0 * 4 : 0), 'u'), (long long)p2, FAKE_ADDRESS(p3), fake_text(p4), FAKE_ADDRESS(p5), fake_values(p6, 3, 'u'), FAKE_ADDRESS(p7), (double)p8);",
+            "    if (p0 > 0) fake_read(\"glMadeUp\", p1, (size_t)p0 * 4 * sizeof(uint32_t));",
+            "    if (p2 > 0) fake_write(\"glMadeUp\", p3, (size_t)p2 * 4 * sizeof(uint32_t));",
+            "    fake_read_text(\"glMadeUp\", p4);",
+            "    fake_write(\"glMadeUp\", p5, sizeof(uint32_t));",
+            "    fake_read(\"glMadeUp\", p6, 3 * sizeof(uint32_t));",
+            "    fake_write(\"glMadeUp\", p7, 3 * sizeof(uint32_t));",
+            "    fake_log(\"  wrote 3 %s\", fake_values(p3, (p2 > 0 ? (size_t)p2 * 4 : 0), 'u'));",
+            "    fake_log(\"  wrote 5 %s\", fake_values(p5, 1, 'u'));",
+            "    fake_log(\"  wrote 7 %s\", fake_values(p7, 3, 'u'));",
+        ];
+        let written = fake_method(&method).expect("written");
+        assert_eq!(written.lines().take(lines.len()).collect::<Vec<_>>(), lines);
+        assert!(written.ends_with("    (void)p8;\n    uint32_t value = fake.logging ? (uint32_t)fake_returned() : (uint32_t)fake_value();\n    fake_log(\"  returned %lld\", (long long)value);\n    return value;\n}\n"), "{written}");
+        let word = || Part::Value(SIGNED);
+        let transfers = made_up(vec![word(), word(), word(), word(), Part::PixelUnpack { width: 0, height: 1, depth: None, format: 2, type_: 3 }, Part::PixelPack { width: 0, height: 1, format: 2, type_: 3 }, Part::CompressedUnpack, Part::SizeOf { data: 6, scalar: SIGNED }, Part::OptionalBytes { size: 0 }, Part::TextsIn { lengths: Some(11) }, Part::CountOf { slice: 9, multiplier: 1, scalar: SIGNED }, Part::LengthsOf { texts: 9 }, Part::BytesIn], Return::Unit);
+        let lines = [
+            "static void fake_glMadeUp(int32_t p0, int32_t p1, int32_t p2, int32_t p3, const void * p4, void * p5, const void * p6, int32_t p7, const void * p8, const uint8_t *const * p9, int32_t p10, const int32_t * p11, const void * p12) {",
+            "    fake_log(\"glMadeUp %lld %lld %lld %lld %s %s %s %lld %s %s %lld %s %s\", (long long)p0, (long long)p1, (long long)p2, (long long)p3, fake_unpack_bound() ? \"offset\" : fake_bytes(p4, fake_transfer(p0, p1, 0, p2, p3, 0)), FAKE_ADDRESS(p5), fake_unpack_bound() ? \"offset\" : fake_bytes(p6, (p7 > 0 ? (size_t)p7 * 1 : 0)), (long long)p7, fake_bytes(p8, p0 > 0 ? (size_t)p0 : 0), fake_texts(p9, p10, p11), (long long)p10, fake_values(p11, (p10 > 0 ? (size_t)p10 : 0), 'i'), fake_bytes(p12, 0));",
+            "    if (!fake_unpack_bound()) fake_read(\"glMadeUp\", p4, fake_transfer(p0, p1, 0, p2, p3, 0));",
+            "    if (!fake_pack_bound()) fake_write(\"glMadeUp\", p5, fake_transfer(p0, p1, 0, p2, p3, 1));",
+            "    if (!fake_unpack_bound() && p7 > 0) fake_read(\"glMadeUp\", p6, (size_t)p7);",
+            "    if (p8 && p0 > 0) fake_read(\"glMadeUp\", p8, (size_t)p0);",
+            "    for (int32_t k = 0; k < p10; k++) { fake_read(\"glMadeUp\", &p9[k], sizeof *p9); fake_read(\"glMadeUp\", &p11[k], sizeof *p11); if (p11[k] < 0) fake_read_text(\"glMadeUp\", p9[k]); else fake_read(\"glMadeUp\", p9[k], (size_t)p11[k]); }",
+            "    if (!fake_pack_bound()) fake_log(\"  wrote 5 %s\", fake_bytes(p5, fake_transfer(p0, p1, 0, p2, p3, 1)));",
+            "    (void)fake_value();",
+        ];
+        assert_eq!(fake_method(&transfers).expect("written").lines().take(lines.len()).collect::<Vec<_>>(), lines);
+        // A fence is logged by its name, a number of 64 bits as one, and bytes of a count are read.
+        let rest = made_up(vec![Part::Handle { kind: "Sync", optional: false }, Part::Value(Scalar { rust: crate::rust_types::U64, c: crate::rust_types::U64 }), Part::BytesIn, Part::CountOf { slice: 2, multiplier: 1, scalar: SIGNED }], Return::Unit);
+        let written = fake_method(&rest).expect("written");
+        assert!(written.contains("fake_log(\"glMadeUp %s %llu %s %lld\", fake_handle_name(p0), (unsigned long long)p1, fake_bytes(p2, (p3 > 0 ? (size_t)p3 * 1 : 0)), (long long)p3);\n    if (p3 > 0) fake_read(\"glMadeUp\", p2, (size_t)p3 * 1 * 1);\n"), "{written}");
+    }
+}
+
 #[cfg(test)]
 mod value_tests {
     use super::super::classify::Scalar;
