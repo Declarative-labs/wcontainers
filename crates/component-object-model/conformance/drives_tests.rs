@@ -472,6 +472,54 @@ fn a_recorder_s_drives_are_held_to_the_interfaces() {
 }
 
 #[test]
+fn what_c_reads_otherwise_is_told_of_the_drive() {
+    // C's notes of a call, of one method alone, stand after the call in the logs.
+    let noting = Logs {
+        since: |from| {
+            let notes = |line: &String| {
+                if line.starts_with(PRIORITY) {
+                    ["in This=@b0", "out return=2"]
+                        .map(|note| format!("C {PRIORITY} {note}"))
+                        .to_vec()
+                } else {
+                    Vec::new()
+                }
+            };
+            (LOGS.since)(from)
+                .into_iter()
+                .flat_map(|line| [vec![line.clone()], notes(&line)].concat())
+                .collect()
+        },
+        ..LOGS
+    };
+    let told = |wrong: Wrong, logs: Logs| {
+        of_these(misread_by_the_header(&suite(), MadeUp::wrong(wrong), logs))
+    };
+    let not_read = |place: &str| {
+        format!(
+            "{} is no call C is asked for by its documented name, and nothing says why",
+            super::super::method_key(place)
+        )
+    };
+    assert_eq!(
+        told(Wrong::Nothing, LOGS),
+        [CERTIFICATE, DATA, PRIORITY].map(not_read)
+    );
+    assert_eq!(
+        told(Wrong::Nothing, noting),
+        [CERTIFICATE, DATA].map(not_read)
+    );
+    let answered = format!(
+        "{} the answer is no value C reads of those handed out, in their order, and nothing says why",
+        super::super::method_key(PRIORITY)
+    );
+    assert_eq!(
+        told(Wrong::AnswersAnother, noting),
+        [not_read(CERTIFICATE), not_read(DATA), answered]
+    );
+}
+
+#[test]
 fn a_recorder_answers_otherwise_as_each_drive_asks() {
     let told = |wrong: Wrong| {
         of_these(answers_not_otherwise(

@@ -801,6 +801,10 @@ fn each_check_of_the_suites_is_asserted_by_each_apis_tests() {
     declared.sort();
     named.sort();
     assert_eq!(declared, named);
+    // Each is called by its own name by a test of the suites' crate, which hands it something wrong: what it calls may still tell, and it not.
+    let own: String = texts.iter().filter(|(path, _)| path.starts_with(folder) && path.ends_with("_tests.rs")).map(|(_, text)| text.as_str()).collect();
+    let uncalled: Vec<_> = named.iter().filter(|(_, check)| !own.contains(&format!("{check}("))).collect();
+    assert!(uncalled.is_empty(), "no test of its own calls {uncalled:?}");
     let suites = ["directx-graphics-infrastructure", "direct3d-11", "direct3d-12"];
     for api in ["direct3d-common"].into_iter().chain(suites) {
         for (file, check, test) in CHECKS_RUN {
