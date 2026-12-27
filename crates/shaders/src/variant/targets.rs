@@ -72,8 +72,10 @@ fn retyped(
     Ok(changed.then_some((to, count, own_count)))
 }
 
-fn at_target(b: &Binding, target: u8) -> bool {
-    matches!(b, Binding::Location { location, .. } if *location == u32::from(target))
+/// Whether `b` is target `target`'s own output, no second source of its blend.
+pub(super) fn at_target(b: &Binding, target: u8) -> bool {
+    matches!(b, Binding::Location { location, blend_src, .. }
+        if *location == u32::from(target) && *blend_src != Some(1))
 }
 
 /// Whether any of `targets` changes the entry point's outputs (and so needs it wrapped).

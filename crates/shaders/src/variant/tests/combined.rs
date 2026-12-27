@@ -125,9 +125,8 @@ fn combining(target: u8, format: Format, ty: &str) -> Program {
     })
 }
 
-/// The program's output at its combined target `target`, its inputs `values` in order and the target's old
-/// texel `old` at the fragment's pixel; the targets beside it keep the program's values.
-fn ran(program: &Program, target: u8, codes: Codes, values: [&Value; 3], old: &Value) -> Value {
+/// The helper block's value of a target combined by `codes`.
+fn block_of(codes: Codes) -> Value {
     let half = |(src, dst, op): (F, F, O)| [src as u32, dst as u32, op as u32];
     let value = TargetCombineValue {
         color: half(codes.color),
@@ -144,7 +143,75 @@ fn ran(program: &Program, target: u8, codes: Codes, values: [&Value; 3], old: &V
         .map(|w| u32::from_le_bytes(*w))
         .collect();
     let rows = words.as_chunks::<4>().0.iter().map(|row| parts(u, row));
-    let block = Value::Parts(rows.collect());
+    Value::Parts(rows.collect())
+}
+
+/// A combined target is blended by its own output's kind, not that of an output declared before it.
+#[test]
+fn a_target_is_combined_beside_one_of_another_kind() {
+    let program = program(
+        ShaderStage::Fragment,
+        &[],
+        "struct O { @location(1) other: vec2<u32>, @location(0) own: vec4<f32> }
+         @fragment fn main(@location(0) own: vec4<f32>) -> O { return O(vec2<u32>(5u, 6u), own); }",
+    )
+    .rewritten(&VariantKey {
+        samples: 1,
+        targets_in_shader: alloc::vec![TargetInShader {
+            target: 0,
+            format: Format::Rgba32Float,
+            combine: true,
+        }],
+        ..Default::default()
+    });
+    let add = (F::One, F::One, O::Add);
+    let block = block_of(Codes {
+        color: add,
+        alpha: add,
+        ..KEEP_NEW
+    });
+    let mut machine = program.machine(|_| block.clone()).textured(|_| vec4(OLD));
+    let end = machine.enter(program.arguments(|binding| match binding {
+        Binding::Location { .. } => vec4(SOURCE),
+        _ => vec4([20.5, 9.5, 0.25, 1.0]),
+    }));
+    let out = program.outputs(end);
+    let want: Four = core::array::from_fn(|at| SOURCE[at] + OLD[at]);
+    assert_eq!(located(&out, 0), &vec4(want));
+    assert_eq!(located(&out, 1), &parts(u, &[5, 6]));
+    // Integers beside floats, fewer than the target's components.
+    let program = super::program(
+        ShaderStage::Fragment,
+        &[],
+        "struct O { @location(1) other: vec2<f32>, @location(0) own: vec2<u32> }
+         @fragment fn main() -> O { return O(vec2<f32>(0.5, 0.25), vec2<u32>(5u, 6u)); }",
+    )
+    .rewritten(&VariantKey {
+        samples: 1,
+        targets_in_shader: alloc::vec![TargetInShader {
+            target: 0,
+            format: Format::Rg32Uint,
+            combine: true,
+        }],
+        ..Default::default()
+    });
+    let block = block_of(Codes {
+        logic: L::Xor,
+        ..KEEP_NEW
+    });
+    let mut machine = program
+        .machine(|_| block.clone())
+        .textured(|_| parts(u, &[3, 1, 0, 1]));
+    let end = machine.enter(program.arguments(|_| vec4([20.5, 9.5, 0.25, 1.0])));
+    let out = program.outputs(end);
+    assert_eq!(located(&out, 0), &parts(u, &[5 ^ 3, 6 ^ 1]));
+    assert_eq!(located(&out, 1), &parts(f, &[0.5, 0.25]));
+}
+
+/// The program's output at its combined target `target`, its inputs `values` in order and the target's old
+/// texel `old` at the fragment's pixel; the targets beside it keep the program's values.
+fn ran(program: &Program, target: u8, codes: Codes, values: [&Value; 3], old: &Value) -> Value {
+    let block = block_of(codes);
     let mut machine = program
         .machine(|value| match value {
             HelperValue::TargetCombine { target: t } if t == target => block.clone(),

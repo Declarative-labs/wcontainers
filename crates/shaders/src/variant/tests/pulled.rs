@@ -497,5 +497,5 @@ fn a_pulled_input_in_a_struct_is_refused() {
     let name = Some(ConvertError::Unsupported(
         crate::refusal::PULLED_INPUT_IN_STRUCT,
     ));
-    assert_eq!(refused(1), name);
+    assert_eq!([refused(0), refused(1)], [name.clone(), name]);
 }

@@ -397,24 +397,18 @@ fn unbuilt(variant: &VariantKey, root_signature: Option<&[u8]>) -> Result<(), Co
         layout,
         register_ranges: _,
     } = variant;
-    let unbuilt_flags = [(
-        VariantFlags::PROVOKING_LAST,
-        crate::refusal::PROVOKING_REWRITE,
-    )];
-    if let Some((_, name)) = unbuilt_flags.iter().find(|(f, _)| flags.contains(*f)) {
-        return Err(ConvertError::Unsupported(name));
+    if flags.contains(VariantFlags::PROVOKING_LAST) {
+        return Err(ConvertError::Unsupported(crate::refusal::PROVOKING_REWRITE));
     }
-    let asked = [
-        (*storage_packed != 0, crate::refusal::STORAGE_PACKED),
-        (
-            *layout != VariantKey::default().layout || root_signature.is_some(),
+    if *storage_packed != 0 {
+        return Err(ConvertError::Unsupported(crate::refusal::STORAGE_PACKED));
+    }
+    if *layout != VariantKey::default().layout || root_signature.is_some() {
+        return Err(ConvertError::Unsupported(
             crate::refusal::ROOT_SIGNATURE_LAYOUT,
-        ),
-    ];
-    match asked.iter().find(|(on, _)| *on) {
-        Some((_, name)) => Err(ConvertError::Unsupported(name)),
-        None => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 /// The capabilities a module needs: WebGPU's core ones, plus the extensions it uses that a front asks
@@ -595,9 +589,16 @@ mod tests {
             ("var t: texture_2d<f32>;", false),
         ];
         for (global, writes) in cases {
-            let wgsl = format!("enable wgpu_binding_array;\n@group(0) @binding(0) {global}");
-            let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
-            assert_eq!(writes_storage(&module), writes, "{global}");
+            for (other, too) in cases {
+                // Every case names its variable with one letter.
+                let (space, ty) = other.split_once(':').expect("a type");
+                let other = format!("{}other:{ty}", &space[..space.len() - 1]);
+                let wgsl = format!(
+                    "enable wgpu_binding_array;\n@group(0) @binding(0) {global}\n@group(0) @binding(1) {other}"
+                );
+                let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+                assert_eq!(writes_storage(&module), writes || too, "{global} {other}");
+            }
         }
     }
 

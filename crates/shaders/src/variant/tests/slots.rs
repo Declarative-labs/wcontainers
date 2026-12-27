@@ -379,3 +379,48 @@ fn a_storage_texture_takes_the_format_named_for_its_slot() {
         );
     }
 }
+
+/// Each of several storage textures takes the format named for its own slot, wherever among the key's its slot is, and one
+/// the key does not name keeps its own.
+#[test]
+fn each_storage_texture_takes_the_format_named_for_it() {
+    use naga::StorageFormat as F;
+    let slots = [5, 2, 9, 7];
+    let declared: String = slots
+        .iter()
+        .map(|&slot| {
+            let at = binding(SlotKind::Storage, slot);
+            format!("@group(0) @binding({at}) var t{slot}: texture_storage_2d<rgba16uint, write>;")
+        })
+        .collect();
+    let text = format!("{declared} @compute @workgroup_size(1) fn main() {{}}");
+    let mut program = program(ShaderStage::Compute, &[], &text);
+    let key = VariantKey {
+        storage_formats: alloc::vec![
+            (2, Format::Rgba8Uint),
+            (5, Format::R32Uint),
+            (9, Format::Rgba32Uint),
+        ],
+        ..Default::default()
+    };
+    let Program {
+        module, reflection, ..
+    } = &mut program;
+    crate::common::storage_textures(module, &key, ShaderStage::Compute, reflection)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let formats: Vec<_> = module
+        .global_variables
+        .iter()
+        .map(|(_, g)| match module.types[g.ty].inner {
+            TypeInner::Image {
+                class: ImageClass::Storage { format, .. },
+                ..
+            } => format,
+            ref other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        formats,
+        [F::R32Uint, F::Rgba8Uint, F::Rgba32Uint, F::Rgba16Uint]
+    );
+}

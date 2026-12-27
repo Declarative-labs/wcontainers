@@ -597,7 +597,8 @@ pub enum ViewComponent {
 }
 
 /// Which variant of a converted shader a front asks for. It is part of the converted shader's cache key.
-/// Each per-slot field has a bit (or an entry) per slot of that kind ([`ReflectedBinding::binding`]).
+/// Each per-slot field has a bit (or an entry) per slot of that kind ([`ReflectedBinding::binding`]). A list names each slot,
+/// input or location once, and its register ranges of one kind and space lie apart.
 ///
 /// Every rewrite that depends on what is bound or on the back end's abilities is a field here, and the
 /// conversion reads nothing else: a converted shader is a function of its source bytes, the converter's

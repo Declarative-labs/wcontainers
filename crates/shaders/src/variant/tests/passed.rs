@@ -230,10 +230,13 @@ fn a_primitives_number_is_read_from_the_stage() {
         assert_eq!(located(&program.outputs(end), 1), &vec4([want; 4]));
     }
     let name = crate::refusal::PRIMITIVE_ID_IN_STRUCT;
-    assert_eq!(
-        of("a: Numbered", "a.n").refused(&key),
-        Some(ConvertError::Unsupported(name))
-    );
+    for arguments in ["a: Numbered", "a: In, b: Numbered", "b: Numbered, a: In"] {
+        assert_eq!(
+            of(arguments, "a.n").refused(&key),
+            Some(ConvertError::Unsupported(name)),
+            "{arguments}"
+        );
+    }
 }
 
 /// Targets written in the shader are a pixel program's: the variant of another stage is refused by name.

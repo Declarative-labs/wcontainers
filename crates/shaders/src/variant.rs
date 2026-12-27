@@ -353,25 +353,17 @@ fn helper(
     };
     // Packed after the last member's end, not the block's padded size, as std140 packs a uniform
     // block (GLSL ES reads the block by those rules, not by the offsets the module gives).
-    let end = members
-        .iter()
-        .map(|m| m.offset + module.types[m.ty].inner.size(module.to_ctx()))
-        .max()
-        .unwrap_or(0);
+    let end = members.last().map_or(0, |m| {
+        m.offset + module.types[m.ty].inner.size(module.to_ctx())
+    });
     let size = module.types[ty].inner.size(module.to_ctx());
     let mut layouter = naga::proc::Layouter::default();
     layouter
         .update(module.to_ctx())
         .expect("the module's types lay out");
-    let mut align = layouter[ty].alignment;
-    // A uniform block aligns arrays and structs to 16 bytes (std140, and WGSL's uniform rule).
-    if matches!(
-        module.types[ty].inner,
-        TypeInner::Array { .. } | TypeInner::Struct { .. }
-    ) {
-        align = align.max(naga::proc::Alignment::MIN_UNIFORM);
-    }
-    let offset = align.round_up(end);
+    // Every value is a number, a vector or an array of vectors of four, which a uniform block (std140,
+    // and WGSL's uniform rule) aligns as the type itself is.
+    let offset = layouter[ty].alignment.round_up(end);
     members.push(StructMember {
         name: Some(helper_name(value)),
         ty,
@@ -473,8 +465,6 @@ pub(crate) struct Wrapped {
     pub(crate) body: Block,
     /// Statements run before the wrapped program, which compute from its inputs alone.
     pub(crate) prologue: Block,
-    /// Where the call of the wrapped program is in `body`.
-    call_at: usize,
     pub(crate) outputs: Vec<Output>,
     /// The struct of its outputs the entry point gave, where it gave one.
     given: Option<Handle<Type>>,
@@ -519,7 +509,7 @@ impl Wrapped {
         let returned = result
             .as_ref()
             .map(|_| push(&mut f, &mut body, Expression::CallResult(callee)));
-        let call_at = body.len();
+        // The first statement: arguments and results are emitted by none.
         body.push(
             Statement::Call {
                 function: callee,
@@ -557,7 +547,6 @@ impl Wrapped {
             f,
             body,
             prologue: Block::new(),
-            call_at,
             outputs,
             given,
             replaced: Vec::new(),
@@ -591,7 +580,7 @@ impl Wrapped {
 
     /// Makes the replaced inputs' values the call's arguments and drops them from the entry point.
     fn drop_replaced(&mut self) {
-        if let Statement::Call { arguments, .. } = &mut self.body[self.call_at] {
+        if let Some(Statement::Call { arguments, .. }) = self.body.first_mut() {
             for &(i, value) in &self.replaced {
                 arguments[i as usize] = value;
             }
@@ -656,7 +645,7 @@ impl Wrapped {
     pub(crate) fn finish(mut self, module: &mut Module) {
         self.drop_replaced();
         let prologue = core::mem::take(&mut self.prologue);
-        self.body.splice(self.call_at..self.call_at, prologue);
+        self.body.splice(0..0, prologue);
         let f = &mut self.f;
         let value = match self.outputs.is_empty() {
             true => None,
@@ -1212,7 +1201,7 @@ const COVERAGE_BOX: f32 = 1.0;
 fn line_coverage(module: &mut Module, w: &mut Wrapped, location: u32) -> Result<()> {
     use naga::BinaryOperator::{Add, Multiply, Subtract};
     let vec4 = vector(module, crate::build::VEC4 as u8, Scalar::F32);
-    let Some(at) = w.output(|b| matches!(b, Binding::Location { location: 0, .. })) else {
+    let Some(at) = w.output(|b| targets::at_target(b, 0)) else {
         // Without target 0 there is no alpha to multiply.
         return Ok(());
     };
@@ -1464,7 +1453,7 @@ fn math(
 /// The counting variant's outputs: 1.0 at location 0 with target 0's alpha (for alpha to coverage),
 /// the depth and sample mask the program writes, nothing else.
 fn counted(module: &mut Module, w: &mut Wrapped) {
-    let target0 = w.output(|b| matches!(b, Binding::Location { location: 0, .. }));
+    let target0 = w.output(|b| targets::at_target(b, 0));
     let float4 = |ty: Handle<Type>| {
         matches!(
             module.types[ty].inner,
@@ -2855,32 +2844,26 @@ fn texture_info(
         };
         let mut body = Block::new();
         let arguments = operands.len() - 1;
-        let mut args = alloc::vec![push(&mut callee, &mut body, Expression::GlobalVariable(g))];
-        for (i, &ty) in types[1..arguments].iter().enumerate() {
+        let image = push(&mut callee, &mut body, Expression::GlobalVariable(g));
+        let level = level.map(|_| {
             callee.arguments.push(FunctionArgument {
                 name: None,
-                ty,
+                ty: types[1],
                 binding: None,
             });
-            args.push(push(
-                &mut callee,
-                &mut body,
-                Expression::FunctionArgument(i as u32),
-            ));
-        }
+            push(&mut callee, &mut body, Expression::FunctionArgument(0))
+        });
         let size = push(
             &mut callee,
             &mut body,
             Expression::ImageQuery {
-                image: args[0],
-                query: ImageQuery::Size {
-                    level: args.get(1).copied(),
-                },
+                image,
+                query: ImageQuery::Size { level },
             },
         );
         // Direct3D's level is unsigned, so a negative one is past every count.
-        let asked = match args.get(1) {
-            Some(&l) => push(
+        let asked = match level {
+            Some(l) => push(
                 &mut callee,
                 &mut body,
                 Expression::As {

@@ -385,27 +385,22 @@ pub(super) fn sample(
     let vec3u = vector(module, 3, Scalar::U32);
     let vec3i = vector(module, 3, Scalar::I32);
     // Coordinates and gradients as three components, zero past the texture's axes.
-    let count = if shape == Shape::D3 { 3 } else { 2 };
     let widen = |callee: &mut Function, body: &mut Block, e: Handle<Expression>, ty| {
-        if count == 3 {
+        if shape == Shape::D3 {
             return e;
         }
-        let mut parts = alloc::vec![e];
-        for _ in count..3 {
-            let zero = match ty {
-                t if t == vec3i => callee
-                    .expressions
-                    .append(Expression::Literal(Literal::I32(0)), Span::UNDEFINED),
-                _ => f32_lit(callee, 0.0),
-            };
-            parts.push(zero);
-        }
+        let zero = match ty {
+            t if t == vec3i => callee
+                .expressions
+                .append(Expression::Literal(Literal::I32(0)), Span::UNDEFINED),
+            _ => f32_lit(callee, 0.0),
+        };
         push(
             callee,
             body,
             Expression::Compose {
                 ty,
-                components: parts,
+                components: alloc::vec![e, zero],
             },
         )
     };
