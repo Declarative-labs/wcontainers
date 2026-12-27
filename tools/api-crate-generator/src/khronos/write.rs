@@ -1779,10 +1779,10 @@ mod argument_tests {
 /// Tests of what the suite passes to each method and of what the stand-in library logs of it.
 #[cfg(test)]
 mod suite_tests {
-    use super::super::classify::{Method, Part, Return, Scalar};
+    use super::super::classify::{Classified, Method, Part, Return, Scalar};
     use super::super::registry::{Command, Param};
-    use super::super::sets::OPENGL_ES;
-    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, pixel_bytes, pixel_value, slice_length, variants};
+    use super::super::sets::{EGL, OPENGL_ES};
+    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, pixel_bytes, pixel_value, slice_length, variants, write_counted, write_dropping, write_logged};
     use crate::rust_types::{BOOL, F32, I32, I64, U32};
 
     const WORD: Scalar = Scalar { rust: U32, c: U32 };
@@ -1862,6 +1862,24 @@ mod suite_tests {
         let unnamed = "calls.failed(\"glMadeUp answered None with its extensions named\");";
         assert_eq!(checks(vec![], Return::Unit, Some("GL_X")), format!("if answer.is_none() {{ {unnamed} }}\n        outs;"));
         assert_eq!(checks(vec![], Return::Value(WORD), Some("GL_X")), format!("if let Some(answer) = answer {{\n        let returned = answer;\n        calls.returned(\"glMadeUp\", &returned);\n        outs;\n        }} else {{\n            {unnamed}\n        }}"));
+    }
+
+    /// Checks that each implementation of the suite's own passes or logs every argument the trait has, a count left out, and counts by place.
+    #[test]
+    fn each_implementation_of_the_suite_takes_every_method_whole() {
+        let methods = vec![
+            made_up(vec![Part::Value(WORD), Part::CountOf { slice: 2, multiplier: 1, scalar: SIGNED }, Part::SliceIn { elem: WORD }, Part::Handle { kind: "Fence", optional: false }], Return::Unit),
+            made_up(vec![], Return::Handle("Texture")),
+        ];
+        let classified = Classified { methods, counts: std::collections::BTreeMap::new() };
+        let composed = OPENGL_ES.composed;
+        let holds = |text: &str, wanted: &[&str]| wanted.iter().for_each(|wanted| assert!(text.contains(wanted), "{wanted}: {text}"));
+        let counted = write_counted(&OPENGL_ES, &classified, "Counted");
+        holds(&counted, &["pub struct Counted<'a, G> {", "    type Fence = G::Fence;\n    type Texture = G::Texture;\n", "        self.reached(0);\n        self.inner.made_up(a0, a2, a3)\n", "        self.reached(1);\n        self.inner.made_up()\n", "        self.reached(2);\n", &format!("calls: (0..{}).map(", 2 + composed.len())]);
+        holds(&write_counted(&EGL, &classified, "Counted"), &["pub struct Counted<'a, E> {", "    fn load("]);
+        assert!(!counted.contains("fn load("), "{counted}");
+        holds(&write_logged(&OPENGL_ES, &classified, "Logged"), &["    type Fence = usize;\n    type Texture = usize;\n", "        self.logged(\"made_up\", &[a0.shown(), a2.shown(), a3.shown()]);\n    }", "        self.logged(\"made_up\", &[]);\n        <Option<Self::Texture>>::default()\n"]);
+        holds(&write_dropping(&OPENGL_ES, &classified), &["    type Fence = G::Fence;\n    type Texture = G::Texture;\n", "        if L::METHOD == \"made_up\" {\n            return;\n        }\n        self.inner.made_up(a0, a2, a3)\n", "            return <Option<Self::Texture>>::default();\n"]);
     }
 
     #[test]
