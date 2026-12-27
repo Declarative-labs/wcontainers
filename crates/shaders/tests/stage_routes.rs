@@ -4745,7 +4745,7 @@ fn routes_refuse_what_they_cannot_run_when_they_are_made() {
 #[test]
 fn the_line_routes_viewport_is_given_to_them_alone() {
     let viewport = "the viewport's size, given to the line route alone";
-    let origin = "the aliased line route run without the viewport's place";
+    let origin = "the antialiased line route run by a helper made for none";
     let refused = |what: &str| Err(StageError::Convert(ConvertError::Malformed(what.into())));
     fn range<'a, B: Gpu>() -> DrawRange<'a, B> {
         DrawRange::Vertices {

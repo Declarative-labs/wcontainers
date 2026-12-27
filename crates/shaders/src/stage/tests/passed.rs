@@ -445,6 +445,30 @@ fn a_value_beside_an_added_position_keeps_its_place() {
     assert_eq!(got, want);
 }
 
+/// Each of several values of a program without a position is written where it was asked, the position after them.
+#[test]
+fn values_beside_an_added_position_keep_their_places() {
+    let mut module = naga::front::wgsl::parse_str(
+        "struct O { @location(3) @interpolate(flat) a: u32, @location(0) @interpolate(flat) b: vec2<u32>,
+                    @location(7) @interpolate(flat) c: u32 }
+         @vertex fn main(@builtin(vertex_index) i: u32) -> O { return O(i, vec2<u32>(i, 5u), 9u); }",
+    )
+    .expect("parses");
+    clip_unpositioned(&mut module).expect("positioned");
+    let got = outputs(&module, alloc::vec![u(6)], None);
+    let got: Vec<_> = got.into_iter().map(|(b, v)| (b, v.words())).collect();
+    let want = [
+        (at(3, I::Flat, None), alloc::vec![6]),
+        (at(0, I::Flat, None), alloc::vec![6, 5]),
+        (at(7, I::Flat, None), alloc::vec![9]),
+        (
+            Binding::BuiltIn(BuiltIn::Position { invariant: false }),
+            alloc::vec![0, 0, 0, (-1.0f32).to_bits()],
+        ),
+    ];
+    assert_eq!(got, want);
+}
+
 /// A vertex program whose whole result is its position: as compute each record is that position, a slot, an instance's
 /// after another's.
 #[test]

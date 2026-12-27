@@ -969,6 +969,68 @@ fn a_captured_draw_hands_on_its_immediates() {
     }
 }
 
+/// A helper made for lines drawn smoothly alone draws them so, by every route: one made for anything else is refused. None of
+/// them selects a layer or a viewport, which a geometry program alone names.
+#[test]
+fn smooth_lines_are_of_a_helper_made_for_them() {
+    for route in ROUTES {
+        for (what, smooth) in [
+            (For::Lines { aliased: false }, true),
+            (For::Lines { aliased: true }, false),
+            (For::Numbers, false),
+            (For::Culls, false),
+        ] {
+            let mut b = route.device();
+            let vertex_layout = b.create_vertex_layout(&VertexLayoutDesc {
+                streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+                attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+            });
+            let vertex_layout = &vertex_layout.expect("a layout");
+            let mut made = Made::new(&mut b, route, what);
+            let (topology, size) = (InputTopology::LineList, [128.0, 64.0]);
+            let range = DrawRange::Vertices {
+                first: 0,
+                count: 2,
+                first_instance: 0,
+                instances: 1,
+            };
+            let (selects, ran) = match &mut made {
+                Made::Compute(m) => {
+                    let call = StageDraw {
+                        vertex_sets: [None; 4],
+                        geometry_sets: [None; 4],
+                        index: None,
+                        topology,
+                        range,
+                        stream_output: None,
+                    };
+                    (m.selects(), m.run_antialiased_lines(&mut b, &call, size))
+                }
+                Made::Capture(m) => {
+                    let call = ReplayDraw {
+                        vertex_sets: [None; 4],
+                        vertex_layout,
+                        vertex_buffers: &[],
+                        index: None,
+                        immediates: &[],
+                        geometry_sets: [None; 4],
+                        topology,
+                        range,
+                        stream_output: None,
+                    };
+                    (m.selects(), m.run_antialiased_lines(&mut b, call, size))
+                }
+            };
+            assert!(!selects, "{route:?} {what:?}");
+            let refused = ConvertError::Malformed(crate::stage::helper::LINE_ORIGIN.into());
+            match ran {
+                Ok(last) => assert!(smooth && last.is_some(), "{route:?} {what:?}"),
+                Err(e) => assert_eq!((e, smooth), (refused.into(), false), "{route:?} {what:?}"),
+            }
+        }
+    }
+}
+
 /// Stream output from a vertex stage run as compute is of the values its records hold first: a program reflecting a value
 /// they do not hold is refused, on the cull route and on the storage route.
 #[test]

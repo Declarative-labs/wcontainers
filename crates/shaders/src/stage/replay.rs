@@ -555,7 +555,7 @@ impl<B: Gpu> GeometryReplay<B> {
         draw: ReplayDraw<'_, B>,
         [width, height]: [f32; 2],
     ) -> Result<Option<FinalDraw<B>>, StageError> {
-        if self.lines.as_ref().is_some_and(|l| l.diamond) {
+        if self.lines.as_ref().is_none_or(|l| l.diamond) {
             return Err(ConvertError::Malformed(super::helper::LINE_ORIGIN.into()).into());
         }
         self.run_with(backend, draw, Some(super::helper::sized(width, height)))

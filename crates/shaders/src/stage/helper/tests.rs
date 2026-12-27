@@ -254,15 +254,19 @@ fn only_geometry_programs_reading_primitive_numbers_take_them() {
             Some(3),
         ),
     ] {
-        let g = convert(source, &VariantKey::default(), None).unwrap();
-        let parts = geometry_parts(
-            &mut Making::new(&mut b),
-            &g,
-            GeometryShape::of(&g).expect("a shape"),
-        )
-        .unwrap_or_else(|e| panic!("{e:?}"));
-        assert_eq!(parts.numbered, numbered, "{source:?}");
-        assert_eq!(parts.cull.map(|c| c.distances), distances, "{source:?}");
+        let mut g = convert(source, &VariantKey::default(), None).unwrap();
+        // Wherever among the inputs the number is.
+        for _ in 0..g.reflection.inputs.len() {
+            g.reflection.inputs.rotate_right(1);
+            let parts = geometry_parts(
+                &mut Making::new(&mut b),
+                &g,
+                GeometryShape::of(&g).expect("a shape"),
+            )
+            .unwrap_or_else(|e| panic!("{e:?}"));
+            assert_eq!(parts.numbered, numbered, "{source:?}");
+            assert_eq!(parts.cull.map(|c| c.distances), distances, "{source:?}");
+        }
     }
 }
 
@@ -2341,6 +2345,12 @@ fn the_pass_through_takes_each_locations_value_and_its_interpolation() {
         0,
     );
     clip.mask = 0x1;
+    // Beside values of other streams at its location, declared before it and after.
+    let other = |stream| {
+        let mut other = value("OTHER", 0, None, (0, 0), stream);
+        other.scalar = ScalarKind::Uint;
+        other
+    };
     let mut uv = value("TEXCOORD", 0, None, (0, 1), 0);
     uv.interpolation = Asked::Linear;
     let mut number = value("NUMBER", 0, None, (1, 0), 0);
@@ -2348,7 +2358,9 @@ fn the_pass_through_takes_each_locations_value_and_its_interpolation() {
     reflection.outputs = alloc::vec![
         value("SV_POSITION", 0, Some(SystemValue::Position), (0, 0), 0),
         clip,
+        other(2),
         uv,
+        other(1),
         number,
     ];
     let made = crate::stage::passthrough(&reflection, None, None).expect("the pass-through");

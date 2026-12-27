@@ -371,8 +371,9 @@ pub(super) fn sized(width: f32, height: f32) -> Viewport {
     }
 }
 
-/// The aliased line route run without the viewport's place.
-pub(super) const LINE_ORIGIN: &str = "the aliased line route run without the viewport's place";
+/// The antialiased line route run by a helper made for none: for no lines, or for aliased ones, which take the viewport's
+/// place.
+pub(super) const LINE_ORIGIN: &str = "the antialiased line route run by a helper made for none";
 
 /// The primitive program and what its copies hold.
 struct Numbered<B: Gpu> {
@@ -1138,7 +1139,7 @@ impl<B: Gpu> Stages<B> {
         draw: &StageDraw<'_, B>,
         [width, height]: [f32; 2],
     ) -> Result<Option<FinalDraw<B>>, StageError> {
-        if self.lines.as_ref().is_some_and(|l| l.diamond) {
+        if self.lines.as_ref().is_none_or(|l| l.diamond) {
             return Err(StageError::Convert(ConvertError::Malformed(
                 LINE_ORIGIN.into(),
             )));

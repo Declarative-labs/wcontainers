@@ -419,3 +419,91 @@ fn a_replay_is_made_where_the_capture_holds_the_records_it_reads() {
         assert_eq!(got, if made { Ok(()) } else { refused }, "{components}");
     }
 }
+
+/// Stream output written on the host appends to each buffer it declares, from where that buffer was filled to, as many
+/// primitives as every bound buffer has room for: beside a buffer bound and one that is not.
+#[test]
+fn streamed_records_append_to_each_buffer_from_its_own_end() {
+    let element = |buffer: u32, word: u32, count: u32, offset: u32| {
+        (0u8, [buffer | word << 8 | count << 16, offset, 0])
+    };
+    let declared = |strides| StreamDeclaration {
+        entries: alloc::vec![element(0, 0, 1, 0), element(1, 1, 2, 0)],
+        strides,
+        buffer_streams: [0; STREAM_BUFFERS],
+    };
+    // Five points of three words, 10 a point apart.
+    let captured: Vec<u32> = (0..5).flat_map(|p| [0, 1, 2].map(|w| 10 * p + w)).collect();
+    let made = |b: &mut Recorder, words: &[u32]| {
+        let buffer = b
+            .create_buffer(&BufferDesc {
+                size: words.len() as u64 * 4,
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK,
+                intent: MapIntent::Rarely,
+            })
+            .expect("a buffer");
+        b.write_buffer(&buffer, 0, &words_as_bytes(words), WriteMode::Ordered);
+        buffer
+    };
+    let read = |b: &mut Recorder, buffer: &<Recorder as Gpu>::Buffer, words: usize| {
+        let mut bytes = alloc::vec![0; words * 4];
+        let source = ReadSource::Buffer {
+            buffer,
+            offset: 0,
+            size: bytes.len() as u64,
+        };
+        b.read_back_now(&source, &mut bytes).expect("read");
+        words_of(&bytes)
+    };
+    const HELD: u32 = 999;
+    // Buffer 1 holds eight words, two of them filled: three pairs more.
+    for first_bound in [true, false] {
+        let mut b = recorder();
+        let out = made(&mut b, &captured);
+        let buffers = [made(&mut b, &[HELD; 6]), made(&mut b, &[HELD; 8])];
+        let filled = made(&mut b, &[4, 8, 0, 0, 77, 77]);
+        let range = |buffer, words: u64| BufferRange {
+            buffer,
+            offset: 0,
+            size: 4 * words,
+        };
+        let targets = StreamTargets {
+            buffers: [
+                first_bound.then(|| range(&buffers[0], 6)),
+                Some(range(&buffers[1], 8)),
+                None,
+                None,
+            ],
+            filled: range(&filled, 6),
+        };
+        let record = Record {
+            words: 3,
+            whole_word: false,
+        };
+        let size = 4 * captured.len() as u64;
+        let strides = if first_bound {
+            [4, 8, 0, 0]
+        } else {
+            [0, 8, 0, 0]
+        };
+        let done = stream_out(
+            &mut b,
+            &declared(strides),
+            &targets,
+            (&out, size, record),
+            1,
+            (0, 1),
+        );
+        assert_eq!(done, Ok(()));
+        let first = match first_bound {
+            true => [HELD, 0, 10, 20, HELD, HELD],
+            false => [HELD; 6],
+        };
+        assert_eq!(read(&mut b, &buffers[0], 6), first);
+        let second = [HELD, HELD, 1, 2, 11, 12, 21, 22];
+        assert_eq!(read(&mut b, &buffers[1], 8), second);
+        let ends = [if first_bound { 16 } else { 4 }, 32, 0, 0, 3, 5];
+        assert_eq!(read(&mut b, &filled, 6), ends);
+        assert_eq!(b.violations(), [""; 0]);
+    }
+}
