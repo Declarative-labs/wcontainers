@@ -5,9 +5,8 @@ use wcontainers_gpu::{Gpu, Object};
 use crate::screen::whole;
 use crate::states::Retired;
 
-/// Objects one call makes: given back at once where it says its work is recorded
-/// ([`Passing::give_back`]), kept where they outlive it ([`Passing::leave`]), and otherwise, as where
-/// the call is refused half made, when the device is next used.
+/// Objects one call makes, given back when the device is next used, the call done or refused half made,
+/// but those that outlive it ([`Passing::leave`]).
 pub struct Passing<B: Gpu> {
     retired: Retired<B>,
     objects: Vec<Object<B>>,
@@ -30,13 +29,6 @@ impl<B: Gpu> Passing<B> {
     /// Notes an object made elsewhere for this call.
     pub fn hold(&mut self, object: Object<B>) {
         self.objects.push(object);
-    }
-
-    /// Gives everything back, the work that used it recorded.
-    pub fn give_back(mut self, backend: &mut B) {
-        for object in std::mem::take(&mut self.objects) {
-            backend.destroy(object);
-        }
     }
 
     /// Leaves everything to what was made of it.

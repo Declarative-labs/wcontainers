@@ -400,7 +400,7 @@ impl<B: HostWindows> Gl<B> {
         let [width, height] = [desc.width, desc.height].map(|n| (n >> level).max(1));
         let region = TextureRegion {
             stencil,
-            ..views::corner::<B>(raw, texture.template.depth0 > 1, level, z)
+            ..views::corner::<B>(raw, desc.dimension, level, [0, 0, z])
         };
         let extent = Extent {
             width,

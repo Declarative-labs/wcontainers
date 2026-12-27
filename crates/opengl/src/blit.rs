@@ -15,12 +15,12 @@ use wcontainers_gpu::{
     draw::DrawCall, draw::DrawRange, draw::ScissorRect, draw::Viewport, format::FORMAT_FACTS,
     format::Format, format::FormatKind, passes::PassTracker, reflect::SLOT_KINDS,
     reflect::SlotKind, resource::BindingEntry, resource::BindingResource, resource::BufferRange,
-    resource::CompareFn, resource::Extent, resource::Origin, resource::TextureDesc,
-    resource::TextureDimension, resource::TextureRegion, shader::Program, shader::ShaderModule,
-    shader::ShaderStage, shader::StageSet, slow::SlowPath, state::BlendDesc, state::ColorWrites,
-    state::CullMode, state::DepthStencilDesc, state::FillMode, state::FrontFace,
-    state::ProvokingVertex, state::RasterDesc, state::RenderTargetBlend, state::StencilFace,
-    state::StencilOp, state::Topology, state::VertexLayoutDesc,
+    resource::CompareFn, resource::Extent, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, shader::Program, shader::ShaderModule, shader::ShaderStage,
+    shader::StageSet, slow::SlowPath, state::BlendDesc, state::ColorWrites, state::CullMode,
+    state::DepthStencilDesc, state::FillMode, state::FrontFace, state::ProvokingVertex,
+    state::RasterDesc, state::RenderTargetBlend, state::StencilFace, state::StencilOp,
+    state::Topology, state::VertexLayoutDesc,
 };
 
 use crate::framebuffer::{Attached, Framebuffer};
@@ -517,7 +517,7 @@ fn one<B: Gpu>(
 /// Resolves a whole multisampled level's layer into a single-sampled one of its size and format
 /// by the back end's own resolve, where the blit is that and nothing more; false for any other.
 fn whole_resolve<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_, B>) -> bool {
-    let (Some((from, _)), Some((to, _)), Some(format)) = (
+    let (Some((from, from_desc)), Some((to, to_desc)), Some(format)) = (
         source.resource.texture(),
         target.resource.texture(),
         crate::format::format(source.format),
@@ -541,16 +541,18 @@ fn whole_resolve<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_
     if !plain {
         return false;
     }
-    let region = |texture, level, z: i16| TextureRegion {
-        texture,
-        mip: level,
-        layer: u32::from(z.unsigned_abs()),
-        origin: Origin::default(),
-        stencil: false,
+    // A multisampled level is of a flat texture's; one of a volume texture resolved into is a slice.
+    let region = |texture, desc: &TextureDesc, level, z: i16| {
+        corner::<B>(
+            texture,
+            desc.dimension,
+            level,
+            [0, 0, z.unsigned_abs().into()],
+        )
     };
     backend.resolve(
-        &region(from, source.level, a.z),
-        &region(to, target.level, b.z),
+        &region(from, from_desc, source.level, a.z),
+        &region(to, to_desc, target.level, b.z),
         format,
     );
     true
@@ -596,16 +598,13 @@ fn bit_copy<B: Gpu>(
         return Ok(false);
     }
     let at = |texture, desc: &TextureDesc, level, area: &PipeBox| {
-        let three_d = desc.dimension == TextureDimension::D3;
-        let first = corner::<B>(texture, three_d, level, u32::from(area.z.unsigned_abs()));
-        TextureRegion {
-            origin: Origin {
-                x: area.x.unsigned_abs(),
-                y: area.y.unsigned_abs(),
-                ..first.origin
-            },
-            ..first
-        }
+        let [x, y] = [area.x, area.y].map(i32::unsigned_abs);
+        corner::<B>(
+            texture,
+            desc.dimension,
+            level,
+            [x, y, area.z.unsigned_abs().into()],
+        )
     };
     let copied = copy_bits(
         backend,
@@ -881,7 +880,6 @@ fn slice<B: Gpu>(
         ..all.area
     };
     if area.width == 0 || area.height == 0 {
-        passing.give_back(backend);
         return Ok(());
     }
     framebuffer.copy_into_twins(with.tracker, backend)?;
@@ -956,9 +954,7 @@ fn slice<B: Gpu>(
         });
     }
     framebuffer.copy_back_twins(with.tracker, backend)?;
-    with.tracker.close(backend).map_err(failed)?;
-    passing.give_back(backend);
-    Ok(())
+    with.tracker.close(backend).map_err(failed)
 }
 
 /// Clears the stencil of `framebuffer`'s depth and stencil target within `area` (outside a pass).

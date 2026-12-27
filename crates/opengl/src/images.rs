@@ -21,22 +21,29 @@ use crate::resources::Resource;
 use crate::states::Retired;
 use crate::views::{SamplerView, corner};
 
-/// A texture of an image's own format and shape that the image is bound through, where the
-/// texture it names is of another format of the same texel size, or is a volume texture of which
-/// the image is one slice (`ReinterpretCopy`): copied into before the work and, for an image the
-/// program writes, back after it, through `buffer`. A target in another format than its texture's
-/// draws into one the same way ([`Twin::of_target`]).
+/// A texture in the format and shape an image or a target is seen in, which it is bound or drawn
+/// through where the texture it names is of another format of the same texel size, or is a volume
+/// texture of which it is one slice (`ReinterpretCopy`): copied into before the work, and back
+/// after it where that writes it, through `buffer`.
 pub struct Twin<B: Gpu> {
-    texture: B::Texture,
+    pub texture: B::Texture,
     buffer: B::Buffer,
     source: B::Texture,
-    mip: u32,
-    layer: u32,
-    /// The first depth slice of a volume texture's.
-    slice: u32,
+    dimension: TextureDimension,
+    part: Part,
     extent: Extent,
     row_pitch: u32,
-    writable: bool,
+    pub writable: bool,
+}
+
+/// What of a texture a twin stands for: a level's layers from the first, one slice of a volume
+/// texture, or the whole of its level.
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub mip: u32,
+    pub first: u32,
+    pub layers: u32,
+    pub whole_volume: bool,
 }
 
 /// An image of a texture read and written through a buffer of its texels, as
@@ -58,7 +65,7 @@ pub struct TexelLayout {
     mip: u32,
     /// The first layer, or the first depth slice of a volume texture.
     first: u32,
-    three_d: bool,
+    dimension: TextureDimension,
     extent: Extent,
     texel_bytes: u32,
 }
@@ -82,16 +89,7 @@ impl TexelLayout {
     }
 
     fn region<'a, B: Gpu>(&self, texture: &'a B::Texture) -> TextureRegion<'a, B> {
-        TextureRegion {
-            texture,
-            mip: self.mip,
-            layer: if self.three_d { 0 } else { self.first },
-            origin: Origin {
-                z: if self.three_d { self.first } else { 0 },
-                ..Origin::default()
-            },
-            stencil: false,
-        }
+        corner::<B>(texture, self.dimension, self.mip, [0, 0, self.first])
     }
 
     fn rows<'a, B: Gpu>(&self, buffer: &'a B::Buffer) -> CopyBufferTexture<'a, B> {
@@ -140,7 +138,7 @@ pub fn texel_layout<B: Gpu>(image: &Image<B>) -> Result<TexelLayout, String> {
     Ok(TexelLayout {
         mip,
         first,
-        three_d,
+        dimension: desc.dimension,
         extent: Extent {
             width: size(desc.width),
             height: size(desc.height),
@@ -284,11 +282,10 @@ impl<B: Gpu> Images<B> {
             })
             .map_err(|_| "a copy of a fetched target the device does not make")?;
         let texture = self.passing.keep(texture, Object::Texture);
-        let three_d = desc.dimension == TextureDimension::D3;
         backend.record_slow_path(SlowPath::BlendInShader);
         backend.copy_texture(
-            &corner::<B>(source, three_d, surface.level, layer),
-            &corner::<B>(&texture, false, 0, 0),
+            &corner::<B>(source, desc.dimension, surface.level, [0, 0, layer]),
+            &corner::<B>(&texture, TextureDimension::D2, 0, [0; 3]),
             extent,
         );
         let view = backend
@@ -413,8 +410,8 @@ impl<B: Gpu> Images<B> {
         self.texels.iter().any(|t| t.writable) || self.twins.iter().any(|t| t.writable)
     }
 
-    /// Copies each twin and buffer of texels the program wrote back into its texture, then
-    /// destroys what was made.
+    /// Copies each twin and buffer of texels the program wrote back into its texture; what was made
+    /// goes.
     pub fn finish(self, backend: &mut B) {
         for t in self.texels.iter().filter(|t| t.writable) {
             backend.copy_buffer_to_texture(
@@ -426,25 +423,91 @@ impl<B: Gpu> Images<B> {
         for twin in self.twins.iter().filter(|twin| twin.writable) {
             twin.copy(backend, false);
         }
-        self.passing.give_back(backend);
     }
 }
 
 impl<B: Gpu> Twin<B> {
-    /// Moves the texels between the twin and its source: into the twin, or back from it.
-    fn copy(&self, backend: &mut B, into: bool) {
-        let region = |texture, mip, layer, z| TextureRegion {
-            texture,
-            mip,
-            layer,
-            origin: Origin {
-                z,
-                ..Origin::default()
-            },
-            stencil: false,
+    /// A twin in `format` of `part` of `source`, whose texture `desc` describes, for `usage`; why not
+    /// where the formats' texels differ in size, or a pixel has several samples, whose texels the host
+    /// does not copy through buffers. What it is made of is `passing`'s until the caller takes it.
+    pub fn new(
+        backend: &mut B,
+        (source, desc): (&B::Texture, &TextureDesc),
+        format: Format,
+        part: Part,
+        usage: TextureUsage,
+        passing: &mut Passing<B>,
+    ) -> Result<Self, String> {
+        let [(width, _, bytes), (their_width, _, theirs)] =
+            [format, desc.format].map(|f| FORMAT_FACTS[f as usize].block);
+        if bytes != theirs || width != 1 || their_width != 1 || desc.samples > 1 {
+            return Err(format!(
+                "a texture in {:?} of {} samples seen in {format:?}, of another texel size or of \
+                 several samples (not built)",
+                desc.format, desc.samples
+            ));
+        }
+        backend.record_slow_path(SlowPath::ReinterpretCopy);
+        let size = |n: u32| (n >> part.mip).max(1);
+        let (dimension, depth_or_layers) = match part.whole_volume {
+            true => (TextureDimension::D3, size(desc.depth_or_layers)),
+            false => (TextureDimension::D2, part.layers),
         };
-        let source = region(&self.source, self.mip, self.layer, self.slice);
-        let twin = region(&self.texture, 0, 0, 0);
+        let extent = Extent {
+            width: size(desc.width),
+            height: size(desc.height),
+            depth_or_layers,
+        };
+        let row_pitch = extent.width * bytes;
+        let texture = backend
+            .create_texture(&TextureDesc {
+                dimension,
+                format,
+                width: extent.width,
+                height: extent.height,
+                depth_or_layers,
+                mip_levels: 1,
+                samples: 1,
+                usage: usage | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .map_err(|e| format!("a twin in another format: {e:?}"))?;
+        let texture = passing.keep(texture, Object::Texture);
+        let rows = u64::from(extent.height) * u64::from(depth_or_layers);
+        let buffer = backend
+            .create_buffer(&BufferDesc {
+                size: (u64::from(row_pitch) * rows).next_multiple_of(STORAGE_WORD),
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+                intent: MapIntent::Rarely,
+            })
+            .map_err(|e| format!("a twin's copy: {e:?}"))?;
+        Ok(Twin {
+            texture,
+            buffer: passing.keep(buffer, Object::Buffer),
+            source: source.clone(),
+            dimension: desc.dimension,
+            part,
+            extent,
+            row_pitch,
+            writable: true,
+        })
+    }
+
+    /// What it is made of.
+    pub fn objects(&self) -> [Object<B>; 2] {
+        [
+            Object::Texture(self.texture.clone()),
+            Object::Buffer(self.buffer.clone()),
+        ]
+    }
+
+    /// Moves the texels between the twin and its source (outside a pass): into the twin, or back
+    /// from it.
+    pub fn copy(&self, backend: &mut B, into: bool) {
+        let first = [0, 0, self.part.first];
+        let source = corner::<B>(&self.source, self.dimension, self.part.mip, first);
+        let twin = corner::<B>(&self.texture, TextureDimension::D2, 0, [0; 3]);
         let (from, to) = if into { (source, twin) } else { (twin, source) };
         let rows = CopyBufferTexture {
             buffer: &self.buffer,
@@ -483,11 +546,8 @@ pub fn image_view<B: Gpu>(
     let format = crate::format::format(image.format.0).ok_or("an image format the device lacks")?;
     let range = image.u.tex;
     let three_d = desc.dimension == TextureDimension::D3;
-    let mip = range.level;
-    let size = |n: u32| (n >> mip).max(1);
     // One slice of a volume texture, which the host views only whole, is bound through a flat
     // twin of it.
-    let slice = (range.single_layer_view && three_d).then_some(range.first_layer);
     let (dimension, base_layer, layer_count) = if range.single_layer_view {
         (ViewDimension::D2, range.first_layer, 1)
     } else if three_d {
@@ -503,69 +563,19 @@ pub fn image_view<B: Gpu>(
         };
         (dimension, range.first_layer, layers)
     };
-    let (viewed, base_mip, base_layer) = if format == desc.format && slice.is_none() {
-        (texture.clone(), mip, base_layer)
+    let (viewed, base_mip, base_layer) = if !image_copied::<B>(image) {
+        (texture.clone(), range.level, base_layer)
     } else {
-        let (width, _, bytes) = FORMAT_FACTS[format as usize].block;
-        let (their_width, _, theirs) = FORMAT_FACTS[desc.format as usize].block;
-        if bytes != theirs || width != 1 || their_width != 1 {
-            return Err(format!(
-                "an image in {format:?} of a texture in {:?}, of another texel size",
-                desc.format
-            ));
-        }
-        backend.record_slow_path(SlowPath::ReinterpretCopy);
-        let extent = Extent {
-            width: size(desc.width),
-            height: size(desc.height),
-            depth_or_layers: if three_d && slice.is_none() {
-                size(desc.depth_or_layers)
-            } else {
-                layer_count
-            },
+        let part = Part {
+            mip: range.level,
+            first: base_layer,
+            layers: layer_count,
+            whole_volume: dimension == ViewDimension::D3,
         };
-        let row_pitch = extent.width * bytes;
-        let twin = backend
-            .create_texture(&TextureDesc {
-                dimension: if slice.is_some() {
-                    TextureDimension::D2
-                } else {
-                    desc.dimension
-                },
-                format,
-                width: extent.width,
-                height: extent.height,
-                depth_or_layers: extent.depth_or_layers,
-                mip_levels: 1,
-                samples: 1,
-                usage: TextureUsage::STORAGE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
-                cube: false,
-                reinterpret: false,
-            })
-            .map_err(|e| format!("an image's twin: {e:?}"))?;
-        let twin = images.passing.keep(twin, Object::Texture);
-        let buffer = backend
-            .create_buffer(&BufferDesc {
-                size: (u64::from(row_pitch)
-                    * u64::from(extent.height)
-                    * u64::from(extent.depth_or_layers))
-                .next_multiple_of(STORAGE_WORD),
-                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
-                intent: MapIntent::Rarely,
-            })
-            .map_err(|e| format!("an image's copy: {e:?}"))?;
-        let buffer = images.passing.keep(buffer, Object::Buffer);
-        let twin = Twin {
-            texture: twin,
-            buffer,
-            source: texture.clone(),
-            mip,
-            layer: if three_d { 0 } else { base_layer },
-            slice: slice.unwrap_or(0),
-            extent,
-            row_pitch,
-            writable: u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0,
-        };
+        let passing = &mut images.passing;
+        let of = (texture, desc);
+        let mut twin = Twin::new(backend, of, format, part, TextureUsage::STORAGE, passing)?;
+        twin.writable = u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0;
         twin.copy(backend, true);
         let viewed = twin.texture.clone();
         images.twins.push(twin);

@@ -59,9 +59,8 @@ struct ViewTwin<B: Gpu> {
     first_level: u32,
     first_layer: u32,
     levels: u32,
-    /// The layers of a 2D texture's, or the depth of a volume texture's first level.
+    /// The layers of a 2D texture's, which a volume texture has the depth of each level for.
     layers: u32,
-    three_d: bool,
 }
 
 /// A texel buffer view's 2D texture, rows of [`TEXEL_BUFFER_TEXTURE_WIDTH`] texels, which the
@@ -111,22 +110,24 @@ fn swizzle(s: values::Swizzle) -> Swizzle {
     }
 }
 
-/// One level's region of a texture at a box's corner.
+/// One level's region of a texture of `dimension` at a box's corner, its z a layer, or a slice of a
+/// volume texture.
 pub fn corner<B: Gpu>(
     texture: &B::Texture,
-    three_d: bool,
-    level: u32,
-    z: u32,
+    dimension: TextureDimension,
+    mip: u32,
+    [x, y, z]: [u32; 3],
 ) -> TextureRegion<'_, B> {
+    let slice = if dimension == TextureDimension::D3 {
+        z
+    } else {
+        0
+    };
     TextureRegion {
         texture,
-        mip: level,
-        layer: if three_d { 0 } else { z },
-        origin: Origin {
-            x: 0,
-            y: 0,
-            z: if three_d { z } else { 0 },
-        },
+        mip,
+        layer: z,
+        origin: Origin { x, y, z: slice },
         stencil: false,
     }
 }
@@ -159,19 +160,16 @@ impl<B: Gpu> SamplerView<B> {
             for level in 0..twin.levels {
                 let mip = twin.first_level + level;
                 let side = |n: u32| (n >> mip).max(1);
-                let depth_or_layers = if twin.three_d {
-                    side(desc.depth_or_layers)
-                } else {
-                    twin.layers
+                let depth_or_layers = match desc.dimension {
+                    TextureDimension::D3 => side(desc.depth_or_layers),
+                    TextureDimension::D2 => twin.layers,
                 };
+                let from = [0, 0, twin.first_layer];
                 crate::resources::copy_bits(
                     backend,
+                    (&corner::<B>(source, desc.dimension, mip, from), desc.format),
                     (
-                        &corner::<B>(source, twin.three_d, mip, twin.first_layer),
-                        desc.format,
-                    ),
-                    (
-                        &corner::<B>(&twin.texture, twin.three_d, level, 0),
+                        &corner::<B>(&twin.texture, desc.dimension, level, [0; 3]),
                         twin.format,
                     ),
                     Extent {
@@ -204,13 +202,7 @@ impl<B: Gpu> SamplerView<B> {
                     row_pitch,
                     rows_per_layer: height,
                 },
-                &TextureRegion {
-                    texture: &copy.texture,
-                    mip: 0,
-                    layer: 0,
-                    origin: Origin { x: 0, y: row, z: 0 },
-                    stencil: false,
-                },
+                &corner::<B>(&copy.texture, TextureDimension::D2, 0, [0, row, 0]),
                 Extent {
                     width,
                     height,
@@ -338,7 +330,6 @@ fn view_twin<B: Gpu>(
     if desc.samples > 1 {
         return Err("a multisampled texture viewed in another format (not built)");
     }
-    let three_d = desc.dimension == TextureDimension::D3;
     let side = |n: u32| (n >> seen.first_level).max(1);
     let texture = backend
         .create_texture(&TextureDesc {
@@ -346,10 +337,9 @@ fn view_twin<B: Gpu>(
             format: seen.format,
             width: side(desc.width),
             height: side(desc.height),
-            depth_or_layers: if three_d {
-                side(desc.depth_or_layers)
-            } else {
-                seen.layers
+            depth_or_layers: match desc.dimension {
+                TextureDimension::D3 => side(desc.depth_or_layers),
+                TextureDimension::D2 => seen.layers,
             },
             mip_levels: seen.levels,
             samples: 1,
@@ -368,7 +358,6 @@ fn view_twin<B: Gpu>(
         first_layer: seen.first_layer,
         levels: seen.levels,
         layers: seen.layers,
-        three_d,
     }))
 }
 

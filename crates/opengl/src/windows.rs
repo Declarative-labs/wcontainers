@@ -83,7 +83,6 @@ impl<B: Gpu> Copy<B> {
             vertex: &vertex,
             fragment: Some(&fragment),
         })?;
-        passing.give_back(backend);
         let program = made.keep(program, Object::Program);
         let blend = backend.create_blend(&BlendDesc {
             targets: [RenderTargetBlend {
@@ -278,7 +277,6 @@ pub fn show<B: HostWindows>(
     });
     backend.end_pass();
     let shown = backend.present(&window.surface);
-    passing.give_back(backend);
     shown.map_err(|e| format!("{e:?}"))
 }
 

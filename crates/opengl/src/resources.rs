@@ -9,14 +9,15 @@ use wcontainers_gallium::{Mapped, PipeBox, ResourceTemplate, values::TextureTarg
 use wcontainers_gpu::{
     Gpu, Object, STORAGE_WORD, caps::Caps, caps::FormatUse, format::FORMAT_FACTS, format::Format,
     format::FormatKind, resource::BufferDesc, resource::BufferUsage, resource::CopyBufferTexture,
-    resource::Extent, resource::MapIntent, resource::Origin, resource::ReadSource,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::WriteMode,
+    resource::Extent, resource::MapIntent, resource::ReadSource, resource::TextureDesc,
+    resource::TextureDimension, resource::TextureRegion, resource::TextureUsage,
+    resource::WriteMode,
 };
 
 use crate::guest::refuse;
 use crate::pipe::*;
 use crate::states::{Retired, retire};
+use crate::views::corner;
 
 /// What a resource holds on the back end.
 pub enum Storage<B: Gpu> {
@@ -274,19 +275,11 @@ fn region_of<'a, B: Gpu>(
     area: &PipeBox,
     stencil: bool,
 ) -> (TextureRegion<'a, B>, Extent) {
-    let three_d = desc.dimension == TextureDimension::D3;
-    let z = unsigned(area.z);
+    let at = [area.x, area.y, i32::from(area.z)].map(unsigned);
     (
         TextureRegion {
-            texture,
-            mip: level,
-            layer: if three_d { 0 } else { z },
-            origin: Origin {
-                x: unsigned(area.x),
-                y: unsigned(area.y),
-                z: if three_d { z } else { 0 },
-            },
             stencil,
+            ..corner::<B>(texture, desc.dimension, level, at)
         },
         Extent {
             width: unsigned(area.width),
@@ -748,27 +741,16 @@ pub fn copy_region<B: Gpu>(
             u64::from(unsigned(area.width)),
         ),
         (_, _, Some((from, from_desc)), Some((to, to_desc))) => {
-            let corner = |texture, desc: &TextureDesc, mip, [x, y, z]: [u32; 3]| {
-                let three_d = desc.dimension == TextureDimension::D3;
-                TextureRegion {
-                    texture,
-                    mip,
-                    layer: if three_d { 0 } else { z },
-                    origin: Origin {
-                        x,
-                        y,
-                        z: if three_d { z } else { 0 },
-                    },
-                    stencil: false,
-                }
-            };
             let copied = copy_bits(
                 backend,
                 (
-                    &corner(from, from_desc, src_level, [x, y, z]),
+                    &corner::<B>(from, from_desc.dimension, src_level, [x, y, z]),
                     from_desc.format,
                 ),
-                (&corner(to, to_desc, dst_level, at), to_desc.format),
+                (
+                    &corner::<B>(to, to_desc.dimension, dst_level, at),
+                    to_desc.format,
+                ),
                 Extent {
                     width: unsigned(area.width),
                     height: unsigned(area.height),
@@ -805,7 +787,7 @@ pub(crate) mod tests {
     use std::sync::Mutex;
 
     use wcontainers_gallium::values::{Format as PipeFormat, ResourceUsage};
-    use wcontainers_gpu::{StandaloneGpu, resource::ReadSource};
+    use wcontainers_gpu::{StandaloneGpu, resource::Origin, resource::ReadSource};
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
     use super::*;

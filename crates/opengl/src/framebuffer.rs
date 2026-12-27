@@ -7,15 +7,14 @@ use std::sync::Arc;
 
 use wcontainers_gallium::{FramebufferState, Surface};
 use wcontainers_gpu::{
-    Gpu, MAX_COLOR_TARGETS, Object, STORAGE_WORD, caps::Features, draw::EmptyPass,
-    format::FORMAT_FACTS, format::Format, passes::ColorTarget, passes::PassTargets,
-    passes::PassTracker, passes::Target, resource::BufferDesc, resource::BufferUsage,
-    resource::CopyBufferTexture, resource::Extent, resource::MapIntent, resource::Origin,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension, slow::SlowPath,
+    Gpu, MAX_COLOR_TARGETS, Object, caps::Features, draw::EmptyPass, format::FORMAT_FACTS,
+    format::Format, passes::ColorTarget, passes::PassTargets, passes::PassTracker, passes::Target,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureUsage,
+    resource::TextureViewDesc, resource::ViewDimension,
 };
 
 use crate::guest::refused;
+use crate::images::{Part, Twin};
 use crate::passing::Passing;
 use crate::resources::Resource;
 use crate::states::{COLOR_CHANNELS, Retired};
@@ -230,7 +229,6 @@ impl<B: Gpu> Framebuffer<B> {
             });
             // Whatever became of the layers, the framebuffer's own targets are the next work's.
             let back = tracker.put_back(backend, kept);
-            passing.give_back(backend);
             done?;
             back.map_err(|e| format!("a layer's clear: {e:?}"))?;
         }
@@ -354,8 +352,14 @@ fn target<B: Gpu>(
     };
     let size = |n: u32| (n >> surface.level).max(1);
     if through_twin(backend, format, desc) {
+        let part = Part {
+            mip: surface.level,
+            first: layer,
+            layers: 1,
+            whole_volume: false,
+        };
         let of = (texture, desc);
-        let twin = Twin::of_target(backend, of, format, surface.level, layer, passing)?;
+        let twin = Twin::new(backend, of, format, part, TextureUsage::RENDER, passing)?;
         let view = backend
             .create_view(
                 &twin.texture,
@@ -399,124 +403,4 @@ fn target<B: Gpu>(
         height: size(desc.height),
         samples: desc.samples,
     }))
-}
-
-/// A texture of a target's own format that the target draws into, where the texture it names is
-/// of another format of the same texel size (`ReinterpretCopy`): copied into before the work and
-/// back after it, through `buffer`.
-pub struct Twin<B: Gpu> {
-    texture: B::Texture,
-    buffer: B::Buffer,
-    source: B::Texture,
-    mip: u32,
-    layer: u32,
-    /// The depth slice of a volume texture's.
-    slice: u32,
-    extent: Extent,
-    row_pitch: u32,
-}
-
-impl<B: Gpu> Twin<B> {
-    /// A twin in `format` of one level and layer (a volume texture's depth slice) of `source`,
-    /// whose texture `desc` describes; why not where the formats' texels differ in size or the
-    /// texture is multisampled (whose texels the host does not copy through buffers).
-    fn of_target(
-        backend: &mut B,
-        (source, desc): (&B::Texture, &TextureDesc),
-        format: Format,
-        mip: u32,
-        layer: u32,
-        passing: &mut Passing<B>,
-    ) -> Result<Self, String> {
-        let (width, _, bytes) = FORMAT_FACTS[format as usize].block;
-        let (their_width, _, theirs) = FORMAT_FACTS[desc.format as usize].block;
-        if bytes != theirs || width != 1 || their_width != 1 {
-            return Err(format!(
-                "a target in {format:?} of a texture in {:?}, of another texel size (not built)",
-                desc.format
-            ));
-        }
-        if desc.samples > 1 {
-            return Err(format!(
-                "a multisampled target in {format:?} of a texture in {:?} (not built)",
-                desc.format
-            ));
-        }
-        backend.record_slow_path(SlowPath::ReinterpretCopy);
-        let side = |n: u32| (n >> mip).max(1);
-        let extent = Extent {
-            width: side(desc.width),
-            height: side(desc.height),
-            depth_or_layers: 1,
-        };
-        let row_pitch = extent.width * bytes;
-        let texture = backend
-            .create_texture(&TextureDesc {
-                dimension: TextureDimension::D2,
-                format,
-                width: extent.width,
-                height: extent.height,
-                depth_or_layers: 1,
-                mip_levels: 1,
-                samples: 1,
-                usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
-                cube: false,
-                reinterpret: false,
-            })
-            .map_err(|e| format!("a target's twin: {e:?}"))?;
-        let texture = passing.keep(texture, Object::Texture);
-        let buffer = backend
-            .create_buffer(&BufferDesc {
-                size: (u64::from(row_pitch) * u64::from(extent.height))
-                    .next_multiple_of(STORAGE_WORD),
-                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
-                intent: MapIntent::Rarely,
-            })
-            .map_err(|e| format!("a target's copy: {e:?}"))?;
-        let buffer = passing.keep(buffer, Object::Buffer);
-        let three_d = desc.dimension == TextureDimension::D3;
-        Ok(Twin {
-            texture,
-            buffer,
-            source: source.clone(),
-            mip,
-            layer: if three_d { 0 } else { layer },
-            slice: if three_d { layer } else { 0 },
-            extent,
-            row_pitch,
-        })
-    }
-
-    fn objects(&self) -> [Object<B>; 2] {
-        [
-            Object::Texture(self.texture.clone()),
-            Object::Buffer(self.buffer.clone()),
-        ]
-    }
-
-    /// Moves the texels between the twin and its source (outside a pass): into the twin, or back
-    /// from it.
-    fn copy(&self, backend: &mut B, into: bool) {
-        let region = |texture, mip, layer, z| TextureRegion {
-            texture,
-            mip,
-            layer,
-            origin: Origin {
-                z,
-                ..Origin::default()
-            },
-            stencil: false,
-        };
-        let source = region(&self.source, self.mip, self.layer, self.slice);
-        let twin = region(&self.texture, 0, 0, 0);
-        let (from, to) = if into { (source, twin) } else { (twin, source) };
-        let rows = CopyBufferTexture {
-            buffer: &self.buffer,
-            offset: 0,
-            row_pitch: self.row_pitch,
-            rows_per_layer: self.extent.height,
-        };
-        backend.copy_texture_to_buffer(&from, &rows, self.extent);
-        backend.copy_buffer_to_texture(&rows, &to, self.extent);
-    }
 }
