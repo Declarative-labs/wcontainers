@@ -23,6 +23,7 @@ on_each_device! {
     a_dispatch_reads_channels_as_its_view_says
     an_array_of_textures_is_read_by_every_stage
     each_face_keeps_to_its_own_bits_of_the_stencil
+    each_face_compares_its_own_bits_of_the_stencil
     integers_are_wrapped_and_levelled_as_their_sampler_says
     an_image_without_a_format_is_written_in_its_own
     a_target_a_pixel_wide_is_fetched
@@ -939,6 +940,50 @@ void main() {
     gl.ok();
 }
 
+/// Each face of a stencil test compares the bits of its own mask, though both have one reference and write alike.
+fn each_face_compares_its_own_bits_of_the_stencil<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
+    let deep = gl.texture(PIPE_TEXTURE_2D, both, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], Some(&deep));
+    gl.vertices(&[], &[]);
+    // Triangle 0 covers the left half facing front, triangle 1 the right half facing back.
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+void main() {
+    vec2 at[6] = vec2[](vec2(-1.0, -9.0), vec2(0.0, 0.0), vec2(-1.0, 9.0), vec2(1.0, -9.0), vec2(0.0, 0.0),
+                        vec2(1.0, 9.0));
+    gl_Position = vec4(at[gl_VertexID], 0.0, 1.0);
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.raster_of(|state| (state.cull_face, state.front_ccw) = (PIPE_FACE_NONE, 0));
+    // What is held has the lower bits of the reference alone.
+    for (masks, [left, right]) in [
+        ([0x0f, 0xf0], [0xff, 0x0f]),
+        ([0xf0, 0x0f], [0x0f, 0xff]),
+        ([0x0f, 0x03], [0xff, 0xff]),
+    ] {
+        gl.context
+            .clear(PIPE_CLEAR_STENCIL, 0, 0, None, &[0; 4], 0.0, 0x0f);
+        gl.depth_stencil_of(None, Some(PIPE_FUNC_EQUAL), |state| {
+            for (face, mask) in state.stencil.iter_mut().zip(masks) {
+                face.valuemask = mask;
+            }
+        });
+        gl.context.set_stencil_ref(StencilRef {
+            ref_value: [0xff; 2],
+        });
+        gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 6, 0)]);
+        let got = gl.aspect(&deep, 0, 0, 1, true);
+        assert_eq!([got[4], got[7]], [left, right], "{masks:?}: {got:?}");
+    }
+    gl.ok();
+}
+
 /// Integers are taken from the texel a wrap names, or are the border's, of the level the sampler lets the program have.
 fn integers_are_wrapped_and_levelled_as_their_sampler_says<B: HostWindows>(gl: &Gl<B>) {
     let word = PIPE_FORMAT_R32G32B32A32_UINT;
@@ -1171,15 +1216,33 @@ fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) 
             PLAIN,
         ));
     }
+    // Face f of each is of its unit and f.
+    for unit in [14u8, 15] {
+        let texture = gl.texture(PIPE_TEXTURE_CUBE, whole, [2, 2, 6], 1, 0);
+        for face in 0..6u8 {
+            let texel = [10 * unit + face, face, 1, 2];
+            let area = [0, 0, face.into(), 2, 2, 1];
+            gl.write(&texture, 0, area, &texel.repeat(4), 8);
+        }
+        let own = (PIPE_TEXTURE_CUBE, whole);
+        views.push(view_of(gl, &texture, own, [0, 0], [0, 5], PLAIN));
+    }
     gl.framebuffer(&[&target], None);
     let fragment = S::MESA_SHADER_FRAGMENT;
     // No sampler is bound with a buffer's texels.
-    let bound: Vec<_> = samplers.iter().map(Some).chain([None; 2]).collect();
+    let cubes = [(); 2].map(|()| {
+        let made = gl.context.create_sampler_state(&plain_sampler());
+        made.expect("a sampler")
+    });
+    let bound = samplers.iter().map(Some).chain([None; 2]);
+    let bound: Vec<_> = bound.chain(cubes.iter().map(Some)).collect();
     gl.context.bind_sampler_states(fragment, 0, &bound);
     let bound: Vec<_> = views.iter().map(Some).collect();
     gl.context
-        .set_sampler_views(fragment, 0, 14, 0, Some(&bound));
+        .set_sampler_views(fragment, 0, 16, 0, Some(&bound));
     let read = |n: usize| match n {
+        14 => "vec4(textureLod(t14, vec3(-1.0, 0.1, 0.1), 0.0)) / 255.0".into(),
+        15 => "vec4(textureLod(t15, vec3(0.1, 0.1, -1.0), 0.0)) / 255.0".into(),
         0 | 1 => format!("textureLod(t{n}, vec2(0.25), 0.0)"),
         2 | 3 => format!("textureLod(t{n}, vec2(-3.0, 0.5), 0.0)"),
         4 | 5 => format!("textureLod(t{n}, vec2(0.25), {}.0 - 1.0)", 5 - n),
@@ -1188,19 +1251,20 @@ fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) 
         10 | 11 => format!("vec4(texelFetch(t{n}, ivec2(0), 0)) / 255.0"),
         _ => format!("vec4(texelFetch(t{n}, {})) / 255.0", n - 10),
     };
-    let declared: String = (0..14)
+    let declared: String = (0..16)
         .map(|n| {
             let kind = match n {
                 6 | 7 | 10 => "usampler2D",
                 11 => "isampler2D",
                 12 | 13 => "usamplerBuffer",
                 8 | 9 => "sampler2DMSArray",
+                14 | 15 => "usamplerCube",
                 _ => "sampler2D",
             };
             format!("layout(binding = {n}) uniform {kind} t{n};\n")
         })
         .collect();
-    let reads: String = (0..14)
+    let reads: String = (0..16)
         .map(|n| format!("    if (n == {n}) read = {};\n", read(n)))
         .collect();
     over(
@@ -1230,7 +1294,9 @@ void main() {{
         // A texture that is not complete.
         10 | 11 => [0, 0, 0, 1],
         n @ (12 | 13) => [0, 1, 2, 3].map(|c| 10 * n + 4 * (n - 10) + c),
-        _ => [0; 4],
+        // The faces to the left and to the back.
+        14 => [141, 1, 1, 2],
+        _ => [155, 5, 1, 2],
     });
     let want = want.concat().into_iter().flat_map(u32::to_le_bytes);
     let got = gl.texels(&target, 0, 0, 16);

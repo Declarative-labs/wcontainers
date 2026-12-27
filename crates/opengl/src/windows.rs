@@ -179,17 +179,17 @@ mod tests {
         sized(driver, context, [4, 2])
     }
 
-    fn sized(
+    fn sized(driver: &Driver<Recorder>, context: &DriverContext<Recorder>, size: [u32; 2]) -> Held {
+        of(driver, context, size, PIPE_FORMAT_R8G8B8A8_UNORM)
+    }
+
+    fn of(
         driver: &Driver<Recorder>,
         context: &DriverContext<Recorder>,
         [width, height]: [u32; 2],
+        format: u32,
     ) -> Held {
-        let mut template = template_of(
-            PIPE_TEXTURE_2D_ARRAY,
-            [width, height, 3],
-            3,
-            PIPE_FORMAT_R8G8B8A8_UNORM,
-        );
+        let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, [width, height, 3], 3, format);
         template.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
         let made = Arc::new(driver.resource_create(&template).expect("a texture"));
         let usage = values::MapFlags(PIPE_MAP_WRITE);
@@ -245,18 +245,21 @@ mod tests {
         assert_eq!(driver.backend().violations(), [""; 0]);
     }
 
-    /// A picture of a format its window does not show is shown in the first of two that it does, each channel where it was; in
-    /// none where the window shows neither. What was drawn before the frame is in it.
+    /// A picture is shown in its own format where its window shows that, else in the first of two that it does, each channel where it
+    /// was; in none where the window shows neither. What was drawn before the frame is in it.
     #[test]
     fn a_frame_is_shown_in_a_format_of_its_window() {
         let [own, turned] = [Format::Rgba8Unorm, Format::Bgra8Unorm];
-        for (presents, format) in [
-            (vec![own, turned], Some(own)),
-            (vec![turned], Some(turned)),
-            (vec![Format::Rgba16Float], None),
+        let (plain, blue_first) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_B8G8R8A8_UNORM);
+        for (picture, presents, format) in [
+            (plain, vec![own, turned], Some(own)),
+            (plain, vec![turned], Some(turned)),
+            (plain, vec![Format::Rgba16Float], None),
+            (blue_first, vec![own, turned], Some(turned)),
+            (blue_first, vec![own], Some(own)),
         ] {
             let (driver, context) = context(presenting(&presents));
-            let held = picture(&driver, &context);
+            let held = of(&driver, &context, [4, 2], picture);
             crate::driver::tests::cleared(&context, &held, [0.2, 0.4, 0.6, 1.0]);
             driver.flush_frontbuffer(Some(&context), &held, 0, 0, 3, None);
             let texel = if format == Some(turned) {

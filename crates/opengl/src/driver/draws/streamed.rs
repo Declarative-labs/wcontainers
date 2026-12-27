@@ -14,6 +14,7 @@ on_each_device! {
     ;
     each_primitives_vertices_are_streamed_and_drawn
     targets_go_on_from_where_they_were_filled
+    a_target_beside_an_unbound_one_is_filled
     what_does_not_fit_is_not_written_and_not_counted
     later_stages_stream_what_they_make
     targets_that_cannot_be_bound_are_refused
@@ -275,6 +276,46 @@ fn targets_go_on_from_where_they_were_filled<B: HostWindows>(gl: &Gl<B>) {
     assert_eq!(numbers(gl, &buffer), want);
     bind(gl, &[], None);
     gl.ok();
+}
+
+/// Of a program that streams into two buffers the one bound takes its own, whichever it is, also as the first a context has.
+fn a_target_beside_an_unbound_one_is_filled<B: HostWindows>(gl: &Gl<B>) {
+    for bound in [[true, false], [false, true], [true, true]] {
+        let own = super::contexts::beside(gl);
+        let shown = own.target();
+        own.framebuffer(&[&shown], None);
+        own.vertices(&[], &[]);
+        let vertex = "#version 410
+layout(location = 0) out vec2 told;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec2(gl_VertexID, gl_VertexID + 50); }";
+        let fragment = white(2);
+        streaming(
+            &own,
+            &Sources {
+                vertex: Some(vertex),
+                fragment: Some(&fragment),
+                ..Sources::default()
+            },
+            Streams::Vertex,
+            &[value(0, 0, Some(0), 0, 1), value(1, 0, Some(0), 1, 1)],
+            [4, 4, 0, 0],
+        );
+        let buffers = [(); 2].map(|()| own.buffer(&floats(&[-9.0; 4])));
+        let targets = [0, 1].map(|n: usize| target(&own, &buffers[n], 0, 16));
+        let given = [0, 1].map(|n: usize| bound[n].then_some(&targets[n]));
+        bind(&own, &given, Some(0));
+        own.draw(&drawn(P::MESA_PRIM_POINTS), &[(3, 2, 0)]);
+        for (n, first) in [3.0f32, 53.0].into_iter().enumerate() {
+            let want = match bound[n] {
+                true => [first, first + 1.0, -9.0, -9.0],
+                false => [-9.0; 4],
+            };
+            assert_eq!(numbers(&own, &buffers[n]), want, "{bound:?}, buffer {n}");
+        }
+        bind(&own, &[], None);
+        own.context.destroy();
+        gl.ok();
+    }
 }
 
 /// A primitive that does not fit whole in what is left of a target is not written, nor any after it, and counted as made, not

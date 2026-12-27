@@ -196,7 +196,7 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 66] = [
+    let calls: [(&str, Call<B>); 67] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -326,6 +326,31 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
             let depth = PIPE_FORMAT_Z32_FLOAT;
             let deep = gl.texture(PIPE_TEXTURE_2D, depth, [SIDE, SIDE, 1], 1, 0);
             into(gl, &deep, PIPE_FORMAT_R32_FLOAT);
+        }),
+        ("numbers seen as depths", |gl, _, _| {
+            let float = PIPE_FORMAT_R32_FLOAT;
+            let numbers = gl.texture(PIPE_TEXTURE_2D, float, [SIDE, SIDE, 1], 1, 0);
+            let seen = (PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT);
+            let view =
+                super::stages::view_of(gl, &numbers, seen, [0; 2], [0; 2], super::stages::PLAIN);
+            let sampler = gl
+                .context
+                .create_sampler_state(&super::stages::plain_sampler());
+            let sampler = sampler.expect("a sampler");
+            let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+            gl.context
+                .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+            gl.context
+                .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+            over(
+                gl,
+                "0.0",
+                "#version 330
+uniform sampler2D s;
+layout(location = 0) out vec4 colour;
+void main() { colour = texelFetch(s, ivec2(0), 0); }",
+            );
+            square(gl);
         }),
         ("a clear of layers seen in another format", |gl, _, _| {
             layered(gl, |gl| {

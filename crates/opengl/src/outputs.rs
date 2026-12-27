@@ -463,6 +463,22 @@ mod tests {
         fit(&mut module, &vec![(0, ScalarKind::Float)]);
         // A return of the old result is none of the new one's type.
         valid(&module);
+        fn returns(block: &naga::Block) -> usize {
+            let of = |s: &naga::Statement| match s {
+                naga::Statement::Return { .. } => 1,
+                naga::Statement::Block(block) => returns(block),
+                naga::Statement::If { accept, reject, .. } => returns(accept) + returns(reject),
+                naga::Statement::Loop {
+                    body, continuing, ..
+                } => returns(body) + returns(continuing),
+                naga::Statement::Switch { cases, .. } => {
+                    cases.iter().map(|case| returns(&case.body)).sum()
+                }
+                _ => 0,
+            };
+            block.iter().map(of).sum()
+        }
+        assert_eq!(returns(&module.entry_points[0].function.body), 7);
         let (got, _) = members(&module);
         let [(offset, size, naga::Binding::Location { location, .. })] = got[..] else {
             panic!("{got:?}");
@@ -497,6 +513,11 @@ mod tests {
             (32, Some((0, Some(1)))),
         ];
         assert_eq!((sources.as_slice(), span), (&want[..], 48));
+        let last = "struct Out { @location(0) first: vec4<f32>, @builtin(frag_depth) depth: f32 }
+@fragment fn main() -> Out { return Out(vec4<f32>(1.0), 0.5); }";
+        let mut module = naga::front::wgsl::parse_str(last).expect("a program");
+        second_source(&mut module, 0).expect("a second source");
+        valid(&module);
         let none = "struct Out { @builtin(frag_depth) depth: f32, @location(1) second: vec4<f32> }
 @fragment fn main() -> Out { return Out(0.5, vec4<f32>(1.0)); }";
         let mut module = naga::front::wgsl::parse_str(none).expect("a program");

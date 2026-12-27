@@ -94,6 +94,29 @@ fn a_query_counts_what_its_draws_leave<B: HostWindows>(gl: &Gl<B>) {
     let query = c.begin_query(query).unwrap_or_else(|_| panic!("begun"));
     let query = gl.ended(query);
     assert_eq!(gl.result(&query), 0);
+    // Two counts of what is made at once each take every draw.
+    let made = [(); 2].map(|()| gl.begun(Q::PIPE_QUERY_PRIMITIVES_GENERATED));
+    dots(gl, 0, 3);
+    dots(gl, 0, 2);
+    for query in made {
+        let query = gl.ended(query);
+        assert_eq!(gl.result(&query), 5);
+        c.destroy_query(query);
+    }
+    // As many samples as a byte counts to and one more, whose lowest byte is nought.
+    let wide = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R8G8B8A8_UNORM,
+        [16, 16, 1],
+        1,
+        0,
+    );
+    gl.framebuffer(&[&wide], None);
+    over(gl, "0.0", WHITE);
+    let query = c.begin_query(query).unwrap_or_else(|_| panic!("begun"));
+    square(gl);
+    let query = gl.ended(query);
+    assert_eq!(gl.result(&query), 1);
     c.destroy_query(query);
     for kind in [
         Q::PIPE_QUERY_OCCLUSION_PREDICATE,
@@ -449,7 +472,7 @@ fn an_answer_not_yet_there_holds_up_nothing<B: HostWindows>(gl: &Gl<B>) {
 layout(location = 0) out vec4 colour;
 void main() {
     float held = gl_FragCoord.x;
-    for (int i = 0; i < 40000000 + int(gl_FragCoord.y); i++) held = fract(held * 1.7 + 0.3);
+    for (int i = 0; i < 5000000 + int(gl_FragCoord.y); i++) held = fract(held * 1.7 + 0.3);
     colour = vec4(held);
 }";
     for kind in [

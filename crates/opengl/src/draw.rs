@@ -4900,12 +4900,16 @@ pub(crate) mod tests {
 
     impl<B: Gpu> Programs<B> {
         /// Numbers the blocks of storage of every program made so far as st/mesa does, after the
-        /// images, from the slot `first` on: the tests' compiler counts them with those, from one on.
+        /// images, from the slot `first` on: the tests' compiler counts them after the constants alone.
         pub(crate) fn blocks_after_images(&mut self, first: u32) {
-            let made = self.built.values_mut();
-            let blocks = made.flat_map(|built| &mut built.bindings);
-            for b in blocks.filter(|b| b.kind == SlotKind::Storage && b.added.is_none()) {
-                b.register += PIPE_MAX_SHADER_IMAGES + first - 1;
+            for built in self.built.values_mut() {
+                let blocks = built.bindings.iter_mut();
+                let blocks = blocks.filter(|b| b.kind == SlotKind::Storage && b.added.is_none());
+                let blocks: Vec<_> = blocks.collect();
+                let least = blocks.iter().map(|b| b.register).min().unwrap_or(0);
+                for b in blocks {
+                    b.register = PIPE_MAX_SHADER_IMAGES + first + (b.register - least);
+                }
             }
         }
 

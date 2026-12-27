@@ -407,6 +407,52 @@ void main() {
         &plain,
         vec![R::VertexPulledInShader, R::InstanceRateInShader],
     );
+    // Two streams of every second instance, one of them from no place a device fetches at: each is fetched for its step alone.
+    check(
+        "two attributes of every second instance",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                4,
+                2,
+                halves(4),
+                "corner + given.zz",
+            );
+            let (held, one) = (gl.buffer(&halves(4)), gl.buffer(&[0; 32]));
+            gl.vertices(
+                &[(&held, 0, 4), (&one, 2, 4)],
+                &[
+                    (0, 0, PIPE_FORMAT_R16G16_SNORM, 2),
+                    (1, 0, PIPE_FORMAT_R16G16_SNORM, 2),
+                ],
+            );
+        },
+        &plain,
+        vec![R::InstanceRateInShader],
+    );
+    check(
+        "two attributes of every second instance, the first between places",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                4,
+                2,
+                halves(4),
+                "corner + given.zz",
+            );
+            let lead = [&[0u8; 2][..], &halves(4)].concat();
+            let (held, one) = (gl.buffer(&lead), gl.buffer(&[0; 32]));
+            gl.vertices(
+                &[(&held, 2, 4), (&one, 0, 4)],
+                &[
+                    (0, 0, PIPE_FORMAT_R16G16_SNORM, 2),
+                    (1, 0, PIPE_FORMAT_R16G16_SNORM, 2),
+                ],
+            );
+        },
+        &plain,
+        vec![R::InstanceRateInShader],
+    );
     check(
         "every second of four instances",
         &|| {

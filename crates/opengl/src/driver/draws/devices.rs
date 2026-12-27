@@ -242,24 +242,37 @@ fn a_count_past_what_a_device_adds_up_is_made_in_parts() {
             vertex: Some(
                 "#version 330
 layout(location = 0) in float far;
-void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, far, 1.0); }",
+layout(location = 1) in float more;
+void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, far + more, 1.0); }",
             ),
             fragment: Some(WHITE),
             ..Sources::default()
         });
-        let places = own.buffer(&vec![0; 4 * 2500]);
-        own.vertices(&[(&places, 0, 4)], &[(0, 0, PIPE_FORMAT_R32_FLOAT, 2)]);
-        let info = DrawInfo {
-            instance_count: 5000,
-            ..drawn(P::MESA_PRIM_TRIANGLES)
-        };
-        let query = own.begun(values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER);
-        own.draw(&info, &[(0, 3, 0)]);
-        own.context.destroy_query_active_query(query);
-        let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
-        assert_eq!(own.context.get_device_reset_status(), guilty);
+        let places = [(); 2].map(|()| own.buffer(&vec![0; 4 * 5000]));
+        let kept = own.context.set.borrow().shaders.clone();
         own.context.destroy();
-        gl.ok();
+        for steps in [[2, 1], [1, 2], [2, 2]] {
+            let own = beside(gl);
+            own.framebuffer(&[&target], None);
+            own.context
+                .bind_vs_state(kept[Stage::Vertex as usize].as_ref());
+            let float = PIPE_FORMAT_R32_FLOAT;
+            own.vertices(
+                &[(&places[0], 0, 4), (&places[1], 0, 4)],
+                &[(0, 0, float, steps[0]), (1, 0, float, steps[1])],
+            );
+            let info = DrawInfo {
+                instance_count: 5000,
+                ..drawn(P::MESA_PRIM_TRIANGLES)
+            };
+            let query = own.begun(values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER);
+            own.draw(&info, &[(0, 3, 0)]);
+            own.context.destroy_query_active_query(query);
+            let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+            assert_eq!(own.context.get_device_reset_status(), guilty, "{steps:?}");
+            own.context.destroy();
+            gl.ok();
+        }
     });
 }
 

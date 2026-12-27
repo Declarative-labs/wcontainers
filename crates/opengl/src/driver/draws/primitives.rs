@@ -108,6 +108,7 @@ layout(points, max_vertices = 1) out;
 flat in ivec2 number[];
 flat out vec4 one;
 flat out vec4 two;
+out vec4 whole;
 void main() {{
     int n = gl_PrimitiveIDIn + 8 * number[0].y;
     gl_Position = vec4((float(n % 4) + 0.5) / 2.0 - 1.0, (float(n / 4) + 0.5) / 2.0 - 1.0, 0.0, 1.0);
@@ -115,6 +116,7 @@ void main() {{
     for (int i = 0; i < {corners}; i++) v[i] = float(number[i].x) / 255.0;
     one = vec4(v[0], v[1], v[2], v[3]);
     two = vec4(v[4], v[5], v[6], v[7]);
+    whole = vec4(1.0);
     EmitVertex();
 }}"
         );
@@ -129,9 +131,10 @@ void main() { number = ivec2(gl_VertexID + 1, gl_InstanceID); gl_Position = vec4
                 "#version 330
 flat in vec4 one;
 flat in vec4 two;
+in vec4 whole;
 layout(location = 0) out vec4 a;
 layout(location = 1) out vec4 b;
-void main() { a = one; b = two; }",
+void main() { a = one; b = two * whole; }",
             ),
             ..Sources::default()
         });

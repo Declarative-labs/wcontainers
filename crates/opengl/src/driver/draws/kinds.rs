@@ -157,21 +157,25 @@ fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: &Gl<B>) {
             .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     }
     gl.framebuffer(&[&target], None);
-    // As numbers of another kind every layer reads as none.
+    // As numbers of another kind every layer reads as none, of each of two arrays.
     let of = (array, samples.template.format.0);
     let view = view_of(gl, &samples, of, [0, 0], [0, 3], PLAIN);
     gl.context
-        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+        .bind_sampler_states(fragment, 0, &[Some(&sampler); 2]);
+    gl.context
+        .set_sampler_views(fragment, 0, 2, 0, Some(&[Some(&view); 2]));
     over(
         gl,
         "0.0",
         "#version 400
 in vec2 pixel;
 uniform usampler2DMSArray s;
+uniform isampler2DMSArray t;
 layout(location = 0) out vec4 colour;
 void main() {
     uvec4 read = texelFetch(s, ivec3(1, 2, int(pixel.x)), 2);
-    colour = read == uvec4(0u) ? vec4(1.0) : vec4(0.0);
+    ivec4 other = texelFetch(t, ivec3(1, 2, int(pixel.x)), 2);
+    colour = read == uvec4(0u) && other == ivec4(0) ? vec4(1.0) : vec4(0.0);
 }",
     );
     square(gl);

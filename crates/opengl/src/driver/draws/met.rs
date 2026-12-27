@@ -18,6 +18,8 @@ on_each_device! {
     points_of_several_ranges_are_each_as_large_as_they_say
     a_target_of_samples_is_read_sample_by_sample
     what_was_made_of_a_deleted_program_goes_after_others
+    all_made_of_a_deleted_program_goes_from_those_that_live
+    a_programs_pass_throughs_live_as_long_as_one_that_has_them
 }
 
 /// A blend that weighs one colour by the constant's colour and the other by its alpha does so for a constant of two different
@@ -462,6 +464,169 @@ void main() { colour = vec4(colour.r > 0.3 ? 1.0 : 0.0, colour.r, 0.0, 1.0); }",
         &[128, 77, 0, 255].repeat(16),
         "resolved",
     );
+    gl.ok();
+}
+
+/// All that was made of a program with two others goes when it does, the others living on with their own: of each stage that a draw
+/// joins with another.
+fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    let (vertex, fragment) = (Stage::Vertex as usize, Stage::Fragment as usize);
+    let (geometry, evaluation) = (Stage::Geometry as usize, Stage::TessEvaluation as usize);
+    let shaders = |gl: &Gl<B>| gl.context.set.borrow().shaders.clone();
+    // The programs of number `n`, every stage's text its own.
+    let programs = |n: u32, more: usize| {
+        let at = format!("vec4(0.1, 0.1, 0.0{n}, 1.0)");
+        let own = [
+            format!("#version 400\nvoid main() {{ gl_Position = {at}; }}"),
+            format!(
+                "#version 400\nlayout(location = 0) out vec4 c; void main() {{ c = vec4(0.{n}); }}"
+            ),
+            format!(
+                "#version 400
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() {{ gl_Position = {at}; EmitVertex(); }}"
+            ),
+            format!(
+                "#version 400
+layout(vertices = 1) out;
+void main() {{
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = {n}.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = {n}.0;
+}}"
+            ),
+            format!(
+                "#version 400
+layout(quads) in;
+void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
+            ),
+        ];
+        gl.program(&Sources {
+            vertex: Some(&own[0]),
+            fragment: Some(&own[1]),
+            geometry: (more == geometry).then_some(own[2].as_str()),
+            control: (more == evaluation).then_some(own[3].as_str()),
+            evaluation: (more == evaluation).then_some(own[4].as_str()),
+            compute: None,
+        });
+        shaders(gl)
+    };
+    let bind = |bound: &[Option<Rc<Shader>>]| {
+        let c = &gl.context;
+        c.bind_vs_state(bound[vertex].as_ref());
+        c.bind_fs_state(bound[fragment].as_ref());
+        c.bind_gs_state(bound[geometry].as_ref());
+        c.bind_tcs_state(bound[Stage::TessControl as usize].as_ref());
+        c.bind_tes_state(bound[evaluation].as_ref());
+    };
+    let none = || bind(&[const { None }; 6]);
+    let mut contents = 0u64;
+    // As many contents of no program are deleted as are kept, so that every one before them goes.
+    let mut others = || {
+        let ids = (0..crate::draw::KEPT_DELETED).map(|_| {
+            contents += 1;
+            let mut id = crate::shaders::ShaderId::default();
+            id[..8].copy_from_slice(&contents.to_le_bytes());
+            id
+        });
+        let mut backend = gl.driver.shared.backend();
+        let live = gl.driver.shared.live.lock().expect("the live programs");
+        let programs = &mut gl.context.set.borrow_mut().programs;
+        programs.deleted(&mut *backend, &live, ids.collect());
+    };
+    let (triangles, points, patches) = (
+        P::MESA_PRIM_TRIANGLES,
+        P::MESA_PRIM_POINTS,
+        P::MESA_PRIM_PATCHES,
+    );
+    for (mode, gone, kept) in [
+        (triangles, vertex, fragment),
+        (triangles, fragment, vertex),
+        (points, vertex, geometry),
+        (points, geometry, vertex),
+        (points, geometry, fragment),
+        (patches, vertex, evaluation),
+        (patches, evaluation, vertex),
+        (patches, evaluation, fragment),
+    ] {
+        let more = match mode {
+            P::MESA_PRIM_POINTS => geometry,
+            P::MESA_PRIM_PATCHES => evaluation,
+            _ => vertex,
+        };
+        let living = [1, 2, 3].map(|n| programs(n, more));
+        let mut held = Vec::new();
+        for n in 4..7 {
+            let mut own = programs(n, more);
+            for partner in &living {
+                let mut bound = living[0].clone();
+                bound[gone].clone_from(&own[gone]);
+                bound[kept].clone_from(&partner[kept]);
+                bind(&bound);
+                gl.draw(&drawn(mode), &[(0, 3, 0)]);
+            }
+            none();
+            for shader in own.iter_mut().filter_map(Option::take) {
+                gl.context.delete_vs_state(shader);
+            }
+            others();
+            held.push(gl.driver.shared.backend().held_objects());
+        }
+        assert_eq!(held, [held[0]; 3], "stage {gone} of {mode:?} with {kept}");
+        for shader in living.into_iter().flatten().flatten() {
+            gl.context.delete_vs_state(shader);
+        }
+        others();
+    }
+    gl.ok();
+}
+
+/// A content is live while a program has it, as its own or as one that passes its vertices on, and gone with the last.
+fn a_programs_pass_throughs_live_as_long_as_one_that_has_them<B: HostWindows>(gl: &Gl<B>) {
+    // Each writes an image, so that a geometry program passes its vertices on, for each primitive there is, the same for both.
+    let [first, second] = [1, 2].map(|n| {
+        let vertex = format!(
+            "#version 430
+layout(r32ui, binding = 0) writeonly uniform uimage2D told;
+void main() {{ imageStore(told, ivec2(0), uvec4({n}u)); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }}"
+        );
+        gl.program(&Sources {
+            vertex: Some(&vertex),
+            fragment: Some(WHITE),
+            ..Sources::default()
+        });
+        let set = gl.context.set.borrow();
+        set.shaders[Stage::Vertex as usize]
+            .clone()
+            .expect("a program")
+    });
+    let of = |shader: &Shader| shader.ids().collect::<Vec<_>>();
+    let ([one, passes @ ..], [two, more @ ..]) = (&of(&first)[..], &of(&second)[..]) else {
+        panic!("a program of no content");
+    };
+    assert_eq!((passes, one == two), (more, false));
+    let different: std::collections::HashSet<_> = passes.iter().collect();
+    assert!(different.len() > 1, "{} pass-throughs", different.len());
+    let mut live = crate::shaders::Live::default();
+    live.made(&first);
+    live.made(&second);
+    for id in passes.iter().chain([one, two]) {
+        assert!(live.has(id));
+    }
+    assert_eq!(live.deleted(&first), [*one]);
+    for id in passes {
+        assert!(live.has(id));
+    }
+    let gone = live.deleted(&second);
+    let gone: std::collections::HashSet<_> = gone.iter().collect();
+    assert_eq!(gone, passes.iter().chain([two]).collect());
+    for id in passes.iter().chain([one, two]) {
+        assert!(!live.has(id));
+    }
     gl.ok();
 }
 

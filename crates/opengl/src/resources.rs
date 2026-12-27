@@ -119,11 +119,8 @@ fn texture_desc(caps: &Caps, template: &ResourceTemplate) -> Option<TextureDesc>
         usage |= TextureUsage::RENDER;
     }
     // OpenGL binds any colour texture as an image later (st/mesa names no image binding at
-    // creation). Depth formats are never images, whatever their caps say.
-    if uses.contains(FormatUse::STORAGE_WRITE)
-        && !FORMAT_FACTS[format as usize].depth_stencil
-        && template.nr_samples.max(1) == 1
-    {
+    // creation).
+    if uses.contains(FormatUse::STORAGE_WRITE) && template.nr_samples.max(1) == 1 {
         usage |= TextureUsage::STORAGE;
     }
     let target = template.target.0;

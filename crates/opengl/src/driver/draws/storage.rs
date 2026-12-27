@@ -91,9 +91,11 @@ fn a_block_longer_than_its_range_of_storage_keeps_to_it<B: HostWindows>(gl: &Gl<
 layout(local_size_x = 8) in;
 layout(std430, binding = 0) readonly buffer From {{ uint from[8]; }};
 layout(std430, binding = 1) buffer Into {{ uint into[{length}]; }};
+// Longer than its buffer, which holds a hundred alone.
+layout(std140) uniform Given {{ uvec4 given[4]; }};
 void main() {{
     uint i = gl_LocalInvocationIndex;
-    uint more = from[i] + 100u;
+    uint more = from[i] + given[0].x + given[3].x;
     if ({}) into[i] += more;
 }}",
                 if length.is_empty() {
@@ -104,6 +106,17 @@ void main() {{
             )),
             ..Sources::default()
         });
+        let hundred = own.buffer(&[100u32, 0, 0, 0].map(u32::to_le_bytes).concat());
+        // Which slot the block has is Mesa's to say.
+        for slot in [0, 1] {
+            let given = ConstantBuffer {
+                buffer: Some(&hundred),
+                buffer_offset: 0,
+                buffer_size: 16,
+                user_buffer: None,
+            };
+            own.context.set_constant_buffer(stage, slot, Some(&given));
+        }
         own.context.launch_grid(&group);
         let mut set = own.context.set.borrow_mut();
         set.programs.blocks_after_images(first);

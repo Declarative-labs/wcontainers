@@ -26,6 +26,8 @@ on_each_device! {
     an_image_read_beside_one_written_gives_what_was_there
     a_fragment_program_writes_images_of_other_formats
     an_image_copied_for_a_draw_ends_the_pass_before_it
+    two_images_written_through_copies_each_hold_their_own
+    an_image_one_stage_reads_and_another_writes_is_both
     a_buffer_of_no_byte_reads_nought
 }
 
@@ -45,10 +47,12 @@ fn a_part_of_any_width_is_written_at_any_pitch<B: HostWindows>(gl: &Gl<B>) {
     };
     let colour: Texel = |n| (n | 0x0a0b_0c00).to_le_bytes().to_vec();
     let depth: Texel = |n| (n as f32 / 64.0).to_le_bytes().to_vec();
+    let stencil: Texel = |n| vec![n as u8 + 100];
     for (format, bytes, texel) in [
         (PIPE_FORMAT_R8G8B8A8_UNORM, 4, colour),
         (PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, 8, both),
         (PIPE_FORMAT_Z32_FLOAT, 4, depth),
+        (PIPE_FORMAT_S8_UINT, 1, stencil),
     ] {
         let texture = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [8, 8, 4], 2, 0);
         // Texel (x, y) of layer z of level 1.
@@ -94,18 +98,32 @@ fn a_part_of_any_width_is_written_at_any_pitch<B: HostWindows>(gl: &Gl<B>) {
                 .texture_subdata(&texture, 1, write_flag(0), &area, &data, stride, layer);
             for z in 0..4usize {
                 let want = &held[16 * z..][..16];
-                let got = gl.texels(&texture, 1, z as u32, 4);
-                let words: Vec<u32> = match format {
-                    PIPE_FORMAT_R8G8B8A8_UNORM => want.iter().map(|n| n | 0x0a0b_0c00).collect(),
-                    _ => want.iter().map(|n| deep(*n)).collect(),
-                };
-                let words: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-                assert_eq!(got, words, "{format} at {:?}, layer {z}", [x, y, w, h]);
-                if format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT {
+                if format != PIPE_FORMAT_S8_UINT {
+                    let got = gl.texels(&texture, 1, z as u32, 4);
+                    let words: Vec<u32> = match format {
+                        PIPE_FORMAT_R8G8B8A8_UNORM => {
+                            want.iter().map(|n| n | 0x0a0b_0c00).collect()
+                        }
+                        _ => want.iter().map(|n| deep(*n)).collect(),
+                    };
+                    let words: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+                    assert_eq!(got, words, "{format} at {:?}, layer {z}", [x, y, w, h]);
+                }
+                if [PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, PIPE_FORMAT_S8_UINT].contains(&format) {
                     let stencils = gl.aspect(&texture, 1, z as u32, 1, true);
                     let want: Vec<u8> = want.iter().map(|n| *n as u8 + 100).collect();
                     assert_eq!(stencils, want, "stencil, layer {z}");
                 }
+                // Read by the caller as it was written.
+                let read = values::MapFlags(PIPE_MAP_READ);
+                let layer = pipe_box([0, 0, z as u32, 4, 4, 1]);
+                let mapped = gl.context.helper_transfer_map(&texture, 1, read, &layer);
+                let mapped = mapped.expect("a map");
+                let own: Vec<u8> = want.iter().flat_map(|n| texel(*n)).collect();
+                if format != PIPE_FORMAT_Z32_FLOAT_S8X24_UINT {
+                    assert_eq!(mapped.bytes[..own.len()], own, "{format} read, layer {z}");
+                }
+                gl.context.helper_transfer_unmap(mapped.mapping, &[]);
             }
         }
     }
@@ -296,6 +314,10 @@ fn blocks_of_texels_are_written_read_and_copied<B: HostWindows>(gl: &Gl<B>) {
     (corner[0], corner[1]) = (want[4], want[5]);
     (corner[3], corner[4]) = (want[7], want[8]);
     assert_eq!(held(&second, 12, 3), corner.concat());
+    let whole = pipe_box([0, 0, 0, 3, 3, 1]);
+    gl.context
+        .resource_copy_region(&second, 0, 0, 0, 0, &texels, 0, &whole);
+    assert_eq!(held(&second, 12, 3), want.concat());
     gl.ok();
 }
 
@@ -961,6 +983,136 @@ void main() {
                 );
             }
         }
+    }
+    gl.ok();
+}
+
+/// Two images of a program, each seen in another format than its texture's, each hold what was stored in it.
+fn two_images_written_through_copies_each_hold_their_own<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let made = [(); 2].map(|()| {
+        let bytes = PIPE_FORMAT_R8G8B8A8_UNORM;
+        let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, bytes);
+        template.bind = PIPE_BIND_SHADER_IMAGE;
+        let made = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+        gl.write(&made, 0, [0, 0, 0, 2, 1, 1], &[9; 8], 8);
+        made
+    });
+    gl.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) writeonly uniform uimage2D first;
+layout(r32ui, binding = 1) writeonly uniform uimage2D second;
+void main() {
+    imageStore(first, ivec2(0), uvec4(0x04030201u));
+    imageStore(second, ivec2(1, 0), uvec4(0x14131211u));
+}",
+        ),
+        ..Sources::default()
+    });
+    let stage = S::MESA_SHADER_COMPUTE;
+    let images = [0, 1].map(|n: usize| ImageView {
+        shader_access: PIPE_IMAGE_ACCESS_WRITE as u16,
+        ..image(&made[n], word, (0, 0), [0, 0])
+    });
+    gl.context.set_shader_images(stage, 0, 2, 0, Some(&images));
+    gl.context.launch_grid(&GridInfo {
+        variable_shared_mem: 0,
+        work_dim: 1,
+        block: [1; 3],
+        last_block: [0; 3],
+        grid: [1; 3],
+        grid_base: [0; 3],
+        indirect: None,
+        indirect_offset: 0,
+        indirect_stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        indirect_draw_count: None,
+    });
+    assert_eq!(gl.texels(&made[0], 0, 0, 4), [1, 2, 3, 4, 9, 9, 9, 9]);
+    assert_eq!(gl.texels(&made[1], 0, 0, 4), [9, 9, 9, 9, 17, 18, 19, 20]);
+    gl.context.set_shader_images(stage, 0, 0, 2, None);
+    gl.ok();
+}
+
+/// A stage reads an image that another stage of the same draw writes elsewhere in, whichever of the two comes first.
+fn an_image_one_stage_reads_and_another_writes_is_both<B: HostWindows>(gl: &Gl<B>) {
+    let features = gl.driver.shared.caps.features;
+    if !features.contains(Features::VERTEX_STORAGE_WRITE | Features::FRAGMENT_STORAGE_WRITE) {
+        return;
+    }
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let word = PIPE_FORMAT_R32_UINT;
+    let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, word);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let held = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    let (reads, writes) = (
+        "layout(r32ui, binding = 0) readonly uniform uimage2D held;",
+        "layout(r32ui, binding = 0) writeonly uniform uimage2D held;",
+    );
+    let (load, store) = (
+        "float(imageLoad(held, ivec2(1, 0)).x) / 255.0",
+        "imageStore(held, ivec2(0), uvec4(7u));",
+    );
+    let stages = [S::MESA_SHADER_VERTEX, S::MESA_SHADER_FRAGMENT];
+    for early in [true, false] {
+        let (own, into) = if early {
+            (reads, writes)
+        } else {
+            (writes, reads)
+        };
+        let (red, stored) = if early { (load, "") } else { ("0.0", store) };
+        let vertex = format!(
+            "#version 430
+{own}
+flat out float red;
+void main() {{
+    red = {red};
+    {stored}
+    gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}}"
+        );
+        let (more, stored) = if early { ("red", store) } else { (load, "") };
+        let fragment = format!(
+            "#version 430
+{into}
+flat in float red;
+layout(location = 0) out vec4 colour;
+void main() {{ {stored} colour = vec4({more} + red * 0.0, 0.0, 0.0, 1.0); }}"
+        );
+        gl.write(&held, 0, [0, 0, 0, 2, 1, 1], &[1, 0, 0, 0, 60, 0, 0, 0], 8);
+        gl.vertices(&[], &[]);
+        gl.program(&Sources {
+            vertex: Some(&vertex),
+            fragment: Some(&fragment),
+            ..Sources::default()
+        });
+        for (stage, reads) in stages.into_iter().zip([early, !early]) {
+            let access = if reads {
+                PIPE_IMAGE_ACCESS_READ
+            } else {
+                PIPE_IMAGE_ACCESS_WRITE
+            };
+            let view = ImageView {
+                shader_access: access as u16,
+                ..image(&held, word, (0, 0), [0, 0])
+            };
+            gl.context.set_shader_images(stage, 0, 1, 0, Some(&[view]));
+        }
+        gl.draw(&drawn(values::MesaPrim::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+        let want = [60, 0, 0, 255].repeat(16);
+        assert_eq!(
+            gl.texels(&target, 0, 0, 4),
+            want,
+            "the vertices read: {early}"
+        );
+        assert_eq!(gl.texels(&held, 0, 0, 4), [7, 0, 0, 0, 60, 0, 0, 0]);
+    }
+    for stage in stages {
+        gl.context.set_shader_images(stage, 0, 0, 1, None);
     }
     gl.ok();
 }
