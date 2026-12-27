@@ -209,7 +209,7 @@ pub(crate) fn capture_call(
     let mut vertices: Vec<Vec<Vec<u8>>> = Vec::new();
     for instance in first_instance..first_instance + instances {
         for &v in &order {
-            let (_, values) =
+            let (_, values, _) =
                 shade_vertex(rec, &state, call, v, instance, first_instance).map_err(Ok)?;
             vertices.push(
                 values

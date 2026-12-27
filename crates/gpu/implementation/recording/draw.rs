@@ -1390,6 +1390,9 @@ pub(crate) fn vertex_list(
     })
 }
 
+/// A shaded vertex: its position, its values and its point's size.
+pub(crate) type Shaded = ([f64; 4], Vec<Varying>, f64);
+
 pub(crate) fn shade_vertex(
     rec: &Recorder,
     state: &DrawState,
@@ -1397,7 +1400,7 @@ pub(crate) fn shade_vertex(
     vertex: u32,
     instance: u32,
     first_instance: u32,
-) -> Result<([f64; 4], Vec<Varying>), Error> {
+) -> Result<Shaded, Error> {
     let m = &state.vertex.module;
     let ep = entry(&state.vertex)?;
     let fun = &m.entry_points[ep].function;
@@ -1456,12 +1459,14 @@ pub(crate) fn shade_vertex(
     }
     let mut position = None;
     let mut values = Vec::new();
+    let mut size = 1.0;
     for (binding, ty, v) in outputs(m, fun, out)? {
         match binding {
             Binding::BuiltIn(BuiltIn::Position { .. }) => {
                 let n = v.numbers()?;
                 position = Some([n[0], n[1], n[2], n[3]]);
             }
+            Binding::BuiltIn(BuiltIn::PointSize) => size = f64::from(v.f32()?),
             Binding::BuiltIn(b) => return Err(format!("vertex output {b:?}")),
             Binding::Location {
                 location,
@@ -1487,6 +1492,7 @@ pub(crate) fn shade_vertex(
     Ok((
         position.ok_or("a vertex program without a position")?,
         values,
+        size,
     ))
 }
 
@@ -1514,7 +1520,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
     }
     let pass = rec.pass.as_ref().ok_or("draw outside a pass")?;
     match call.topology {
-        Topology::TriangleList | Topology::TriangleStrip => {}
+        Topology::PointList | Topology::TriangleList | Topology::TriangleStrip => {}
         Topology::TriangleFan | Topology::LineLoop => {
             return Err(
                 "fans and loops go through draw_fan_or_loop on a back end without FAN_AND_LOOP"
@@ -1523,7 +1529,7 @@ pub(crate) fn draw_call(rec: &mut Recorder, call: &DrawCall<'_, Recorder>) -> Re
         }
         t => return Err(format!("{t:?} is not drawn by the recording back end yet")),
     }
-    if call.restart && call.topology == Topology::TriangleList {
+    if call.restart && call.topology != Topology::TriangleStrip {
         return Err("restart on a list topology".into());
     }
     // A draw fetching past a stream is dropped whole, after every rule above and the attachment
@@ -1666,20 +1672,24 @@ fn rasterise(
         writes,
     };
     let order = assemble(&list, call.topology, raster.provoking)?;
+    let corners = if call.topology == Topology::PointList {
+        1
+    } else {
+        3
+    };
     for instance in first_instance..first_instance + instances {
         // Shade each vertex once per instance.
-        let mut shaded: std::collections::HashMap<u32, ([f64; 4], Vec<Varying>)> =
-            Default::default();
+        let mut shaded: std::collections::HashMap<u32, Shaded> = Default::default();
         for &v in &order {
             if let std::collections::hash_map::Entry::Vacant(e) = shaded.entry(v) {
                 e.insert(shade_vertex(rec, state, call, v, instance, first_instance)?);
             }
         }
-        for tri in order.as_chunks::<3>().0 {
-            let verts: Vec<&([f64; 4], Vec<Varying>)> = tri.iter().map(|v| &shaded[v]).collect();
+        for primitive in order.chunks_exact(corners) {
+            let verts: Vec<&Shaded> = primitive.iter().map(|v| &shaded[v]).collect();
             let provoking = match raster.provoking {
                 ProvokingVertex::First => 0,
-                ProvokingVertex::Last => 2,
+                ProvokingVertex::Last => corners - 1,
             };
             let layout = ValueLayout {
                 entries: {
@@ -1712,7 +1722,7 @@ fn rasterise(
             };
             let polygon: Vec<ClipVertex> = verts
                 .iter()
-                .map(|(pos, vals)| {
+                .map(|(pos, vals, _)| {
                     let pick = |i: Interpolation| -> Vec<f64> {
                         vals.iter()
                             .filter(|v| v.interpolation == i)
@@ -1734,7 +1744,7 @@ fn rasterise(
                 .fold(polygon, |polygon, (axis, side)| {
                     clip(polygon, |p| GUARD_BAND * p[3] - side * p[axis])
                 });
-            if polygon.len() < 3 || polygon.iter().any(|v| v.position[3] <= 0.0) {
+            if polygon.len() < corners || polygon.iter().any(|v| v.position[3] <= 0.0) {
                 continue;
             }
             let [vx, vy, vw, vh, vmin, vmax] = state.viewport;
@@ -1755,6 +1765,15 @@ fn rasterise(
                     ]
                 })
                 .collect();
+            // A point is the square of its size about its place, whose every corner has its values.
+            let (screen, polygon) = if corners == 1 {
+                let ([x, y, z, w], half) = (screen[0], verts[0].2 / 2.0);
+                let sides = [(-half, -half), (-half, half), (half, half), (half, -half)];
+                let square = sides.map(|(across, down)| [x + across, y + down, z, w]);
+                (square.to_vec(), vec![polygon[0].clone(); square.len()])
+            } else {
+                (screen, polygon)
+            };
             for i in 1..polygon.len() - 1 {
                 let idx = [0, i, i + 1];
                 raster_triangle(
@@ -1803,11 +1822,15 @@ fn raster_triangle(
         Ordering::Equal => return Ok(()),
         side => side.is_lt(),
     };
+    // A point faces front, and nothing culls it.
+    let point = call.topology == Topology::PointList;
     let front = match raster.front {
+        _ if point => true,
         FrontFace::CounterClockwise => counter_clockwise,
         FrontFace::Clockwise => !counter_clockwise,
     };
     match raster.cull {
+        _ if point => {}
         CullMode::Front if front => return Ok(()),
         CullMode::Back if !front => return Ok(()),
         _ => {}
@@ -1887,9 +1910,10 @@ fn raster_triangle(
     let fragment = state.fragment.as_deref();
     let stencil_at = depth.as_ref().and_then(|d| texel::stencil_byte(d.format));
     // Where each sample lies in its pixel, in 1/256 pixel: the standard positions of Direct3D and
-    // Vulkan, which WebGPU's four samples take.
+    // Vulkan, of which WebGPU's targets take the four.
     let positions: &[(i64, i64)] = match samples {
         1 => &[(128, 128)],
+        2 => &[(192, 192), (64, 64)],
         4 => &[(96, 32), (224, 96), (32, 160), (160, 224)],
         n => {
             return Err(format!(

@@ -6,7 +6,7 @@
 
 use crate::draw::{ClipVertex, address, assemble, blend_op, clip, compare, stencil_op};
 use crate::recorder::{full, texture_bytes};
-use crate::{Id, Recorder};
+use crate::{Id, Recorder, RecorderConfig};
 use wcontainers_gpu::{draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
 
 const PROGRAMS: &str = "
@@ -264,7 +264,8 @@ fn shader(
     .unwrap()
 }
 
-/// What a draw changes from [`Scene::draw`]'s: its vertex layout, streams, indices and range.
+/// What a draw changes from [`Scene::draw`]'s: its vertex layout, streams, indices, range and viewport, and whether its
+/// vertices are points.
 #[derive(Default)]
 struct With<'a> {
     layout: Option<&'a Id>,
@@ -272,6 +273,7 @@ struct With<'a> {
     index: Option<IndexBinding<'a, Recorder>>,
     range: Option<DrawRange<'a, Recorder>>,
     viewport: Option<Viewport>,
+    points: bool,
 }
 
 /// A recorder with a colour target (and a depth one if asked), its vertices in one stream of
@@ -299,7 +301,18 @@ impl Scene {
         depth: Option<Format>,
         vertices: &[Vertex],
     ) -> Scene {
-        let mut r = full();
+        Scene::on(full(), (width, height), color, samples, depth, vertices)
+    }
+
+    /// The same on `r`.
+    fn on(
+        mut r: Recorder,
+        (width, height): (u32, u32),
+        color: Format,
+        samples: u32,
+        depth: Option<Format>,
+        vertices: &[Vertex],
+    ) -> Scene {
         let target = |r: &mut Recorder, format| {
             let texture = r
                 .create_texture(&TextureDesc {
@@ -457,7 +470,10 @@ impl Scene {
             bindings: [set, None, None, None],
             vertex_buffers: with.streams.unwrap_or(&streams),
             index: with.index,
-            topology: Topology::TriangleList,
+            topology: match with.points {
+                true => Topology::PointList,
+                false => Topology::TriangleList,
+            },
             restart: false,
             viewports: &viewport,
             scissors: &[],
@@ -926,6 +942,113 @@ fn culling_drops_the_faces_it_names() {
             assert_eq!(s.texel(x, y), [drawn; 4], "{cull:?} at ({x}, {y})");
         }
     }
+}
+
+/// A point covers the pixels whose centres are in the square of its size about its place, one pixel wide where its program says
+/// no size, whichever face is front or culled; every one of them has its values, whole, and its depth. One outside the volume
+/// clipped to covers none.
+#[test]
+fn points_are_squares_of_their_size() {
+    // Places in pixels of a target of four by four, a depth and a value.
+    let at =
+        |x: f32, y: f32, z: f32, v: f32| [x / 2.0 - 1.0, 1.0 - y / 2.0, z, 1.0, v, 0.0, 0.0, 0.0];
+    let vertices = [
+        at(0.25, 0.5, 0.25, 3.0),
+        at(2.5, 2.5, 0.75, 5.0),
+        at(3.5, 0.5, 1.5, 7.0),
+    ];
+    // The value given as the size instead.
+    let sized = |m: &mut naga::Module| {
+        let (plain, mut ty) = m
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some("Plain"))
+            .map(|(h, t)| (h, t.clone()))
+            .unwrap();
+        let naga::TypeInner::Struct { members, .. } = &mut ty.inner else {
+            unreachable!()
+        };
+        members[1].binding = Some(naga::Binding::BuiltIn(naga::BuiltIn::PointSize));
+        m.types.replace(plain, ty);
+    };
+    for (front, cull) in [
+        (FrontFace::CounterClockwise, CullMode::None),
+        (FrontFace::CounterClockwise, CullMode::Front),
+        (FrontFace::Clockwise, CullMode::Back),
+    ] {
+        for wide in [false, true] {
+            let depth = Some(Format::Depth32Float);
+            let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, depth, &vertices);
+            s.with_raster(RasterDesc {
+                front,
+                cull,
+                ..raster()
+            });
+            let p = match wide {
+                false => s.program("plain", "value"),
+                true => s.program_edited("plain", "white", &sized),
+            };
+            let points = With {
+                points: true,
+                ..With::default()
+            };
+            s.draw_with(&p, None, points);
+            s.healthy();
+            let depths = s.depths();
+            for (n, (x, y, cx, cy)) in centres(4, 4).enumerate() {
+                let mut want = (0.0, 1.0f32);
+                for [px, py, z, v] in [[0.25, 0.5, 0.25, 3.0], [2.5, 2.5, 0.75, 5.0]] {
+                    let half = if wide { v / 2.0 } else { 0.5 };
+                    // A square holds its upper and left sides and not its others.
+                    let inside = |at: f64, middle: f64| at >= middle - half && at < middle + half;
+                    if inside(cx, px) && inside(cy, py) {
+                        want = (if wide { 1.0 } else { v }, z as f32);
+                    }
+                }
+                let what = format!("{front:?}, {cull:?}, wide {wide}, ({x}, {y})");
+                assert_eq!(f64::from(s.texel(x, y)[0]), want.0, "{what}");
+                let depth = f32::from_le_bytes(depths[4 * n..][..4].try_into().unwrap());
+                assert_eq!(depth, want.1, "{what}");
+            }
+        }
+    }
+}
+
+/// Two samples lie where Direct3D and Vulkan put them, the first three quarters across and down its pixel and the second a
+/// quarter: a triangle right of the pixel's middle covers the first alone, and one left of it the second.
+#[test]
+fn two_samples_lie_at_opposite_quarters() {
+    let at = |x: f32, y: f32| [x, y, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let right = [at(0.0, -9.0), at(9.0, 0.0), at(0.0, 9.0)];
+    let left = [at(0.0, -9.0), at(0.0, 9.0), at(-9.0, 0.0)];
+    let upper = [at(-9.0, 0.0), at(9.0, 0.0), at(0.0, 9.0)];
+    for (triangle, want) in [
+        (right, [[255; 4], [0; 4]]),
+        (left, [[0; 4], [255; 4]]),
+        (upper, [[0; 4], [255; 4]]),
+    ] {
+        let mut s = Scene::on(
+            two_sampled(),
+            (1, 1),
+            Format::Rgba8Unorm,
+            2,
+            None,
+            &triangle,
+        );
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        assert_eq!(texture_bytes(&s.r, s.color).unwrap(), want.concat());
+    }
+}
+
+/// A recorder that has targets of two samples as well.
+fn two_sampled() -> Recorder {
+    let mut caps = full().caps().clone();
+    for samples in caps.formats.samples.iter_mut().filter(|n| **n != 0) {
+        *samples |= 1 << 1;
+    }
+    <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) }).unwrap()
 }
 
 /// A program run per sample runs only at the samples the triangle covers. With four samples at
