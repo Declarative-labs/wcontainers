@@ -4497,15 +4497,17 @@ fn regions_lie_inside_their_texture() {
     let mut r = full();
     let flat = shaped(&mut r, TextureDimension::D2, 4, 2, 2);
     let deep = shaped(&mut r, TextureDimension::D3, 4, 4, 2);
-    // Inside: level 1 is 2 by 2 (by 2 slices for the 3D one).
+    // Inside: level 1 is 2 by 2 (by 2 slices for the 3D one, whose layer says nothing).
     write(&mut r, &flat, 1, 1, at(0, 0, 0), 2, 1);
     write(&mut r, &deep, 1, 0, at(0, 0, 1), 2, 1);
+    write(&mut r, &deep, 1, 7, at(0, 0, 1), 2, 1);
     assert!(r.violations.is_empty());
     write(&mut r, &flat, 2, 0, at(0, 0, 0), 1, 1);
     write(&mut r, &flat, 0, 1, at(0, 0, 0), 4, 2);
     write(&mut r, &deep, 1, 0, at(0, 0, 1), 2, 2);
     write(&mut r, &flat, 1, 0, at(1, 0, 0), 2, 1);
     write(&mut r, &flat, 1, 0, at(0, 1, 0), 2, 1);
+    write(&mut r, &flat, 1, 1, at(0, 0, 1), 2, 1);
     assert_eq!(
         r.violations,
         [
@@ -4514,6 +4516,7 @@ fn regions_lie_inside_their_texture() {
             "a region past the last slice",
             "a region outside its level",
             "a region outside its level",
+            "a slice named of a texture that is not 3D",
         ]
     );
     // Ends past the largest u32 are refused, not wrapped.

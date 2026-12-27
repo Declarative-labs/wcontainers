@@ -1244,6 +1244,8 @@ fn for_rows(
         if u64::from(o.z) + u64::from(extent.depth_or_layers) > u64::from(d) {
             return Err("a region past the last slice".into());
         }
+    } else if o.z != 0 {
+        return Err("a slice named of a texture that is not 3D".into());
     } else if u64::from(region.layer) + u64::from(extent.depth_or_layers)
         > u64::from(desc.depth_or_layers)
     {

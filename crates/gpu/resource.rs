@@ -351,6 +351,7 @@ pub struct BindingEntry<'a, B: Gpu> {
 pub struct Origin {
     pub x: u32,
     pub y: u32,
+    /// The first slice of a 3D texture; zero for any other.
     pub z: u32,
 }
 
