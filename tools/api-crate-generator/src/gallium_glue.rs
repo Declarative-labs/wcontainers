@@ -991,7 +991,7 @@ pub(crate) fn caps_filled(header: &Header) -> Result<(String, String), String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, array_length, array_lengths, c_copy, counts_missing, field_layouts, fields, flat_value, keys_of, names_keys, object_read, owned_value, read_by_union, refuses};
+    use super::{Field, Kind, MemoryLength, array_length, array_lengths, c_copy, c_number, counts_missing, field_layouts, fields, filled_or_held, flat_value, keys_of, mesa_layout, names_keys, names_objects, object_read, owned_value, read_by_union, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -1080,6 +1080,42 @@ mod tests {
         );
         assert_eq!(object_read(&[("x", "a"), ("*resource->target != 0", "b")]).as_deref(), Some("resource"));
         assert_eq!(object_read(&[("x", "a")]), None);
+    }
+
+    /// Only an object that a condition of its own structure's union reads is left to the union's copy.
+    #[test]
+    fn an_object_no_union_reads_is_copied_by_its_structure() {
+        let with_union = read(&["struct pipe_resource; struct pipe_image_view { struct pipe_resource *resource; struct pipe_resource *other; union { struct { unsigned a; } tex; struct { unsigned b; } tex2d_from_buf; struct { unsigned c; } buf; } u; };".to_string()]);
+        let without = read(&["struct pipe_resource; struct pipe_image_view { struct pipe_resource *resource; };".to_string()]);
+        let object = |name: &str| Field { c: name.to_string(), ..field(Kind::Object("Resource"), &[]) };
+        assert!(read_by_union("pipe_image_view", &object("resource"), &with_union));
+        assert!(!read_by_union("pipe_image_view", &object("other"), &with_union), "which no condition reads");
+        assert!(!read_by_union("pipe_surface", &object("resource"), &with_union), "of another structure");
+        assert!(!read_by_union("pipe_image_view", &object("resource"), &without), "of a structure with no union");
+    }
+
+    #[test]
+    fn each_number_has_its_c_type() {
+        let c_types = ["u8", "u16", "i16", "u32", "i32", "u64", "f32", "f64", "usize"].map(c_number);
+        assert_eq!(c_types, ["uint8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "float", "double", "uintptr_t"]);
+    }
+
+    /// A structure of whole numbers alone has Mesa's own layout, and one names objects where it, or one it holds, has an object.
+    #[test]
+    fn structures_told_by_their_fields() {
+        let header = read(&["struct pipe_resource;\nstruct whole { unsigned a; uint8_t b; };\nstruct narrow { unsigned a:3; };\nstruct flagged { bool a; };\nstruct named { struct pipe_resource *r; };\nstruct holds { struct whole a; };\nstruct around { struct named a; };".to_string()]);
+        let laid = ["whole", "narrow", "flagged", "named", "holds"].map(|name| mesa_layout(name, &header));
+        assert_eq!(laid, [Ok(true), Ok(false), Ok(false), Ok(false), Ok(false)]);
+        assert_eq!(["whole", "named", "holds", "around"].map(|name| names_objects(name, &header)), [false, true, false, true]);
+        assert_eq!(["pipe_caps", "pipe_mesh_caps", "pipe_resource"].map(filled_or_held), [true, true, false]);
+    }
+
+    /// A declared value goes back to Mesa as its number, and a structure held by value as its own flat copy.
+    #[test]
+    fn a_value_and_a_structure_go_back_flat() {
+        let declared = Kind::Number { rust: "u32", bits: None, value: Some("values::Format".to_string()) };
+        assert_eq!(flat_value(&field(declared, &[]), "owned.x", 0), "owned.x.0");
+        assert_eq!(flat_value(&field(Kind::Nested("pipe_mesh_caps".to_string()), &[]), "owned.x", 0), "FlatMeshCaps::of(&owned.x)");
     }
 
     /// A bit-field's value is checked against its width only where the width is narrower than the number and the

@@ -57,6 +57,19 @@ fn a_number_of_a_small_type_that_comes_again_differs_in_another_round() {
     );
 }
 
+/// A byte holds no 128: a choice that is one, in every round or in the first two, moves no byte on and asks no round more.
+#[test]
+fn a_value_no_small_type_holds_is_none_of_its_numbers() {
+    let last = |count: usize, choices: [i32; 3]| {
+        drawn(|values| {
+            (0..count).for_each(|_| assert!(values.one_of(&choices, |of| of) >= 0));
+            (0..127).map(|_| values.draw::<u8>()).last()
+        })
+    };
+    assert_eq!(last(1, [128, 1, 0]), [Some(3), Some(2)]);
+    assert_eq!(last(5, [1, 128, 0]), [Some(3), Some(2)]);
+}
+
 #[test]
 fn each_boolean_is_both_and_differs_from_every_other() {
     assert_eq!(drawn(|values| values.truth()), [true, false]);
@@ -159,6 +172,14 @@ fn a_choice_differs_from_every_other_draw_in_some_round() {
     assert_eq!(
         drawn(|values| (values.one_of(&[7, 2], |of| of), values.draw::<i32>())),
         [(2, 2), (7, 2)]
+    );
+    // One that is 3 in the first round alone is told from the 3 drawn after it by a second.
+    assert_eq!(
+        drawn(|values| (
+            [(); 2].map(|()| values.one_of(&[9, 3, 4], |of| of)),
+            [(); 2].map(|()| values.draw::<i32>())
+        )),
+        [([9, 3], [2, 3]), ([9, 9], [2, 3])]
     );
     // A Boolean is 1 and 0, and a value of 1 in both rounds is not it.
     assert_eq!(

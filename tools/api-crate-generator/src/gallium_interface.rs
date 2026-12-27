@@ -619,7 +619,6 @@ impl Structures<'_> {
             // apart, take one each).
             "bool" if *counter % 4 < 2 => ("0".to_string(), "false".to_string(), "false".to_string()),
             "bool" => ("1".to_string(), "true".to_string(), "true".to_string()),
-            "u8" | "i8" => (value.to_string(), value.to_string(), value.to_string()),
             // (A declared value that is not a bit-field takes its carrier's sign bit as a whole number does.)
             values if values.starts_with("values::") => {
                 let name = values.trim_start_matches("values::");
@@ -642,7 +641,7 @@ impl Structures<'_> {
                 (format!("{signed}{suffix}"), signed.to_string(), signed.to_string())
             }
             "i16" | "i32" | "i64" if width.is_none() && length.is_none() => (format!("-{value}"), format!("-{value}"), format!("-{value}")),
-            "u32" | "i32" | "u16" | "i16" | "u64" | "i64" => (value.to_string(), value.to_string(), value.to_string()),
+            "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" => (value.to_string(), value.to_string(), value.to_string()),
             other => return Err(format!("{structure}.{field}: no value for a field of {other}")),
         };
         let _ = writeln!(assignments, "    {place} = {c};");
