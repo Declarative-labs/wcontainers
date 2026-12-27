@@ -12,10 +12,11 @@ use values::MesaShaderStage as S;
 
 /// Makes `call` in a context of its own with every object the device is asked for refused past the first, the second and so on,
 /// until it asks for no more; `ready` makes what it uses. After each the same context makes the call again, unrefused: what
-/// `seen` then reads is what it reads where nothing was ever refused. Then everything is given back. Gives how many times
-/// the call was refused.
+/// `seen` then reads is what it reads where nothing was ever refused. Then everything is given back but at most `keeps` objects,
+/// the device's own. Gives how many times the call was refused.
 fn each_refused<B: StandaloneGpu, T>(
     device: Traced<B>,
+    keeps: usize,
     ready: impl Fn(&Gl<Traced<B>>) -> T,
     call: impl Fn(&Gl<Traced<B>>, &T),
     seen: impl Fn(&Gl<Traced<B>>, &T) -> Vec<u8>,
@@ -33,23 +34,24 @@ where
         let used = ready(&gl);
         shared.backend().refuse_after(refused);
         call(&gl, &used);
-        let left = shared.backend().refuse_after(None);
+        let unused = shared.backend().refuse_after(None);
         if refused.is_some() {
             call(&gl, &used);
         }
         let got = seen(&gl, &used);
         drop(used);
         gl.context.destroy();
-        assert_eq!(shared.backend().held(), before, "{refused:?} objects given");
+        let left = shared.backend().held() - before;
+        assert!(left <= keeps, "{left} left, {refused:?} objects given");
         assert_eq!(shared.backend().status(), DeviceStatus::Ok);
-        (got, left)
+        (got, unused)
     };
     let (want, _) = made(None);
     let mut refused = 0;
     loop {
-        let (got, left) = made(Some(refused));
+        let (got, unused) = made(Some(refused));
         assert_eq!(got, want, "after a call given {refused} objects");
-        if left.is_some_and(|left| left > 0) {
+        if unused.is_some_and(|unused| unused > 0) {
             first.context.destroy();
             return refused;
         }
@@ -66,6 +68,7 @@ where
     let cut = 77u16;
     each_refused(
         device,
+        0,
         |gl| {
             let target = gl.target();
             let indices: [u16; 9] = [0, 1, 2, 3, cut, 0, 1, 2, 3];
@@ -130,6 +133,7 @@ where
     let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
     each_refused(
         device,
+        0,
         |gl| {
             let small = |format, texels: &[u8]| {
                 let t = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 1, 0);
@@ -187,6 +191,7 @@ where
 {
     each_refused(
         device,
+        0,
         |gl| {
             let array = |format| gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
             let made = [
@@ -242,6 +247,7 @@ fn a_geometry_programs_draw() -> u32 {
     ];
     each_refused(
         webgpu(),
+        0,
         |gl| {
             let layers = gl.texture(
                 PIPE_TEXTURE_2D_ARRAY,
@@ -308,6 +314,7 @@ void main() {
 fn dispatches() -> u32 {
     each_refused(
         webgpu(),
+        0,
         |gl| {
             [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R32_UINT].map(|format| {
                 let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, format);
@@ -343,12 +350,33 @@ void main() {{ ivec2 at = ivec2(gl_GlobalInvocationID.x, 0); {change}; }}"
     )
 }
 
+/// A frame shown in a window, whose surface the device keeps.
+fn a_frame() -> u32 {
+    each_refused(
+        recorder(),
+        1,
+        |gl| gl.target(),
+        |gl, picture| {
+            let context = Some(&gl.context);
+            gl.driver.flush_frontbuffer(context, picture, 0, 0, 7, None);
+        },
+        |gl, picture| {
+            let shown = gl.driver.shared.backend();
+            let texels = shown.inner().shown().last().map(|frame| frame.3.to_vec());
+            drop(shown);
+            assert_eq!(texels, Some(gl.texels(picture, 0, 0, 4)));
+            texels.unwrap_or_default()
+        },
+    )
+}
+
 /// Each call asks for at least so many objects one after another, and leaves none wherever it is refused.
 #[test]
 fn a_refused_draw_blit_or_clear_leaves_nothing_on_the_recorder() {
     assert!(a_draw(recorder()) > 8);
     assert!(blits(recorder()) > 20);
     assert!(clears(recorder()) > 5);
+    assert!(a_frame() > 5);
 }
 
 #[test]

@@ -16,7 +16,9 @@ mod unit_tests;
 use recorder::Id;
 use recorder::{Frame, Obj, Pass, Touched};
 use stream::Call;
-use wcontainers_gpu::{caps::Caps, error::LossReason, helpers::Helpers, slow::SlowPaths};
+use wcontainers_gpu::{
+    caps::Caps, error::LossReason, format::Format, helpers::Helpers, slow::SlowPaths,
+};
 
 /// The recording back end.
 pub struct Recorder {
@@ -51,6 +53,12 @@ impl Recorder {
     /// out, in order: what lost the device.
     pub fn violations(&self) -> &[String] {
         &self.violations
+    }
+
+    /// Every frame presented, in order: its window, its format, its width and height, and its texels.
+    pub fn shown(&self) -> impl Iterator<Item = (u32, Format, [u32; 2], &[u8])> {
+        let frames = self.shown.iter();
+        frames.map(|f| (f.window, f.format, [f.width, f.height], f.bytes.as_slice()))
     }
 }
 

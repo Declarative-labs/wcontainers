@@ -78,10 +78,10 @@ where
     StandaloneGpu::new(TracedConfig { inner, file: None }).expect("a device")
 }
 
-/// Neither device shows a window here.
+/// A window of any handle but nought, which the recorder shows and WebGPU, given none, does not.
 impl<B: Gpu> HostWindows for Traced<B> {
-    fn add_window_of(&mut self, _: u32, _: *mut std::ffi::c_void) -> bool {
-        false
+    fn add_window_of(&mut self, _: u32, handle: *mut std::ffi::c_void) -> bool {
+        !handle.is_null()
     }
 }
 

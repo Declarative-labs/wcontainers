@@ -1523,7 +1523,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
 mod draws;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::ffi::c_void;
 
     use wcontainers_gpu_recording::Recorder;
@@ -1534,19 +1534,62 @@ mod tests {
         Device, bytes, copied, copied_bytes, numbered, pipe_box, texels,
     };
 
-    /// The recorder shows no window.
+    /// The recorder shows a window of any handle but nought.
     impl HostWindows for Recorder {
-        fn add_window_of(&mut self, _: u32, _: *mut c_void) -> bool {
-            false
+        fn add_window_of(&mut self, _: u32, handle: *mut c_void) -> bool {
+            !handle.is_null()
         }
     }
 
     /// The driver over `device`'s recorder and a context of it.
-    pub(super) fn context(device: Device) -> (Driver<Recorder>, DriverContext<Recorder>) {
+    pub(crate) fn context(device: Device) -> (Driver<Recorder>, DriverContext<Recorder>) {
         let name = CString::new("recorder").expect("a name");
         let driver = Driver::new(device.backend, name);
         let context = driver.context_create(0, 0).expect("a context");
         (driver, context)
+    }
+
+    impl Driver<Recorder> {
+        /// The back end, for what a test reads of it.
+        pub(crate) fn backend(&self) -> MutexGuard<'_, Recorder> {
+            self.shared.backend()
+        }
+    }
+
+    /// Draws into level and layer nought of `texture` from now on, and clears it to `colour`.
+    pub(crate) fn cleared(
+        context: &DriverContext<Recorder>,
+        texture: &Arc<Resource<Recorder>>,
+        colour: [f32; 4],
+    ) {
+        let surface = |texture: Option<_>, format| Surface {
+            reference: wcontainers_gallium::Reference { count: 0 },
+            format,
+            nr_samples: 0,
+            first_layer: 0,
+            last_layer: 0,
+            level: 0,
+            texture,
+        };
+        let none = || surface(None, values::Format(0));
+        let mut cbufs = std::array::from_fn(|_| none());
+        cbufs[0] = surface(Some(texture), texture.template.format);
+        context.set_framebuffer_state(&FramebufferState {
+            width: texture.template.width0,
+            height: texture.template.height0,
+            layers: 0,
+            samples: 0,
+            nr_cbufs: 1,
+            pls_enabled: false,
+            downscale_cbufs: false,
+            _pad: 0,
+            viewmask: 0,
+            cbufs,
+            zsbuf: none(),
+            resolve: None,
+        });
+        let colour = colour.map(f32::to_bits);
+        context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     }
 
     /// Each of `resource_copy_region`'s places reaches the copy: the destination's level and corner, the
