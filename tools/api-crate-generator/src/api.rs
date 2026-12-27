@@ -1402,6 +1402,17 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
 
 /// Which sets write glue, as each set's line in `SETS` says.
 #[cfg(test)]
+mod shape_tests {
+    use super::Shape;
+
+    /// Checks that a shape is named by its interface's name (`ID3D11Texture2D`), and its rule as lengths.rs names it (`type_of_texture_2d`).
+    #[test]
+    fn a_shape_is_named_as_its_interface() {
+        assert_eq!([Shape::Buffer, Shape::Texture1D, Shape::Texture2D, Shape::Texture3D].map(|shape| [shape.kind(), shape.suffix()]), [["Buffer", "buffer"], ["Texture1D", "texture_1d"], ["Texture2D", "texture_2d"], ["Texture3D", "texture_3d"]]);
+    }
+}
+
+#[cfg(test)]
 mod sets {
     use super::{names, writes_glue};
 

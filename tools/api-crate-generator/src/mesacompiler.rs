@@ -1430,6 +1430,25 @@ mod made_up_bridges {
         assert_eq!(fields("pointed", &header).err(), Some("pointed.values: a pointer with no count after it".to_string()));
     }
 
+    /// Checks the handles of a structure, one a stage of a shader by stage, and which structures' mirrors hold a pointer.
+    #[test]
+    fn handles_and_pointers_are_found_in_every_shape() {
+        let text = "struct wc_received;\nstruct wc_x;\nstruct held { struct wc_received *shaders[WC_STAGES]; struct wc_x *fixed[2]; struct wc_x *again; };\nstruct around { struct held a; };\nstruct words { uint32_t *values; uint32_t value_count; };\nstruct whole { uint32_t a; bool b; uint32_t c[4]; };\n";
+        let header = read(&[format!("{STAGES}{text}")]);
+        let wanted = ["wc_received_vertex", "wc_received_tess_evaluation", "wc_received_geometry", "wc_x"];
+        assert_eq!([handles("held", &header), handles("around", &header)], [wanted, wanted]);
+        assert_eq!(["held", "around", "words", "whole"].map(|name| super::generic(name, &header)), [true, true, false, false]);
+        assert_eq!(["held", "around", "words", "whole"].map(|name| super::holds_pointer(&super::FieldKind::Structure(name.to_string()), &header)), [true, true, true, false]);
+    }
+
+    #[test]
+    fn a_comment_ends_as_a_sentence_and_a_name_is_told_by_its_rule() {
+        let comments = std::collections::BTreeMap::from([("k".to_string(), "Says so".to_string())]);
+        assert_eq!([super::doc(&comments, "k", "Falls back.", "  "), super::doc(&comments, "none", "Falls back.", "")], ["  /// Says so.\n", "/// Falls back.\n"]);
+        assert_eq!(super::taken_marker("wc_prepared_points_as_squares"), "TakesPreparedPointsAsSquares");
+        assert_eq!(["wc_bytes", "wc_bindings", "wc_glsl_names", "wc_other"].map(super::container), [Some("u8"), Some("Binding"), Some("GlslName"), None]);
+    }
+
     #[test]
     fn a_structures_handles_include_those_of_the_structures_it_holds() {
         let header = read(&["struct wc_x;\nstruct wc_y;\nstruct inner { struct wc_y *y; struct wc_x *again; };\nstruct outer { struct wc_x *x; struct inner a; };\n".to_string()]);

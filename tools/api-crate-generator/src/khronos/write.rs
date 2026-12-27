@@ -1782,7 +1782,7 @@ mod suite_tests {
     use super::super::classify::{Classified, Method, Part, Return, Scalar};
     use super::super::registry::{Command, Param};
     use super::super::sets::{EGL, OPENGL_ES};
-    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, own_value, pixel_bytes, pixel_value, slice_length, variants, write_arguments, write_counted, write_dropping, write_logged};
+    use super::{Logged, U8, argument_call, element_value, entry_type, fake_method, flag_value, given_back_checks, given_values, log_kind, own_value, pixel_bytes, pixel_value, return_type, slice_length, variants, write_arguments, write_counted, write_dropping, write_logged};
     use crate::rust_types::{BOOL, F32, I32, I64, U32};
 
     const WORD: Scalar = Scalar { rust: U32, c: U32 };
@@ -1918,6 +1918,21 @@ mod suite_tests {
             "    }",
         ];
         assert_eq!(argument_call(&OPENGL_ES, &method, 1, 0, false).expect("written").lines().collect::<Vec<_>>(), lines);
+    }
+
+    /// Checks what a method answers in Rust and in C: what it returns, then each single value out, and an `Option` of them for an extension's.
+    #[test]
+    fn an_answer_is_what_is_returned_and_each_value_out() {
+        let out = || Part::SingleOut(WORD);
+        let of = |parts: Vec<Part>, ret: Return| return_type(&made_up(parts, ret));
+        assert_eq!([of(vec![Part::Value(WORD)], Return::Unit), of(vec![], Return::Value(SIGNED)), of(vec![], Return::Handle("Fence")), of(vec![], Return::Text)], [None, Some("i32".to_string()), Some("Option<Self::Fence>".to_string()), Some("Option<Vec<u8>>".to_string())]);
+        assert_eq!([of(vec![out()], Return::Unit), of(vec![out(), out()], Return::Unit), of(vec![out()], Return::Value(SIGNED))].map(Option::unwrap_or_default), ["u32", "(u32, u32)", "(i32, u32)"]);
+        assert_eq!([of(vec![], Return::Success), of(vec![out(), Part::WrittenOf], Return::Success)].map(Option::unwrap_or_default), ["bool", "Option<(u32, i32)>"]);
+        let extension = |ret: Return| return_type(&Method { extensions: vec!["GL_X".to_string()], ..made_up(vec![], ret) }).unwrap_or_default();
+        assert_eq!([extension(Return::Unit), extension(Return::Value(SIGNED))], ["Option<()>", "Option<i32>"]);
+        let entry = |ret: Return| entry_type(&made_up(vec![Part::Value(FRACTION), Part::SliceIn { elem: WORD }, out()], ret));
+        assert_eq!(entry(Return::Unit), "unsafe extern \"system\" fn(f32, *const u32, *mut u32)");
+        assert_eq!([Return::Success, Return::Handle("Fence"), Return::Text].map(entry), ["u32", "*mut c_void", "*const u8"].map(|ret| format!("unsafe extern \"system\" fn(f32, *const u32, *mut u32) -> {ret}")));
     }
 
     #[test]
