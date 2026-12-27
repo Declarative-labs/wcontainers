@@ -127,6 +127,48 @@ fn galliums_c_calls_the_copies_it_declares() {
     assert_eq!(used, defined.into_iter().collect());
 }
 
+/// Checks that each function is set where Mesa's header declares it, and that each key flat.c asks is given once.
+#[test]
+#[ignore = "needs GAC_MESA"]
+fn galliums_c_sets_each_pointer_of_its_own_structure() {
+    let texts = written("pointers", "gallium", &gallium_inputs());
+    let direct = |file: &str| texts[&["gallium/implementation/direct/", file].concat()].as_str();
+    let header = |name: &str| std::fs::read_to_string(Path::new(&variable("GAC_MESA")).join("source/src/gallium").join(name)).expect("Mesa's header");
+    for (set, declared, one) in [("    screen->", "include/pipe/p_screen.h", "get_name"), ("    pipe->", "include/pipe/p_context.h", "draw_vbo"), ("    .", "auxiliary/util/u_transfer_helper.h", "transfer_map")] {
+        let text = header(declared);
+        let named: Vec<&str> = direct("serve.c").lines().filter_map(|line| line.strip_prefix(set)?.split_once(" = wc_")).map(|(name, _)| name).collect();
+        assert!(named.contains(&one), "{declared}: {named:?}");
+        // (`draw_vbo` alone is declared by the name of its type.)
+        let elsewhere = |name: &&&str| !text.contains(&format!("(*{name})(")) && !text.contains(&format!("_func {name};"));
+        assert_eq!(named.iter().filter(elsewhere).collect::<Vec<_>>(), Vec::<&&str>::new(), "{declared}");
+    }
+    let includes: Vec<&str> = direct("serve.c").lines().filter(|line| line.starts_with("#include")).collect();
+    assert_eq!(includes.len(), includes.iter().collect::<BTreeSet<_>>().len(), "{includes:?}");
+    let keys = |file: &str, end: &str| -> Vec<String> { direct(file).lines().filter(|line| line.ends_with(end)).filter_map(|line| line.strip_prefix("uintptr_t wc_key_of_")?.split_once('(')).map(|(kind, _)| kind.to_string()).collect() };
+    assert_eq!([keys("flat.h", ");"), keys("serve.c", ")")], [["resource", "stream_output_target"], ["resource", "stream_output_target"]]);
+    // What a context makes is let go of before the contexts, and what the screen makes after them.
+    let held: Vec<&str> = direct("serve.rs").split_once("pub struct Served<").and_then(|(_, rest)| rest.split_once("\n}\n")).map(|(fields, _)| fields.lines().filter_map(|line| line.trim().strip_prefix("pub ")?.split(':').next()).collect()).unwrap_or_default();
+    let last: Vec<&str> = held.iter().copied().skip_while(|name| *name != "sampler_views").collect();
+    assert_eq!(last, ["sampler_views", "stream_output_targets", "contexts", "resources", "fences", "screen", "table"]);
+    assert!(direct("serve.rs").contains("if [values::ResetStatus::PIPE_NO_RESET, values::ResetStatus::PIPE_GUILTY_CONTEXT_RESET, values::ResetStatus::PIPE_INNOCENT_CONTEXT_RESET].contains(&answer)"), "a status of the header's is read by its names");
+}
+
+/// EGL 1.5, 3.7.1: "If `config` is not a valid EGLConfig [...] an EGL_BAD_CONFIG error is generated"; 3.2: EGL_BAD_DISPLAY for a display.
+#[test]
+#[ignore = "needs GAC_KHRONOS"]
+fn each_handle_not_held_is_refused_by_its_own_error() {
+    let inputs: Vec<String> = variable("GAC_KHRONOS").lines().map(str::to_string).collect();
+    let texts = written("refusals", "khronos", &inputs);
+    let calls = &texts["egl/implementation/direct/calls.rs"];
+    let created = calls.split_once("    fn create_context(").and_then(|(_, rest)| rest.split_once("\n    }\n")).map(|(body, _)| body).unwrap_or_default();
+    for (kind, error) in [("display_address(dpy_handle)", "BAD_DISPLAY"), ("config_address(config_handle, dpy)", "BAD_CONFIG")] {
+        assert!(created.contains(&format!("self.{kind} else {{ runtime::refuse(constants::{error});")), "{created}");
+    }
+    // A wait of the suite ends at once: a fence whose commands are never flushed is never signaled.
+    let waits: Vec<&str> = texts["opengl-es/conformance/suite.rs"].lines().filter(|line| line.contains(".client_wait_sync(fence, pick(")).map(str::trim).collect();
+    assert_eq!(waits, ["let _ = gl.client_wait_sync(fence, pick(&WORDS, seed.wrapping_add(1)), 0);"]);
+}
+
 /// `D3D12_COMMAND_SIGNATURE_DESC`: "`NumArgumentDescs`: Specifies the number of arguments in the command signature" (d3d12.h's page).
 #[test]
 #[ignore = "needs GAC_WINMD"]
