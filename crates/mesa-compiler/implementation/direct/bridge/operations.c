@@ -613,6 +613,7 @@ stage_facts(struct facts *facts)
    fact(facts, interpolation[0]);
    fact(facts, interpolation[1]);
    fact(facts, store ? WC_INTRINSIC_STORE_STAGE : WC_NOT_FLATTENED);
+   fact(facts, FIELD_OF(store, sources));
    fact(facts, FIELD_OF(store, arrayed));
    fact(facts, made && first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_LOAD_STAGE) ? WC_INTRINSIC_LOAD_STAGE : WC_NOT_FLATTENED);
    fact(facts, made ? FIELD_OF(named(&flat, "a stage value indexed at run time"), kind) : WC_NOT_FLATTENED);
@@ -708,7 +709,7 @@ invariant_facts(struct facts *facts, nir_builder *b, uint32_t outputs)
 
 /* The outputs of a program handed over: an exact sum; arithmetic not exact; a vector of one exact component; a choice
  * of an exact value, by a condition and by a branch; two values a loop exchanges, neither exact; one of two stores
- * exact, the first and the second; an attribute as it is. Then those of a program whose outputs still have their
+ * exact, the first and the second; an attribute as it is; arithmetic not exact on a value that is. Then those of a program whose outputs still have their
  * variables: an exact sum not declared invariant, and arithmetic not exact declared so. */
 static void
 invariance_facts(struct facts *facts)
@@ -743,7 +744,8 @@ invariance_facts(struct facts *facts)
    written(&b, nir_channel(&b, plain, 0), VARYING_SLOT_VAR7, 0);
    written(&b, nir_channel(&b, exact, 1), VARYING_SLOT_VAR7, 1);
    written(&b, attribute(&b, 0), VARYING_SLOT_VAR8, 0);
-   invariant_facts(facts, &b, 9);
+   written(&b, nir_fmul(&b, exact, attribute(&b, 2)), VARYING_SLOT_VAR9, 0);
+   invariant_facts(facts, &b, 10);
    b = handed_over();
    nir_variable *undeclared = nir_variable_create(b.shader, nir_var_shader_out, glsl_vec4_type(), "undeclared");
    undeclared->data.location = VARYING_SLOT_VAR0;
