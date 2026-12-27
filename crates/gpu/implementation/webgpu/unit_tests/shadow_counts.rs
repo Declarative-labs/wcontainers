@@ -146,7 +146,7 @@ fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
     let usage = BufferUsage::VERTEX.union(BufferUsage::STORAGE);
     let stream = draw::buffer(&mut b, &[1; 16], usage).unwrap();
     let told = draw::buffer(&mut b, &[0; 16], BufferUsage::STORAGE).unwrap();
-    let mut set = |b: &mut WebGpu, writable| {
+    let set = |b: &mut WebGpu, writable| {
         let entry = |binding, buffer, writable| BindingEntry {
             binding,
             stages: StageSet::COMPUTE,
