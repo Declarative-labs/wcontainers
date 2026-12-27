@@ -147,25 +147,26 @@ pub(crate) fn caps(
         uses: [FormatUse::empty(); FORMAT_COUNT],
         samples: [0; FORMAT_COUNT],
     };
-    for i in 0..FORMAT_COUNT {
+    let each = formats.uses.iter_mut().zip(&mut formats.samples);
+    for (i, (uses, samples)) in each.enumerate() {
         let format = format_at(i);
-        formats.uses[i] = format::uses(format, format_ext);
-        if formats.uses[i].is_empty() {
+        *uses = format::uses(format, format_ext);
+        if uses.is_empty() {
             continue;
         }
-        formats.samples[i] = 1;
+        *samples = 1;
         let targets = FormatUse::RENDER.union(FormatUse::DEPTH_STENCIL);
         // WebGL's getInternalformatParameter refuses the signed normalised formats even with
         // EXT_render_snorm, so they take one sample.
         let snorm = format::Class::Norm { render: false };
         if let (true, Some(g)) = (
-            formats.uses[i].intersects(targets),
+            uses.intersects(targets),
             format::gl_format(format).filter(|g| g.class != snorm),
         ) {
-            formats.samples[i] |= sample_bits(platform::sample_counts(gl, g.internal));
+            *samples |= sample_bits(platform::sample_counts(gl, g.internal));
             // Blits average the samples of colour formats that are not integers.
-            if resolves(formats.samples[i], FORMAT_FACTS[format as usize].kind) {
-                formats.uses[i] |= FormatUse::RESOLVE;
+            if resolves(*samples, FORMAT_FACTS[format as usize].kind) {
+                *uses |= FormatUse::RESOLVE;
             }
         }
     }
