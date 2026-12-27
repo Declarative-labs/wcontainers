@@ -14,6 +14,8 @@ on_each_device! {
     a_map_that_discards_keeps_each_part_flushed
     samples_are_copied_layer_by_layer
     cubes_and_empty_buffers_are_made
+    blocks_of_texels_are_written_read_and_copied
+    a_map_of_odd_bytes_gives_them
     draws_in_a_row_each_read_a_copy_of_their_own
     a_buffer_texture_longer_than_a_row_gives_every_element
     the_pass_goes_on_across_what_needs_no_other
@@ -21,6 +23,8 @@ on_each_device! {
     a_programs_outputs_fill_the_targets_channels;
     a_framebuffer_of_no_attachment_counts_its_samples
     images_of_the_same_texels_are_one
+    an_image_read_beside_one_written_gives_what_was_there
+    a_fragment_program_writes_images_of_other_formats
 }
 
 fn write_flag(more: u32) -> values::MapFlags {
@@ -220,6 +224,105 @@ fn of_samples_are_copied<B: HostWindows>(gl: &Gl<B>, samples: u8) {
     let read = values::MapFlags(PIPE_MAP_READ);
     let mapped = gl.context.helper_transfer_map(&array, 0, read, &whole(0));
     assert!(mapped.is_none(), "samples mapped");
+    let mapped = gl
+        .context
+        .helper_transfer_map(&array, 0, write_flag(0), &whole(0));
+    assert!(mapped.is_none(), "samples mapped for writing");
+}
+
+/// Blocks of four by four texels are written, read back and copied whole, a part of a level at a time, to blocks and to texels
+/// as large as they are and back.
+fn blocks_of_texels_are_written_read_and_copied<B: HostWindows>(gl: &Gl<B>) {
+    let (blocks, words) = (PIPE_FORMAT_DXT1_RGBA, PIPE_FORMAT_R32G32_UINT);
+    let of = values::TextureTarget(PIPE_TEXTURE_2D);
+    let blocked = values::Format(blocks);
+    if !gl
+        .driver
+        .is_format_supported(blocked, of, 0, 0, PIPE_BIND_SAMPLER_VIEW)
+    {
+        return;
+    }
+    let made = |format, side| {
+        let mut template = template_of(PIPE_TEXTURE_2D, [side, side, 1], 1, format);
+        template.bind = PIPE_BIND_SAMPLER_VIEW;
+        Arc::new(gl.driver.resource_create(&template).expect("a texture"))
+    };
+    let block = |n: u8| {
+        [
+            8 * n,
+            8 * n + 1,
+            8 * n + 2,
+            8 * n + 3,
+            8 * n + 4,
+            8 * n + 5,
+            8 * n + 6,
+            n,
+        ]
+    };
+    let held = |texture: &Held<B>, side: u32, rows: usize| -> Vec<u8> {
+        let read = values::MapFlags(PIPE_MAP_READ);
+        let whole = pipe_box([0, 0, 0, side, side, 1]);
+        let mapped = gl.context.helper_transfer_map(texture, 0, read, &whole);
+        let mapped = mapped.expect("a map");
+        assert_eq!(mapped.stride, 8 * rows as u32);
+        let held = mapped.bytes[..8 * rows * rows].to_vec();
+        gl.context.helper_transfer_unmap(mapped.mapping, &held);
+        held
+    };
+    let first = made(blocks, 12);
+    let all: Vec<u8> = (0..9).flat_map(block).collect();
+    gl.write(&first, 0, [0, 0, 0, 12, 12, 1], &all[..72], 24);
+    // The two lower blocks of the last column, then.
+    let two = [block(20), block(21)].concat();
+    let part = pipe_box([8, 4, 0, 4, 8, 1]);
+    gl.context
+        .texture_subdata(&first, 0, write_flag(0), &part, &two, 8, 0);
+    let mut want: Vec<[u8; 8]> = (0..9).map(block).collect();
+    (want[5], want[8]) = (block(20), block(21));
+    assert_eq!(held(&first, 12, 3), want.concat());
+    // Copied to texels of a block's bytes, one a block, and back into the corner of others.
+    let (texels, second) = (made(words, 3), made(blocks, 12));
+    gl.write(&second, 0, [0, 0, 0, 12, 12, 1], &[0; 72], 24);
+    let whole = pipe_box([0, 0, 0, 12, 12, 1]);
+    gl.context
+        .resource_copy_region(&texels, 0, 0, 0, 0, &first, 0, &whole);
+    assert_eq!(gl.texels(&texels, 0, 0, 8), want.concat());
+    let part = pipe_box([4, 4, 0, 8, 8, 1]);
+    gl.context
+        .resource_copy_region(&second, 0, 0, 0, 0, &first, 0, &part);
+    let mut corner = [[0; 8]; 9];
+    (corner[0], corner[1]) = (want[4], want[5]);
+    (corner[3], corner[4]) = (want[7], want[8]);
+    assert_eq!(held(&second, 12, 3), corner.concat());
+    gl.ok();
+}
+
+/// A map of bytes that are no whole words, from between two, gives those bytes and writes those alone; a buffer's has no rows.
+fn a_map_of_odd_bytes_gives_them<B: HostWindows>(gl: &Gl<B>) {
+    let mut held: Vec<u8> = (0..64).collect();
+    let buffer = gl.buffer(&held);
+    for (first, count) in [(5, 3), (0, 1), (6, 9), (61, 3), (8, 6)] {
+        let range = pipe_box([first, 0, 0, count, 1, 1]);
+        let both = values::MapFlags(PIPE_MAP_READ | PIPE_MAP_WRITE);
+        let mapped = gl.context.buffer_map(&buffer, 0, both, &range);
+        let mut mapped = mapped.expect("a map");
+        let at = first as usize..(first + count) as usize;
+        assert_eq!(mapped.bytes, held[at.clone()], "{count} from {first}");
+        assert_eq!((mapped.stride, mapped.layer_stride), (0, 0));
+        for byte in &mut mapped.bytes {
+            *byte = byte.wrapping_add(100);
+        }
+        held[at].copy_from_slice(&mapped.bytes);
+        gl.context.buffer_unmap(mapped.mapping, &mapped.bytes);
+    }
+    let whole = pipe_box([0, 0, 0, 64, 1, 1]);
+    let mapped = gl
+        .context
+        .buffer_map(&buffer, 0, values::MapFlags(PIPE_MAP_READ), &whole)
+        .expect("a map");
+    assert_eq!(mapped.bytes, held);
+    gl.context.buffer_unmap(mapped.mapping, &[]);
+    gl.ok();
 }
 
 /// A texture made as a cube, or as several, is seen as one; and a buffer of no byte is one a program may be given.
@@ -671,8 +774,8 @@ fn a_framebuffer_of_no_attachment_counts_its_samples<B: HostWindows>(gl: &Gl<B>)
     gl.ok();
 }
 
-/// Two images of the same texels changed at once are one: each sees the other's changes, and both stay, whichever may be
-/// written; images of other levels and layers beside them are their own.
+/// Two images of the same texels changed at once are one: each sees the other's changes, and both stay; an image of another
+/// layer beside them is its own.
 fn images_of_the_same_texels_are_one<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R32_UINT;
     let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, [4, 4, 3], 2, format);
@@ -703,8 +806,8 @@ void main() {
         ..image(&held, format, (layer, 1), [0, 0])
     };
     let both = PIPE_IMAGE_ACCESS_READ | PIPE_IMAGE_ACCESS_WRITE;
-    let images = [of(1, both), of(1, both), of(2, both)];
     let stage = S::MESA_SHADER_COMPUTE;
+    let images = [of(1, both), of(1, both), of(2, both)];
     gl.context.set_shader_images(stage, 0, 3, 0, Some(&images));
     gl.context.launch_grid(&GridInfo {
         variable_shared_mem: 0,
@@ -726,5 +829,158 @@ void main() {
         let want = want.map(u32::to_le_bytes).concat();
         assert_eq!(gl.texels(&held, 1, layer, 4), want, "layer {layer}");
     }
+    gl.ok();
+}
+
+/// An image a program only reads, of texels it writes through another, gives them as they were, in its texture's format and
+/// another, whether their layers are the same or some of them; what is written stays, and the texels are read as written after.
+fn an_image_read_beside_one_written_gives_what_was_there<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    for own in [word, PIPE_FORMAT_R8G8B8A8_UNORM] {
+        let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, [2, 2, 4], 1, own);
+        template.bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW;
+        let held = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+        for layer in 0..4 {
+            let texels = [10 * layer + 1; 4].map(u32::to_le_bytes).concat();
+            gl.write(&held, 0, [0, 0, layer, 2, 2, 1], &texels, 8);
+        }
+        gl.program(&Sources {
+            compute: Some(
+                "#version 430
+layout(local_size_x = 2, local_size_y = 2) in;
+layout(r32ui, binding = 0) writeonly uniform uimage2D written;
+layout(r32ui, binding = 1) readonly uniform uimage2DArray seen;
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    uint all = imageLoad(seen, ivec3(at, 0)).x + imageLoad(seen, ivec3(at, 1)).x;
+    imageStore(written, at, uvec4(all + 100u));
+}",
+            ),
+            ..Sources::default()
+        });
+        let stage = S::MESA_SHADER_COMPUTE;
+        let written = ImageView {
+            shader_access: PIPE_IMAGE_ACCESS_WRITE as u16,
+            ..image(&held, word, (2, 0), [0, 0])
+        };
+        let seen = ImageView {
+            shader_access: PIPE_IMAGE_ACCESS_READ as u16,
+            u: ImageViewU {
+                tex: ImageViewUTex {
+                    first_layer: 1,
+                    last_layer: 2,
+                    level: 0,
+                    single_layer_view: false,
+                    is_2d_view_of_3d: false,
+                },
+                ..written.u
+            },
+            ..image(&held, word, (1, 0), [0, 0])
+        };
+        gl.context
+            .set_shader_images(stage, 0, 2, 0, Some(&[written, seen]));
+        let group = GridInfo {
+            variable_shared_mem: 0,
+            work_dim: 1,
+            block: [2, 2, 1],
+            last_block: [0; 3],
+            grid: [1; 3],
+            grid_base: [0; 3],
+            indirect: None,
+            indirect_offset: 0,
+            indirect_stride: 0,
+            draw_count: 0,
+            indirect_draw_count_offset: 0,
+            indirect_draw_count: None,
+        };
+        // Layers 1 and 2 hold 11 and 21; after the first run the second holds 132.
+        for want in [132u32, 243] {
+            gl.context.launch_grid(&group);
+            for (layer, held_there) in [(0, 1), (1, 11), (2, want), (3, 31)] {
+                let texels = [held_there; 4].map(u32::to_le_bytes).concat();
+                assert_eq!(
+                    gl.texels(&held, 0, layer, 4),
+                    texels,
+                    "{own}, layer {layer}"
+                );
+            }
+        }
+    }
+    gl.ok();
+}
+
+/// A fragment program writes an image seen in another format, beside one it only reads of the same texels, and changes another at
+/// once, of levels wider than high down to one texel: what it wrote stays, in the texture and not in the target alone.
+fn a_fragment_program_writes_images_of_other_formats<B: HostWindows>(gl: &Gl<B>) {
+    let features = gl.driver.shared.caps.features;
+    if !features.contains(Features::FRAGMENT_STORAGE_WRITE) {
+        return;
+    }
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let word = PIPE_FORMAT_R32_UINT;
+    let made = |format| {
+        let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, [8, 2, 3], 4, format);
+        template.bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW;
+        Arc::new(gl.driver.resource_create(&template).expect("a texture"))
+    };
+    let (bytes, words) = (made(PIPE_FORMAT_R8G8B8A8_UNORM), made(word));
+    over(
+        gl,
+        "0.0",
+        "#version 430
+in vec2 pixel;
+layout(r32ui, binding = 0) uniform uimage2D written;
+layout(r32ui, binding = 1) readonly uniform uimage2D seen;
+layout(r32ui, binding = 2) uniform uimage2D counted;
+layout(location = 0) out vec4 colour;
+void main() {
+    ivec2 at = ivec2(pixel) % imageSize(written);
+    uint before = imageLoad(seen, at).x;
+    imageStore(written, at, uvec4(7u + uint(at.x)));
+    imageAtomicAdd(counted, ivec2(0), 1u);
+    colour = vec4(float(before) / 255.0, 0.0, 0.0, 1.0);
+}",
+    );
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    for (level, w, h) in [(0, 8, 2), (1, 4, 1), (3, 1, 1)] {
+        for texture in [&bytes, &words] {
+            for layer in 0..3 {
+                let texels = [50u32, 0, 0, 0].map(|v| v as u8).repeat((w * h) as usize);
+                gl.write(texture, level, [0, 0, layer, w, h, 1], &texels, 4 * w);
+            }
+        }
+        let of = |texture, access: u32| ImageView {
+            shader_access: access as u16,
+            ..image(texture, word, (1, level), [0, 0])
+        };
+        let read = PIPE_IMAGE_ACCESS_READ;
+        let both = read | PIPE_IMAGE_ACCESS_WRITE;
+        let images = [of(&bytes, both), of(&bytes, read), of(&words, both)];
+        gl.context
+            .set_shader_images(fragment, 0, 3, 0, Some(&images));
+        square(gl);
+        let row = [50, 0, 0, 255].repeat(16);
+        assert_eq!(gl.texels(&target, 0, 0, 4), row, "level {level}");
+        for layer in 0..3 {
+            let texel = |x: u32, y: u32| match (layer, x < w.min(4), y) {
+                (1, true, _) => 7 + x,
+                _ => 50,
+            };
+            let want: Vec<u8> = (0..w * h)
+                .flat_map(|n| texel(n % w, n / w).to_le_bytes())
+                .collect();
+            let got = gl.texels(&bytes, level, layer, 4);
+            assert_eq!(got, want, "level {level}, layer {layer}");
+            let mut want = [50u32, 0, 0, 0].map(|v| v as u8).repeat((w * h) as usize);
+            want[0] = if layer == 1 { 66 } else { 50 };
+            assert_eq!(
+                gl.texels(&words, level, layer, 4),
+                want,
+                "changed, level {level}"
+            );
+        }
+    }
+    gl.context.set_shader_images(fragment, 0, 0, 3, None);
     gl.ok();
 }

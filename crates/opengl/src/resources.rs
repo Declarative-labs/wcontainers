@@ -455,9 +455,6 @@ pub fn write_mapped<B: Gpu>(
         mapping.wrote();
         return;
     }
-    if resource.texture().is_none() {
-        return;
-    }
     // The part of the map flushed, written now (the transfer helper copies a multisampled
     // texture's single-sampled map into it before unmapping that).
     let format = resource.template.format.0;

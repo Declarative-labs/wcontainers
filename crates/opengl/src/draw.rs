@@ -41,7 +41,7 @@ use wcontainers_shaders::stage::{
 use crate::bound::{Image, Range, Vertex};
 use crate::framebuffer::{Attached, Framebuffer};
 use crate::guest::{refuse, refused};
-use crate::images::{FETCHED_UNIT, Images};
+use crate::images::{FETCHED_UNIT, Images, read_beside, writes};
 use crate::packed::Packed;
 use crate::passing::Passing;
 use crate::pipe::*;
@@ -1723,7 +1723,7 @@ fn helper_set<B: Gpu>(
 pub(crate) fn binding_sets<B: Gpu>(
     backend: &mut B,
     stages: &Bindings<'_, B>,
-    built: &[(Stage, &Built<B>)],
+    all: &[(Stage, &Built<B>)],
     pulled: &[Pulled<'_, B>],
     first_instance: u32,
     vertex_visible: StageSet,
@@ -1737,15 +1737,16 @@ pub(crate) fn binding_sets<B: Gpu>(
     let visibility = |stage| stage_visibility(stage, vertex_visible);
     // Every stage's helper constants, in the one helper set.
     let mut blocks = Vec::new();
-    for &(stage, b) in built.iter().filter(|(_, b)| b.helper_size != 0) {
+    for &(stage, b) in all.iter().filter(|(_, b)| b.helper_size != 0) {
         let bytes = helper_block(b, &stages.get(stage), pulled, storage_align, first_instance)?;
         blocks.push((stage, bytes));
     }
     sets[HELPER_SET as usize] = helper_set(backend, &blocks, vertex_visible, &mut made.passing)?;
-    for &(stage, built) in built {
+    for &(stage, built) in all {
         let bound = &stages.get(stage);
         let visible = visibility(stage);
-        let images = image_views(backend, bound, built, made)?;
+        let beside = |image: &Image<B>| beside_written(stages, all, image);
+        let images = image_views(backend, bound, built, made, beside)?;
         // A sampler beside each texel buffer, where Gallium binds none.
         let beside_texels: Vec<u32> = built
             .bindings
@@ -1961,7 +1962,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                     backend.record_slow_path(SlowPath::TexelBufferAsStorage);
                     BindingResource::StorageBuffer {
                         range: image_buffer::<B>(image, storage_align)?.0,
-                        writable: u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0,
+                        writable: writes(image),
                     }
                 }
                 SlotKind::Storage => {
@@ -2053,31 +2054,52 @@ fn read_as_texels<B: Gpu>(built: &Built<B>, b: &ReflectedBinding) -> bool {
     })
 }
 
+/// The bindings of a program's images.
+fn image_slots<B: Gpu>(built: &Built<B>) -> impl Iterator<Item = &ReflectedBinding> {
+    built.bindings.iter().filter(|b| {
+        b.added.is_none() && b.kind == SlotKind::Storage && b.register < PIPE_MAX_SHADER_IMAGES
+    })
+}
+
+/// Whether one of the programs `all`, which run in one pass, writes the texels of `image`, which its
+/// own only reads ([`read_beside`]).
+fn beside_written<B: Gpu>(
+    stages: &Bindings<'_, B>,
+    all: &[(Stage, &Built<B>)],
+    image: &Image<B>,
+) -> bool {
+    all.iter().any(|&(stage, built)| {
+        let bound = stages.get(stage);
+        image_slots(built)
+            .filter_map(|b| bound_image(&bound, b.register).ok())
+            .any(|other| read_beside(image, other))
+    })
+}
+
 /// How each image the program binds is bound in `made`, by its unit, with whether the program
-/// may write it.
+/// may write it; one `beside` another that is written, through a copy.
 fn image_views<B: Gpu>(
     backend: &mut B,
     bound: &StageState<'_, B>,
     built: &Built<B>,
     made: &mut Images<B>,
+    beside: impl Fn(&Image<B>) -> bool,
 ) -> Result<Vec<(u32, ImageBinding, bool)>, String> {
     let mut views = Vec::new();
-    for b in built.bindings.iter().filter(|b| {
-        b.added.is_none() && b.kind == SlotKind::Storage && b.register < PIPE_MAX_SHADER_IMAGES
-    }) {
+    for b in image_slots(built) {
         let image = bound_image(bound, b.register)?;
         // An image of a buffer is bound as its buffer.
         if views_buffer::<B>(image) {
             continue;
         }
-        let writable = u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0;
         let binding = if read_as_texels(built, b) {
             let (index, bytes) = crate::images::image_texels(backend, image, made)?;
             ImageBinding::Texels(index, bytes)
         } else {
-            ImageBinding::View(crate::images::image_view(backend, image, made)?)
+            let beside = beside(image);
+            ImageBinding::View(crate::images::image_view(backend, image, made, beside)?)
         };
-        views.push((b.register, binding, writable));
+        views.push((b.register, binding, writes(image)));
     }
     Ok(views)
 }
@@ -2130,10 +2152,10 @@ fn close_for_copies<B: Gpu>(
     stages: &Bindings<'_, B>,
     built: &[(Stage, &Built<B>)],
 ) -> Result<(), String> {
-    if built
-        .iter()
-        .any(|&(stage, b)| makes_copies(&stages.get(stage), b))
-    {
+    if built.iter().any(|&(stage, b)| {
+        let beside = |image: &Image<B>| beside_written(stages, built, image);
+        makes_copies(&stages.get(stage), b, beside)
+    }) {
         tracker
             .close(backend)
             .map_err(|e| format!("closing the pass for a copy: {e:?}"))?;
@@ -2143,7 +2165,11 @@ fn close_for_copies<B: Gpu>(
 
 /// Whether binding a stage's resources copies texels, which is done outside a pass: a texture
 /// read from a copy of its texels, an image bound through a twin or a buffer of its texels.
-fn makes_copies<B: Gpu>(bound: &StageState<'_, B>, built: &Built<B>) -> bool {
+fn makes_copies<B: Gpu>(
+    bound: &StageState<'_, B>,
+    built: &Built<B>,
+    beside: impl Fn(&Image<B>) -> bool,
+) -> bool {
     built
         .bindings
         .iter()
@@ -2155,7 +2181,9 @@ fn makes_copies<B: Gpu>(bound: &StageState<'_, B>, built: &Built<B>) -> bool {
             SlotKind::Storage if b.register < PIPE_MAX_SHADER_IMAGES => {
                 bound_image(bound, b.register).is_ok_and(|image| {
                     !views_buffer::<B>(image)
-                        && (read_as_texels(built, b) || crate::images::image_copied::<B>(image))
+                        && (read_as_texels(built, b)
+                            || crate::images::image_copied::<B>(image)
+                            || beside(image))
                 })
             }
             _ => false,

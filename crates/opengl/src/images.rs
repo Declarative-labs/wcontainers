@@ -156,14 +156,12 @@ pub fn image_texels<B: Gpu>(
     images: &mut Images<B>,
 ) -> Result<(usize, u64), String> {
     let layout = texel_layout::<B>(image)?;
-    let writable = u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0;
-    // Images of the same texels are bound to one buffer, as they would be to one texture.
-    if let Some(i) = images
-        .texels
-        .iter()
-        .position(|t| Arc::ptr_eq(&t.resource, &image.resource) && t.layout == layout)
-    {
-        images.texels[i].writable |= writable;
+    let writable = writes(image);
+    // Images of the same texels are bound to one buffer, as they would be to one texture; one the
+    // program only reads is no part of what it writes ([`read_beside`]).
+    if let Some(i) = images.texels.iter().position(|t| {
+        Arc::ptr_eq(&t.resource, &image.resource) && t.layout == layout && t.writable == writable
+    }) {
         return Ok((i, layout.bytes()));
     }
     let (texture, _) = image
@@ -520,8 +518,26 @@ impl<B: Gpu> Twin<B> {
     }
 }
 
-/// Whether [`image_view`] binds an image of a texture through a copy (a twin): a view in another
-/// format than its texture's, or one slice of a volume texture.
+/// Whether the program may write an image.
+pub fn writes<B: Gpu>(image: &Image<B>) -> bool {
+    u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0
+}
+
+/// Whether `image`, which the program only reads, is of texels it also writes through `other`: the
+/// host takes no texels both ways in one pass. OpenGL lets the program read them as they were, so
+/// they are read from a copy.
+pub fn read_beside<B: Gpu>(image: &Image<B>, other: &Image<B>) -> bool {
+    let (ours, theirs) = (image.u.tex, other.u.tex);
+    !writes(image)
+        && writes(other)
+        && Arc::ptr_eq(&image.resource, &other.resource)
+        && ours.level == theirs.level
+        && ours.first_layer <= theirs.last_layer
+        && theirs.first_layer <= ours.last_layer
+}
+
+/// Whether [`image_view`] binds an image of a texture through a copy (a twin) whatever is bound beside
+/// it: a view in another format than its texture's, or one slice of a volume texture.
 pub fn image_copied<B: Gpu>(image: &Image<B>) -> bool {
     let Some((_, desc)) = image.resource.texture() else {
         return false;
@@ -533,11 +549,13 @@ pub fn image_copied<B: Gpu>(image: &Image<B>) -> bool {
 /// The interface's view of an image a program binds, kept in `images`: one layer, or the layers
 /// it names (a cube's as a 2D array of its faces, which is how the common form holds a storage
 /// cube). An image of another format than its texture's, of the same texel size, is bound
-/// through a twin of its format. Outside a pass: a twin is copied into at once.
+/// through a twin of its format, and any image where `beside` one written. Outside a pass: a twin is
+/// copied into at once.
 pub fn image_view<B: Gpu>(
     backend: &mut B,
     image: &Image<B>,
     images: &mut Images<B>,
+    beside: bool,
 ) -> Result<usize, String> {
     let resource = &image.resource;
     let (texture, desc) = resource
@@ -563,7 +581,7 @@ pub fn image_view<B: Gpu>(
         };
         (dimension, range.first_layer, layers)
     };
-    let (viewed, base_mip, base_layer) = if !image_copied::<B>(image) {
+    let (viewed, base_mip, base_layer) = if !beside && !image_copied::<B>(image) {
         (texture.clone(), range.level, base_layer)
     } else {
         let part = Part {
@@ -575,7 +593,7 @@ pub fn image_view<B: Gpu>(
         let passing = &mut images.passing;
         let of = (texture, desc);
         let mut twin = Twin::new(backend, of, format, part, TextureUsage::STORAGE, passing)?;
-        twin.writable = u32::from(image.shader_access) & PIPE_IMAGE_ACCESS_WRITE != 0;
+        twin.writable = writes(image);
         twin.copy(backend, true);
         let viewed = twin.texture.clone();
         images.twins.push(twin);
