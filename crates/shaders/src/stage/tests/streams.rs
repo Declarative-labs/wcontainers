@@ -21,6 +21,8 @@ struct Element {
 enum Source {
     /// A geometry shader's strips, of its invocations' index slots.
     Geometry,
+    /// The same where an API's last vertex provokes, OpenGL's order (OpenGL 4.6, 13.4).
+    GeometryLast,
     /// The API's vertices, a list's or a strip's, of two instances.
     List,
     Strip,
@@ -95,7 +97,7 @@ fn check(
     // Each primitive's records, in the order the stage has them.
     let mut made: Vec<Vec<u32>> = Vec::new();
     match source {
-        Source::Geometry => {
+        Source::Geometry | Source::GeometryLast => {
             for _ in 0..units {
                 let places: Vec<u32> = (0..SLOTS)
                     .map(|_| match numbers.below(5) {
@@ -106,8 +108,11 @@ fn check(
                 for strip in places.split(|&v| v == u32::MAX) {
                     let whole = (strip.len() + 1).saturating_sub(vertices as usize);
                     made.extend((0..whole as u32).map(|n| {
-                        let of = of_strip(n, vertices).into_iter();
-                        of.map(|k| strip[k as usize]).collect()
+                        let mut of = of_strip(n, vertices);
+                        if source == Source::GeometryLast && vertices == 3 && n % 2 == 1 {
+                            of = alloc::vec![n + 1, n, n + 2];
+                        }
+                        of.into_iter().map(|k| strip[k as usize]).collect()
                     }));
                 }
                 data.extend(places);
@@ -169,7 +174,7 @@ fn check(
     };
     let mut members: Vec<Value> = [
         if source == Source::Listed { 77 } else { units },
-        (source == Source::Geometry).into(),
+        matches!(source, Source::Geometry | Source::GeometryLast).into(),
         vertices,
         (source == Source::Strip).into(),
         SLOTS,
@@ -181,7 +186,7 @@ fn check(
         (source == Source::Listed).into(),
         stream,
         (source == Source::ListedStrip).into(),
-        0,
+        (source == Source::GeometryLast).into(),
         0,
         0,
     ]
@@ -224,6 +229,7 @@ const ROOMY: [u32; 4] = [120_000, 0, 120_000, 0];
 fn a_stream_holds_every_primitive_in_order() {
     let sources = [
         Source::Geometry,
+        Source::GeometryLast,
         Source::List,
         Source::Strip,
         Source::Listed,

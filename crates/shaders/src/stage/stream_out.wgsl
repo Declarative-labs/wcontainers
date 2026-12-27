@@ -44,7 +44,9 @@ struct Values {
     // 1: units are API primitives of an indexed strip made a list, those of each instance past the
     // index total in the first word of `list` holding none.
     listed_total: u32,
-    pad0: u32,
+    // 1: an odd triangle of a geometry invocation's strip has its first two vertices swapped, not its
+    // last two: OpenGL's order where the last vertex provokes.
+    last: u32,
     pad1: u32,
     pad2: u32,
     // Bytes per vertex in each buffer; 0 where no buffer is bound.
@@ -112,7 +114,7 @@ fn write_primitive(index: u32, records: vec3<u32>) {
 }
 
 // The records of triangle (or line, or point) `i` of a strip whose last three vertices are a, b, c:
-// odd triangles take their last two vertices swapped, (i, i + 2, i + 1).
+// odd triangles take their last two vertices swapped, (i, i + 2, i + 1), or their first two.
 fn strip_primitive(i: u32, a: u32, b: u32, c: u32) -> vec3<u32> {
     var r = vec3<u32>(a, b, c);
     if so.vertices == 1u {
@@ -120,7 +122,7 @@ fn strip_primitive(i: u32, a: u32, b: u32, c: u32) -> vec3<u32> {
     } else if so.vertices == 2u {
         r = vec3<u32>(b, c, 0u);
     } else if (i & 1u) != 0u {
-        r = vec3<u32>(a, c, b);
+        r = select(vec3<u32>(a, c, b), vec3<u32>(b, a, c), so.last != 0u);
     }
     return r;
 }

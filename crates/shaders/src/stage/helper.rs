@@ -526,7 +526,7 @@ struct StreamValues {
     listed: u32,
     stream: u32,
     listed_total: u32,
-    pad0: u32,
+    last: u32,
     pad1: u32,
     pad2: u32,
     strides: [u32; STREAM_BUFFERS],
@@ -600,6 +600,8 @@ pub struct Stages<B: Gpu> {
     unused_stride: u64,
     /// How the final draw's primitives are turned ([`Self::provoking`]).
     rotate: u32,
+    /// The API's flat values are its primitives' last vertices' ([`Self::provoking`]).
+    last_provokes: bool,
 }
 
 impl<B: Gpu> Stages<B> {
@@ -664,6 +666,7 @@ impl<B: Gpu> Stages<B> {
             unused,
             unused_stride,
             rotate: ROTATE_NONE,
+            last_provokes: false,
         })
     }
 
@@ -736,6 +739,7 @@ impl<B: Gpu> Stages<B> {
             unused,
             unused_stride,
             rotate: ROTATE_NONE,
+            last_provokes: false,
         })
     }
 
@@ -782,6 +786,7 @@ impl<B: Gpu> Stages<B> {
             unused,
             unused_stride,
             rotate: ROTATE_NONE,
+            last_provokes: false,
         })
     }
 
@@ -824,6 +829,7 @@ impl<B: Gpu> Stages<B> {
             unused,
             unused_stride,
             rotate: ROTATE_NONE,
+            last_provokes: false,
         })
     }
 
@@ -976,6 +982,7 @@ impl<B: Gpu> Stages<B> {
             unused,
             unused_stride,
             rotate: ROTATE_NONE,
+            last_provokes: false,
         })
     }
 
@@ -1030,8 +1037,9 @@ impl<B: Gpu> Stages<B> {
     /// order, the tessellator's are as it lists them), for a final draw that takes them from `drawn`
     /// (its [`wcontainers_gpu::state::RasterDesc::provoking`]). Where the two differ each primitive is
     /// listed turned, its winding kept and a line reversed, and a geometry stage's strips are drawn as
-    /// lists ([`SlowPath::ProvokingRewrite`]). Stream output keeps a geometry stage's order and
-    /// takes the tessellator's turned one, the list it reads. Both start as
+    /// lists ([`SlowPath::ProvokingRewrite`]). Stream output takes a geometry stage's strips in the
+    /// API's order, an odd triangle's last two vertices swapped where its first provokes and its first
+    /// two where its last does, and the tessellator's turned one, the list it reads. Both start as
     /// [`ProvokingVertex::First`], Direct3D's. Without either stage the front lists the records
     /// itself, and a difference is refused by name.
     pub fn provoking(
@@ -1060,6 +1068,7 @@ impl<B: Gpu> Stages<B> {
             });
         }
         self.rotate = rotate;
+        self.last_provokes = api == ProvokingVertex::Last;
         Ok(())
     }
 
@@ -1831,6 +1840,7 @@ impl<B: Gpu> Stages<B> {
                         so[at(offset_of!(StreamValues, geometry))] = 1;
                         so[at(offset_of!(StreamValues, vertices))] = g.output;
                         so[at(offset_of!(StreamValues, slots))] = 2 * g.max_vertices;
+                        so[at(offset_of!(StreamValues, last))] = self.last_provokes.into();
                         let before =
                             u64::from(stream) * invocations * 2 * u64::from(g.max_vertices);
                         so[at(offset_of!(StreamValues, index_base))] =
