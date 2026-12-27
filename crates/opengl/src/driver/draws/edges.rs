@@ -30,6 +30,8 @@ on_each_device! {
     programs_compiled_apart_meet
     a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size
     a_target_seen_in_another_format_keeps_what_is_written_between_draws
+    two_textures_of_each_way_are_each_seen_their_own
+    layered_targets_of_unlike_depth_are_drawn_where_both_go
 }
 
 fn bound_view<B: HostWindows>(
@@ -1029,6 +1031,208 @@ void main() {
     gl.ok();
 }
 
+/// Two textures seen each way a program sees one otherwise than the device does are each seen their own: with channels picked, past
+/// an edge with a border's colour, by a bias, as integers past an edge, and as layers of samples.
+fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) {
+    let words = PIPE_FORMAT_R32G32B32A32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, words, [SIDE, SIDE, 1], 1, 0);
+    let (bytes, whole) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT);
+    let samples = [2u32, 3].map(|layers| {
+        let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, bytes, [SIDE, SIDE, layers], 1, 4);
+        for layer in 0..layers {
+            layers_of(gl, &array, None, [layer as u16; 2]);
+            let red = f32::from((10 * layers + layer) as u8) / 255.0;
+            let colour = [red, 0.0, 0.0, 1.0].map(f32::to_bits);
+            gl.context
+                .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+        }
+        (array, layers)
+    });
+    // Two levels, of one texel each four times another: the first of 1, 2, 3 and 4 more than ten times the unit.
+    let made = |format, unit: u8| {
+        let t = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 2, 0);
+        let texel = |level: u8| [1u8, 2, 3, 4].map(|c| 10 * unit + c + 100 * level);
+        gl.write(&t, 0, [0, 0, 0, 2, 2, 1], &texel(0).repeat(4), 8);
+        gl.write(&t, 1, [0, 0, 0, 1, 1, 1], &texel(1), 4);
+        t
+    };
+    let mut views = Vec::new();
+    let mut samplers = Vec::new();
+    for unit in 0..8u8 {
+        let format = if unit < 6 { bytes } else { whole };
+        let channels = match unit {
+            0 => [2, 1, 0, 3],
+            1 => [3, 0, 2, 1],
+            _ => PLAIN,
+        };
+        let texture = made(format, unit);
+        let own = (PIPE_TEXTURE_2D, format);
+        views.push(view_of(gl, &texture, own, [0, 1], [0, 0], channels));
+        let mut state = plain_sampler();
+        let border = [5u8, 6, 7, 8].map(|c| 20 * unit + c);
+        match unit {
+            2 | 3 => {
+                state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                state.border_color = border.map(|c| (f32::from(c) / 255.0).to_bits());
+            }
+            4 => state.lod_bias = 1.0,
+            5 => state.lod_bias = 2.0,
+            6 | 7 => {
+                state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                (state.border_color, state.border_color_is_integer) = (border.map(u32::from), 1);
+            }
+            _ => {}
+        }
+        samplers.push(gl.context.create_sampler_state(&state).expect("a sampler"));
+    }
+    for (array, layers) in &samples {
+        let own = (PIPE_TEXTURE_2D_ARRAY, bytes);
+        views.push(view_of(gl, array, own, [0, 0], [0, layers - 1], PLAIN));
+        samplers.push(
+            gl.context
+                .create_sampler_state(&plain_sampler())
+                .expect("a sampler"),
+        );
+    }
+    gl.framebuffer(&[&target], None);
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    let bound: Vec<_> = samplers.iter().map(Some).collect();
+    gl.context.bind_sampler_states(fragment, 0, &bound);
+    let bound: Vec<_> = views.iter().map(Some).collect();
+    gl.context
+        .set_sampler_views(fragment, 0, 10, 0, Some(&bound));
+    let read = |n: usize| match n {
+        0 | 1 => format!("textureLod(t{n}, vec2(0.25), 0.0)"),
+        2 | 3 => format!("textureLod(t{n}, vec2(-3.0, 0.5), 0.0)"),
+        4 | 5 => format!("textureLod(t{n}, vec2(0.25), {}.0 - 1.0)", 5 - n),
+        6 | 7 => format!("vec4(textureLod(t{n}, vec2(-3.0, 0.5), 0.0)) / 255.0"),
+        _ => format!("texelFetch(t{n}, ivec3(1, 1, {}), 2)", n - 7),
+    };
+    let declared: String = (0..10)
+        .map(|n| {
+            let kind = match n {
+                6 | 7 => "usampler2D",
+                8 | 9 => "sampler2DMSArray",
+                _ => "sampler2D",
+            };
+            format!("layout(binding = {n}) uniform {kind} t{n};\n")
+        })
+        .collect();
+    let reads: String = (0..10)
+        .map(|n| format!("    if (n == {n}) read = {};\n", read(n)))
+        .collect();
+    over(
+        gl,
+        "0.0",
+        &format!(
+            "#version 430
+in vec2 pixel;
+{declared}layout(location = 0) out uvec4 colour;
+void main() {{
+    int n = int(pixel.x) + 4 * int(pixel.y);
+    vec4 read = vec4(0.0);
+{reads}    colour = uvec4(round(read * 255.0));
+}}"
+        ),
+    );
+    square(gl);
+    let want: [[u32; 4]; 16] = std::array::from_fn(|n| match n as u32 {
+        0 => [3, 2, 1, 4],
+        1 => [14, 11, 13, 12],
+        // A border's colour.
+        n @ (2 | 3 | 6 | 7) => [5, 6, 7, 8].map(|c| 20 * n + c),
+        // The level the bias takes it to.
+        n @ (4 | 5) => [1, 2, 3, 4].map(|c| 10 * n + c + 100),
+        8 => [21, 0, 0, 255],
+        9 => [32, 0, 0, 255],
+        _ => [0; 4],
+    });
+    let want = want.concat().into_iter().flat_map(u32::to_le_bytes);
+    let got = gl.texels(&target, 0, 0, 16);
+    assert_eq!(got, want.collect::<Vec<_>>());
+    gl.ok();
+}
+
+/// A framebuffer of a colour of three layers and a depth of two has the two: a clear reaches both of each, a primitive goes to the one
+/// it names, and the third keeps what it holds.
+fn layered_targets_of_unlike_depth_are_drawn_where_both_go<B: HostWindows>(gl: &Gl<B>) {
+    let array = |format, layers| {
+        let made = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, layers], 1, 0);
+        for layer in 0..layers {
+            gl.write(&made, 0, [0, 0, layer, SIDE, SIDE, 1], &[1; 64], 16);
+        }
+        made
+    };
+    let colour = array(PIPE_FORMAT_R8G8B8A8_UNORM, 3);
+    let depth = array(PIPE_FORMAT_Z32_FLOAT, 2);
+    let surface = |texture: Option<&'_ Held<B>>, last_layer| Surface {
+        reference: Reference { count: 0 },
+        format: texture.map_or(values::Format(0), |t| t.template.format),
+        nr_samples: 0,
+        first_layer: 0,
+        last_layer,
+        level: 0,
+        texture: None,
+    };
+    let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None, 0));
+    cbufs[0] = Surface {
+        texture: Some(&colour),
+        ..surface(Some(&colour), 2)
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: SIDE,
+        height: SIDE,
+        layers: 2,
+        samples: 0,
+        nr_cbufs: 1,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs,
+        zsbuf: Surface {
+            texture: Some(&depth),
+            ..surface(Some(&depth), 1)
+        },
+        resolve: None,
+    });
+    let grey = [0.2f32; 4].map(f32::to_bits);
+    let both = PIPE_CLEAR_COLOR0 | PIPE_CLEAR_DEPTH;
+    gl.context.clear(both, 0, 0, None, &grey, 0.75, 0);
+    gl.depth_stencil(Some(PIPE_FUNC_LESS), None);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some("#version 430\nvoid main() { gl_Position = vec4(0.0); }"),
+        geometry: Some(
+            "#version 430
+layout(points) in;
+layout(triangle_strip, max_vertices = 4) out;
+void main() {
+    for (int i = 0; i < 4; i++) {
+        gl_Position = vec4(vec2(i & 1, i >> 1) * 2.0 - 1.0, 0.0, 1.0);
+        gl_Layer = 1;
+        EmitVertex();
+    }
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+    for (layer, texel, deep) in [(0, 51u8, Some(0.75f32)), (1, 255, Some(0.5)), (2, 1, None)] {
+        assert_eq!(
+            gl.texels(&colour, 0, layer, 4),
+            [texel; 64],
+            "layer {layer}"
+        );
+        if let Some(deep) = deep {
+            let want = floats(&[deep; 16]);
+            assert_eq!(gl.texels(&depth, 0, layer, 4), want, "depth {layer}");
+        }
+    }
+    gl.ok();
+}
+
 /// Draws into level `level` of `colour`, seen in `format`, and level 0 of `depth`.
 fn both_of<B: HostWindows>(
     gl: &Gl<B>,
@@ -1199,7 +1403,7 @@ fn patches_are_of_the_size_that_is_set<B: HostWindows>(gl: &Gl<B>) {
     gl.ok();
 }
 
-/// Programs compiled each by itself are drawn together: an input the one before writes nothing to is some value, and every other
+/// Programs compiled each by itself are drawn together: each input the one before writes nothing to is some value, and every other
 /// is its own, a point's coordinate too.
 fn programs_compiled_apart_meet<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
@@ -1222,11 +1426,12 @@ void main() {
             "#version 430
 layout(location = 0) in vec4 given;
 layout(location = 3) in vec4 unwritten;
+layout(location = 5) in vec2 later;
 layout(location = 0) out vec4 colour;
 void main() {
     vec2 at = gl_PointCoord;
     colour = vec4(given.xy, at.x > 0.5 ? 1.0 : 0.0, 1.0);
-    if (unwritten.x > 5e30) colour = vec4(0.0);
+    if (unwritten.x + later.y > 5e30) colour = vec4(0.0);
 }",
         ),
         ..Sources::default()

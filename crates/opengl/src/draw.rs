@@ -1083,14 +1083,18 @@ fn staged<B: Gpu>(
     let reflection = &mut converted.reflection;
     reflection.bindings = elements(std::mem::take(&mut reflection.bindings));
     let reflection = reflection.clone();
-    // A control program's two parts each declare what they read alone.
-    let forms = || converted.modules.iter().map(|form| &form.module);
+    // Each form declares what the program reads.
+    let form = converted
+        .modules
+        .first()
+        .ok_or("a program without its form")?;
+    let form = &form.module;
     Ok(Built {
         shader,
-        uniform_sizes: forms().flat_map(|m| uniform_sizes(m, set)).collect(),
-        written: forms().flat_map(|m| written_storage(m, set)).collect(),
-        layered: forms().flat_map(layered_textures).collect(),
-        sampled_kinds: forms().flat_map(sampled_kinds).collect(),
+        uniform_sizes: uniform_sizes(form, set),
+        written: written_storage(form, set),
+        layered: layered_textures(form),
+        sampled_kinds: sampled_kinds(form),
         bindings: reflection.bindings,
         inputs: Vec::new(),
         outputs,
