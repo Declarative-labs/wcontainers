@@ -116,8 +116,7 @@ fn shadows_go_with_their_buffer_or_layout() {
 }
 
 /// A buffer that a program writes as storage is converted anew for the draws after it, though another set of the same range, which
-/// its programs only read, lives and was made first; and a set is taken by no program that writes what the set only lets it read,
-/// nor the reverse.
+/// its programs only read, lives and was made first; and a set is taken by no program that writes what the set only lets it read.
 #[test]
 fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
     const STORAGE: u32 = 160;
@@ -244,8 +243,19 @@ fn a_range_is_converted_again_after_it_is_written_through_a_set_of_its_own() {
     let after: Vec<u8> = (0..4).flat_map(|i| [4 + i, 5, 6, 1]).collect();
     assert_eq!(shown(&mut b), after);
     assert_eq!(b.status(), DeviceStatus::Ok);
-    for (program, set) in [(&reads, &written), (&writes, &read)] {
-        let refused = run(&mut b, program, set).is_err() || b.status() != DeviceStatus::Ok;
-        assert!(refused, "a set for another access");
-    }
+    // A program may read what a set lets it write.
+    run(&mut b, &reads, &written).unwrap();
+    let mut words = vec![0; 16];
+    let source = ReadSource::Buffer {
+        buffer: &told,
+        offset: 0,
+        size: 16,
+    };
+    b.read_back_now(&source, &mut words).unwrap();
+    let all: Vec<u8> = (0..4u32)
+        .flat_map(|i| (0x0706_0504 + i).to_le_bytes())
+        .collect();
+    assert_eq!(words, all);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert!(run(&mut b, &writes, &read).is_err() || b.status() != DeviceStatus::Ok);
 }

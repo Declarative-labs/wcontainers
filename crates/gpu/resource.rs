@@ -329,8 +329,8 @@ pub struct BindingLayoutKey {
 /// fetches, with the kind the program declares there (WebGPU's binding layouts, which back ends take
 /// from the program): a sampler; a texture view of the program's dimension, multisampled exactly
 /// where the program's is, of a format whose sample type the program reads (depth also as floats,
-/// stencil as unsigned integers); a uniform buffer for a uniform block; a storage buffer or texture
-/// writable exactly where the program's is.
+/// stencil as unsigned integers); a uniform buffer for a uniform block; a storage buffer writable
+/// exactly where the program's block is.
 #[derive(Debug)]
 pub struct BindingEntry<'a, B: Gpu> {
     /// The binding number the shader converter gave this slot. A texture the

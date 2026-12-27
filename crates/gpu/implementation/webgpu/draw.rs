@@ -183,25 +183,13 @@ enum SetRes {
         writable: bool,
     },
     View(HeldView),
-    /// Bound as a storage texture, which the program may write where it is `writable`.
-    Image {
-        view: HeldView,
-        writable: bool,
-    },
     Sampler(HeldSampler),
 }
 
-/// Whether a program writes what it binds as `ty`.
+/// Whether a program writes the buffer it binds as `ty`.
 fn writes(ty: &wgpu::BindingType) -> bool {
-    use wgpu::StorageTextureAccess as Access;
-    match ty {
-        wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            ..
-        } => !read_only,
-        wgpu::BindingType::StorageTexture { access, .. } => *access != Access::ReadOnly,
-        _ => false,
-    }
+    let written = wgpu::BufferBindingType::Storage { read_only: false };
+    matches!(ty, wgpu::BindingType::Buffer { ty, .. } if *ty == written)
 }
 
 impl SetObj {
@@ -240,7 +228,7 @@ impl SetObj {
                     wgpu::BindingType::Buffer {
                         has_dynamic_offset, ..
                     },
-                ) if *writable == writes(&le.ty) => {
+                ) if *writable || !writes(&le.ty) => {
                     let b = &buffer.0;
                     if *has_dynamic_offset {
                         dynamic.push(i);
@@ -249,22 +237,19 @@ impl SetObj {
                         (le.binding, b.storage.get(), b.base.get() + offset, *size)
                     }
                 }
-                (SetRes::View(v), wgpu::BindingType::Texture { .. }) => {
+                (
+                    SetRes::View(v),
+                    wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. },
+                ) => {
                     // A renamed texture's views are made again, so the group is too.
                     let generation = v.0.texture.as_ref().map_or(0, |t| t.0.generation.get());
                     (le.binding, v.0.id, generation, 0)
-                }
-                (SetRes::Image { view, writable }, wgpu::BindingType::StorageTexture { .. })
-                    if *writable == writes(&le.ty) =>
-                {
-                    let generation = view.0.texture.as_ref().map_or(0, |t| t.0.generation.get());
-                    (le.binding, view.0.id, generation, 0)
                 }
                 (SetRes::Sampler(s), wgpu::BindingType::Sampler(_)) => (le.binding, s.0.id, 0, 0),
                 _ => {
                     return Err(
                         "a binding set's resource is not of the kind its program reads, or is \
-                         writable where the program does not write it",
+                         written by the program and not bound so",
                     );
                 }
             });
@@ -293,7 +278,7 @@ impl SetObj {
                         buffer.0.wrote();
                     }
                 }
-                SetRes::View(v) | SetRes::Image { view: v, .. } => {
+                SetRes::View(v) => {
                     if let Some(t) = &v.0.texture {
                         t.0.used_in.set(serial);
                     }
@@ -347,7 +332,7 @@ pub(crate) struct PipelineKey {
     flipped: bool,
 }
 
-type SetKey = Vec<(u32, u8, u64, u64, u64)>;
+type SetKey = Vec<(u32, bool, u64, u64, u64)>;
 
 #[derive(Default)]
 pub(crate) struct Caches {
@@ -636,11 +621,10 @@ pub(crate) fn binding_set(
                 }
                 SetRes::View(v)
             }
-            &BindingResource::StorageTexture { view, writable } => SetRes::Image {
-                view: held(&gpu.objects.views, view.0)
+            BindingResource::StorageTexture { view, .. } => SetRes::View(
+                held(&gpu.objects.views, view.0)
                     .ok_or(GpuError::Invalid("a binding of a destroyed view"))?,
-                writable,
-            },
+            ),
             BindingResource::Sampler(s) => SetRes::Sampler(
                 held(&gpu.objects.samplers, s.0)
                     .ok_or(GpuError::Invalid("a binding of a destroyed sampler"))?,
@@ -650,22 +634,22 @@ pub(crate) fn binding_set(
             }
             BindingResource::Table(t) => match **t {},
         };
-        let (kind, id, offset, size) = match &r {
+        // No two objects have one number, of whatever kind.
+        let (written, id, offset, size) = match &r {
             // What a program may write is another set than what it reads alone: the write is noted.
             SetRes::Buffer {
                 buffer,
                 offset,
                 size,
                 writable,
-            } => (if *writable { 3 } else { 0 }, buffer.0.id, *offset, *size),
-            SetRes::View(v) => (1, v.0.id, 0, 0),
-            SetRes::Image { view, writable } => (if *writable { 5 } else { 4 }, view.0.id, 0, 0),
-            SetRes::Sampler(s) => (2, s.0.id, 0, 0),
+            } => (*writable, buffer.0.id, *offset, *size),
+            SetRes::View(v) => (false, v.0.id, 0, 0),
+            SetRes::Sampler(s) => (false, s.0.id, 0, 0),
         };
         if res.iter().any(|(b, _)| *b == e.binding) {
             return Err(GpuError::Invalid("two entries at one binding"));
         }
-        key.push((e.binding, kind, id, offset, size));
+        key.push((e.binding, written, id, offset, size));
         res.push((e.binding, r));
     }
     key.sort_unstable();
@@ -810,7 +794,7 @@ fn make_group(
         .entries
         .iter()
         .map(|(_, r)| match r {
-            SetRes::View(v) | SetRes::Image { view: v, .. } => Some(v.0.read()),
+            SetRes::View(v) => Some(v.0.read()),
             _ => None,
         })
         .collect();
@@ -839,9 +823,7 @@ fn make_group(
                     size: Some(NonZeroU64::new(size).ok_or("a buffer binding of no bytes")?),
                 })
             }
-            SetRes::View(_) | SetRes::Image { .. } => {
-                wgpu::BindingResource::TextureView(views[i].as_ref().ok_or("view")?)
-            }
+            SetRes::View(_) => wgpu::BindingResource::TextureView(views[i].as_ref().ok_or("view")?),
             SetRes::Sampler(s) => {
                 if s.0.filtering
                     && le.ty == wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering)
@@ -1523,7 +1505,7 @@ fn draw_piece(
 
 /// Whether a view of `set` is of `t`.
 fn set_reads(gpu: &WebGpu, set: &crate::BindingSet, t: &crate::HeldTexture) -> bool {
-    let of = |r: &SetRes| matches!(r, SetRes::View(v) | SetRes::Image { view: v, .. } if v.0.texture.as_ref().is_some_and(|of| Rc::ptr_eq(&of.0, &t.0)));
+    let of = |r: &SetRes| matches!(r, SetRes::View(v) if v.0.texture.as_ref().is_some_and(|of| Rc::ptr_eq(&of.0, &t.0)));
     set_of(gpu, set).is_some_and(|s| s.entries.iter().any(|(_, r)| of(r)))
 }
 
