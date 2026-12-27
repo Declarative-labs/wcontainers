@@ -3069,6 +3069,23 @@ fn resolves_go_from_many_samples_to_one_of_an_averaging_format() {
             ["a resolve from a single-sampled texture or into a multisampled one"]
         );
     }
+    // `resolve` is of whole levels: neither region starts further right or down.
+    for (n, side) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        let mut r = full();
+        let a = multisampled(&mut r, Format::Rgba8Unorm, 2).unwrap();
+        let b = texture(&mut r, Format::Rgba8Unorm, 2, ALL);
+        let mut regions = [region(&a), region(&b)];
+        match side {
+            0 => regions[n].origin.x = 1,
+            _ => regions[n].origin.y = 1,
+        }
+        r.resolve(&regions[0], &regions[1], Format::Rgba8Unorm);
+        assert_eq!(
+            r.violations,
+            ["a resolve of a part of a level"],
+            "{n}, {side}"
+        );
+    }
     // `resolve` into level 1 of a 4 by 4 texture of two layers and two levels fits; past its levels
     // (level 2 of an 8 by 8 one, whose size would fit) or layers, or from a region other than the
     // source's one level and layer, it does not.

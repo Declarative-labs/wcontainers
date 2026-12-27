@@ -2483,6 +2483,11 @@ impl Gpu for Recorder {
                     "a resolve from a single-sampled texture or into a multisampled one".into(),
                 );
             }
+            // The slice of a volume alone is a place in it.
+            let corners = [src.origin.x, src.origin.y, dst.origin.x, dst.origin.y];
+            if corners != [0; 4] {
+                return Err("a resolve of a part of a level".into());
+            }
             if FORMAT_FACTS[format as usize].linear != FORMAT_FACTS[s.format as usize].linear
                 || FORMAT_FACTS[d.format as usize].linear != FORMAT_FACTS[s.format as usize].linear
             {
