@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use wcontainers_gpu::{
     FanOrLoop, Gpu, IndexSource, MAX_BINDING_SETS, MAX_VERTEX_STREAMS, Object, RingKind,
-    STORAGE_WORD, caps::Features, caps::FormatUse, caps::Limits, draw::DrawCall, draw::DrawRange,
+    STORAGE_WORD, caps::Features, caps::FormatUse, draw::DrawCall, draw::DrawRange,
     draw::IndexBinding, draw::ScissorRect, draw::VertexBinding, draw::Viewport,
     format::FORMAT_FACTS, format::Format, format::FormatKind, occlusion::CountedDraw,
     occlusion::OcclusionCounter, passes::PassTracker, reflect::AddedBinding,
@@ -189,9 +189,8 @@ pub(crate) struct Built<B: Gpu> {
     /// runs.
     pub(crate) shader: Option<B::Shader>,
     bindings: Vec<ReflectedBinding>,
-    /// The bytes each block of constants or of storage declares, by its binding in the converted
-    /// program: an array as long as its buffer as one element.
-    block_sizes: HashMap<u32, u32>,
+    /// The bytes each uniform block declares, by its binding in the converted program.
+    uniform_sizes: HashMap<u32, u32>,
     /// The bindings of the storage the converted program may write, buffers and textures, which a
     /// device is told of as they are bound; the API's program may be told to write more or less.
     written: Vec<u32>,
@@ -220,16 +219,6 @@ pub(crate) struct Built<B: Gpu> {
     /// A fragment program forcing early depth and stencil tests: whether that differs from tests
     /// after it (it writes storage, may discard, or writes depth or the sample mask).
     early_tests: Option<bool>,
-}
-
-impl<B: Gpu> Built<B> {
-    /// The bytes the block at `b` declares.
-    fn declared(&self, b: &ReflectedBinding) -> Result<u32, &'static str> {
-        self.block_sizes
-            .get(&b.binding)
-            .copied()
-            .ok_or("a block of no size")
-    }
 }
 
 /// Deleted shader states whose conversions and pipelines a context keeps for one of equal content
@@ -588,14 +577,12 @@ impl<B: Gpu> Programs<B> {
     }
 }
 
-/// The bytes of each block of constants or of storage a converted program declares in its stage's
-/// `set`, by binding.
-fn block_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u32> {
-    use naga::AddressSpace as A;
+/// The bytes of each uniform block a converted program declares in its stage's `set`, by binding.
+fn uniform_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u32> {
     module
         .global_variables
         .iter()
-        .filter(|(_, g)| matches!(g.space, A::Uniform | A::Storage { .. }))
+        .filter(|(_, g)| g.space == naga::AddressSpace::Uniform)
         .filter_map(|(_, g)| {
             let binding = g.binding.as_ref().filter(|b| b.group == set)?;
             Some((
@@ -1045,7 +1032,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
             slow_paths: Vec::new(),
         },
     });
-    let block_sizes = block_sizes(&module.module, set);
+    let uniform_sizes = uniform_sizes(&module.module, set);
     let written = written_storage(&module.module, set);
     let layered = layered_textures(&module.module);
     let sampled = sampled_kinds(&module.module);
@@ -1065,7 +1052,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     Ok(Built {
         shader: Some(shader),
         bindings,
-        block_sizes,
+        uniform_sizes,
         written,
         inputs,
         outputs,
@@ -1082,8 +1069,8 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     })
 }
 
-/// A program converted for the stage helper, the first of whose forms the helper runs (or draws, of
-/// an evaluation program), binding its resources in `set`; `shader` is what a draw of what the helper
+/// A program converted for the stage helper in the forms the helper runs (or draws, of an evaluation
+/// program), binding its resources in `set`; `shader` is what a draw of what the helper
 /// made runs, which writes the locations `outputs`.
 fn staged<B: Gpu>(
     shader: Option<B::Shader>,
@@ -1096,16 +1083,14 @@ fn staged<B: Gpu>(
     let reflection = &mut converted.reflection;
     reflection.bindings = elements(std::mem::take(&mut reflection.bindings));
     let reflection = reflection.clone();
-    let form = converted
-        .modules
-        .first()
-        .ok_or("a program without its form")?;
+    // A control program's two parts each declare what they read alone.
+    let forms = || converted.modules.iter().map(|form| &form.module);
     Ok(Built {
         shader,
-        block_sizes: block_sizes(&form.module, set),
-        written: written_storage(&form.module, set),
-        layered: layered_textures(&form.module),
-        sampled_kinds: sampled_kinds(&form.module),
+        uniform_sizes: forms().flat_map(|m| uniform_sizes(m, set)).collect(),
+        written: forms().flat_map(|m| written_storage(m, set)).collect(),
+        layered: forms().flat_map(layered_textures).collect(),
+        sampled_kinds: forms().flat_map(sampled_kinds).collect(),
         bindings: reflection.bindings,
         inputs: Vec::new(),
         outputs,
@@ -1769,7 +1754,10 @@ pub(crate) fn binding_sets<B: Gpu>(
             .iter()
             .filter(|b| b.kind == SlotKind::Uniform)
         {
-            let size = built.declared(b)?;
+            // A block the program has and reads nothing of is none of the module's.
+            let Some(&size) = built.uniform_sizes.get(&b.binding) else {
+                continue;
+            };
             let (resource, start, bytes) = match bound.constant(b.register) {
                 Constant::Bytes(bytes) => {
                     let mut bytes = bytes.to_vec();
@@ -1789,39 +1777,32 @@ pub(crate) fn binding_sets<B: Gpu>(
                 // Read past the buffer's end as zero: the bound bytes moved into a buffer of
                 // the declared size.
                 backend.record_slow_path(SlowPath::ConstantBufferGrown);
-                let grown = backend
-                    .create_buffer(&BufferDesc {
-                        size,
-                        usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
-                        intent: MapIntent::Rarely,
-                    })
-                    .map_err(|e| format!("a grown uniform block: {e:?}"))?;
+                let grown = made.zeros(backend, size)?;
                 let bound = end.saturating_sub(offset).min(u64::from(bytes));
                 let whole = bound - bound % STORAGE_WORD;
                 if whole != 0 {
-                    backend.copy_buffer(buffer, offset, &grown, 0, whole);
+                    backend.copy_buffer(buffer, offset, &made.buffers[grown], 0, whole);
                 }
-                made.buffers.push(made.passing.keep(grown, Object::Buffer));
-                uniforms.push((b.binding, Uniform::Grown(made.buffers.len() - 1, size)));
+                uniforms.push((b.binding, Uniform::Grown(grown, size)));
                 continue;
             }
             uniforms.push((b.binding, Uniform::Range(buffer, offset, size)));
         }
-        // Storage the program declares more of than its range holds is bound as a buffer of its own.
-        let mut stored: Vec<(u32, StoredBuffer<'_, B>, Option<usize>)> = Vec::new();
+        // Storage whose range its buffer holds none of is a word of zeros: a device binds no range of
+        // no bytes. (The route declares every block of storage as long as its buffer.)
+        let mut stored: Vec<(u32, BufferRange<&B::Buffer>, Option<usize>)> = Vec::new();
         for b in stored_buffers(built) {
-            let Some(held) = stored_buffer(bound, b, storage_align, largest_storage)? else {
+            let Some(range) = stored_range(bound, b, storage_align, largest_storage)? else {
                 continue;
             };
             if b.register < PIPE_MAX_SHADER_IMAGES {
                 backend.record_slow_path(SlowPath::TexelBufferAsStorage);
             }
-            let least = u64::from(built.declared(b)?).next_multiple_of(STORAGE_WORD);
-            let grown = match held.range.size < least {
-                true => Some(made.grow(backend, &held, least)?),
-                false => None,
+            let zeros = match range.size {
+                0 => Some(made.zeros(backend, STORAGE_WORD)?),
+                _ => None,
             };
-            stored.push((b.binding, held, grown));
+            stored.push((b.binding, range, zeros));
         }
         let parts: Vec<&[u8]> = copies.iter().map(Vec::as_slice).collect();
         let mut offsets = vec![0; parts.len()];
@@ -1941,10 +1922,14 @@ pub(crate) fn binding_sets<B: Gpu>(
                     }
                 }
                 SlotKind::Storage => match stored.iter().find(|(at, ..)| *at == b.binding) {
-                    Some((_, held, grown)) => BindingResource::StorageBuffer {
-                        range: match grown {
-                            Some(index) => made.grown_range(*index),
-                            None => held.range,
+                    Some((_, range, zeros)) => BindingResource::StorageBuffer {
+                        range: match zeros {
+                            Some(index) => BufferRange {
+                                buffer: &made.buffers[*index],
+                                offset: 0,
+                                size: STORAGE_WORD,
+                            },
+                            None => *range,
                         },
                         writable,
                     },
@@ -1990,39 +1975,28 @@ pub(crate) fn binding_sets<B: Gpu>(
     Ok(sets)
 }
 
-/// A range of a buffer a program reads as storage, and may write where the API says so.
-pub(crate) struct StoredBuffer<'a, B: Gpu> {
-    pub resource: &'a Arc<Resource<B>>,
-    pub range: BufferRange<&'a B::Buffer>,
-    pub writable: bool,
-}
-
 /// The bindings of a program's storage that may be of buffers: its blocks and its images.
 fn stored_buffers<B: Gpu>(built: &Built<B>) -> impl Iterator<Item = &ReflectedBinding> {
     let of_api = |b: &&ReflectedBinding| b.added.is_none() && b.kind == SlotKind::Storage;
     built.bindings.iter().filter(of_api)
 }
 
-/// What a stage has bound at the storage binding `b` where that is of a buffer: a block's range, or
-/// an image's; none for an image of a texture.
-fn stored_buffer<'a, B: Gpu>(
+/// The range a stage has bound at the storage binding `b` where that is of a buffer: a block's, or an
+/// image's; none for an image of a texture.
+fn stored_range<'a, B: Gpu>(
     bound: &StageState<'a, B>,
     b: &ReflectedBinding,
     align: u64,
     largest: u64,
-) -> Result<Option<StoredBuffer<'a, B>>, String> {
+) -> Result<Option<BufferRange<&'a B::Buffer>>, String> {
     if let Some(index) = b.register.checked_sub(PIPE_MAX_SHADER_IMAGES) {
         return storage_buffer(bound.buffers, index, largest).map(Some);
     }
     let image = bound_image(bound, b.register)?;
-    if !views_buffer::<B>(image) {
-        return Ok(None);
+    match views_buffer::<B>(image) {
+        true => Ok(Some(image_buffer::<B>(image, align)?.0)),
+        false => Ok(None),
     }
-    Ok(Some(StoredBuffer {
-        resource: &image.resource,
-        range: image_buffer::<B>(image, align)?.0,
-        writable: writes(image),
-    }))
 }
 
 /// The storage buffer bound at `index` of a stage's slots, as the interface binds it: its range rounded
@@ -2031,7 +2005,7 @@ pub(crate) fn storage_buffer<B: Gpu>(
     slots: &[Option<Range<B>>],
     index: u32,
     largest: u64,
-) -> Result<StoredBuffer<'_, B>, String> {
+) -> Result<BufferRange<&B::Buffer>, String> {
     let slot = slots
         .get(index as usize)
         .and_then(Option::as_ref)
@@ -2043,14 +2017,10 @@ pub(crate) fn storage_buffer<B: Gpu>(
     let bytes = resource.words();
     let offset = u64::from(slot.offset);
     let size = u64::from(slot.size).next_multiple_of(STORAGE_WORD);
-    Ok(StoredBuffer {
-        resource,
-        range: BufferRange {
-            buffer,
-            offset,
-            size: size.min(bytes.saturating_sub(offset)).min(largest),
-        },
-        writable: slot.writable,
+    Ok(BufferRange {
+        buffer,
+        offset,
+        size: size.min(bytes.saturating_sub(offset)).min(largest),
     })
 }
 
@@ -2171,7 +2141,7 @@ fn close_for_copies<B: Gpu>(
 ) -> Result<(), String> {
     if built.iter().any(|&(stage, b)| {
         let beside = |image: &Image<B>| beside_written(stages, built, image);
-        makes_copies(&backend.caps().limits, &stages.get(stage), b, beside)
+        makes_copies(&stages.get(stage), b, beside)
     }) {
         tracker
             .close(backend)
@@ -2181,10 +2151,9 @@ fn close_for_copies<B: Gpu>(
 }
 
 /// Whether binding a stage's resources copies bytes or texels, which is done outside a pass: a block
-/// longer than the range bound to it, a texture read from a copy of its texels, an image bound through
+/// longer than its buffer goes, a texture read from a copy of its texels, an image bound through
 /// a twin or a buffer of its texels.
 fn makes_copies<B: Gpu>(
-    limits: &Limits,
     bound: &StageState<'_, B>,
     built: &Built<B>,
     beside: impl Fn(&Image<B>) -> bool,
@@ -2200,23 +2169,18 @@ fn makes_copies<B: Gpu>(
             SlotKind::Uniform => match bound.constant(b.register) {
                 Constant::Range(resource, start, _) => {
                     let held = u64::from(resource.template.width0).saturating_sub(start.into());
-                    built.declared(b).is_ok_and(|size| u64::from(size) > held)
+                    let declared = built.uniform_sizes.get(&b.binding);
+                    declared.is_some_and(|&size| u64::from(size) > held)
                 }
                 Constant::Bytes(_) => false,
             },
-            SlotKind::Storage => {
-                let align = limits.min_storage_offset_alignment.into();
-                match stored_buffer(bound, b, align, limits.max_storage_buffer_size) {
-                    Ok(Some(held)) => built
-                        .declared(b)
-                        .is_ok_and(|size| u64::from(size) > held.range.size),
-                    Ok(None) => bound_image(bound, b.register).is_ok_and(|image| {
-                        read_as_texels(built, b)
+            SlotKind::Storage if b.register < PIPE_MAX_SHADER_IMAGES => {
+                bound_image(bound, b.register).is_ok_and(|image| {
+                    !views_buffer::<B>(image)
+                        && (read_as_texels(built, b)
                             || crate::images::image_copied::<B>(image)
-                            || beside(image)
-                    }),
-                    Err(_) => false,
-                }
+                            || beside(image))
+                })
             }
             _ => false,
         })
@@ -4920,7 +4884,7 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 pub(crate) mod tests {
     use super::{
         Deleted, Framebuffer, KEPT_DELETED, PIPE_MAX_SHADER_IMAGES, PositionTransform, Programs,
-        ShaderId, block_sizes, early_tests_matter, elements, second_source_alpha, slots_of,
+        ShaderId, early_tests_matter, elements, second_source_alpha, slots_of, uniform_sizes,
         unit_of, viewport, written_storage,
     };
     use std::collections::HashMap;
@@ -4955,8 +4919,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A block's bytes are those its own set declares at its binding, whatever another set has there; one of storage as long as its
-    /// buffer counts one element. What a program writes are the buffers and textures its set declares so.
+    /// A uniform block's bytes are those its own set declares at its binding, whatever another set has there. What a program writes
+    /// are the buffers and textures its set declares so.
     #[test]
     fn a_block_is_as_long_as_its_own_set_says() {
         let source = "
@@ -4972,9 +4936,8 @@ pub(crate) mod tests {
 @group(1) @binding(13) var other_told: texture_storage_2d<r32uint, write>;
 @fragment fn main() -> @location(0) vec4<f32> { return own; }";
         let module = naga::front::wgsl::parse_str(source).expect("a program");
-        let own = HashMap::from([(1, 16), (7, 8), (10, 4)]);
-        assert_eq!(block_sizes(&module, 0), own);
-        assert_eq!(block_sizes(&module, 1), HashMap::from([(1, 64), (8, 36)]));
+        assert_eq!(uniform_sizes(&module, 0), HashMap::from([(1, 16)]));
+        assert_eq!(uniform_sizes(&module, 1), HashMap::from([(1, 64)]));
         assert_eq!(written_storage(&module, 0), [10, 11, 12]);
         assert_eq!(written_storage(&module, 1), [8, 13]);
     }

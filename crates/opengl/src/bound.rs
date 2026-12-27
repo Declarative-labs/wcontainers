@@ -31,8 +31,6 @@ pub struct Range<B: Gpu> {
     pub resource: Arc<Resource<B>>,
     pub offset: u32,
     pub size: u32,
-    /// Programs may write it (the call's `writable_bitmask`).
-    pub writable: bool,
 }
 
 /// An image bound: its resource and how programs see it.
@@ -137,14 +135,13 @@ impl<B: Gpu> Bound<B> {
     }
 
     /// `set_shader_buffers`: `count` slots of `stage` from `start` take the buffers given (none
-    /// for each where none are), each writable where its bit of `writable` is set.
+    /// for each where none are). Which of them the programs write the programs themselves say.
     pub fn set_buffers(
         &mut self,
         stage: Stage,
         start: u32,
         count: u32,
         buffers: Option<&[ShaderBuffer<'_, Resource<B>>]>,
-        writable: u32,
     ) -> Result<(), String> {
         let slots = taken(
             &mut self.buffers[stage as usize],
@@ -159,7 +156,6 @@ impl<B: Gpu> Bound<B> {
                     resource: Arc::clone(b.buffer?),
                     offset: b.buffer_offset,
                     size: b.buffer_size,
-                    writable: (writable >> at) & 1 == 1,
                 })
             });
         }

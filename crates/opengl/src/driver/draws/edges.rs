@@ -746,7 +746,7 @@ void main() {
     gl.ok();
 }
 
-/// Every stage reads both textures of an array of two, each its own.
+/// Every stage reads both textures of an array of two, each its own, by numbers known only as it runs.
 fn an_array_of_textures_is_read_by_every_stage<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -775,8 +775,19 @@ fn an_array_of_textures_is_read_by_every_stage<B: HostWindows>(gl: &Gl<B>) {
         gl.context
             .bind_sampler_states(stage, 0, &[Some(&sampler); 2]);
         gl.context.set_sampler_views(stage, 0, 2, 0, Some(&views));
+        for slot in [0, 1] {
+            let bytes = [1u32, 0, 0, 0].map(u32::to_le_bytes).concat();
+            let which = ConstantBuffer {
+                buffer: None,
+                buffer_offset: 0,
+                buffer_size: 16,
+                user_buffer: Some(&bytes),
+            };
+            gl.context.set_constant_buffer(stage, slot, Some(&which));
+        }
     }
-    let read = "vec2 read() { return texelFetch(two[0], ivec2(0), 0).xy + texelFetch(two[1], ivec2(0), 0).xy; }";
+    let read = "layout(std140) uniform Which { ivec4 which; };
+vec2 read() { return texelFetch(two[which.x], ivec2(0), 0).xy + texelFetch(two[which.y], ivec2(0), 0).xy; }";
     let head = format!("#version 410\nuniform sampler2D two[2];\n{read}\n");
     let vertex = format!(
         "{head}flat out vec2 told;

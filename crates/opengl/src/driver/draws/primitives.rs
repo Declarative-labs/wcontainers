@@ -338,7 +338,7 @@ void main() { colour = told; }",
     gl.ok();
 }
 
-/// The slots of a stage's storage buffers hold the ranges a call gives them, each writable by its own bit, from the call's
+/// The slots of a stage's storage buffers hold the ranges a call gives them, from the call's
 /// first slot on; those past what it gives, or all of a call that gives none, are emptied, the others kept.
 fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
     let buffers = [(); 3].map(|()| gl.buffer(&[0; 64]));
@@ -347,7 +347,7 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
         buffer_offset,
         buffer_size,
     };
-    let of = |stage: values::MesaShaderStage| -> Vec<(usize, usize, u32, u32, bool)> {
+    let of = |stage: values::MesaShaderStage| -> Vec<(usize, usize, u32, u32)> {
         let stage = super::super::stage(stage).expect("a stage");
         let set = gl.context.set.borrow();
         let slots = set.bound.buffers[stage as usize].iter().enumerate();
@@ -356,7 +356,7 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
                 let slot = slot.as_ref()?;
                 let which = buffers.iter().position(|b| Arc::ptr_eq(b, &slot.resource));
                 let which = which.expect("one of the three");
-                Some((at, which, slot.offset, slot.size, slot.writable))
+                Some((at, which, slot.offset, slot.size))
             })
             .collect()
     };
@@ -364,22 +364,17 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
         values::MesaShaderStage::MESA_SHADER_VERTEX,
         values::MesaShaderStage::MESA_SHADER_FRAGMENT,
     );
-    let set = |stage, start, count, given: Option<&[ShaderBuffer<'_, Resource<B>>]>, writable| {
-        gl.context
-            .set_shader_buffers(stage, start, count, given, writable);
+    let set = |stage, start, count, given: Option<&[ShaderBuffer<'_, Resource<B>>]>| {
+        gl.context.set_shader_buffers(stage, start, count, given, 0);
     };
     let three = [range(0, 0, 64), range(1, 16, 32), range(2, 4, 8)];
-    set(fragment, 2, 3, Some(&three), 0b101);
-    let held = [
-        (2, 0, 0, 64, true),
-        (3, 1, 16, 32, false),
-        (4, 2, 4, 8, true),
-    ];
+    set(fragment, 2, 3, Some(&three));
+    let held = [(2, 0, 0, 64), (3, 1, 16, 32), (4, 2, 4, 8)];
     assert_eq!(of(fragment), held);
     assert_eq!(of(vertex), []);
     // Two slots given one buffer: the second is emptied.
-    set(fragment, 3, 2, Some(&three[..1]), 0b11);
-    assert_eq!(of(fragment), [held[0], (3, 0, 0, 64, true)]);
+    set(fragment, 3, 2, Some(&three[..1]));
+    assert_eq!(of(fragment), [held[0], (3, 0, 0, 64)]);
     // The slots of a call and those it empties after them, of images and of views.
     let texture = gl.target();
     let format = texture.template.format.0;
@@ -419,10 +414,10 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
     gl.context.set_shader_images(fragment, 0, 0, 5, None);
     gl.context.set_sampler_views(fragment, 0, 0, 5, None);
     assert_eq!([images(), views()].concat(), [false; 16]);
-    set(vertex, 0, 1, Some(&three[1..2]), 0);
-    set(fragment, 2, 1, None, 1);
-    assert_eq!(of(fragment), [(3, 0, 0, 64, true)]);
-    assert_eq!(of(vertex), [(0, 1, 16, 32, false)]);
+    set(vertex, 0, 1, Some(&three[1..2]));
+    set(fragment, 2, 1, None);
+    assert_eq!(of(fragment), [(3, 0, 0, 64)]);
+    assert_eq!(of(vertex), [(0, 1, 16, 32)]);
     gl.ok();
 }
 

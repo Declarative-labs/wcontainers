@@ -243,7 +243,8 @@ pub(super) fn bound<B: HostWindows>(gl: &Gl<B>, name: &str) -> Way {
 }
 
 /// Points drawn as squares are counted and streamed as points where a vertex program makes them; those of a program after it are
-/// not told from their squares, and refused while either is asked for, drawn again once neither is.
+/// not told from their squares, and refused while either is asked for, drawn again once neither is. Where the rasterizer discards
+/// them none is a square, and those of every program are counted and streamed.
 fn points_as_squares_are_counted_and_streamed_of_vertex_programs_alone<B: HostWindows>(gl: &Gl<B>) {
     let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
     let generated = values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED;
@@ -252,14 +253,15 @@ fn points_as_squares_are_counted_and_streamed_of_vertex_programs_alone<B: HostWi
         ("as points of a geometry program", Streams::Geometry),
         ("as points of tessellation", Streams::Evaluation),
     ] {
-        let told = stage == Streams::Vertex;
-        for streams in [false, true] {
+        for (streams, discards) in [(false, false), (true, false), (false, true), (true, true)] {
+            let told = discards || stage == Streams::Vertex;
             let own = beside(gl);
             let target = own.target();
             own.framebuffer(&[&target], None);
             let way = bound(&own, name);
-            // Ten times its number alone is told of a cell: Mesa's linker has the vertex program multiply it, and the fragment
-            // program hold the corner, which is one.
+            own.raster_of(|state| state.rasterizer_discard = discards.into());
+            // A cell's number alone is told of it, or ten times as much: Mesa's linker has a program before the fragment program
+            // multiply it where it can, and the fragment program hold the corner, which is one.
             let cell = StreamedOutput {
                 buffer: 0,
                 offset: 0,
@@ -276,15 +278,17 @@ fn points_as_squares_are_counted_and_streamed_of_vertex_programs_alone<B: HostWi
                 own.context
                     .set_stream_output_targets(&[Some(&into)], &[0], P::MESA_PRIM_POINTS);
             }
+            // A patch makes two points, the second outside the picture.
+            let points = if stage == Streams::Evaluation { 4 } else { 2 };
             let info = drawn(way.mode);
             let draw = || own.draw(&info, &[(5, 2, 0)]);
             if streams {
                 draw();
             } else {
                 let made = own.counted(generated, draw);
-                assert_eq!(made, if told { 2 } else { 0 }, "{name}");
+                assert_eq!(made, if told { points } else { 0 }, "{name}");
             }
-            let what = format!("{name}, streams {streams}");
+            let what = format!("{name}, streams {streams}, discards {discards}");
             let status = own.context.get_device_reset_status();
             assert_eq!(status == guilty, !told, "{what}");
             let cells = |draws: u8| {
@@ -294,13 +298,27 @@ fn points_as_squares_are_counted_and_streamed_of_vertex_programs_alone<B: HostWi
                 }
                 want.concat()
             };
-            near(&own.texels(&target, 0, 0, 4), &cells(told.into()), &what);
+            let drawn = told && !discards;
+            near(&own.texels(&target, 0, 0, 4), &cells(drawn.into()), &what);
+            own.raster(false);
             if streams {
                 own.context
                     .set_stream_output_targets(&[], &[], P::MESA_PRIM_POINTS);
-                let untouched = f32::from_bits(0x0707_0707);
-                let held = if told { [50.0, 60.0] } else { [untouched; 2] };
-                assert_eq!(numbers(&own, &buffer)[..2], held, "{what}");
+                let untouched = 0x0707_0707;
+                let all = numbers(&own, &buffer);
+                let held: Vec<u32> = all[..points as usize + 1]
+                    .iter()
+                    .map(|v| match v.to_bits() {
+                        whole @ (0..16 | 0x0707_0707) => whole,
+                        _ => (v / 10.0) as u32,
+                    })
+                    .collect();
+                let want = match (told, points) {
+                    (false, _) => vec![untouched; points as usize + 1],
+                    (_, 2) => vec![5, 6, untouched],
+                    _ => vec![5, 5, 6, 6, untouched],
+                };
+                assert_eq!(held, want, "{what}");
             }
             draw();
             near(&own.texels(&target, 0, 0, 4), &cells(1), &what);

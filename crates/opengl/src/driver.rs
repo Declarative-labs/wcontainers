@@ -1380,7 +1380,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         start_slot: u32,
         count: u32,
         buffers: Option<&[ShaderBuffer<'_, Resource<B>>]>,
-        writable_bitmask: u32,
+        _writable_bitmask: u32,
     ) {
         self.call((), || {
             let Some(stage) = stage(shader) else {
@@ -1388,9 +1388,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             };
             let mut set = self.set.borrow_mut();
             let bound = &mut set.bound;
-            if let Err(reason) =
-                bound.set_buffers(stage, start_slot, count, buffers, writable_bitmask)
-            {
+            if let Err(reason) = bound.set_buffers(stage, start_slot, count, buffers) {
                 refuse(format_args!("{reason}"));
             }
         });

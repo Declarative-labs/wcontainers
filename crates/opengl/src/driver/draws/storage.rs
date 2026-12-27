@@ -20,8 +20,7 @@ fn words<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<u32> {
 }
 
 /// A block of storage is bound as the range of its buffer a slot holds, from its offset and as long, the last word whole where
-/// the range or the buffer ends in it: no further than its buffer goes nor longer than a device binds, and writable where the
-/// slot is. (The tests' compiler numbers the blocks a program reads otherwise than st/mesa, so none here reads one.)
+/// the range or the buffer ends in it: no further than its buffer goes nor longer than a device binds.
 fn a_block_of_storage_is_the_range_its_slot_holds<B: HostWindows>(gl: &Gl<B>) {
     let buffers = [70u32, 200].map(|size| gl.buffer(&vec![0; size as usize]));
     let bound = |at: usize, offset, size| ShaderBuffer {
@@ -29,36 +28,26 @@ fn a_block_of_storage_is_the_range_its_slot_holds<B: HostWindows>(gl: &Gl<B>) {
         buffer_offset: offset,
         buffer_size: size,
     };
-    for (index, of, offset, size, largest, writable, want) in [
-        (0u32, 0, 0u32, 64u32, 1000u64, false, 64u64),
-        (3, 1, 8, 13, 1000, true, 16),
-        (3, 0, 8, 62, 1000, true, 64),
-        (3, 1, 64, 4096, 1000, false, 136),
-        (2, 1, 4, 100, 96, true, 96),
-        (1, 1, 400, 16, 1000, false, 0),
+    for (index, of, offset, size, largest, want) in [
+        (0u32, 0, 0u32, 64u32, 1000u64, 64u64),
+        (3, 1, 8, 13, 1000, 16),
+        (3, 0, 8, 62, 1000, 64),
+        (3, 1, 64, 4096, 1000, 136),
+        (2, 1, 4, 100, 96, 96),
+        (1, 1, 400, 16, 1000, 0),
     ] {
         let given = [bound(of, offset, size)];
-        gl.context.set_shader_buffers(
-            S::MESA_SHADER_FRAGMENT,
-            index,
-            1,
-            Some(&given),
-            writable.into(),
-        );
+        gl.context
+            .set_shader_buffers(S::MESA_SHADER_FRAGMENT, index, 1, Some(&given), 0);
         let set = gl.context.set.borrow();
         let slots = &set.bound.buffers[Stage::Fragment as usize];
         let what = format!("{size} bytes from {offset} at {index}");
         let got = crate::draw::storage_buffer(slots, index, largest).expect(&what);
-        let range = got.range;
         assert!(
-            std::ptr::eq(range.buffer, buffers[of].buffer().expect("a buffer")),
+            std::ptr::eq(got.buffer, buffers[of].buffer().expect("a buffer")),
             "{what}"
         );
-        assert_eq!(
-            (range.offset, range.size, got.writable),
-            (offset.into(), want, writable),
-            "{what}"
-        );
+        assert_eq!((got.offset, got.size), (offset.into(), want), "{what}");
         assert!(crate::draw::storage_buffer(slots, 5, largest).is_err());
     }
     gl.ok();
@@ -190,7 +179,12 @@ void main() { colour = uvec4(from[int(pixel.x) + 4 * (int(pixel.y) % 2)]); }",
         assert_eq!(got, rows.repeat(2), "two draws from {offset}");
     }
     own.context.set_shader_buffers(fragment, 0, 1, None, 0);
-    // An image of a buffer's end, and of nothing.
+    // An image of a buffer's end, and of nothing. A block of storage is no texels, and is told of as none.
+    let texels = || {
+        let counts = own.driver.shared.backend().slow_paths().counts;
+        counts[wcontainers_gpu::slow::SlowPath::TexelBufferAsStorage as usize]
+    };
+    assert_eq!(texels(), 0);
     for (offset, size) in [(512, 0), (16, 0), (1024, 16)] {
         run(
             &own,
@@ -203,6 +197,7 @@ void main() { imageStore(p, 0, imageLoad(p, 0) + 1u); }",
         let all: Vec<u32> = (1..129).collect();
         assert_eq!(words(&own, &from), all, "an image of {size} from {offset}");
     }
+    assert_eq!(texels(), 3);
     let status = own.driver.shared.backend().status();
     assert_eq!(status, DeviceStatus::Ok);
     own.context.destroy();

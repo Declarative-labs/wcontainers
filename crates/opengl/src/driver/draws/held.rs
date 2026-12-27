@@ -25,6 +25,7 @@ on_each_device! {
     images_of_the_same_texels_are_one
     an_image_read_beside_one_written_gives_what_was_there
     a_fragment_program_writes_images_of_other_formats
+    an_image_copied_for_a_draw_ends_the_pass_before_it
 }
 
 fn write_flag(more: u32) -> values::MapFlags {
@@ -913,6 +914,101 @@ void main() {
             }
         }
     }
+    gl.ok();
+}
+
+/// An image a draw reads or writes through a copy is copied after the draws before it, whose pass is open until then: one changed
+/// at once, one seen in another format, and one of texels the program writes through another. An image of its own at the unit
+/// before is none of them.
+fn an_image_copied_for_a_draw_ends_the_pass_before_it<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let made = |format, first: u8| {
+        let mut template = template_of(PIPE_TEXTURE_2D, [4, 4, 1], 1, format);
+        template.bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW;
+        let made = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+        filled(gl, &made, [first, 0, 0, 0]);
+        made
+    };
+    let (read, write) = (PIPE_IMAGE_ACCESS_READ, PIPE_IMAGE_ACCESS_WRITE);
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    for (what, body, qualifier, format, access, own) in [
+        (
+            "changed at once",
+            "imageAtomicAdd(other, at, 5u)",
+            "",
+            word,
+            read | write,
+            false,
+        ),
+        (
+            "another format",
+            "imageLoad(other, at).x",
+            "readonly",
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            read,
+            false,
+        ),
+        (
+            "written beside",
+            "imageLoad(other, at).x",
+            "readonly",
+            word,
+            read,
+            true,
+        ),
+    ] {
+        let (plain, other) = (made(word, 1), made(format, 40));
+        // The program's own numbers of pixels, from the first row the driver tells it of.
+        let source = format!(
+            "#version 430
+in vec2 pixel;
+layout(r32ui, binding = 0) writeonly uniform uimage2D plain;
+layout(r32ui, binding = 1) {qualifier} uniform uimage2D other;
+layout(location = 0) out vec4 colour;
+void main() {{
+    ivec2 at = ivec2(pixel);
+    uint before = {body};
+    imageStore(plain, at, uvec4(9u));
+    colour = vec4(float(before) / 255.0, 0.0, 0.0, 1.0);
+}}"
+        );
+        let of = |texture, access: u32| ImageView {
+            shader_access: access as u16,
+            ..image(texture, word, (0, 0), [0, 0])
+        };
+        let seen = if own { &plain } else { &other };
+        let images = [of(&plain, write), of(seen, access)];
+        gl.context
+            .set_shader_images(fragment, 0, 2, 0, Some(&images));
+        // A draw of the left half alone, and the one that is given the images after it, over the right.
+        for (half, program) in [(0, WHITE), (2, source.as_str())] {
+            gl.raster(true);
+            let scissor = ScissorState {
+                minx: half,
+                miny: 0,
+                maxx: half + 2,
+                maxy: 4,
+            };
+            gl.context.set_scissor_states(0, &[scissor]);
+            over(gl, "0.0", program);
+            square(gl);
+        }
+        gl.raster(false);
+        let before = if own { 1 } else { 40 };
+        let row = [[255; 4], [255; 4], [before, 0, 0, 255], [before, 0, 0, 255]].concat();
+        assert_eq!(gl.texels(&target, 0, 0, 4), row.repeat(4), "{what}");
+        let row = [[1u32; 2], [9; 2]].concat();
+        let row: Vec<u8> = row.into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(gl.texels(&plain, 0, 0, 4), row.repeat(4), "{what}");
+        if access & write != 0 {
+            let row = [[40u32; 2], [45; 2]].concat();
+            let row: Vec<u8> = row.into_iter().flat_map(u32::to_le_bytes).collect();
+            assert_eq!(gl.texels(&other, 0, 0, 4), row.repeat(4), "{what}");
+        }
+    }
+    gl.context.set_shader_images(fragment, 0, 0, 2, None);
     gl.ok();
 }
 

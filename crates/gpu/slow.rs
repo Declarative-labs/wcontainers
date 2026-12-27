@@ -275,9 +275,8 @@ pub enum SlowPath {
     /// A buffer range filled with a non-zero pattern by copies from a block of the pattern, where the
     /// API clears buffers only to zero.
     PatternClearCopied,
-    /// A constant buffer, or a range of storage, smaller than the size its shader declares (Direct3D
-    /// reads past its end as zero), moved into a buffer of the declared size whose bytes past its own
-    /// are zero.
+    /// A constant buffer smaller than the size its shader declares (Direct3D reads past its end as
+    /// zero), moved into a buffer of the declared size whose bytes past its own are zero.
     ConstantBufferGrown,
     /// An integer colour clear made by a draw writing the value, where the API clears colour targets
     /// through a float that cannot hold it.

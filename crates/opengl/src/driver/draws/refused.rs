@@ -152,8 +152,8 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
     gl.context.blit(&info);
 }
 
-/// Draws a wide point, of a vertex or of a geometry program, whose fragment program reads the last location OpenGL has and its place
-/// in the point.
+/// Draws a wide point, of a vertex or of a geometry program, whose fragment program reads the last location the device passes a value
+/// at and its place in the point.
 fn wide_point_reading<B: HostWindows>(gl: &Gl<B>, by_geometry: bool) {
     let point = "gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0;";
     let geometry = format!(
@@ -168,13 +168,14 @@ void main() {{ {point} EmitVertex(); }}"
         ..Sources::default()
     });
     let kept = gl.context.set.borrow().shaders[Stage::Geometry as usize].clone();
+    let last = gl.driver.shared.caps.limits.inter_stage_slots - 1;
     gl.program(&Sources {
-        fragment: Some(
+        fragment: Some(&format!(
             "#version 430
-layout(location = 31) in vec4 last;
+layout(location = {last}) in vec4 last;
 layout(location = 0) out vec4 colour;
-void main() { colour = last + gl_PointCoord.xyxy; }",
-        ),
+void main() {{ colour = last + gl_PointCoord.xyxy; }}"
+        )),
         ..Sources::default()
     });
     gl.context.bind_gs_state(kept.as_ref());
