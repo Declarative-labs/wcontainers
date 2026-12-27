@@ -2717,7 +2717,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{Arg, CLEAR_DEPTH_STENCIL, COPY_REGION, DRAW_STRUCTURES, Declared, SET_CONSTANT_BUFFER, SET_VERTEX_BUFFERS, SLICE, Served, across, c_carried, c_fixed, c_trampoline, counts_c, entry_types, failed, lending_copies, rust_function, served_structures};
+    use super::{Arg, CLEAR_DEPTH_STENCIL, COPY_REGION, DRAW_STRUCTURES, Declared, FLUSH_FRONTBUFFER, QueryCall, SET_CONSTANT_BUFFER, SET_VERTEX_BUFFERS, SLICE, Served, across, c_carried, c_fixed, c_trampoline, counts_c, entry_types, failed, lending_copies, rust_function, served_structures};
     use crate::gallium::{PLAN, Role};
 
     /// An entry refuses a structure exactly where its owned value can be refused: answering 0 where the entry answers,
@@ -2778,6 +2778,21 @@ mod tests {
         // What is held is made where a structure, a list of them or one that may be missing is read, and nowhere else.
         let held = [&[Arg::Number("n")][..], COPY_REGION, SET_VERTEX_BUFFERS, SET_CONSTANT_BUFFER].map(|args| entry("p", args).matches("Held::<G>::new()").count());
         assert_eq!(held, [0, 1, 1, 1]);
+        // A method of the screen is asked of the screen, whether it answers or not, and may name a context or none.
+        let of = |structure, how| rust_function(structure, "p", how, &|_| false, &|_| false, &|_| Vec::new()).unwrap_or_default();
+        let one = &[Arg::Number("n")][..];
+        for (structure, receiver, context) in [("pipe_screen", "served.screen.p(n)", "_context: usize"), ("pipe_context", "context.p(n)", " context: usize")] {
+            for how in [Served::Reads(one), Served::Asks(one)] {
+                let written = of(structure, how);
+                assert!(written.contains(receiver) && written.contains(context), "{structure}: {written}");
+            }
+        }
+        let presented = of("pipe_screen", Served::Reads(FLUSH_FRONTBUFFER));
+        assert!(presented.contains("        let ctx = if ctx == 0 {\n            None\n        } else {\n            let Some(ctx) = served.contexts.get(ctx) else { return };\n            Some(ctx)\n        };\n"), "{presented}");
+        for (call, asked) in [(QueryCall::Create, "context.create_query(query_type, index)"), (QueryCall::Destroy, "context.destroy_query(taken)"), (QueryCall::Begin, "context.begin_query(taken)"), (QueryCall::End, "context.end_query(taken)")] {
+            let written = of("pipe_context", Served::Query(call));
+            assert!(written.contains(asked), "{asked}: {written}");
+        }
     }
 
     /// The readers: a name is given as the bytes C keeps; a flag as a byte; a value of the context as it is, refused with

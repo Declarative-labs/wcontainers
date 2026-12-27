@@ -142,6 +142,10 @@ fn galliums_c_sets_each_pointer_of_its_own_structure() {
         let elsewhere = |name: &&&str| !text.contains(&format!("(*{name})(")) && !text.contains(&format!("_func {name};"));
         assert_eq!(named.iter().filter(elsewhere).collect::<Vec<_>>(), Vec::<&&str>::new(), "{declared}");
     }
+    // Mesa's own functions are the context's, and each header they are declared in is included.
+    let lent = "    pipe->get_sample_position = u_default_get_sample_position;\n    pipe->texture_map = u_transfer_helper_transfer_map;\n    pipe->texture_unmap = u_transfer_helper_transfer_unmap;\n    pipe->transfer_flush_region = u_transfer_helper_transfer_flush_region;\n";
+    assert!(direct("serve.c").contains(lent) && direct("serve.c").contains("#include \"util/u_sample_positions.h\"\n#include \"util/u_transfer_helper.h\"\n"), "Mesa's own functions");
+    assert!(direct("serve.rs").contains("ObjectKind::Context => {}\n"), "a kind no counted map holds");
     let includes: Vec<&str> = direct("serve.c").lines().filter(|line| line.starts_with("#include")).collect();
     assert_eq!(includes.len(), includes.iter().collect::<BTreeSet<_>>().len(), "{includes:?}");
     let keys = |file: &str, end: &str| -> Vec<String> { direct(file).lines().filter(|line| line.ends_with(end)).filter_map(|line| line.strip_prefix("uintptr_t wc_key_of_")?.split_once('(')).map(|(kind, _)| kind.to_string()).collect() };
