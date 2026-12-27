@@ -1436,6 +1436,14 @@ mod made_up_bridges {
         assert_eq!(handles("outer", &header), ["wc_x", "wc_y"]);
     }
 
+    /// Checks that a structure passed or written is found with those inside it, whether its pointer is to `const` or not.
+    #[test]
+    fn structures_are_found_by_the_way_they_cross() {
+        let header = read(&["struct inner { uint32_t a; };\nstruct passed { struct inner a; };\nstruct counts { uint32_t total; };\nvoid wc_use(const struct passed *passed, uint32_t count);\nuint32_t wc_fill(struct counts *counts, uint32_t capacity);\n".to_string()]);
+        assert_eq!(super::passed_in(&header), ["passed", "inner"]);
+        assert_eq!(super::read_out(&header), ["counts"]);
+    }
+
     /// Checks how each C return is declared.
     ///
     /// Mesa's options are a `*const c_void` the trait does not offer, an enumeration a `u32`, a number its own type,
