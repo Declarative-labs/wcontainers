@@ -436,7 +436,7 @@ void main() { gl_Position = vec4(0.1, 0.1, 0.0, 1.0); gl_PointSize = 3.0; }";
     let geometry = "#version 400
 layout(points) in;
 layout(points, max_vertices = 1) out;
-void main() { gl_Position = gl_in[0].gl_Position; EmitVertex(); }";
+void main() { gl_Position = gl_in[0].gl_Position + vec4(0.0, 0.0, 0.0, 1.0); EmitVertex(); }";
     let control = "#version 400
 layout(vertices = 1) out;
 void main() {
@@ -464,8 +464,13 @@ void main() {{ held = {n}u; }}"
     let run = |kind: usize, n: u32| {
         let (own, compute) = sources(n);
         let fragment = Some(own.as_str());
+        // Every stage's text is this program's alone.
+        let place = |text: &str| text.replace("0.0, 1.0)", &format!("0.0{n}, 1.0)"));
+        let level = |text: &str| text.replace("= 1.0;", &format!("= {n}.0;"));
+        let (vertex, geometry) = (place(vertex), place(geometry));
+        let (control, evaluation) = (level(control), place(evaluation));
         let more = |g, c, e| Sources {
-            vertex: Some(vertex),
+            vertex: Some(&vertex),
             fragment,
             geometry: g,
             control: c,
@@ -474,8 +479,8 @@ void main() {{ held = {n}u; }}"
         };
         match kind {
             0 | 1 => gl.program(&more(None, None, None)),
-            2 => gl.program(&more(Some(geometry), None, None)),
-            3 => gl.program(&more(None, Some(control), Some(evaluation))),
+            2 => gl.program(&more(Some(&geometry), None, None)),
+            3 => gl.program(&more(None, Some(&control), Some(&evaluation))),
             _ => gl.program(&Sources {
                 compute: Some(&compute),
                 ..Sources::default()
