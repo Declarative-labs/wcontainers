@@ -73,6 +73,11 @@ fn a_list_of_objects_ends_in_one_none() {
 }
 
 #[test]
+fn a_missing_value_alone_is_none() {
+    assert_eq!([Said::IsNone, Said::IsZero, Said::AnswerNotShown].map(Said::is_none), [true, false, false]);
+}
+
+#[test]
 fn a_drive_that_leaves_a_method_out_says_so() {
     let answered = |place: &str| vec![format!("{place} -> Err(HResult(-3))")];
     let missing = "id3d12fence::seteventoncompletion is not compared in a drive, and nothing says why".to_string();
