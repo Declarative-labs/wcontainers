@@ -1782,7 +1782,7 @@ mod suite_tests {
     use super::super::classify::{Classified, Method, Part, Return, Scalar};
     use super::super::registry::{Command, Param};
     use super::super::sets::{EGL, OPENGL_ES};
-    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, pixel_bytes, pixel_value, slice_length, variants, write_counted, write_dropping, write_logged};
+    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, own_value, pixel_bytes, pixel_value, slice_length, variants, write_counted, write_dropping, write_logged};
     use crate::rust_types::{BOOL, F32, I32, I64, U32};
 
     const WORD: Scalar = Scalar { rust: U32, c: U32 };
@@ -1880,6 +1880,24 @@ mod suite_tests {
         assert!(!counted.contains("fn load("), "{counted}");
         holds(&write_logged(&OPENGL_ES, &classified, "Logged"), &["    type Fence = usize;\n    type Texture = usize;\n", "        self.logged(\"made_up\", &[a0.shown(), a2.shown(), a3.shown()]);\n    }", "        self.logged(\"made_up\", &[]);\n        <Option<Self::Texture>>::default()\n"]);
         holds(&write_dropping(&OPENGL_ES, &classified), &["    type Fence = G::Fence;\n    type Texture = G::Texture;\n", "        if L::METHOD == \"made_up\" {\n            return;\n        }\n        self.inner.made_up(a0, a2, a3)\n", "            return <Option<Self::Texture>>::default();\n"]);
+        // Each text answered hides the names the lie hides, and nothing else passes through that.
+        let read = Classified { methods: vec![made_up(vec![], Return::Text), made_up(vec![], Return::Value(WORD))], counts: std::collections::BTreeMap::new() };
+        let forwarded: Vec<String> = write_dropping(&OPENGL_ES, &read).lines().filter(|line| line.contains("inner.made_up(")).map(|line| line.trim().to_string()).collect();
+        assert_eq!(forwarded, ["hidden(self.inner.made_up(), L::HIDDEN)", "self.inner.made_up()"]);
+    }
+
+    /// Checks a method's own values: 1001 and the argument's place, 100 more for each method of sixty before it, and a flag by the call.
+    #[test]
+    fn each_plain_argument_is_of_its_own_value() {
+        let flag = || Part::Value(Scalar { rust: BOOL, c: U8.c });
+        let method = made_up(vec![flag(), Part::Value(WORD), flag()], Return::Unit);
+        let of = |scalar: &Scalar, index: usize, at: usize, variant: usize| {
+            let (text, logged) = own_value(&method, scalar, index, at, variant);
+            format!("{text} {logged}")
+        };
+        assert_eq!([of(&WORD, 0, 1, 0), of(&WORD, 61, 2, 0), of(&FRACTION, 2, 3, 0)], ["1002 1002", "1103 1103", "1204.5 1204.5"]);
+        let truth = Scalar { rust: BOOL, c: U8.c };
+        assert_eq!([of(&truth, 0, 0, 0), of(&truth, 0, 2, 0), of(&truth, 0, 2, 1)], ["true 1", "false 0", "true 1"]);
     }
 
     #[test]
