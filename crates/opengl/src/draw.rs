@@ -728,7 +728,7 @@ fn meet_inputs(module: &mut naga::Module, inputs: &[Interpolated]) {
         let Some(result) = &mut entry.function.result else {
             continue;
         };
-        meet(&mut result.binding);
+        // A result that is no structure is the position alone.
         let old = &types[result.ty];
         if let naga::TypeInner::Struct { members, span } = &old.inner {
             let mut members = members.clone();
@@ -785,12 +785,8 @@ fn unit_of(bindings: &[ReflectedBinding], kind: SlotKind, slot: u32) -> Option<u
 
 /// A program's outputs and inputs fitted to the stages and targets it meets.
 fn fit_stages(module: &mut naga::Module, variant: &Variant) -> Result<(), String> {
-    if !variant.interpolation.is_empty() {
-        meet_inputs(module, &variant.interpolation);
-    }
-    if !variant.targets.is_empty() {
-        outputs::fit(module, &variant.targets);
-    }
+    meet_inputs(module, &variant.interpolation);
+    outputs::fit(module, &variant.targets);
     if let Some(alpha) = variant.second_source {
         outputs::second_source(module, alpha)?;
     }
@@ -1203,11 +1199,8 @@ fn convert_evaluation<B: Gpu>(
     // program's are; they are interpolated as the fragment program's inputs, as a vertex
     // program's are (Mesa's linker may pack an integer value flat into a float one).
     if let Some(drawn) = converted.modules.first_mut() {
-        if !variant.interpolation.is_empty() {
-            meet_inputs(&mut drawn.module, &variant.interpolation);
-            drawn.info =
-                wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
-        }
+        meet_inputs(&mut drawn.module, &variant.interpolation);
+        drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
         converted.reflection.outputs = stream::outputs(&drawn.module);
     }
     stream::name_outputs(&mut converted.reflection.outputs);
@@ -4876,7 +4869,12 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Deleted, KEPT_DELETED, ShaderId, early_tests_matter};
+    use super::{
+        Deleted, KEPT_DELETED, PositionTransform, ShaderId, early_tests_matter, slots_of, unit_of,
+        viewport,
+    };
+    use wcontainers_gallium::{ViewportState, values::ViewportSwizzle};
+    use wcontainers_gpu::reflect::{AddedBinding, ReflectedBinding, SlotKind};
 
     /// A content key told apart by `n`.
     fn content(n: usize) -> ShaderId {
@@ -4913,5 +4911,143 @@ mod tests {
         ] {
             assert!(!early_tests_matter(forced, attached, tested));
         }
+    }
+
+    /// A viewport covers the pixels of its scale around its place, turned over where its y falls, its depths in their order
+    /// with the program turning them over where the far one is nearer; from -1 to 1 where the program's depths are and the
+    /// range lies within the host's, else from 0.
+    #[test]
+    fn a_viewport_is_its_pixels_and_how_depths_reach_it() {
+        let swizzle = ViewportSwizzle(0);
+        // Scale, translation and whether depths are from -1; then the corner, the size, the depths, and what is turned over.
+        for (scale, translate, minus_one, area, depths, turned) in [
+            (
+                [2.0, 3.0, 0.5],
+                [10.0, 20.0, 0.5],
+                true,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.0, 1.0],
+                (false, true, false),
+            ),
+            (
+                [-2.0, -3.0, 0.25],
+                [10.0, 20.0, 0.5],
+                true,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.25, 0.75],
+                (true, true, false),
+            ),
+            (
+                [2.0, 0.5, -0.25],
+                [2.0, 0.5, 0.5],
+                true,
+                [0.0, 0.0, 4.0, 1.0],
+                [0.25, 0.75],
+                (false, true, true),
+            ),
+            (
+                [2.0, 3.0, 0.5],
+                [10.0, 20.0, 0.25],
+                false,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.25, 0.75],
+                (false, false, false),
+            ),
+            (
+                [2.0, 3.0, -0.5],
+                [10.0, 20.0, 0.75],
+                false,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.25, 0.75],
+                (false, false, true),
+            ),
+            // From -1 to below the host's nought, and to above its one: read from 0.
+            (
+                [2.0, 3.0, 0.5],
+                [10.0, 20.0, 0.25],
+                true,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.25, 0.75],
+                (false, false, false),
+            ),
+            (
+                [2.0, 3.0, 0.25],
+                [10.0, 20.0, 1.0],
+                true,
+                [8.0, 17.0, 4.0, 6.0],
+                [1.0, 1.25],
+                (false, false, false),
+            ),
+        ] {
+            let given = ViewportState {
+                scale,
+                translate,
+                swizzle_x: swizzle,
+                swizzle_y: swizzle,
+                swizzle_z: swizzle,
+                swizzle_w: swizzle,
+            };
+            let (made, transform) = viewport(&given, minus_one);
+            let got = [made.x, made.y, made.width, made.height].map(f32::from_bits);
+            let what = format!("{scale:?} at {translate:?}, from -1 {minus_one}");
+            assert_eq!(got, area, "{what}");
+            let got = [made.min_depth, made.max_depth].map(f32::from_bits);
+            assert_eq!(got, depths, "{what}");
+            let want = PositionTransform {
+                flip_y: turned.0,
+                half_z: turned.1,
+                reverse_z: turned.2,
+                fixed_point_size: false,
+            };
+            assert_eq!(transform, want, "{what}");
+        }
+    }
+
+    /// The units a program's samplers are at are the slots it binds them at, those of an array each at its own, and back; a
+    /// binding a variant adds and one of another kind have none, a unit past a bit's is none, and a slot past one's is refused.
+    #[test]
+    fn units_are_the_slots_a_program_binds_them_at() {
+        let at = |kind, register, count, binding| ReflectedBinding {
+            kind,
+            space: 0,
+            register,
+            count,
+            set: 0,
+            binding,
+            added: None,
+            stride: 0,
+        };
+        let (sampler, texture) = (SlotKind::Sampler, SlotKind::Texture);
+        // The samplers' bindings start at 16 and the textures' at 32.
+        let bindings = [
+            at(texture, 1, 1, 32),
+            at(sampler, 5, 2, 16),
+            at(sampler, 1, 1, 19),
+            at(sampler, 14, 4, 24),
+            ReflectedBinding {
+                added: Some(AddedBinding::PulledStream(0)),
+                ..at(sampler, 2, 1, 21)
+            },
+        ];
+        let units = 1 << 1 | 1 << 2 | 1 << 6 | 1 << 15;
+        assert_eq!(
+            slots_of(&bindings, sampler, units),
+            Ok(1 << 3 | 1 << 1 | 1 << 9)
+        );
+        assert_eq!(slots_of(&bindings, texture, units), Ok(1));
+        for (slot, unit) in [
+            (0, Some(5)),
+            (1, Some(6)),
+            (3, Some(1)),
+            (10, Some(16)),
+            (5, None),
+            (2, None),
+        ] {
+            assert_eq!(unit_of(&bindings, sampler, slot), unit, "slot {slot}");
+        }
+        assert_eq!(unit_of(&bindings, texture, 0), Some(1));
+        let past = [at(texture, 3, 1, 32 + 16), at(texture, 4, 1, 32 + 15)];
+        assert_eq!(slots_of(&past, texture, 1 << 4), Ok(1 << 15));
+        assert!(slots_of(&past, texture, 1 << 3).is_err());
     }
 }

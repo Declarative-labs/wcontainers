@@ -78,6 +78,17 @@ where
     StandaloneGpu::new(TracedConfig { inner, file: None }).expect("a device")
 }
 
+/// A device that tells how many objects made on it are not yet given back.
+trait Counted: HostWindows {
+    fn held_objects(&self) -> usize;
+}
+
+impl<B: Gpu> Counted for Traced<B> {
+    fn held_objects(&self) -> usize {
+        self.held()
+    }
+}
+
 /// A window of any handle but nought, which the recorder shows and WebGPU, given none, does not.
 impl<B: Gpu> HostWindows for Traced<B> {
     fn add_window_of(&mut self, _: u32, handle: *mut std::ffi::c_void) -> bool {
@@ -99,6 +110,7 @@ mod contexts;
 mod held;
 mod kinds;
 mod lives;
+mod met;
 mod primitives;
 mod refused;
 mod routes;

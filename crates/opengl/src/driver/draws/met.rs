@@ -1,0 +1,547 @@
+//! What a program meets that is not what it was written for: attributes of another kind, tests it asks for before it, points of
+//! one pixel, targets of samples it reads, blend constants the device has no factor for; and what stays of one deleted.
+
+use super::contexts::beside;
+use super::settings::{filled, near, over, square};
+use super::*;
+use values::MesaPrim as P;
+use wcontainers_gpu::slow::SlowPath;
+
+on_each_device! {
+    a_constants_colour_and_alpha_weigh_one_blend
+    a_target_of_integers_takes_no_blend;
+    attributes_of_another_kind_keep_their_bits
+    attributes_by_instance_start_at_the_first_instance
+    tests_a_program_asks_for_early_are_refused_where_they_matter
+    a_point_of_one_pixel_reads_its_centre
+    points_of_several_ranges_are_each_as_large_as_they_say
+    a_target_of_samples_is_read_sample_by_sample
+    what_was_made_of_a_deleted_program_goes_after_others
+}
+
+/// A blend that weighs one colour by the constant's colour and the other by its alpha does so for a constant of two different
+/// ones, into one target; into two, a device without a factor of the alpha refuses it where the two differ and blends where they
+/// do not.
+fn a_constants_colour_and_alpha_weigh_one_blend<B: HostWindows>(gl: &Gl<B>) {
+    let [colour, alpha, less] = [
+        PIPE_BLENDFACTOR_CONST_COLOR,
+        PIPE_BLENDFACTOR_CONST_ALPHA,
+        PIPE_BLENDFACTOR_INV_CONST_ALPHA,
+    ]
+    .map(values::Blendfactor);
+    let one = values::Blendfactor(PIPE_BLENDFACTOR_ONE);
+    let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+    let apart = [0.2f32, 0.4, 0.6, 0.5];
+    let features = gl.driver.shared.caps.features;
+    let both = Some(([0.2, 0.4, 0.6], [0.5; 3]));
+    let into_two = both.filter(|_| features.contains(Features::BLEND_CONSTANT_ALPHA));
+    for (targets, constant, source, dest, weights) in [
+        // Of the source's half by the constant's colour, and of the target's fifth by its alpha.
+        (1, apart, colour, alpha, both),
+        (1, apart, alpha, colour, Some(([0.5; 3], [0.2, 0.4, 0.6]))),
+        (1, apart, colour, less, both),
+        (1, apart, alpha, less, Some(([0.5; 3], [0.5; 3]))),
+        (2, [0.25; 4], colour, alpha, Some(([0.25; 3], [0.25; 3]))),
+        (2, apart, alpha, less, Some(([0.5; 3], [0.5; 3]))),
+        (2, apart, colour, alpha, into_two),
+    ] {
+        let own = beside(gl);
+        let made = [(); 2].map(|()| own.target());
+        for target in &made {
+            filled(&own, target, [50, 50, 50, 100]);
+        }
+        let drawn: Vec<_> = made.iter().take(targets).collect();
+        own.framebuffer(&drawn, None);
+        over(
+            &own,
+            "0.0",
+            "#version 330
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec4 second;
+void main() { first = vec4(0.5, 0.5, 0.5, 0.25); second = first; }",
+        );
+        own.blend_of(|state| {
+            for rt in &mut state.rt {
+                rt.blend_enable = 1;
+                (rt.rgb_src_factor, rt.rgb_dst_factor) = (source, dest);
+                (rt.alpha_src_factor, rt.alpha_dst_factor) = (one, one);
+            }
+        });
+        own.context.set_blend_color(&BlendColor { color: constant });
+        square(&own);
+        let what = format!("{targets} targets, {constant:?}, {source:?} and {dest:?}");
+        let texel = |rgb: [f32; 3]| rgb.map(|v| (v * 255.0).round() as u8);
+        let want = weights.map(|(s, d): ([f32; 3], [f32; 3])| {
+            let [r, g, b] = texel(std::array::from_fn(|c| 0.5 * s[c] + 50.0 / 255.0 * d[c]));
+            [r, g, b, 164]
+        });
+        for (n, target) in made.iter().enumerate() {
+            let kept = [50, 50, 50, 100];
+            let want = if n < targets {
+                want.unwrap_or(kept)
+            } else {
+                kept
+            };
+            near(&own.texels(target, 0, 0, 4), &want.repeat(16), &what);
+        }
+        let status = own.context.get_device_reset_status();
+        assert_eq!(status == guilty, weights.is_none(), "{what}");
+        own.context.destroy();
+    }
+    gl.ok();
+}
+
+/// A blend says nothing of a target of integers beside one it blends (OpenGL 4.6, 17.3.6).
+fn a_target_of_integers_takes_no_blend<B: HostWindows>(gl: &Gl<B>) {
+    let numbers = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R8G8B8A8_UINT,
+        [SIDE, SIDE, 1],
+        1,
+        0,
+    );
+    for (first, second) in [(&gl.target(), &numbers), (&numbers, &gl.target())] {
+        for target in [first, second] {
+            filled(gl, target, [100; 4]);
+        }
+        gl.framebuffer(&[first, second], None);
+        let integers = Arc::ptr_eq(first, &numbers);
+        let kinds = if integers {
+            ["uvec4", "vec4"]
+        } else {
+            ["vec4", "uvec4"]
+        };
+        let values = |kind: &str| {
+            if kind == "vec4" {
+                "vec4(0.2)"
+            } else {
+                "uvec4(9u)"
+            }
+        };
+        over(
+            gl,
+            "0.0",
+            &format!(
+                "#version 330
+layout(location = 0) out {} first;
+layout(location = 1) out {} second;
+void main() {{ first = {}; second = {}; }}",
+                kinds[0],
+                kinds[1],
+                values(kinds[0]),
+                values(kinds[1])
+            ),
+        );
+        gl.blend(0xf, true);
+        square(gl);
+        for (target, of_integers) in [(first, integers), (second, !integers)] {
+            let want = if of_integers { [9; 64] } else { [151; 64] };
+            assert_eq!(gl.texels(target, 0, 0, 4), want, "integers {of_integers}");
+        }
+    }
+    gl.ok();
+}
+
+/// A draw of the target's four pixels of row 0 by points of one pixel, whose vertices are read from `buffers` as `elements` say.
+const FOUR_POINTS: &str =
+    "gl_Position = vec4((float(gl_VertexID) + 0.5) / 2.0 - 1.0, -0.75, 0.0, 1.0);";
+
+/// Attributes whose streams hold another kind of number than the program reads give it their bits, two of them beside one of
+/// the program's own kind, from aligned places and others.
+fn attributes_of_another_kind_keep_their_bits<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R32G32B32A32_UINT,
+        [SIDE, SIDE, 1],
+        1,
+        0,
+    );
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(&format!(
+            "#version 330
+layout(location = 0) in uvec2 first;
+layout(location = 1) in vec2 own;
+layout(location = 2) in ivec2 second;
+flat out uvec4 told;
+void main() {{
+    {FOUR_POINTS}
+    told = uvec4(first.x, uint(own.y), uint(second.x), uint(second.y));
+}}"
+        )),
+        fragment: Some(
+            "#version 330
+flat in uvec4 told;
+layout(location = 0) out uvec4 colour;
+void main() { colour = told; }",
+        ),
+        ..Sources::default()
+    });
+    for lead in [0u32, 3] {
+        let of = |n: u32| [n as f32 + 0.5, n as f32 + 10.0].map(f32::to_bits);
+        let vertex = |n: u32| [of(n), of(n + 20), of(n + 40)].concat();
+        let mut bytes = vec![0; lead as usize];
+        bytes.extend((0..5).flat_map(vertex).flat_map(u32::to_le_bytes));
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        let held = gl.buffer(&bytes);
+        let pair = PIPE_FORMAT_R32G32_FLOAT;
+        gl.vertices(
+            &[(&held, lead, 24)],
+            &[(0, 0, pair, 0), (0, 8, pair, 0), (0, 16, pair, 0)],
+        );
+        gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
+        let got = gl.texels(&target, 0, 0, 16);
+        for n in 0..4 {
+            let [first, _] = of(n);
+            let [x, y] = of(n + 40);
+            let want = [first, n + 30, x, y].map(u32::to_le_bytes).concat();
+            assert_eq!(got[16 * n as usize..][..16], want, "vertex {n} from {lead}");
+        }
+    }
+    gl.ok();
+}
+
+/// An attribute read once so many instances starts at the draw's first instance, and one a vertex at its vertices, whether the
+/// device fetches them or the program does, from a stream no device takes.
+fn attributes_by_instance_start_at_the_first_instance<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R32G32B32A32_UINT,
+        [SIDE, SIDE, 1],
+        1,
+        0,
+    );
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+layout(location = 0) in uint each;
+layout(location = 1) in uint pair;
+layout(location = 2) in uint own;
+flat out uvec4 told;
+void main() {
+    gl_Position = vec4((vec2(own, each - 100u) + 0.5) / 2.0 - 1.0, 0.0, 1.0);
+    told = uvec4(each, pair, own, 7u);
+}",
+        ),
+        fragment: Some(
+            "#version 330
+flat in uvec4 told;
+layout(location = 0) out uvec4 colour;
+void main() { colour = told; }",
+        ),
+        ..Sources::default()
+    });
+    let word = PIPE_FORMAT_R32_UINT;
+    for lead in [0usize, 1] {
+        let of = |first: u32| {
+            let mut bytes = vec![0; lead];
+            bytes.extend((0..12).flat_map(|n| (first + n).to_le_bytes()));
+            bytes.resize(bytes.len().next_multiple_of(4), 0);
+            gl.buffer(&bytes)
+        };
+        // Rows start at instance 3: the elements before it are of no row.
+        let (each, pair, own) = (of(97), of(200), of(0));
+        let from = lead as u32;
+        gl.vertices(
+            &[(&each, from, 4), (&pair, from, 4), (&own, from, 4)],
+            &[(0, 0, word, 1), (1, 0, word, 2), (2, 0, word, 0)],
+        );
+        gl.write(&target, 0, [0, 0, 0, SIDE, SIDE, 1], &[0; 256], 64);
+        let info = DrawInfo {
+            start_instance: 3,
+            instance_count: 4,
+            ..drawn(P::MESA_PRIM_POINTS)
+        };
+        gl.draw(&info, &[(1, 3, 0)]);
+        let mut want = Vec::new();
+        for y in 0..4u32 {
+            for x in 0..4u32 {
+                // Element 3 on of the one, and 3 on of the other every second instance.
+                let texel = [100 + y, 203 + y / 2, x, 7];
+                want.extend(if x == 0 { [0; 4] } else { texel });
+            }
+        }
+        let want: Vec<u8> = want.into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(gl.texels(&target, 0, 0, 16), want, "from {lead}");
+    }
+    gl.ok();
+}
+
+/// A program that asks for the depth and stencil tests before it runs is drawn where they pass the same before and after it,
+/// and refused where they do not: it discards or writes its depth's place, and a test is made of a target attached.
+fn tests_a_program_asks_for_early_are_refused_where_they_matter<B: HostWindows>(gl: &Gl<B>) {
+    let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+    for (discards, attached, depth, stencil, refused) in [
+        (false, true, Some(PIPE_FUNC_ALWAYS), None, false),
+        (true, false, Some(PIPE_FUNC_ALWAYS), None, false),
+        (true, true, None, None, false),
+        (true, true, Some(PIPE_FUNC_ALWAYS), None, true),
+        (true, true, None, Some(PIPE_FUNC_ALWAYS), true),
+    ] {
+        let own = beside(gl);
+        let target = own.target();
+        let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
+        let deep = own.texture(PIPE_TEXTURE_2D, both, [SIDE, SIDE, 1], 1, 0);
+        own.framebuffer(&[&target], attached.then_some(&deep));
+        own.depth_stencil(depth, stencil);
+        let discard = if discards {
+            "if (pixel.x < 1.0) discard;"
+        } else {
+            ""
+        };
+        over(
+            &own,
+            "0.0",
+            &format!(
+                "#version 420
+layout(early_fragment_tests) in;
+in vec2 pixel;
+layout(location = 0) out vec4 colour;
+void main() {{ {discard} colour = vec4(1.0); }}"
+            ),
+        );
+        square(&own);
+        let what = format!("discards {discards}, attached {attached}, {depth:?}, {stencil:?}");
+        let row = match (refused, discards) {
+            (true, _) => "....",
+            (false, true) => ".###",
+            (false, false) => "####",
+        };
+        assert_eq!(
+            own.texels(&target, 0, 0, 4),
+            picture([row; 4], [255; 4]),
+            "{what}"
+        );
+        let status = own.context.get_device_reset_status();
+        assert_eq!(status == guilty, refused, "{what}");
+        own.context.destroy();
+    }
+    gl.ok();
+}
+
+/// A point of one pixel gives its program the coordinate of its centre, and a program the layer nought where nothing names one,
+/// among other values the program is given before and after.
+fn a_point_of_one_pixel_reads_its_centre<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some(&format!(
+            "#version 330
+flat out int before;
+out float after;
+void main() {{ {FOUR_POINTS} before = 10 * gl_VertexID; after = float(gl_VertexID) / 5.0; }}"
+        )),
+        fragment: Some(
+            "#version 430
+flat in int before;
+in float after;
+layout(location = 0) out vec4 colour;
+void main() {
+    colour = vec4(gl_PointCoord.x, float(before + gl_Layer) / 255.0, after, gl_PointCoord.y);
+}",
+        ),
+        ..Sources::default()
+    });
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
+    let row: Vec<u8> = (0..4u8).flat_map(|n| [128, 10 * n, 51 * n, 128]).collect();
+    near(&gl.texels(&target, 0, 0, 4)[..16], &row, "points");
+    gl.ok();
+}
+
+/// Each range of a draw of sized points draws its own, as large as its vertices say.
+fn points_of_several_ranges_are_each_as_large_as_they_say<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.raster_of(|state| state.point_size_per_vertex = 1);
+    // Vertex 0 is of two pixels about (1, 1), 5 of one at (3.5, 0.5) and 9 of two about (3, 3).
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+void main() {
+    vec2 at = gl_VertexID == 0 ? vec2(1.0) : gl_VertexID == 5 ? vec2(3.5, 0.5) : vec2(3.0);
+    gl_Position = vec4(at / 2.0 - 1.0, 0.0, 1.0);
+    gl_PointSize = gl_VertexID == 5 ? 1.0 : 2.0;
+}",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.draw(
+        &drawn(P::MESA_PRIM_POINTS),
+        &[(0, 1, 0), (5, 1, 0), (9, 1, 0)],
+    );
+    let want = picture(["##.#", "##..", "..##", "..##"], [255; 4]);
+    assert_eq!(gl.texels(&target, 0, 0, 4), want);
+    gl.ok();
+}
+
+/// A program that fetches a target of samples is given each sample's own colour, after what an earlier draw left there.
+fn a_target_of_samples_is_read_sample_by_sample<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let many = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+    gl.framebuffer(&[&many], None);
+    let clear = [0.0f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+    gl.context
+        .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &clear, 0.0, 0);
+    // Two samples of each pixel hold a fifth more red than the other two.
+    let shade = |red: &str| {
+        format!(
+            "#version 330
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4({red}, 0.0, 0.0, 1.0); }}"
+        )
+    };
+    gl.context.set_sample_mask(0b0011);
+    over(gl, "0.0", &shade("0.4"));
+    square(gl);
+    gl.context.set_sample_mask(0b1100);
+    over(gl, "0.0", &shade("0.2"));
+    square(gl);
+    gl.context.set_sample_mask(u32::MAX);
+    over(
+        gl,
+        "0.0",
+        "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = vec4(colour.r > 0.3 ? 1.0 : 0.0, colour.r, 0.0, 1.0); }",
+    );
+    square(gl);
+    let to = gl.target();
+    let whole = area(0, 0, 0, 4, 4, 1);
+    gl.context
+        .blit(&blit((&many, 0, whole), (&to, 0, whole), PIPE_MASK_RGBA));
+    // Half the samples are full of red, and the green is what they held on the average.
+    near(
+        &gl.texels(&to, 0, 0, 4),
+        &[128, 77, 0, 255].repeat(16),
+        "resolved",
+    );
+    gl.ok();
+}
+
+/// What a context made of a program is given back once so many others were deleted after it, whatever kind of program it was:
+/// drawn plainly, as large points, through a geometry program or through tessellation, or dispatched.
+fn what_was_made_of_a_deleted_program_goes_after_others<B: Counted>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    gl.raster_of(|state| state.point_size_per_vertex = 1);
+    let vertex = "#version 400
+void main() { gl_Position = vec4(0.1, 0.1, 0.0, 1.0); gl_PointSize = 3.0; }";
+    let geometry = "#version 400
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() { gl_Position = gl_in[0].gl_Position; EmitVertex(); }";
+    let control = "#version 400
+layout(vertices = 1) out;
+void main() {
+    gl_out[gl_InvocationID].gl_Position = gl_in[0].gl_Position;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let evaluation = "#version 400
+layout(quads) in;
+void main() { gl_Position = vec4(gl_TessCoord.xy, 0.0, 1.0); }";
+    let sources = |n: u32| {
+        let own = format!(
+            "#version 400\nlayout(location = 0) out vec4 c; void main() {{ c = vec4(0.{n}); }}"
+        );
+        let compute = format!(
+            "#version 430
+layout(local_size_x = 1) in;
+shared uint held;
+void main() {{ held = {n}u; }}"
+        );
+        (own, compute)
+    };
+    let shaders = |gl: &Gl<B>| gl.context.set.borrow().shaders.clone();
+    // Draws, and gives the programs back as st/mesa does.
+    let run = |kind: usize, n: u32| {
+        let (own, compute) = sources(n);
+        let fragment = Some(own.as_str());
+        let more = |g, c, e| Sources {
+            vertex: Some(vertex),
+            fragment,
+            geometry: g,
+            control: c,
+            evaluation: e,
+            compute: None,
+        };
+        match kind {
+            0 | 1 => gl.program(&more(None, None, None)),
+            2 => gl.program(&more(Some(geometry), None, None)),
+            3 => gl.program(&more(None, Some(control), Some(evaluation))),
+            _ => gl.program(&Sources {
+                compute: Some(&compute),
+                ..Sources::default()
+            }),
+        }
+        let mode = match kind {
+            0 => P::MESA_PRIM_TRIANGLES,
+            3 => P::MESA_PRIM_PATCHES,
+            _ => P::MESA_PRIM_POINTS,
+        };
+        if kind == 4 {
+            gl.context.launch_grid(&GridInfo {
+                variable_shared_mem: 0,
+                work_dim: 1,
+                block: [1; 3],
+                last_block: [0; 3],
+                grid: [1; 3],
+                grid_base: [0; 3],
+                indirect: None,
+                indirect_offset: 0,
+                indirect_stride: 0,
+                draw_count: 0,
+                indirect_draw_count_offset: 0,
+                indirect_draw_count: None,
+            });
+        } else {
+            gl.draw(&drawn(mode), &[(0, 3, 0)]);
+        }
+        let bound = shaders(gl);
+        let c = &gl.context;
+        c.bind_vs_state(None);
+        c.bind_fs_state(None);
+        c.bind_gs_state(None);
+        c.bind_tcs_state(None);
+        c.bind_tes_state(None);
+        c.bind_compute_state(None);
+        for shader in bound.into_iter().flatten() {
+            c.delete_vs_state(shader);
+        }
+    };
+    let held = || gl.driver.shared.backend().held_objects();
+    // As many contents of no program are deleted as are kept, so that every one before them goes.
+    let others = |from: usize| {
+        let ids = (0..crate::draw::KEPT_DELETED).map(|n| {
+            let mut id = crate::shaders::ShaderId::default();
+            id[..8].copy_from_slice(&(from + n + 1).to_le_bytes());
+            id
+        });
+        let mut backend = gl.driver.shared.backend();
+        let live = gl.driver.shared.live.lock().expect("the live programs");
+        let programs = &mut gl.context.set.borrow_mut().programs;
+        programs.deleted(&mut *backend, &live, ids.collect());
+    };
+    for kind in 0..5 {
+        // What lasts, blocks and the like, is made at the first.
+        run(kind, 1);
+        others(1000);
+        let before = held();
+        for n in [2, 3] {
+            run(kind, n);
+        }
+        assert!(held() > before, "kind {kind}: kept a while");
+        others(2000 + 100 * kind);
+        assert_eq!(held(), before, "kind {kind}");
+    }
+    let misses = SlowPath::PipelineMiss as usize;
+    assert!(gl.driver.shared.backend().slow_paths().counts[misses] > 0);
+    gl.ok();
+}
