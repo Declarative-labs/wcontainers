@@ -131,7 +131,7 @@ pub struct StencilFace {
 /// ([`crate::draw::DrawCall::stencil_reference`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct DepthStencilDesc {
-    /// None turns the depth test off.
+    /// None turns the depth test off, and with it what `depth_write` says.
     pub depth_compare: Option<CompareFn>,
     pub depth_write: bool,
     /// None turns the stencil test off.

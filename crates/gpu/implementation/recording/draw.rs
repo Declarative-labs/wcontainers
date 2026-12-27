@@ -1367,6 +1367,10 @@ pub(crate) fn vertex_list(
                 .ok_or("an indexed draw without indices")?;
             let bytes = &buffer_obj(rec, *index.buffer)?.bytes;
             let size = INDEX_FORMATS[index.format as usize].size as usize;
+            // Without the switch every strip restarts, whatever the call says.
+            let strip = matches!(call.topology, Topology::LineStrip | Topology::TriangleStrip);
+            let restarts =
+                call.restart || strip && !rec.caps.features.contains(Features::RESTART_SWITCH);
             let mut list = Vec::new();
             for k in first..first + count {
                 let at = (index.offset as usize).saturating_add(k as usize * size);
@@ -1376,7 +1380,7 @@ pub(crate) fn vertex_list(
                 let mut word = [0; size_of::<u32>()];
                 word[..size].copy_from_slice(b);
                 let v = u32::from_le_bytes(word);
-                if call.restart && v == INDEX_FORMATS[index.format as usize].restart_value {
+                if restarts && v == INDEX_FORMATS[index.format as usize].restart_value {
                     list.push(None);
                 } else {
                     list.push(Some((i64::from(v) + i64::from(base_vertex)) as u32));

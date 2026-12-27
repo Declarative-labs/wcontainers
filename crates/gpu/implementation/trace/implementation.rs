@@ -82,7 +82,7 @@ impl<B: Gpu> Traced<B> {
         self.held
     }
 
-    /// Refuses as a device out of memory would every object, ring write, dispatch, capture and read back asked for past
+    /// Refuses as a device out of memory would every object, ring write, clear of boxes, dispatch, capture and read back asked for past
     /// the next `calls`, until `None` lets all through again: what a caller leaves when any one of its calls is refused
     /// is then seen. Gives how many the call before still let through.
     pub fn refuse_after(&mut self, calls: Option<u32>) -> Option<u32> {
@@ -703,6 +703,7 @@ impl<B: Gpu> Gpu for Traced<B> {
         value: ClearValue,
         rects: &[ScissorRect],
     ) -> Result<(), GpuError> {
+        let_through(self)?;
         run(self, Call::ClearRects(*view, format, value, rects.to_vec())).map(|_| ())
     }
 
