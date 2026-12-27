@@ -2717,7 +2717,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{SLICE, Served, c_trampoline, counts_c, entry_types, rust_function};
+    use super::{CLEAR_DEPTH_STENCIL, COPY_REGION, DRAW_STRUCTURES, Declared, SLICE, Served, across, c_carried, c_fixed, c_trampoline, counts_c, entry_types, failed, lending_copies, rust_function, served_structures};
     use crate::gallium::{PLAN, Role};
 
     /// An entry refuses a structure exactly where its owned value can be refused: answering 0 where the entry answers,
@@ -2738,6 +2738,43 @@ mod tests {
         for refusing in [true, false] {
             assert_eq!(one(Served::Set("s"), refusing).matches("else { return }").count(), if refusing { 3 } else { 2 }, "the screen's and the context's refusals, and the structure's where it can be");
         }
+    }
+
+    #[test]
+    fn what_crosses_is_of_a_fixed_type() {
+        assert_eq!(["u8", "bool", "u16", "u32"].map(c_fixed), ["uint8_t", "uint8_t", "uint32_t", "uint32_t"]);
+        assert_eq!(["u64", "u32"].map(c_carried), ["uint64_t", "uint32_t"]);
+        assert_eq!(["bool", "u32"].map(across), ["u8", "u32"]);
+        assert_eq!([Declared::Const, Declared::Mutable].map(Declared::qualifier), ["const ", ""]);
+        assert_eq!([failed(Served::Map, "Lent"), failed(Served::ScreenBytes, "Bytes"), failed(Served::Set("s"), ""), failed(Served::Set("s"), "u32")], ["Lent::NONE", "Bytes::of(&[])", "()", "0"]);
+    }
+
+    /// Checks which methods lend a copy that only a change of Mesa's memory shows: client bytes, and lists whose copies have Mesa's own layout.
+    #[test]
+    fn copies_only_a_change_shows_are_listed() {
+        let declared = |whole: &[&str]| crate::cheader::read(&[served_structures().iter().map(|name| format!("struct {name} {{ unsigned a{}; }};\n", if whole.contains(name) { "" } else { ":3" })).collect::<std::collections::BTreeSet<_>>().into_iter().collect()]);
+        let lending = |whole: &[&str]| -> std::collections::BTreeSet<&str> { lending_copies(&declared(whole)).expect("each declared").into_iter().collect() };
+        assert_eq!(lending(&[]), ["buffer_subdata", "set_constant_buffer", "texture_subdata"].into());
+        assert_eq!(lending(&["pipe_box", DRAW_STRUCTURES[2]]), ["buffer_subdata", "draw_vbo", "flush_frontbuffer", "set_constant_buffer", "texture_subdata"].into());
+    }
+
+    #[test]
+    fn a_reading_entry_finds_what_it_names_first() {
+        let entry = |pointer, args| rust_function("pipe_context", pointer, Served::Reads(args), &|_| false, &|_| false, &|_| Vec::new()).unwrap_or_default();
+        let copied = [
+            "        let Some(served) = registry::screen::<Served<G>>(screen) else { return };",
+            "        let Some(context) = served.contexts.get(context) else { return };",
+            "        let Some(dst) = served.resources.get(dst) else { return };",
+            "        let Some(src) = served.resources.get(src) else { return };",
+            "        let held = Held::<G>::new();",
+            "        let src_box = src_box.owned(&held);",
+            "        context.resource_copy_region(dst.get(), dst_level, dstx, dsty, dstz, src.get(), src_level, &src_box);",
+        ];
+        assert_eq!(entry("resource_copy_region", COPY_REGION).lines().skip(3).take(copied.len()).collect::<Vec<_>>(), copied);
+        let cleared = entry("clear_depth_stencil", CLEAR_DEPTH_STENCIL);
+        assert!(cleared.contains("dst: FlatSurface, clear_flags: u32, depth: f64, stencil: u32, dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: u8) {"), "{cleared}");
+        let made = ["        let held = Held::<G>::new();", "        let dst = dst.owned(&held);", "        let Some(render_condition_enabled) = flag(render_condition_enabled) else { return };", "        context.clear_depth_stencil(&dst, clear_flags, depth, stencil, dstx, dsty, width, height, render_condition_enabled);"];
+        assert_eq!(cleared.lines().skip(5).take(made.len()).collect::<Vec<_>>(), made);
     }
 
     /// The readers: a name is given as the bytes C keeps; a flag as a byte; a value of the context as it is, refused with
