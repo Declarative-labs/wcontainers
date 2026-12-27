@@ -12,8 +12,8 @@ use wcontainers_gpu::{
     Gpu, HeldBytes, MAX_BINDING_SETS, MAX_COLOR_TARGETS, PrepareDesc,
     caps::FormatUse,
     draw::{
-        ColorAttachment, DrawCall, DrawRange, IndexBinding, LoadOp, PassDesc, StoreOp,
-        VertexBinding,
+        ColorAttachment, DispatchCall, DispatchGroups, DrawCall, DrawRange, IndexBinding, LoadOp,
+        PassDesc, StoreOp, VertexBinding,
     },
     error::{DeviceStatus, GpuError, LossReason},
     format::Format,
@@ -224,6 +224,64 @@ fn each_block_of_a_set_is_read_at_its_own_offset() {
             let twice = GpuError::Invalid("two entries at one binding");
             assert_eq!(set(&mut b, entries).err(), Some(twice), "{i} {j}");
         }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Sets over ranges of one buffer that differ in where they start alone, or in how long they are alone, all made before any is
+/// used, each give their program their own.
+#[test]
+fn each_range_of_a_buffer_is_a_set_of_its_own() {
+    let mut b = device();
+    let source = "
+@group(0) @binding(160) var<storage, read> range: array<u32>;
+@group(0) @binding(161) var<storage, read_write> told: array<u32>;
+@compute @workgroup_size(1) fn go() { told[0] = range[0]; told[1] = arrayLength(&range); }";
+    let shader = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let program = b.create_program(&Program::Compute(&shader)).unwrap();
+    let words: Vec<u8> = (0..256u32).flat_map(u32::to_le_bytes).collect();
+    let held = draw::buffer(&mut b, &words, BufferUsage::STORAGE).unwrap();
+    let told = draw::buffer(&mut b, &[0; 8], BufferUsage::STORAGE).unwrap();
+    let range = |buffer, offset, size, writable| BindingResource::StorageBuffer {
+        range: BufferRange {
+            buffer,
+            offset,
+            size,
+        },
+        writable,
+    };
+    let ranges = [(256, 16), (512, 16), (512, 32), (256, 32), (0, 1024)];
+    let sets = ranges.map(|(offset, size)| {
+        let entry = |binding, resource| BindingEntry {
+            binding,
+            stages: StageSet::COMPUTE,
+            resource,
+        };
+        let entries = [
+            entry(160, range(&held, offset, size, false)),
+            entry(161, range(&told, 0, 8, true)),
+        ];
+        b.create_binding_set(&entries).unwrap()
+    });
+    for ((offset, size), set) in ranges.into_iter().zip(&sets) {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(set);
+        b.dispatch(&DispatchCall {
+            program: &program,
+            bindings,
+            immediates: &[],
+            groups: DispatchGroups::Direct([1; 3]),
+        })
+        .unwrap();
+        let want = [offset / 4, size / 4].map(|n| (n as u32).to_le_bytes());
+        let mut got = [0; 8];
+        let source = ReadSource::Buffer {
+            buffer: &told,
+            offset: 0,
+            size: 8,
+        };
+        b.read_back_now(&source, &mut got).unwrap();
+        assert_eq!(got[..], want.concat(), "{size} from {offset}");
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
