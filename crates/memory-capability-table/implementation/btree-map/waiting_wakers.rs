@@ -108,7 +108,7 @@ impl WaitingWakers {
             HAS_WAKER
         };
         let tracked mut right = right;
-        let _ = self.wakers.replace(Tracked(&mut right), wakers);
+        drop_value(self.wakers.replace(Tracked(&mut right), wakers));
         atomic_with_ghost!(&self.word => store(word); ghost kept => {
             kept = Some(right);
         });
@@ -122,9 +122,15 @@ impl WaitingWakers {
     {
         let (mut wakers, Tracked(right)) = match self.take() {
             Ok(taken) => taken,
-            Err(ListTaken) => return false,
+            Err(ListTaken) => {
+                drop_value(waker);
+                return false;
+            },
         };
-        if try_push_vector(&mut wakers, waker).is_ok() {
+        let pushed = try_push_vector(&mut wakers, waker);
+        let is_kept = pushed.is_ok();
+        drop_value(pushed);
+        if is_kept {
             self.put(wakers, Tracked(right));
             return true;
         }
@@ -165,6 +171,15 @@ fn wake_all(wakers: Vec<InfallibleWaker>)
     {
         waker.wake();
     }
+    drop_value(wakers);
+}
+
+/// Drops the value.
+// VERUS: no clause can say that the drop of a `dyn` type never unwinds, so such a value is dropped as one of a type parameter.
+fn drop_value<T>(value: T)
+    no_unwind
+{
+    let _ = value;
 }
 
 } // verus!

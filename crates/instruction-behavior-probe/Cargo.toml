@@ -8,7 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 wcontainers-behavior-source = { path = "../behavior-source" }
 wcontainers-distinguishing-state-generator = { path = "../distinguishing-state-generator" }
 wcontainers-infallible-iterator = { path = "../infallible-iterator" }

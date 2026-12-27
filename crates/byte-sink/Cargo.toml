@@ -7,7 +7,7 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 wcontainers-sink = { path = "../sink" }
 wcontainers-slice = { path = "../slice" }
 wcontainers-standard-library-assumptions = { path = "../standard-library-assumptions" }

@@ -36,7 +36,7 @@ wcontainers-processor-architecture = { path = "../../../processor-architecture" 
 wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
 wcontainers-task-scheduler = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 loom = "0.7.3"

@@ -15,7 +15,7 @@ path = "implementation.rs"
 wcontainers-infallible-clone = { path = "../../../infallible-clone" }
 wcontainers-interrupter = { path = "../.." }
 wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 loom = "0.7.3"
