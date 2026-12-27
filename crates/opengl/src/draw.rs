@@ -22,7 +22,7 @@ use wcontainers_gpu::{
     shader::StageSet, slow::SlowPath, state::BlendDesc, state::BlendFactor, state::CullMode,
     state::FillMode, state::FrontFace, state::INDEX_FORMATS, state::IndexFormat,
     state::ProvokingVertex, state::RasterDesc, state::StepMode, state::Topology,
-    state::VertexFormat, state::VertexLayoutDesc,
+    state::VertexAttribute, state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
 use wcontainers_mesa_compiler::Flat;
 use wcontainers_mesa_compiler_direct::Bridge;
@@ -102,6 +102,7 @@ struct Call<'s, B: Gpu> {
     format: IndexFormat,
     /// The index a strip, fan or loop starts again at, where one does.
     restart: Option<u32>,
+    /// Where the streams read by instance start; the instances are numbered from nought wherever that is.
     start_instance: u32,
     instance_count: u32,
 }
@@ -130,6 +131,22 @@ impl<'s, B: Gpu> Call<'s, B> {
             start_instance: info.start_instance,
             instance_count: info.instance_count,
         })
+    }
+
+    /// The ranges `draws` as far as they go: no index past its buffer's end, no vertex past the last
+    /// number there is.
+    fn held(&self, draws: &[DrawStartCountBias]) -> Vec<DrawStartCountBias> {
+        let held = match self.indices {
+            Indices::Buffer(resource) => {
+                resource.template.width0 / INDEX_FORMATS[self.format as usize].size
+            }
+            Indices::None | Indices::Memory(_) => u32::MAX,
+        };
+        let within = |d: &DrawStartCountBias| DrawStartCountBias {
+            count: d.count.min(held.saturating_sub(d.start)),
+            ..*d
+        };
+        draws.iter().map(within).collect()
     }
 
     fn indexed(&self) -> bool {
@@ -211,7 +228,7 @@ type TessellatedKey = ([(ShaderId, Variant); TESSELLATED_GEOMETRY + 1], bool);
 const POINT_CENTRE: f32 = 0.5;
 /// The words of a point's square's uniform block (`Nir::point_square`).
 const SQUARE_WORDS: usize = 4;
-/// A point's size where it is drawn as one pixel.
+/// The size of a point of one pixel.
 const ONE_PIXEL: f32 = 1.0;
 /// Half a pixel, which a point's square's half side counts in.
 const HALF_PIXEL: f32 = 0.5;
@@ -368,8 +385,6 @@ struct Squares {
     before: Option<Rc<MadeShader>>,
     /// `None` for a program whose squares are not built, refused only where its points are wide.
     geometry: Option<Rc<MadeShader>>,
-    /// The points' size is the one the programs write, not the rasterizer's.
-    sized: bool,
 }
 
 /// A vertex program and the geometry program after it run by the stage helper, and the vertex
@@ -1472,17 +1487,12 @@ enum Uniform<'a, B: Gpu> {
 /// A stream the vertex program fetches an input from itself.
 pub(crate) struct Pulled<'a, B: Gpu> {
     location: u32,
-    buffer: &'a B::Buffer,
-    /// The bytes of the buffer that hold data.
-    buffer_bytes: u64,
-    /// The stream's offset in the buffer, and the input's in each element.
-    stream_offset: u64,
-    attribute_offset: u32,
+    /// What of its buffer is bound, from a place storage is bound at, and where the input is there.
+    range: BufferRange<&'a B::Buffer>,
+    offset: u32,
     stride: u32,
     /// How many instances read one element; zero for a stream read per vertex.
     divisor: u32,
-    /// What the draw's first instance adds to the instances before each is divided.
-    bias: u32,
 }
 
 /// The helper constants of `built`, of the stage `bound`.
@@ -1507,8 +1517,7 @@ fn helper_block<B: Gpu>(
                     .iter()
                     .find(|p| p.location == input)
                     .ok_or("a fetched input without its stream")?;
-                let offset = (p.stream_offset % storage_align) as u32 + p.attribute_offset;
-                vec![offset, p.stride, p.divisor, p.bias]
+                vec![p.offset, p.stride, p.divisor, 0]
             }
             HelperValue::BorderColor { sampler: slot } => sampler(slot)?.border_color.to_vec(),
             HelperValue::LodBias { sampler: slot } => vec![sampler(slot)?.lod_bias.to_bits()],
@@ -1753,22 +1762,11 @@ pub(crate) fn binding_sets<B: Gpu>(
                 .iter()
                 .find(|p| p.location == location)
                 .ok_or("a fetched input without its stream")?;
-            let start = p.stream_offset - p.stream_offset % storage_align;
-            if start >= p.buffer_bytes {
-                return refused(format_args!(
-                    "a fetched vertex stream past its buffer's end"
-                ));
-            }
-            let size = (p.buffer_bytes - start).next_multiple_of(STORAGE_WORD);
             entries.push(BindingEntry {
                 binding,
                 stages: visible,
                 resource: BindingResource::StorageBuffer {
-                    range: BufferRange {
-                        buffer: p.buffer,
-                        offset: start,
-                        size: size.min(largest_storage),
-                    },
+                    range: p.range,
                     writable: false,
                 },
             });
@@ -2143,7 +2141,7 @@ pub(crate) fn draw_vbo<B: Gpu>(
 ) -> Result<(), String> {
     let call = Call::of(info)?;
     match indirect {
-        None => draw(context, backend, &call, draws),
+        None => draw(context, backend, &call, &call.held(draws)),
         Some(indirect) => draw_indirect(context, backend, call, indirect),
     }
 }
@@ -2240,7 +2238,7 @@ fn draw_indirect<B: Gpu>(
             count: arguments.count,
             index_bias: arguments.base_vertex,
         };
-        draw(context, backend, &call, std::slice::from_ref(&range))?;
+        draw(context, backend, &call, &call.held(&[range]))?;
     }
     Ok(())
 }
@@ -2350,15 +2348,15 @@ fn draw<B: Gpu>(
     let squares = match (pointed, &geometry_shader) {
         // Points that are not rasterized are not drawn as squares.
         _ if raster.discard => None,
-        (Some(before), _) => squares_for(context.programs, backend, before, &fs, raster)?
+        (Some(before), _) => squares_for(context.programs, backend, before, &fs)?
             .map(|(before, geometry, at)| (Some(before), geometry, at, 0)),
         (None, Some(Drawn::Given(g))) if g.prepared.makes_points => {
-            geometry_squares_for(context.programs, backend, g, &fs, raster)?
+            geometry_squares_for(context.programs, backend, g, &fs)?
                 .map(|(geometry, at, block)| (None, geometry, at, block))
         }
         (None, Some(Drawn::Made(g))) if Drawn::Made(Rc::clone(g)).makes_points() => {
             let before = last_given(tessellated, &api_tes, &api_vs)?;
-            passed_on_are_pixels(context.programs, backend, before, &fs, raster)?;
+            passed_on_are_pixels(context.programs, backend, before, &fs)?;
             None
         }
         (None, _) => None,
@@ -2439,7 +2437,7 @@ fn draw<B: Gpu>(
             raster.provoking
         },
     };
-    let (pulled, paths) = pulled_inputs(elements, bound.vertex_buffers);
+    let (pulled, paths) = pulled_inputs(elements, bound.vertex_buffers, info, draws);
     let vertex = Variant {
         transform,
         swizzles: swizzles(&context.stages.get(Stage::Vertex)),
@@ -2701,7 +2699,13 @@ fn draw<B: Gpu>(
         Some(_) if first_stage == Stage::TessEvaluation => (Vec::new(), &both[..]),
         Some(_) => (Vec::new(), &both[1..]),
         None => (
-            fetched_streams(elements, context.bound.vertex_buffers, &pulled, info)?,
+            fetched_streams(
+                backend,
+                elements,
+                context.bound.vertex_buffers,
+                &pulled,
+                info,
+            )?,
             &both[..],
         ),
     };
@@ -2807,7 +2811,7 @@ fn draw<B: Gpu>(
                 streams.push(stream.and_then(|s| {
                     Some(VertexBinding {
                         buffer: s.resource.buffer()?,
-                        offset: u64::from(s.offset),
+                        offset: stream_start(elements, i, s, info),
                     })
                 }));
             }
@@ -3260,6 +3264,7 @@ fn helper_indices<B: Gpu>(
     }
     let read;
     let rewritten = if !indexed {
+        indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
         indices::generated(mode, d.start, d.count, true, provoking, provoking)
     } else {
         let bytes = match info.memory(d)? {
@@ -3269,6 +3274,7 @@ fn helper_indices<B: Gpu>(
                 read.as_slice()
             }
         };
+        indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
         let conventions = (provoking, provoking);
         indices::translated(mode, bytes, info.format, info.restart, true, conventions)
     };
@@ -3284,7 +3290,6 @@ fn squares_for<B: Gpu>(
     backend: &B,
     vs: &Rc<Shader>,
     fs: &Shader,
-    raster: &Raster<B>,
 ) -> Result<Option<(Drawn, Drawn, u32)>, String> {
     if backend.caps().features.contains(Features::POINT_SIZE) {
         return Ok(None);
@@ -3299,7 +3304,7 @@ fn squares_for<B: Gpu>(
             slot.insert(squares_made(made.map_err(|e| e.to_string())?, vs.stage)?)
         }
     };
-    let Some(made) = wide(made, raster, backend, at)? else {
+    let Some(made) = wide(made, backend, at)? else {
         return Ok(None);
     };
     let Some(geometry) = &made.geometry else {
@@ -3330,30 +3335,24 @@ fn squares_made(
         MadeSquares::Refused => Some(Box::new(Squares {
             before: None,
             geometry: None,
-            sized: false,
         })),
         MadeSquares::Made { before, geometry } => Some(Box::new(Squares {
-            sized: before.is_some(),
             before: before.map(|copy| kept(before_stage, copy)).transpose()?,
             geometry: Some(kept(Stage::Geometry, geometry)?),
         })),
     })
 }
 
-/// The squares `made` of points larger than one pixel, none where they are not; refused where the
-/// host passes no `gl_PointCoord` at location `at`.
+/// The squares `made`, none where every point is one pixel; refused where the host passes no
+/// `gl_PointCoord` at location `at`.
 fn wide<'m, B: Gpu>(
     made: &'m Option<Box<Squares>>,
-    raster: &Raster<B>,
     backend: &B,
     at: u32,
 ) -> Result<Option<&'m Squares>, String> {
     let Some(made) = made else {
         return Ok(None);
     };
-    if !made.sized && raster.point_size <= ONE_PIXEL {
-        return Ok(None);
-    }
     if !crate::caps::point_coordinate_passes(&backend.caps().limits, at) {
         return refused(format_args!(
             "points drawn as squares passing gl_PointCoord at location {at}, past the host's"
@@ -3383,9 +3382,8 @@ fn passed_on_are_pixels<B: Gpu>(
     backend: &B,
     before: &Rc<Shader>,
     fs: &Shader,
-    raster: &Raster<B>,
 ) -> Result<(), String> {
-    match squares_for(programs, backend, before, fs, raster)? {
+    match squares_for(programs, backend, before, fs)? {
         None => Ok(()),
         Some(_) => refused(format_args!(
             "points of a program using storage drawn as squares (not built)"
@@ -3402,7 +3400,6 @@ fn geometry_squares_for<B: Gpu>(
     backend: &B,
     gs: &Shader,
     fs: &Shader,
-    raster: &Raster<B>,
 ) -> Result<Option<(Drawn, u32, u32)>, String> {
     if backend.caps().features.contains(Features::POINT_SIZE) {
         return Ok(None);
@@ -3417,7 +3414,7 @@ fn geometry_squares_for<B: Gpu>(
             slot.insert(squares_made(made.map_err(|e| e.to_string())?, gs.stage)?)
         }
     };
-    let Some(made) = wide(made, raster, backend, at)? else {
+    let Some(made) = wide(made, backend, at)? else {
         return Ok(None);
     };
     let Some(geometry) = &made.geometry else {
@@ -3430,13 +3427,14 @@ fn geometry_squares_for<B: Gpu>(
     Ok(Some((Drawn::Made(Rc::clone(geometry)), at, block)))
 }
 
-/// The uniform block of a point's square (`Nir::point_square`): the bound size, half a pixel's
+/// The uniform block of a point's square (`Nir::point_square`): the size of points whose program writes
+/// none (every one writes it, as the screen has st/mesa do: `point_size_fixed`), half a pixel's
 /// clip-space length over w in x and in y (signed as the viewport's scale), and the direction of
 /// `gl_PointCoord`'s t.
 fn square_block<B: Gpu>(viewport: &ViewportState, raster: &Raster<B>) -> Vec<u8> {
     let [sx, sy, _] = viewport.scale;
     let words: [f32; SQUARE_WORDS] = [
-        raster.point_size,
+        ONE_PIXEL,
         HALF_PIXEL / sx,
         HALF_PIXEL / sy,
         if raster.point_coord_down {
@@ -3551,7 +3549,8 @@ fn run_stages<B: Gpu>(
             "helper constants in a geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations, info)?;
+    let streams = context.bound.vertex_buffers;
+    let fetched = fetched_streams(backend, elements, streams, &locations, info)?;
     let mut images = Images::new(context.retired);
     let vertex_sets = binding_sets(
         backend,
@@ -3625,20 +3624,20 @@ fn run_stages<B: Gpu>(
             first: 0,
             count: range_count,
             base_vertex: if info.indexed() { d.index_bias } else { 0 },
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         },
         (_, true) => DrawRange::Indexed {
             first: d.start,
             count: range_count,
             base_vertex: d.index_bias,
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         },
         (_, false) => DrawRange::Vertices {
             first: d.start,
             count: range_count,
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         },
     };
@@ -3757,7 +3756,8 @@ fn run_tessellated<B: Gpu>(
             "helper constants in a control or geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations, info)?;
+    let streams = context.bound.vertex_buffers;
+    let fetched = fetched_streams(backend, elements, streams, &locations, info)?;
     let mut images = Images::new(context.retired);
     let vertex_sets = binding_sets(
         backend,
@@ -3847,14 +3847,14 @@ fn run_tessellated<B: Gpu>(
             first: d.start,
             count: d.count,
             base_vertex: d.index_bias,
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         }
     } else {
         DrawRange::Vertices {
             first: d.start,
             count: d.count,
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         }
     };
@@ -3975,13 +3975,40 @@ fn drawn_from_records(drawn: PositionTransform) -> PositionTransform {
     }
 }
 
+/// Where the draw `info` reads stream `stream` of `elements` from in the buffer of `vertex`: one read by
+/// instance from the element of the draw's first, any no further than the buffer goes.
+fn stream_start<B: Gpu>(
+    elements: &Elements<B>,
+    stream: usize,
+    vertex: &Vertex<B>,
+    info: &Call<'_, B>,
+) -> u64 {
+    let first = match elements.desc.streams[stream] {
+        Some(VertexStream {
+            stride,
+            step: StepMode::Instance(_),
+        }) => u64::from(stride) * u64::from(info.start_instance),
+        _ => 0,
+    };
+    (u64::from(vertex.offset) + first).min(whole_words(&vertex.resource))
+}
+
+/// The bytes of a buffer's resource, the last word whole, as it is held.
+fn whole_words<B: Gpu>(resource: &Resource<B>) -> u64 {
+    u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD)
+}
+
 /// The streams of the inputs at `pulled`, which the vertex program fetches itself in the draw `info`.
+/// One that starts at its buffer's end reads what the device gives past it.
 fn fetched_streams<'a, B: Gpu + 'a>(
+    backend: &B,
     elements: &Elements<B>,
     streams: &'a [Option<Vertex<B>>],
     pulled: &[u32],
     info: &Call<'_, B>,
 ) -> Result<Vec<Pulled<'a, B>>, String> {
+    let limits = &backend.caps().limits;
+    let align = u64::from(limits.min_storage_offset_alignment);
     let mut fetched = Vec::new();
     for &location in pulled {
         let stream = elements
@@ -4000,19 +4027,23 @@ fn fetched_streams<'a, B: Gpu + 'a>(
             .and_then(Option::as_ref)
             .ok_or("a fetched vertex stream that is not bound")?;
         let resource = &bound_stream.resource;
-        let divisor: u32 = match layout.step {
-            StepMode::Vertex => 0,
-            StepMode::Instance(n) => n,
-        };
+        let from = stream_start(elements, stream, bound_stream, info);
+        let size = whole_words(resource);
+        let last = from.min(size - 1);
+        let start = last - last % align;
         fetched.push(Pulled {
             location,
-            buffer: resource.buffer().ok_or("a vertex stream in a texture")?,
-            buffer_bytes: u64::from(resource.template.width0),
-            stream_offset: u64::from(bound_stream.offset),
-            attribute_offset: attribute.offset,
+            range: BufferRange {
+                buffer: resource.buffer().ok_or("a vertex stream in a texture")?,
+                offset: start,
+                size: (size - start).min(limits.max_storage_buffer_size),
+            },
+            offset: (from - start) as u32 + attribute.offset,
             stride: layout.stride,
-            divisor,
-            bias: divisor.saturating_sub(1).wrapping_mul(info.start_instance),
+            divisor: match layout.step {
+                StepMode::Vertex => 0,
+                StepMode::Instance(n) => n,
+            },
         });
     }
     Ok(fetched)
@@ -4255,7 +4286,7 @@ fn draw_rewritten<B: Gpu>(
                 first: 0,
                 count: rewritten.count(),
                 base_vertex,
-                first_instance: info.start_instance,
+                first_instance: 0,
                 instances: info.instance_count,
             },
             ..*base
@@ -4309,6 +4340,7 @@ fn draw_ranges<B: Gpu>(
             let p = provoking.unwrap_or(same);
             // Lists with adjacency, whose adjacent vertices are then dropped.
             let lists = drops_adjacency;
+            indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
             if let Some(r) = indices::generated(mode, d.start, d.count, lists, p.api, p.host) {
                 let r = indices::without_adjacency(r);
                 draw_rewritten(backend, counting, base, &r, 0, info)?;
@@ -4321,7 +4353,7 @@ fn draw_ranges<B: Gpu>(
                 range: DrawRange::Vertices {
                     first: d.start,
                     count: d.count,
-                    first_instance: info.start_instance,
+                    first_instance: 0,
                     instances: info.instance_count,
                 },
                 ..*base
@@ -4337,7 +4369,7 @@ fn draw_ranges<B: Gpu>(
                         fan_or_loop(topology),
                         source,
                         host_provoking,
-                        info.start_instance,
+                        0,
                         info.instance_count,
                     )
                     .map_err(|e| format!("{e:?}"))?;
@@ -4351,7 +4383,7 @@ fn draw_ranges<B: Gpu>(
             first: 0,
             count: d.count,
             base_vertex: d.index_bias,
-            first_instance: info.start_instance,
+            first_instance: 0,
             instances: info.instance_count,
         };
         let at = |first: u32| (u64::from(d.start - first) * bytes) as usize;
@@ -4383,6 +4415,7 @@ fn draw_ranges<B: Gpu>(
                 let Provoking { api, host } = provoking.unwrap_or(same);
                 let lists = lists_only || drops_adjacency;
                 let conventions = (api, host);
+                indices::listable(mode, d.count, backend.caps().limits.max_buffer_size)?;
                 let restart = info.restart;
                 let rewritten =
                     indices::translated(mode, indices, format, restart, lists, conventions);
@@ -4404,7 +4437,7 @@ fn draw_ranges<B: Gpu>(
                         fan_or_loop(topology),
                         source,
                         host_provoking,
-                        info.start_instance,
+                        0,
                         info.instance_count,
                     )
                     .map_err(|e| format!("{e:?}"))?;
@@ -4468,30 +4501,49 @@ fn draw_ranges<B: Gpu>(
 }
 
 /// The inputs the vertex program fetches from their streams itself, by location, and why: those
-/// the elements state named, and those of streams bound at offsets the back end cannot read from.
+/// the elements state named, those of streams the back end cannot read from where they start, and
+/// those the ranges `draws` of `info` read past their streams' ends, where the program finds
+/// zeros or other bytes of the buffer and the back end takes no such draw.
 fn pulled_inputs<B: Gpu>(
     elements: &Elements<B>,
     streams: &[Option<Vertex<B>>],
+    info: &Call<'_, B>,
+    draws: &[DrawStartCountBias],
 ) -> (Vec<u32>, Vec<SlowPath>) {
     let mut pulled = Vec::new();
     let mut paths = Vec::new();
-    let note = |path: SlowPath, paths: &mut Vec<SlowPath>| {
+    let mut note = |location: u32, path: SlowPath| {
+        pulled.push(location);
         if !paths.contains(&path) {
             paths.push(path);
         }
     };
     for &(location, path) in &elements.pulled {
-        pulled.push(location);
-        note(path, &mut paths);
+        note(location, path);
     }
-    for a in elements.desc.attributes.iter().flatten() {
-        let unaligned = streams
-            .get(usize::from(a.stream))
-            .and_then(Option::as_ref)
-            .is_some_and(|s| !s.offset.is_multiple_of(VERTEX_ALIGNMENT));
-        if unaligned && !pulled.contains(&a.location) {
-            pulled.push(a.location);
-            note(SlowPath::VertexPulledInShader, &mut paths);
+    // An indexed draw may read any vertex: only its instances are counted.
+    let vertices = match info.indexed() {
+        true => 0,
+        false => draws.iter().map(|d| d.start + d.count).max().unwrap_or(0),
+    };
+    let own = |a: &&VertexAttribute| elements.pulled.iter().all(|&(l, _)| l != a.location);
+    for a in elements.desc.attributes.iter().flatten().filter(own) {
+        let stream = usize::from(a.stream);
+        let bound = streams.get(stream).and_then(Option::as_ref);
+        let (Some(bound), Some(layout)) = (bound, elements.desc.streams[stream]) else {
+            continue;
+        };
+        let from = stream_start(elements, stream, bound, info);
+        let read = match layout.step {
+            StepMode::Vertex => vertices,
+            StepMode::Instance(n) => info.instance_count.div_ceil(n),
+        };
+        // The bytes from the first element read to the end of the last.
+        let steps = u64::from(read.saturating_sub(1)) * u64::from(layout.stride);
+        let end = from + steps + u64::from(a.offset) + u64::from(a.format.bytes());
+        let past = read != 0 && end > whole_words(&bound.resource);
+        if past || !from.is_multiple_of(VERTEX_ALIGNMENT.into()) {
+            note(a.location, SlowPath::VertexPulledInShader);
         }
     }
     (pulled, paths)

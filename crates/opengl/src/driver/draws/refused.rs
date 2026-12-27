@@ -52,7 +52,7 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 39] = [
+    let calls: [(&str, Call<B>); 42] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -203,6 +203,33 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
             };
             let info = drawn(P::MESA_PRIM_TRIANGLE_STRIP);
             gl.context.draw_vbo(&info, 0, Some(&counted), &[]);
+        }),
+        ("a draw counted by what was streamed", |gl, _, buffer| {
+            let made = gl.context.create_stream_output_target(buffer, 0, 64);
+            let streamed = Arc::new(made.expect("a target"));
+            let counted = DrawIndirectInfo {
+                offset: 0,
+                stride: 0,
+                draw_count: 1,
+                indirect_draw_count_offset: 0,
+                buffer: Some(buffer),
+                indirect_draw_count: None,
+                count_from_stream_output: Some(&streamed),
+            };
+            let info = drawn(P::MESA_PRIM_TRIANGLE_STRIP);
+            gl.context.draw_vbo(&info, 0, Some(&counted), &[]);
+        }),
+        (
+            "an evaluation program without a control program",
+            |gl, _, _| {
+                super::ways::bound(gl, "by tessellation");
+                gl.context.bind_tcs_state(None);
+                gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
+            },
+        ),
+        ("patches without tessellation", |gl, _, _| {
+            gl.context.set_patch_vertices(1);
+            gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 4, 0)]);
         }),
         ("a draw of indices from no buffer", |gl, _, _| {
             let info = DrawInfo {

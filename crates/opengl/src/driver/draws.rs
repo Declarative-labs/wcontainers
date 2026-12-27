@@ -106,7 +106,9 @@ on_each_device! {
 }
 
 mod blits;
+mod called;
 mod contexts;
+mod devices;
 mod held;
 mod kinds;
 mod lives;
@@ -121,6 +123,7 @@ mod short;
 mod staged;
 mod stages;
 mod streamed;
+mod ways;
 
 /// The source of a program's stages: vertex, fragment, geometry, control, evaluation and compute.
 #[derive(Default)]

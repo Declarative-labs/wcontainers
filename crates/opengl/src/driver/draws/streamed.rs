@@ -21,7 +21,7 @@ on_each_device! {
 
 /// Which stage of a program streams.
 #[derive(Clone, Copy, PartialEq)]
-enum Streams {
+pub(super) enum Streams {
     Vertex,
     Evaluation,
     Geometry,
@@ -60,7 +60,7 @@ void main() {{ float at = gl_FragCoord.x; colour = vec4(dot(told, {kind}({})) > 
 }
 
 /// Binds the programs of `sources`, of which `stage` streams `outputs`, a vertex every so many bytes of each buffer.
-fn streaming<B: HostWindows>(
+pub(super) fn streaming<B: HostWindows>(
     gl: &Gl<B>,
     sources: &Sources<'_>,
     stage: Streams,
@@ -85,7 +85,7 @@ fn streaming<B: HostWindows>(
 }
 
 /// The bytes of `buffer`, as numbers.
-fn numbers<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<f32> {
+pub(super) fn numbers<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<f32> {
     gl.context.texture_barrier(0);
     let mut backend = gl.driver.shared.backend();
     let size = u64::from(buffer.template.width0);

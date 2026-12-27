@@ -1,0 +1,198 @@
+//! Devices that have what the two others lack, or lack what they have: the driver leaves to each what it does itself and does the
+//! rest, and refuses what it cannot. Each is the recorder told what it has.
+
+use super::contexts::beside;
+use super::settings::{filled, near, over, square};
+use super::*;
+use values::MesaPrim as P;
+use wcontainers_gpu::caps::Caps;
+use wcontainers_gpu::slow::SlowPath;
+
+/// Runs `test` on the recorder with what `change` makes of what it has.
+fn on(change: impl FnOnce(&mut Caps), test: fn(&Gl<Traced<Recorder>>)) {
+    let mut caps = recorder().caps().clone();
+    change(&mut caps);
+    given_back(traced(RecorderConfig { caps: Some(caps) }), test);
+}
+
+/// How many times the driver has gone the way `path`.
+fn gone<B: HostWindows>(gl: &Gl<B>, path: SlowPath) -> u64 {
+    gl.driver.shared.backend().slow_paths().counts[path as usize]
+}
+
+/// A device that draws points of any size is handed them, those of a vertex program and those of a program after it.
+#[test]
+fn points_are_handed_to_a_device_that_sizes_them() {
+    on(
+        |caps| {
+            caps.features |= Features::POINT_SIZE;
+            caps.limits.max_point_size = 64.0;
+        },
+        |gl| {
+            let target = gl.target();
+            gl.framebuffer(&[&target], None);
+            gl.vertices(&[], &[]);
+            gl.program(&Sources {
+                vertex: Some(
+                    "#version 330
+void main() { gl_Position = vec4(-0.25, -0.75, 0.0, 1.0); gl_PointSize = 3.0; }",
+                ),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(4, 2, 0)]);
+            let want = picture(["###.", "###.", "....", "...."], [255; 4]);
+            assert_eq!(gl.texels(&target, 0, 0, 4), want);
+            assert_eq!(gone(gl, SlowPath::PointsAsQuads), 0);
+            gl.ok();
+        },
+    );
+}
+
+/// A target of two samples is drawn into, masked, read and resolved by its two.
+#[test]
+fn two_samples_are_told_from_one_and_four() {
+    on(
+        |caps| {
+            for samples in caps.formats.samples.iter_mut().filter(|n| **n != 0) {
+                *samples |= 1 << 1;
+            }
+        },
+        |gl| {
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let of =
+                |format, samples| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
+            gl.raster_of(|state| state.multisample = 1);
+            let resolved = |from: &Held<_>, format| {
+                let to = of(format, 0);
+                gl.context
+                    .blit(&blit((from, 0, whole), (&to, 0, whole), PIPE_MASK_RGBA));
+                gl.texels(&to, 0, 0, 4)
+            };
+            let rgba = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let [two, copied] = [(); 2].map(|()| of(rgba, 2));
+            for (mask, red) in [(0b01, 128), (0b10, 128), (0b11, 255), (0b100, 0)] {
+                gl.framebuffer(&[&two], None);
+                gl.context
+                    .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
+                gl.context.set_sample_mask(mask);
+                over(gl, "0.0", WHITE);
+                square(gl);
+                gl.context.set_sample_mask(u32::MAX);
+                near(
+                    &resolved(&two, rgba),
+                    &[red; 64],
+                    &format!("mask {mask:#b}"),
+                );
+            }
+            // A blend of one sample alone, and what a program finds in each.
+            gl.context.set_sample_mask(0b01);
+            over(
+                gl,
+                "0.0",
+                "#version 330
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(0.4, 0.0, 0.0, 1.0); }",
+            );
+            square(gl);
+            gl.context.set_sample_mask(u32::MAX);
+            over(
+                gl,
+                "0.0",
+                "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = vec4(colour.r > 0.2 ? 1.0 : 0.0, colour.r, 0.0, 1.0); }",
+            );
+            square(gl);
+            let want = [128, 51, 0, 255].repeat(16);
+            near(&resolved(&two, rgba), &want, "each read for itself");
+            gl.context
+                .blit(&blit((&two, 0, whole), (&copied, 0, whole), PIPE_MASK_RGBA));
+            near(&resolved(&copied, rgba), &want, "copied");
+            // Integers do not average.
+            let numbers = of(PIPE_FORMAT_R32_UINT, 2);
+            gl.framebuffer(&[&numbers], None);
+            for (mask, value) in [(0b01, 7), (0b10, 900)] {
+                gl.context.set_sample_mask(mask);
+                over(
+                    gl,
+                    "0.0",
+                    &format!(
+                        "#version 330
+layout(location = 0) out uvec4 colour;
+void main() {{ colour = uvec4({value}u); }}"
+                    ),
+                );
+                square(gl);
+            }
+            gl.context.set_sample_mask(u32::MAX);
+            let first = resolved(&numbers, PIPE_FORMAT_R32_UINT);
+            assert_eq!(first, [7, 0, 0, 0].repeat(16));
+            gl.ok();
+        },
+    );
+}
+
+/// Without programs that run once a sample a blit of samples to samples is refused, and any other made.
+#[test]
+fn samples_are_copied_where_programs_run_for_each() {
+    on(
+        |caps| caps.features -= Features::SAMPLE_SHADING,
+        |gl| {
+            let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+            let whole = area(0, 0, 0, 4, 4, 1);
+            for (from, to, refused) in [(0u8, 0u8, false), (4, 0, false), (4, 4, true)] {
+                let own = beside(gl);
+                let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+                let of =
+                    |samples| own.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
+                let (source, target) = (of(from), of(to));
+                own.framebuffer(&[&source], None);
+                square(&own);
+                // Turned over, so that no copy or resolve of the device's own does it.
+                let turned = area(0, 4, 0, 4, -4, 1);
+                let info = blit((&source, 0, turned), (&target, 0, whole), PIPE_MASK_RGBA);
+                own.context.blit(&info);
+                let status = own.context.get_device_reset_status();
+                assert_eq!(status == guilty, refused, "{from} into {to}");
+                if !refused {
+                    assert_eq!(own.texels(&target, 0, 0, 4), [255; 64], "{from}");
+                }
+                own.context.destroy();
+            }
+            gl.ok();
+        },
+    );
+}
+
+/// A stream the program fetches itself, of more bytes than a device binds as storage, is bound as far as it goes.
+#[test]
+fn a_fetched_stream_is_bound_as_far_as_storage_goes() {
+    on(
+        |caps| caps.limits.max_storage_buffer_size = 64,
+        |gl| {
+            let target = gl.target();
+            gl.framebuffer(&[&target], None);
+            gl.program(&Sources {
+                vertex: Some(PLACED),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            // From no offset a device fetches at, corners a byte apart, and many bytes after them.
+            let mut bytes = vec![0; 3];
+            for corner in [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]] {
+                bytes.extend(floats(&corner));
+                bytes.push(0);
+            }
+            bytes.resize(400, 7);
+            let places = gl.buffer(&bytes);
+            gl.vertices(&[(&places, 3, 9)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+            let before = gone(gl, SlowPath::VertexPulledInShader);
+            gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+            assert_eq!(gone(gl, SlowPath::VertexPulledInShader), before + 1);
+            assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64]);
+            gl.ok();
+        },
+    );
+}

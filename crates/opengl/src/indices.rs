@@ -8,6 +8,7 @@ use wcontainers_gpu::{
     state::INDEX_FORMATS, state::IndexFormat, state::ProvokingVertex, state::Topology,
 };
 
+use crate::guest::refused;
 use crate::pipe::*;
 
 /// A draw's indices as the host draws them.
@@ -93,6 +94,18 @@ pub fn primitives(mode: mesa_prim, count: u32) -> u32 {
         MESA_PRIM_TRIANGLE_STRIP_ADJACENCY => past(TRIANGLE_ADJACENCY - 1) / LINE,
         _ => 0,
     }
+}
+
+/// Refuses `count` vertices of `mode` whose list of indices could be longer than `largest` bytes,
+/// before it is made: a guest names any count.
+pub fn listable(mode: mesa_prim, count: u32, largest: u64) -> Result<(), String> {
+    let indices = u64::from(primitives(mode, count)) * u64::from(TRIANGLE_ADJACENCY);
+    if indices * size_of::<u32>() as u64 > largest {
+        return refused(format_args!(
+            "a draw of {count} vertices whose list of indices no buffer holds"
+        ));
+    }
+    Ok(())
 }
 
 /// One primitive: the places of its own vertices among the draw's, in the order that gives its

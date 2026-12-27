@@ -87,8 +87,6 @@ pub struct Raster<B: Gpu> {
     pub provoking: ProvokingVertex,
     /// The vertex the block takes them from: `provoking` where the back end has it.
     pub host_provoking: ProvokingVertex,
-    /// The points' size where the vertex program writes none.
-    pub point_size: f32,
     /// `gl_PointCoord`'s t grows with the rows (Gallium's upper-left sprite origin).
     pub point_coord_down: bool,
     pub retired: Retired<B>,
@@ -531,7 +529,6 @@ pub fn raster<B: Gpu>(backend: &mut B, retired: &Retired<B>, state: &RasterizerS
         scissor: desc.scissor,
         provoking,
         host_provoking,
-        point_size: state.point_size,
         point_coord_down: state.sprite_coord_mode.0 == PIPE_SPRITE_COORD_UPPER_LEFT,
         retired: retired.clone(),
     }

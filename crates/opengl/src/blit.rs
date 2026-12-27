@@ -496,6 +496,9 @@ fn one<B: Gpu>(
     target: &Side<'_, B>,
     asked: &Asked<'_>,
 ) -> Result<(), String> {
+    with.tracker
+        .close(backend)
+        .map_err(|e| format!("closing a pass: {e:?}"))?;
     let plain = asked.mask == COLOUR
         && asked.scissor.is_none()
         && asked.swizzle.is_none()

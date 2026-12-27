@@ -202,7 +202,7 @@ void main() { colour = told; }",
 }
 
 /// An attribute read once so many instances starts at the draw's first instance, and one a vertex at its vertices, whether the
-/// device fetches them or the program does, from a stream no device takes.
+/// device fetches them or the program does, from a stream no device takes; the instances are numbered from nought.
 fn attributes_by_instance_start_at_the_first_instance<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.texture(
         PIPE_TEXTURE_2D,
@@ -221,7 +221,7 @@ layout(location = 2) in uint own;
 flat out uvec4 told;
 void main() {
     gl_Position = vec4((vec2(own, each - 100u) + 0.5) / 2.0 - 1.0, 0.0, 1.0);
-    told = uvec4(each, pair, own, 7u);
+    told = uvec4(each, pair, own, 7 + gl_InstanceID);
 }",
         ),
         fragment: Some(
@@ -258,7 +258,7 @@ void main() { colour = told; }",
         for y in 0..4u32 {
             for x in 0..4u32 {
                 // Element 3 on of the one, and 3 on of the other every second instance.
-                let texel = [100 + y, 203 + y / 2, x, 7];
+                let texel = [100 + y, 203 + y / 2, x, 7 + y];
                 want.extend(if x == 0 { [0; 4] } else { texel });
             }
         }
