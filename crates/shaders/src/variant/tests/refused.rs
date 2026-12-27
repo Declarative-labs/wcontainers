@@ -32,6 +32,10 @@ fn a_texture_or_sampler_given_to_a_function_is_refused_by_name() {
         ..Default::default()
     };
     let told = flags(VariantFlags::TEXTURE_INFO);
+    let bordered = VariantKey {
+        border_in_shader: 1,
+        ..Default::default()
+    };
     // The use, by its texture and its sampler as the function has them.
     let sample = "textureSampleLevel(%t, %s, vec2<f32>(0.5), 0.0)";
     let load = "textureLoad(%t, vec2<i32>(0), 0)";
@@ -51,6 +55,12 @@ fn a_texture_or_sampler_given_to_a_function_is_refused_by_name() {
             refusal::TEXTURE_ARGUMENT,
         ),
         (&told, size, "t: texture_2d<f32>", refusal::TEXTURE_ARGUMENT),
+        (
+            &bordered,
+            sample,
+            "t: texture_2d<f32>",
+            refusal::TEXTURE_ARGUMENT,
+        ),
     ] {
         let own = given.starts_with('t');
         for as_argument in [false, true] {
@@ -99,6 +109,11 @@ fn a_texture_the_program_does_not_filter_is_refused_by_name() {
             "textureSample(t, s, vec3<f32>(0.5))",
             Some(refusal::FILTER_IN_SHADER_ON_CUBE),
         ),
+        (
+            "texture_2d<u32>",
+            "vec4<f32>(textureGather(0, t, s, vec2<f32>(0.5)))",
+            Some(refusal::FILTER_IN_SHADER_ON_INTEGER),
+        ),
     ] {
         let wgsl = alloc::format!(
             "@group(0) @binding(16) var s: sampler;
@@ -110,6 +125,33 @@ fn a_texture_the_program_does_not_filter_is_refused_by_name() {
             name,
             "{wgsl}"
         );
+    }
+}
+
+/// A program of a stage the interface has not is refused by the stage's name, one of a stage it has is made.
+#[test]
+fn a_program_of_no_stage_of_the_interface_is_refused_by_name() {
+    use naga::ShaderStage as Of;
+    for (stage, name) in [
+        (Of::Compute, None),
+        (Of::Task, Some(refusal::STAGE)),
+        (Of::Mesh, Some(refusal::STAGE)),
+    ] {
+        let made = program(
+            ShaderStage::Compute,
+            &[],
+            "@compute @workgroup_size(1) fn main() {}",
+        );
+        let mut module = made.module;
+        module.entry_points[0].stage = stage;
+        module.entry_points[0].name = crate::ENTRY_POINT.into();
+        let key = [0; crate::cache::KEY_BYTES];
+        let got = match crate::rewrite(module, made.reflection, &VariantKey::default(), &key) {
+            Ok(_) => None,
+            Err(ConvertError::Unsupported(name)) => Some(name),
+            Err(other) => panic!("{other:?}"),
+        };
+        assert_eq!(got, name, "{stage:?}");
     }
 }
 

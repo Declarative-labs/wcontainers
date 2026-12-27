@@ -40,6 +40,9 @@ use wcontainers_shaders::stage::{
     STREAM_FILLED_WORDS, STREAMS, StageDraw, StageError, StageIndex, Stages, StreamOutput,
     StreamOutputEntry, StreamTargets,
 };
+use wcontainers_shaders::staged::{
+    self, GeometryInput, GeometryOutput, GeometryProgram, Place, StageVariable,
+};
 use wcontainers_shaders::{ConvertError, Converted, Source, convert};
 
 /// Vertices in the vertex buffer.
@@ -610,6 +613,16 @@ fn streamed(
     sizes: [Option<u32>; STREAM_BUFFERS],
     start: [u32; STREAM_BUFFERS],
 ) -> (Vec<Vec<Word>>, Vec<u32>) {
+    streamed_of(made(draw, gs), so, sizes, start)
+}
+
+/// The same of the `primitives` made, in their order.
+fn streamed_of(
+    primitives: Vec<Vec<Out>>,
+    so: &StreamOutput,
+    sizes: [Option<u32>; STREAM_BUFFERS],
+    start: [u32; STREAM_BUFFERS],
+) -> (Vec<Vec<Word>>, Vec<u32>) {
     let mut buffers: Vec<Vec<Word>> = sizes
         .iter()
         .map(|s| vec![Word::Number(UNWRITTEN); s.unwrap_or(0) as usize / 4])
@@ -619,7 +632,7 @@ fn streamed(
         .filter(|&b| sizes[b].is_some() && so.entries.iter().any(|e| usize::from(e.slot) == b))
         .collect();
     let (mut written, mut made_count) = (0u32, 0u32);
-    for primitive in made(draw, gs) {
+    for primitive in primitives {
         made_count += 1;
         let room = used
             .iter()
@@ -705,6 +718,8 @@ enum Made<'a> {
     /// A geometry shader's primitives drawn with flat values from the vertex the API names (the
     /// first) by a final draw taking them from the vertex the second names (`Stages::provoking`).
     Turned(&'a str, ProvokingVertex, ProvokingVertex),
+    /// A geometry shader's primitives streamed where the vertex named provokes, for the API and the final draw alike.
+    Streamed(&'a str, ProvokingVertex, &'a StreamOutput),
     /// `vs_line` for `ps_primitive`, which reads its primitive's number (`Stages::primitive_numbered`).
     Numbered,
     /// `vs_line` for `ps_line` with alpha-antialiased lines (`Stages::antialiased_lines`), into a
@@ -870,6 +885,11 @@ fn run_each(
             (!gs.is_empty()).then(|| linked(gs, VariantKey::default())),
             so,
         ),
+        Made::Streamed(gs, _, so) => (
+            program("vs_geometry.dxbc", &vertex_key()),
+            Some(linked(gs, VariantKey::default())),
+            Some(so),
+        ),
         Made::Turned(gs, ..) | Made::TurnedBack(gs) => (
             program("vs_geometry.dxbc", &vertex_key()),
             Some(linked(gs, VariantKey::default())),
@@ -889,6 +909,7 @@ fn run_each(
     let mut stages = own.made(&mut b, |b| {
         let turns: &[(ProvokingVertex, ProvokingVertex)] = match made {
             Made::Turned(_, api, drawn) => &[(api, drawn)],
+            Made::Streamed(_, api, _) => &[(api, api)],
             Made::TurnedBack(_) => &[
                 (ProvokingVertex::Last, ProvokingVertex::First),
                 (ProvokingVertex::First, ProvokingVertex::First),
@@ -1758,7 +1779,19 @@ fn check_on(
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let (got, got_filled) = ran.streamed.expect("stream output");
     assert_eq!(got_filled, want_filled, "{name}: filled words");
-    for (b, (want, got)) in want.iter().zip(&got).enumerate() {
+    compare_words(name, &want, &got);
+    match (gs.is_empty(), route, ran.drawn) {
+        (true, Route::Helper, drawn) => assert!(
+            drawn.is_none(),
+            "{name}: a vertex shader alone is drawn by the front"
+        ),
+        (_, _, drawn) => compare_drawn(name, &made(draw, gs), &drawn.expect("a final draw"), 4),
+    }
+}
+
+/// Each buffer the draw `name` wrote holds the words wanted.
+fn compare_words(name: &str, want: &[Vec<Word>], got: &[Vec<u32>]) {
+    for (b, (want, got)) in want.iter().zip(got).enumerate() {
         assert_eq!(want.len(), got.len(), "{name}: buffer {b}");
         for (i, (w, g)) in want.iter().zip(got).enumerate() {
             let alike = match *w {
@@ -1772,12 +1805,43 @@ fn check_on(
             );
         }
     }
-    match (gs.is_empty(), route, ran.drawn) {
-        (true, Route::Helper, drawn) => assert!(
-            drawn.is_none(),
-            "{name}: a vertex shader alone is drawn by the front"
-        ),
-        (_, _, drawn) => compare_drawn(name, &made(draw, gs), &drawn.expect("a final draw"), 4),
+}
+
+/// Stream output takes an odd triangle of a geometry shader's strip with its last two vertices exchanged where its first provokes
+/// (Direct3D's order), and with its first two where its last does (table 11.2 of OpenGL 4.6); a line as it is.
+#[test]
+fn a_streamed_strips_odd_triangles_are_turned_about_the_vertex_that_provokes() {
+    let so = declaration();
+    for (gs, draw) in [
+        ("gs_cut", listed_draw(InputTopology::TriangleList, 0, 9, 2)),
+        ("gs_quads", listed_draw(InputTopology::PointList, 1, 5, 1)),
+        ("gs_lines", listed_draw(InputTopology::LineStrip, 0, 5, 2)),
+    ] {
+        for api in [ProvokingVertex::First, ProvokingVertex::Last] {
+            let name = format!("{gs} {api:?} {draw:?}");
+            let mut primitives = Vec::new();
+            for instance in 0..draw.instances {
+                for (primitive, input) in assemble(&draw, instance).iter().enumerate() {
+                    for g in 0..gs_instances(gs) {
+                        for s in emit(gs, input, primitive as u32, g) {
+                            let mut of = listed(&s, output_vertices(gs));
+                            if (api, output_vertices(gs)) == (ProvokingVertex::Last, 3) {
+                                for (i, w) in s.windows(3).enumerate().skip(1).step_by(2) {
+                                    of[i] = vec![w[1], w[0], w[2]];
+                                }
+                            }
+                            primitives.extend(of);
+                        }
+                    }
+                }
+            }
+            let (want, want_filled) = streamed_of(primitives, &so, SIZES, START);
+            let ran = run(&draw, Made::Streamed(gs, api, &so), SIZES, START)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (got, got_filled) = ran.streamed.expect("stream output");
+            assert_eq!(got_filled, want_filled, "{name}: filled words");
+            compare_words(&name, &want, &got);
+        }
     }
 }
 
@@ -3004,6 +3068,7 @@ fn try_tessellate(t: &Tessellate) -> Result<Tessellated, StageError> {
     let [vs, hull, domain] = ["vs_patch", t.hs, t.ds].map(stage_program);
     let geometry = t.gs.map(|gs| match gs {
         TWO_STREAMS => two_streams(&domain),
+        STRIP => strip_of_four(&domain),
         _ => stage_program(gs),
     });
     let entry = |semantic: &str, count| StreamOutputEntry {
@@ -3026,6 +3091,10 @@ fn try_tessellate(t: &Tessellate) -> Result<Tessellated, StageError> {
                 },
             ],
             strides: [4, 8, 0, 0],
+        },
+        Some(STRIP) => StreamOutput {
+            entries: vec![entry("", 1)],
+            strides: [4, 0, 0, 0],
         },
         _ => StreamOutput {
             entries: vec![entry("DOMAIN", 3), entry("PRIMITIVE", 1)],
@@ -4936,15 +5005,13 @@ fn a_patch_smaller_than_the_hull_shaders_is_refused() {
     assert_eq!(ran.map(|_| ()), Err(StageError::TopologyMismatch));
 }
 
-/// The geometry shader [`two_streams`] makes, as [`Tessellate::gs`] names it.
+/// The geometry shaders [`two_streams`] and [`strip_of_four`] make, as [`Tessellate::gs`] names them.
 const TWO_STREAMS: &str = "two streams";
+const STRIP: &str = "a strip of four";
 
 /// A geometry shader of points with two streams after `domain`, for the points of a tessellated patch: to the first its
 /// patch's number, and to the second two vertices of that number and their own, from 100 on.
 fn two_streams(domain: &Converted) -> Converted {
-    use wcontainers_shaders::staged::{
-        self, GeometryInput, GeometryOutput, GeometryProgram, Place, StageVariable,
-    };
     let text = "
         var<private> patch_number: array<u32, 1>;
         var<private> a: u32;
@@ -4960,16 +5027,45 @@ fn two_streams(domain: &Converted) -> Converted {
                 emit_b();
             }
         }";
+    let values = [(true, 0, 0), (true, 1, 1)];
+    of_points(domain, text, &values, (GeometryOutput::Points, 2))
+}
+
+/// A geometry shader after `domain` that makes a strip of four vertices of each point of a tessellated patch: ten times its
+/// patch's number, and the vertex's own.
+fn strip_of_four(domain: &Converted) -> Converted {
+    let text = "
+        var<private> patch_number: array<u32, 1>;
+        var<private> a: u32;
+        fn emit() {}
+        fn cut() {}
+        fn main() {
+            for (var k = 0u; k < 4u; k++) {
+                a = patch_number[0] * 10u + k;
+                emit();
+            }
+        }";
+    let made = (GeometryOutput::TriangleStrip, 4);
+    of_points(domain, text, &[(true, 0, 0)], made)
+}
+
+/// The geometry shader `text` of points after `domain`, whose first variable is the patch's number and whose others are `outputs`
+/// (written, their location, their stream); its functions are one that emits for each stream, one that cuts and its main one. It
+/// makes `output`, of so many vertices at the most.
+fn of_points(
+    domain: &Converted,
+    text: &str,
+    outputs: &[(bool, u32, u32)],
+    (output, max_vertices): (GeometryOutput, u32),
+) -> Converted {
     let m = naga::front::wgsl::parse_str(text).expect("parses");
-    let outputs = domain.reflection.outputs.iter();
-    let mut number = outputs.filter(|v| v.semantic == "PRIMITIVE");
+    let given = domain.reflection.outputs.iter();
+    let mut number = given.filter(|v| v.semantic == "PRIMITIVE");
     let number = number.next().expect("the patch's number").location;
-    let values = m
-        .global_variables
-        .iter()
-        .zip([(false, number, 0), (true, 0, 0), (true, 1, 1)]);
+    let read = [(false, number, 0)];
+    let values = m.global_variables.iter().zip(read.iter().chain(outputs));
     let values = values.map(
-        |((variable, _), (output, location, stream))| StageVariable {
+        |((variable, _), &(output, location, stream))| StageVariable {
             variable,
             output,
             place: Place::Location {
@@ -4981,17 +5077,17 @@ fn two_streams(domain: &Converted) -> Converted {
         },
     );
     let functions: Vec<_> = m.functions.iter().map(|(h, _)| h).collect();
-    let [emit_a, emit_b, cut, main] = functions[..] else {
+    let [ref emit @ .., cut, main] = functions[..] else {
         panic!("{functions:?}")
     };
     let values = values.collect();
     let program = GeometryProgram {
         main,
-        emit: vec![emit_a, emit_b],
+        emit: emit.to_vec(),
         cut,
         input: GeometryInput::Points,
-        output: GeometryOutput::Points,
-        max_vertices: 2,
+        output,
+        max_vertices,
         instances: 1,
         values,
     };
@@ -5001,6 +5097,34 @@ fn two_streams(domain: &Converted) -> Converted {
         ..domain.reflection.clone()
     };
     staged::geometry(m, &program, reflection, &VariantKey::default(), &[5; 32]).expect("made")
+}
+
+/// A geometry shader's strips are streamed after tessellation too in Direct3D's order until a front says that the last vertex
+/// provokes, and in OpenGL's then.
+#[test]
+fn strips_made_after_tessellation_are_streamed_in_the_order_asked() {
+    use ProvokingVertex::Last;
+    let factors = [[1, 1], [2, 4]];
+    for (provoking, order) in [
+        (None, [0, 1, 2, 1, 3, 2]),
+        (Some((Last, Last)), [0, 1, 2, 2, 1, 3]),
+    ] {
+        let ran = tessellate(&Tessellate {
+            provoking,
+            ..Tessellate::of_lines("hs_line_integer_point", "ds_line", Some(STRIP), &factors)
+        });
+        let mut want = Vec::new();
+        for (patch, f) in (0..).zip(&factors) {
+            for _ in isolines(patch, *f, false) {
+                want.extend(order.map(|k| 10 * patch + k));
+            }
+        }
+        let (words, filled) = ran.streamed.expect("stream output");
+        assert_eq!(words[..want.len()], want, "{provoking:?}");
+        let triangles = want.len() as u32 / 3;
+        assert_eq!(filled[0], 12 * triangles);
+        assert_eq!(filled[STREAM_BUFFERS..][..2], [triangles; 2]);
+    }
 }
 
 /// Each stream of a geometry shader after tessellation has the vertices written to it, whatever the patches and points.
