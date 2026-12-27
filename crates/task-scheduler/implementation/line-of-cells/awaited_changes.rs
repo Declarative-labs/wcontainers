@@ -15,6 +15,7 @@ use wcontainers_standard_library_assumptions::{
 
 use crate::kernel_task::has_address_space_at;
 use crate::refused_cores::RefusedCores;
+use crate::value_drop::drop_value;
 use crate::waiting::{ChangeEnd, WaitingCores};
 
 verus! {
@@ -454,6 +455,7 @@ impl<Capability: AddressSpaceCapability> AwaitedChanges<Capability> {
         let waker = InfallibleWaker::from(end.clone());
         let mut context = InfallibleContext::from_waker(&waker);
         let changeable = table.poll_changeable(&start, &mut context);
+        drop_value(waker);
         if let Poll::Ready(()) = changeable {
             return;
         }

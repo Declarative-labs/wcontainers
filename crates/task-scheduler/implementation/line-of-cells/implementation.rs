@@ -25,6 +25,7 @@ mod model;
 mod refused_cores;
 mod spin_lock;
 mod turns;
+mod value_drop;
 mod waiting;
 mod walk;
 
@@ -77,6 +78,7 @@ use crate::memory_writer::*;
 use crate::model::*;
 use crate::spin_lock::{AnyValue, SpinLock, SpinLockGuard};
 use crate::turns::*;
+use crate::value_drop::*;
 use crate::waiting::{SharedFlag, WaitingCores};
 use crate::walk::*;
 
@@ -1151,7 +1153,7 @@ impl<
             before.lemma_idle_cell_keeps_no_group(cell as int);
         }
         self.waiting.push(None, cell);
-        self.keys[cell] = None;
+        set_value(&mut self.keys[cell], None);
         self.tickets[cell] = self.next_ticket;
         self.next_ticket = self.next_ticket.wrapping_add(1);
         let ghost kept = task;
@@ -1160,7 +1162,7 @@ impl<
                 &task.kernel_task.memory_capabilities,
             );
         }
-        self.cells[cell] = Some(task);
+        set_value(&mut self.cells[cell], Some(task));
 
         let ghost enqueued_position = before.log@@.len() as int;
         self.line = Ghost(before.line@.push(cell as int));
@@ -1940,9 +1942,9 @@ impl<
             self.tried_tasks.borrow_mut().delete_points_to(token);
         }
         let ghost returned = task;
-        self.cells[cell] = Some(task);
+        set_value(&mut self.cells[cell], Some(task));
 
-        self.changes[cell] = changes;
+        set_value(&mut self.changes[cell], changes);
         proof {
             assert(is_same_task_but_turns::<Memory, _, _, _>(taken, returned));
             before.model().lemma_model_with_try(cell as int, returned, false, before.kept_turns());

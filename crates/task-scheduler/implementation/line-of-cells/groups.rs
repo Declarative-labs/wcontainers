@@ -1010,7 +1010,7 @@ impl<
         self.waiting.move_list(cell, rest);
         let mut key = None;
         core::mem::swap(&mut self.keys[cell], &mut key);
-        self.keys[rest] = key;
+        set_value(&mut self.keys[rest], key);
         proof {
             assert forall|other: int| #[trigger]
                 before.waiting.is_listed(other) implies self.waiting.place(other).under == if other
@@ -2019,12 +2019,11 @@ impl<
         } else {
             None
         };
-        self.keys[cell] = Some(
-            GroupKey {
-                turn,
-                address_space: Some(ChangingAddressSpace { capability, end, refused_cores }),
-            },
-        );
+        let key = GroupKey {
+            turn,
+            address_space: Some(ChangingAddressSpace { capability, end, refused_cores }),
+        };
+        set_value(&mut self.keys[cell], Some(key));
         proof {
             self.lemma_groups_with_new_key(before, cell as int);
             self.lemma_consistent_with_groups(before);

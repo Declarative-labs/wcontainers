@@ -26,20 +26,20 @@
         { system, pkgs, ... }:
         let
           # The verifier Verus, run on the Rust toolchain of its release (its rust-toolchain.toml) instead of through rustup.
-          verusRelease = "0.2026.11.22.1ce6a59";
+          verusRelease = "0.2026.12.06.d8ac11a";
           verusArchive =
             {
               aarch64-darwin = {
                 platform = "arm64-macos";
-                hash = "sha256-g2uMxH7RmlltTSkzeJ3DWyR6jNmTBTvMvm/Enxh5hLQ=";
+                hash = "sha256-IHmo6qvDJLM1Q1zTk6V6XXLxWG8ZDuO4K+C5hS5l86c=";
               };
               aarch64-linux = {
                 platform = "arm64-linux";
-                hash = "sha256-//P7zs/N52q3KgidcdvGXo7rW71VXNufbL/4B2lOGTs=";
+                hash = "sha256-LbN20a4QCcNbDClkq9Tju+Ig6g/SZj0rI2RiIN0s/Rg=";
               };
               x86_64-linux = {
                 platform = "x86-linux";
-                hash = "sha256-y3E6cSjVg2Yw34KjQWZ1lEPgIHDErPEthzgPerGRzwg=";
+                hash = "sha256-/0YdeHPX8zSj0FCkulcZcea0ZdRuMZmno0F6wUXgaxc=";
               };
             }
             .${system};
@@ -48,11 +48,13 @@
             inherit (verusArchive) hash;
           };
           verus = pkgs.runCommand "verus-${verusRelease}" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+            # Verus names its solver to cargo as an input, so cargo is told it too, or it builds everything again in every run.
             for program in verus cargo-verus; do
               makeWrapper ${verusFiles}/$program $out/bin/$program --set VERUS_USE_RUSTUP 0 \
+                --set VERUS_Z3_PATH ${verusFiles}/z3 \
                 --prefix ${
                   if pkgs.stdenv.hostPlatform.isDarwin then "DYLD_FALLBACK_LIBRARY_PATH" else "LD_LIBRARY_PATH"
-                } : ${pkgs.rust-bin.stable."1.100.0".minimal}/lib
+                } : ${pkgs.rust-bin.stable."1.100.1".minimal}/lib
             done
           '';
           # Verus's formatter, which `cargo reviewable format` runs on the inside of every `verus! { }` block.

@@ -53,6 +53,7 @@ pub trait ExGetDisjointMutIndex: Clone {
 }
 
 // VERUS: no description of `core::slice::GetDisjointMutIndex` in vstd yet, so its documented meaning for `usize` is assumed here.
+#[verifier::assume_external_impl]
 impl GetDisjointMutIndexSpecImpl for usize {
     open spec fn spec_is_in_bounds(&self, len: usize) -> bool {
         *self < len
