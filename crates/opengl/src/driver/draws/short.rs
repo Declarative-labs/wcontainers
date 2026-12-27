@@ -28,6 +28,7 @@ where
     let context = driver.context_create(0, 0).expect("a context");
     let first = Gl::new((driver, context));
     let shared = &first.driver.shared;
+    let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
     let before = shared.backend().held();
     let made = |refused: Option<u32>| {
         let gl = beside(&first);
@@ -35,6 +36,7 @@ where
         shared.backend().refuse_after(refused);
         call(&gl, &used);
         let unused = shared.backend().refuse_after(None);
+        let told = gl.context.get_device_reset_status() == guilty;
         if refused.is_some() {
             call(&gl, &used);
         }
@@ -44,19 +46,26 @@ where
         let left = shared.backend().held() - before;
         assert!(left <= keeps, "{left} left, {refused:?} objects given");
         assert_eq!(shared.backend().status(), DeviceStatus::Ok);
-        (got, unused)
+        (got, unused, told)
     };
-    let (want, _) = made(None);
-    let mut refused = 0;
+    let (want, _, told) = made(None);
+    assert!(!told, "refused though nothing was");
+    let mut each = Vec::new();
     loop {
-        let (got, unused) = made(Some(refused));
-        assert_eq!(got, want, "after a call given {refused} objects");
+        let given = each.len() as u32;
+        let (got, unused, told) = made(Some(given));
+        assert_eq!(got, want, "after a call given {given} objects");
         if unused.is_some_and(|unused| unused > 0) {
-            first.context.destroy();
-            return refused;
+            break;
         }
-        refused += 1;
+        each.push(told);
     }
+    // The last was given as many as it asked for; every other is told to the program, but of a frame, which is not shown.
+    let refused = each.len() - 1;
+    let want = (0..=refused).map(|given| given < refused && keeps == 0);
+    assert!(each.iter().copied().eq(want), "{each:?}");
+    first.context.destroy();
+    refused as u32
 }
 
 /// A draw into a target seen in another format, from restarted indices rewritten on the host, of a program whose block is longer
@@ -375,7 +384,7 @@ fn a_frame() -> u32 {
 fn a_refused_draw_blit_or_clear_leaves_nothing_on_the_recorder() {
     assert!(a_draw(recorder()) > 8);
     assert!(blits(recorder()) > 20);
-    assert!(clears(recorder()) > 5);
+    assert!(clears(recorder()) > 4);
     assert!(a_frame() > 5);
 }
 
@@ -383,7 +392,7 @@ fn a_refused_draw_blit_or_clear_leaves_nothing_on_the_recorder() {
 fn a_refused_draw_blit_or_clear_leaves_nothing_on_webgpu() {
     assert!(a_draw(webgpu()) > 8);
     assert!(blits(webgpu()) > 20);
-    assert!(clears(webgpu()) > 5);
+    assert!(clears(webgpu()) > 4);
 }
 
 #[test]

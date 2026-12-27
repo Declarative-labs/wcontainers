@@ -319,8 +319,7 @@ fn join_depth_stencil(format: Format, depth: &[u8], stencil: &[u8], out: &mut [u
         } else {
             let (d, s) = out.split_at_mut(size_of::<u32>());
             d.copy_from_slice(&depth.to_le_bytes());
-            s.fill(0);
-            s[0] = stencil;
+            s.copy_from_slice(&u32::from(stencil).to_le_bytes());
         }
     }
 }
@@ -564,15 +563,13 @@ fn write_aspect<B: Gpu>(
     rows_per_layer: u32,
     mode: WriteMode,
 ) {
-    let whole = region.origin.x == 0
-        && region.origin.y == 0
-        && extent.width == (desc.width >> region.mip).max(1)
+    // A region as wide and high as its level starts at its corner.
+    let whole = extent.width == (desc.width >> region.mip).max(1)
         && extent.height == (desc.height >> region.mip).max(1);
-    let aspect = region.stencil
-        || matches!(
-            FORMAT_FACTS[desc.format as usize].kind,
-            FormatKind::Depth | FormatKind::DepthStencil | FormatKind::Stencil
-        );
+    let aspect = matches!(
+        FORMAT_FACTS[desc.format as usize].kind,
+        FormatKind::Depth | FormatKind::DepthStencil | FormatKind::Stencil
+    );
     if whole || !aspect {
         backend.write_texture(region, extent, data, row_pitch, rows_per_layer, mode);
         return;

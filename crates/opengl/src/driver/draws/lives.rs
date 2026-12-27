@@ -11,6 +11,8 @@ on_each_device! {
     a_condition_skips_draws_and_clears_by_its_querys_answer
     a_clear_reaches_every_layer_attached
     a_fence_is_done_when_its_work_is
+    a_query_asked_again_answers_for_its_last_run
+    more_queries_than_a_set_holds_answer_each_for_itself
     levels_are_made_from_the_one_above;
     queries_run_beside_each_other_or_are_refused
     a_count_of_primitives_adds_up_more_draws_than_it_has_places
@@ -98,6 +100,43 @@ fn queries_run_beside_each_other_or_are_refused<B: HostWindows>(gl: &Gl<B>) {
     assert_eq!(gl.result(&across), 1);
     let nothing = ended(begun(across));
     assert_eq!(gl.result(&nothing), 0);
+    // Counts begun again start from nothing, as do times.
+    for (kind, first, second) in [
+        (Q::PIPE_QUERY_OCCLUSION_COUNTER, 32, 16),
+        (Q::PIPE_QUERY_PRIMITIVES_GENERATED, 4, 2),
+    ] {
+        let query = begun(made(kind));
+        square(gl);
+        square(gl);
+        let query = ended(query);
+        assert_eq!(gl.result(&query), first, "{kind:?}");
+        let query = begun(query);
+        square(gl);
+        let query = ended(query);
+        assert_eq!(gl.result(&query), second, "{kind:?}, again");
+        gl.context.destroy_query(query);
+    }
+    let first = gl.context.get_timestamp();
+    let elapsed = ended(begun(made(Q::PIPE_QUERY_TIME_ELAPSED)));
+    let _ = gl.result(&elapsed);
+    let begins = begun(elapsed);
+    square(gl);
+    assert!(gl.context.end_query_end_only_query(&stamp));
+    let elapsed = ended(begins);
+    let times = |bytes: &mut [u8]| {
+        gl.context
+            .get_query_result_end_only_query(&stamp, true, bytes)
+    };
+    let stamped = asked(&times);
+    assert!(stamped > first, "stamped again: {stamped} after {first}");
+    let took = gl.result(&elapsed);
+    let last = gl.context.get_timestamp();
+    assert!(
+        took > 0 && took < last - first,
+        "{took} of {}",
+        last - first
+    );
+    gl.context.destroy_query(elapsed);
     gl.ok();
     let never = made(Q::PIPE_QUERY_OCCLUSION_PREDICATE);
     assert!(!gl.context.get_query_result(&never, true, &mut bytes));
@@ -145,6 +184,63 @@ void main() {
     let whole = gl.ended(whole);
     assert_eq!(gl.result(&whole), 2 * (places + 1) + 6);
     gl.context.destroy_query(whole);
+    gl.ok();
+}
+
+/// A query begun again answers for its last run alone, whether or not it was asked before, and one that ends while queries are
+/// off for what ran before that.
+fn a_query_asked_again_answers_for_its_last_run<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(gl, "0.0", WHITE);
+    let predicate = Q::PIPE_QUERY_OCCLUSION_PREDICATE;
+    let mut query = gl.context.create_query(predicate, 0).expect("a query");
+    for (at, draws) in [true, false, true, true, false, false]
+        .into_iter()
+        .enumerate()
+    {
+        let Ok(begun) = gl.context.begin_query(query) else {
+            panic!("not begun");
+        };
+        if draws {
+            square(gl);
+        }
+        if at % 2 == 0 {
+            // What is drawn while queries are off is no query's, and the query may end then.
+            gl.context.set_active_query_state(false);
+            square(gl);
+        }
+        query = gl.ended(begun);
+        gl.context.set_active_query_state(true);
+        // The third run's answer is never asked for.
+        if at != 2 {
+            assert_eq!(gl.result(&query), u64::from(draws), "run {at}");
+            assert_eq!(gl.result(&query), u64::from(draws), "run {at}, again");
+        }
+    }
+    gl.context.destroy_query(query);
+    gl.ok();
+}
+
+/// More queries than a set of the device's holds, each asked for after all have run, answer each for its own draws.
+fn more_queries_than_a_set_holds_answer_each_for_itself<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(gl, "0.0", WHITE);
+    let passes = |n: u32| n % 3 == 1 || n % 7 == 2;
+    let queries: Vec<_> = (0..4500)
+        .map(|n| {
+            let query = gl.begun(Q::PIPE_QUERY_OCCLUSION_PREDICATE);
+            if passes(n) {
+                square(gl);
+            }
+            gl.ended(query)
+        })
+        .collect();
+    for (n, query) in (0..).zip(queries) {
+        assert_eq!(gl.result(&query), u64::from(passes(n)), "query {n}");
+        gl.context.destroy_query(query);
+    }
     gl.ok();
 }
 
@@ -199,6 +295,54 @@ fn a_condition_skips_draws_and_clears_by_its_querys_answer<B: HostWindows>(gl: &
                 [255, 0, 0, 255].repeat(16),
                 "{what}"
             );
+            // A blit and a clear of depth keep to it where they are asked to.
+            let from = gl.target();
+            filled(gl, &from, [0, 255, 0, 255]);
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, [4, 4, 1], 1, 0);
+            gl.write(&depth, 0, [0, 0, 0, 4, 4, 1], &floats(&[0.75; 16]), 16);
+            let deep = Surface {
+                reference: Reference { count: 0 },
+                format: depth.template.format,
+                nr_samples: 0,
+                first_layer: 0,
+                last_layer: 0,
+                level: 0,
+                texture: Some(&depth),
+            };
+            for keeps in [true, false] {
+                filled(gl, &target, [3; 4]);
+                let info = BlitInfo {
+                    render_condition_enable: keeps,
+                    ..blit((&from, 0, whole), (&target, 0, whole), PIPE_MASK_RGBA)
+                };
+                gl.context.blit(&info);
+                gl.context.clear_depth_stencil(
+                    &deep,
+                    PIPE_CLEAR_DEPTH,
+                    if keeps { 0.25 } else { 0.5 },
+                    0,
+                    0,
+                    0,
+                    SIDE,
+                    SIDE,
+                    keeps,
+                );
+                let done = held || !keeps;
+                let texel = if done { [0, 255, 0, 255] } else { [3; 4] };
+                assert_eq!(
+                    gl.texels(&target, 0, 0, 4),
+                    texel.repeat(16),
+                    "{what}, blit"
+                );
+                let value = match (done, keeps) {
+                    (false, _) => 0.75,
+                    (true, true) => 0.25,
+                    (true, false) => 0.5,
+                };
+                let depths = gl.texels(&depth, 0, 0, 4);
+                assert_eq!(depths, floats(&[value; 16]), "{what}, a clear of depth");
+            }
         }
         // Skipped until the query goes.
         gl.context.render_condition(Some(&query), passed, wait);

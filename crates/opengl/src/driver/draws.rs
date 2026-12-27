@@ -96,6 +96,7 @@ on_each_device! {
 
 mod blits;
 mod contexts;
+mod held;
 mod kinds;
 mod lives;
 mod primitives;
