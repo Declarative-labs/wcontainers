@@ -14,6 +14,8 @@ on_each_device! {
     more_draws_than_are_held_are_counted
     a_fan_or_a_loop_is_counted_as_it_is_drawn
     a_condition_is_known_before_the_draw_it_decides
+    a_count_keeps_to_the_level_and_layer_drawn_into
+    an_answer_not_yet_there_holds_up_nothing
     an_answer_not_waited_for_comes_in_time
 }
 
@@ -213,19 +215,19 @@ fn a_fan_or_a_loop_is_counted_as_it_is_drawn<B: HostWindows>(gl: &Gl<B>) {
     let vertex = |by: &str| {
         format!(
             "#version 330
-flat out int each;
+out float each;
 void main() {{
     int n = gl_VertexID - 1;
     vec2 corner = vec2(n == 1 || n == 2, n > 1);
     gl_Position = vec4({by}, 0.0, 1.0);
-    each = gl_InstanceID;
+    each = float(gl_InstanceID);
 }}"
         )
     };
     let fragment = "#version 330
-flat in int each;
+in float each;
 layout(location = 0) out vec4 colour;
-void main() { colour = vec4(51 * (each + 1), 0, 0, 255) / 255.0; }";
+void main() { colour = vec4(51.0 * (each + 1.0), 0.0, 0.0, 255.0) / 255.0; }";
     let (fan, line) = (P::MESA_PRIM_TRIANGLE_FAN, P::MESA_PRIM_LINE_LOOP);
     let ring = "(corner * 3.0 + 0.5) / 2.0 - 1.0";
     let half = "corner * vec2(2.0, 1.0) - 1.0 + vec2(0.0, gl_InstanceID)";
@@ -354,6 +356,123 @@ fn a_condition_is_known_before_the_draw_it_decides<B: HostWindows>(gl: &Gl<B>) {
                 assert_eq!(got[..16], want.concat(), "{kind:?}, {sees}, {condition}");
             }
         }
+    }
+    gl.ok();
+}
+
+/// A count of a draw that changes its depth takes the depths of the level and layer drawn into as they were before it, one side of
+/// a stencil test as well as two, and leaves the rest of the texture.
+fn a_count_keeps_to_the_level_and_layer_drawn_into<B: HostWindows>(gl: &Gl<B>) {
+    let both = PIPE_FORMAT_Z32_FLOAT_S8X24_UINT;
+    let deep = gl.texture(PIPE_TEXTURE_2D_ARRAY, both, [16, 8, 4], 3, 0);
+    // Level 1 of layer 3 is of eight texels by four, the first two columns of each four nearer than the draw.
+    let texels = |first: f32, marks: u32, count: u32| -> Vec<u8> {
+        let depth = |n: u32| if n % 4 < 2 { first } else { 0.75 };
+        (0..count)
+            .flat_map(|n| [depth(n).to_bits(), marks].map(u32::to_le_bytes).concat())
+            .collect()
+    };
+    for (level, layer) in (0..3u32).flat_map(|level| (0..4).map(move |layer| (level, layer))) {
+        let [w, h] = [16u32 >> level, 8 >> level];
+        let first = if (level, layer) == (1, 3) { 0.25 } else { 0.75 };
+        let held = texels(first, 9, w * h);
+        gl.write(&deep, level, [0, 0, layer, w, h, 1], &held, 8 * w);
+    }
+    let surface = |texture: Option<&'_ Held<B>>| Surface {
+        reference: Reference { count: 0 },
+        format: values::Format(if texture.is_some() { both } else { 0 }),
+        nr_samples: 0,
+        first_layer: 3,
+        last_layer: 3,
+        level: 1,
+        texture: None,
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: 8,
+        height: 4,
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 0,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs: std::array::from_fn(|_| surface(None)),
+        zsbuf: Surface {
+            texture: Some(&deep),
+            ..surface(Some(&deep))
+        },
+        resolve: None,
+    });
+    over(gl, "0.0", "#version 330\nvoid main() {}");
+    // The viewport's four columns by four rows, two columns of them farther than the draw at 0.5.
+    let counted = || gl.counted(Q::PIPE_QUERY_OCCLUSION_COUNTER, || square(gl));
+    gl.depth_stencil(Some(PIPE_FUNC_LESS), None);
+    assert_eq!([counted(), counted()], [8, 0], "by depth");
+    // A mark a draw changes, tested on both faces alike by the state of the front alone.
+    gl.context.set_stencil_ref(StencilRef { ref_value: [9, 9] });
+    gl.depth_stencil_of(None, Some(PIPE_FUNC_EQUAL), |state| {
+        state.stencil[0].zpass_op = values::StencilOp(PIPE_STENCIL_OP_INCR);
+        state.stencil[1].enabled = 0;
+    });
+    assert_eq!(
+        [counted(), counted()],
+        [16, 0],
+        "by one side of the stencil"
+    );
+    for (level, layer) in (0..3u32).flat_map(|level| (0..4).map(move |layer| (level, layer))) {
+        let [w, h] = [16u32 >> level, 8 >> level];
+        let own = (level, layer) == (1, 3);
+        let want: Vec<f32> = (0..w * h)
+            .map(|n| match (own, n % 8) {
+                (true, 0 | 1 | 4 | 5) => 0.25,
+                (true, 2 | 3) => 0.5,
+                _ => 0.75,
+            })
+            .collect();
+        let what = format!("level {level}, layer {layer}");
+        assert_eq!(gl.texels(&deep, level, layer, 4), floats(&want), "{what}");
+        let marks = gl.aspect(&deep, level, layer, 1, true);
+        let drawn = |n: usize| own && n % 8 < 4;
+        let want: Vec<u8> = (0..marks.len()).map(|n| 9 + u8::from(drawn(n))).collect();
+        assert_eq!(marks, want, "{what}");
+    }
+    gl.ok();
+}
+
+/// An answer the device has not come to yet is told to be none, at once, whichever kind it is, and comes later.
+fn an_answer_not_yet_there_holds_up_nothing<B: HostWindows>(gl: &Gl<B>) {
+    let _target = dotted(gl);
+    // Longer than a call that waits for nothing takes by far.
+    let long = "#version 330
+layout(location = 0) out vec4 colour;
+void main() {
+    float held = gl_FragCoord.x;
+    for (int i = 0; i < 40000000 + int(gl_FragCoord.y); i++) held = fract(held * 1.7 + 0.3);
+    colour = vec4(held);
+}";
+    for kind in [
+        Q::PIPE_QUERY_OCCLUSION_COUNTER,
+        Q::PIPE_QUERY_OCCLUSION_PREDICATE,
+        Q::PIPE_QUERY_TIME_ELAPSED,
+    ] {
+        let query = gl.begun(kind);
+        over(gl, "0.0", long);
+        square(gl);
+        let query = gl.ended(query);
+        let mut bytes = [0; 8];
+        let known = gl.context.get_query_result(&query, false, &mut bytes);
+        assert!(!known, "{kind:?} known at once");
+        let known = gl.context.get_query_result(&query, false, &mut bytes);
+        assert!(!known, "{kind:?} known when asked again");
+        let answer = gl.result(&query);
+        let right = match kind {
+            Q::PIPE_QUERY_OCCLUSION_COUNTER => answer == 16,
+            Q::PIPE_QUERY_OCCLUSION_PREDICATE => answer == 1,
+            _ => answer > 1_000_000,
+        };
+        assert!(right, "{kind:?}: {answer}");
+        gl.context.destroy_query(query);
     }
     gl.ok();
 }

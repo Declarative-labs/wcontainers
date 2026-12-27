@@ -1,6 +1,7 @@
 //! What the driver does itself where the device does not take a draw as OpenGL gives it, each by its own name and only where it
 //! is needed; the primitives a draw makes, counted; and the draws that leave parts of what they cover, or all of it.
 
+use super::seen::image;
 use super::settings::{filled, over, square};
 use super::stages::{plain_sampler, view_of};
 use super::*;
@@ -14,10 +15,11 @@ on_each_device! {
     what_draws_nothing_leaves_the_target
     each_route_is_taken_where_it_is_needed
     a_sample_mask_keeps_the_samples_it_leaves_out
+    an_image_is_copied_only_where_it_must_be
 }
 
 /// The routes the driver counts itself.
-const ROUTES: [SlowPath; 17] = [
+const ROUTES: [SlowPath; 20] = [
     SlowPath::ClipDepthRewrite,
     SlowPath::ViewportDepthFlip,
     SlowPath::SwizzleInShader,
@@ -35,6 +37,9 @@ const ROUTES: [SlowPath; 17] = [
     SlowPath::PointsAsQuads,
     SlowPath::BlendInShader,
     SlowPath::TessellationAsCompute,
+    SlowPath::ReinterpretCopy,
+    SlowPath::OcclusionCountReplay,
+    SlowPath::ReadBackWait,
 ];
 
 /// The routes `draw` takes.
@@ -155,14 +160,16 @@ void main() {{ colour = {last}; }}"
         gl.context
             .set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
     };
-    // The square's corners as an attribute of `format` in elements of `stride` bytes, a divisor and a scale from its values.
+    // The square's corners as an attribute of `format` in elements of `stride` bytes, a divisor and a scale from its values; and
+    // beside it another, of `beside` elements of nought, one an instance.
     let attribute = |format: u32, stride: u32, divisor: u32, bytes: Vec<u8>, place: &str| {
         let vertex = format!(
             "#version 330
 layout(location = 0) in vec4 given;
+layout(location = 1) in vec2 moved;
 void main() {{
     vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
-    gl_Position = vec4({place}, 0.5, 1.0);
+    gl_Position = vec4({place} + moved, 0.5, 1.0);
 }}"
         );
         gl.program(&Sources {
@@ -170,8 +177,11 @@ void main() {{
             fragment: Some(white),
             ..Sources::default()
         });
-        let held = gl.buffer(&bytes);
-        gl.vertices(&[(&held, 0, stride)], &[(0, 0, format, divisor)]);
+        let (held, one) = (gl.buffer(&bytes), gl.buffer(&[0; 32]));
+        gl.vertices(
+            &[(&held, 0, stride), (&one, 0, 8)],
+            &[(0, 0, format, divisor), (1, 0, PIPE_FORMAT_R32G32_FLOAT, 1)],
+        );
     };
     let halves = |stride: usize| -> Vec<u8> {
         let corners = [[-1i16, -1], [1, -1], [-1, 1], [1, 1]];
@@ -205,7 +215,7 @@ void main() {
             ..Sources::default()
         });
     };
-    let by = |mode, size: u16, indices: &[u32], restart: Option<u32>| {
+    let from = |in_memory: bool, mode, size: u16, indices: &[u32], restart: Option<u32>| {
         let bytes: Vec<u8> = indices
             .iter()
             .flat_map(|i| i.to_le_bytes().into_iter().take(size.into()))
@@ -215,14 +225,17 @@ void main() {
             index_size: size,
             primitive_restart: restart.is_some(),
             restart_index: restart.unwrap_or(0),
+            has_user_indices: in_memory,
             index: DrawInfoIndex {
-                resource: Some(&held),
-                user: None,
+                resource: (!in_memory).then_some(&held),
+                user: in_memory.then_some(&bytes),
             },
             ..drawn(mode)
         };
         gl.draw(&info, &[(0, indices.len() as u32, 0)]);
     };
+    let by = |mode, size, indices: &[u32], restart| from(false, mode, size, indices, restart);
+    let in_memory = |mode, size, indices: &[u32], restart| from(true, mode, size, indices, restart);
     let constant = |colour: u32, held: [f32; 4]| {
         gl.blend_of(|state| {
             for rt in &mut state.rt {
@@ -376,7 +389,60 @@ void main() {
         &plain,
         vec![R::InstanceRateInShader],
     );
-    check("a fan", &nothing, &round, vec![R::FanConverted]);
+    // Twice the instances a stream of two elements has, each read by two.
+    check(
+        "every second of four instances",
+        &|| {
+            attribute(
+                PIPE_FORMAT_R16G16_SNORM,
+                4,
+                2,
+                halves(4)[..8].to_vec(),
+                "corner + given.zz",
+            )
+        },
+        &|| {
+            let info = DrawInfo {
+                instance_count: 4,
+                ..drawn(P::MESA_PRIM_TRIANGLE_STRIP)
+            };
+            gl.draw(&info, &[(0, 4, 0)]);
+        },
+        vec![R::InstanceRateInShader],
+    );
+    check(
+        "a fan",
+        &nothing,
+        &round,
+        vec![R::FanConverted, R::ReadBackWait],
+    );
+    check(
+        "a fan in memory",
+        &nothing,
+        &|| in_memory(P::MESA_PRIM_TRIANGLE_FAN, 4, &[0, 1, 3, 2], None),
+        vec![R::FanConverted],
+    );
+    check(
+        "a draw while a query asks whether anything is",
+        &nothing,
+        &|| {
+            let kind = values::QueryType::PIPE_QUERY_OCCLUSION_PREDICATE;
+            let query = gl.begun(kind);
+            square(gl);
+            gl.context.destroy_query(gl.ended(query));
+        },
+        none.clone(),
+    );
+    check(
+        "a draw while a query counts its samples",
+        &nothing,
+        &|| {
+            let query = gl.begun(values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER);
+            square(gl);
+            gl.context.destroy_query(gl.ended(query));
+        },
+        vec![R::OcclusionCountReplay],
+    );
     let round_corners = || {
         gl.program(&Sources {
             vertex: Some(
@@ -423,7 +489,7 @@ void main() {
         "a restart at another",
         &nothing,
         &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 4, &[0, 1, 2, 3, 77], Some(77)),
-        vec![R::RestartRewrite],
+        vec![R::RestartRewrite, R::ReadBackWait],
     );
     check(
         "a restart in a list",
@@ -436,21 +502,21 @@ void main() {
                 Some(65535),
             )
         },
-        vec![R::RestartRewrite],
+        vec![R::RestartRewrite, R::ReadBackWait],
     );
     check(
         "bytes of indices",
         &nothing,
         &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3], None),
-        vec![R::IndexWidened],
+        vec![R::IndexWidened, R::ReadBackWait],
     );
-    // The last vertex, numbered as the largest of 16 bits, is the fourth corner's.
+    // The last vertex, numbered as the largest of 8 or of 16 bits, is the third corner's.
     let numbered_largest = || {
         gl.program(&Sources {
             vertex: Some(
                 "#version 330
 void main() {
-    int n = gl_VertexID == 65535 ? 2 : gl_VertexID;
+    int n = gl_VertexID == 65535 || gl_VertexID == 255 ? 2 : gl_VertexID;
     gl_Position = vec4(vec2(n & 1, n >> 1) * 2.0 - 1.0, 0.5, 1.0);
 }",
             ),
@@ -462,17 +528,31 @@ void main() {
         "the largest index without a restart",
         &numbered_largest,
         &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None),
-        // A device that always restarts there is given a list.
-        match gl
-            .driver
-            .shared
-            .caps
-            .features
-            .contains(Features::RESTART_SWITCH)
-        {
-            true => none.clone(),
-            false => vec![R::RestartRewrite],
-        },
+        // The device always restarts there: it is given a list.
+        vec![R::RestartRewrite, R::ReadBackWait],
+    );
+    for (restart, what) in [
+        (None, "no restart"),
+        (Some(77), "a restart that is not there"),
+    ] {
+        check(
+            &format!("the largest index in memory, {what}"),
+            &numbered_largest,
+            &|| in_memory(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], restart),
+            vec![R::RestartRewrite],
+        );
+    }
+    check(
+        "the largest byte of a list",
+        &numbered_largest,
+        &|| in_memory(P::MESA_PRIM_TRIANGLES, 1, &[0, 1, 255, 255, 1, 3], None),
+        vec![R::IndexWidened],
+    );
+    check(
+        "the largest index of a list in memory",
+        &numbered_largest,
+        &|| in_memory(P::MESA_PRIM_TRIANGLES, 2, &[0, 1, 65535, 65535, 1, 3], None),
+        none.clone(),
     );
     // The same of vertices of a stream, which holds the largest or ends before it: then the index is no vertex's, and the strip may
     // be cut there.
@@ -483,28 +563,29 @@ void main() {
         bytes[4 * (count - 1)..].copy_from_slice(&corners[8..12]);
         attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, bytes, "given.xy");
     };
-    if !gl
-        .driver
-        .shared
-        .caps
-        .features
-        .contains(Features::RESTART_SWITCH)
-    {
-        check(
-            "the largest index of as many vertices",
-            &|| many(65536),
-            &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None),
-            vec![R::RestartRewrite],
-        );
-        reset();
-        many(65532);
-        let cut = || by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None);
-        assert_eq!(taken(gl, cut), none, "the largest index past the vertices");
-        gl.ok();
-    }
+    check(
+        "the largest index of as many vertices",
+        &|| many(65536),
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None),
+        vec![R::RestartRewrite, R::ReadBackWait],
+    );
+    check(
+        "a restart at the largest index of as many vertices",
+        &|| many(65536),
+        &|| {
+            let twice = [0, 1, 2, 65535, 2, 1, 3];
+            by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &twice, Some(65535));
+        },
+        none.clone(),
+    );
+    reset();
+    many(65532);
+    let cut = || by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &[0, 1, 65535, 3], None);
+    assert_eq!(taken(gl, cut), none, "the largest index past the vertices");
+    gl.ok();
     check(
         "the largest index of a list",
-        &numbered_largest,
+        &|| many(65536),
         &|| by(P::MESA_PRIM_TRIANGLES, 2, &[0, 1, 65535, 65535, 1, 3], None),
         none.clone(),
     );
@@ -519,7 +600,7 @@ void main() {
                 Some(255),
             )
         },
-        vec![R::IndexWidened],
+        vec![R::IndexWidened, R::ReadBackWait],
     );
     check(
         "adjacency by vertices",
@@ -547,7 +628,7 @@ void main() {
             let six = [0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0];
             by(P::MESA_PRIM_TRIANGLES_ADJACENCY, 4, &six, None);
         },
-        vec![R::AdjacencyDropped],
+        vec![R::AdjacencyDropped, R::ReadBackWait],
     );
     check(
         "two references",
@@ -568,8 +649,11 @@ void main() {
         none.clone(),
     );
     check(
-        "two references and no stencil",
+        "two references and masks, and no stencil",
         &|| {
+            gl.depth_stencil_of(None, None, |s| {
+                (s.stencil[1].enabled, s.stencil[1].writemask) = (1, 0x0f);
+            });
             gl.context.set_stencil_ref(StencilRef { ref_value: [1, 2] });
         },
         &plain,
@@ -605,6 +689,190 @@ void main() {{ gl_Position = vec4(-0.75, -0.75, 0.5, 1.0); gl_PointSize = {size}
         &plain,
         none.clone(),
     );
+}
+
+/// An image is bound as it is where the device sees it so and the program writes its texels through no other, and through a
+/// copy where it does not: beside one written of its own level and layers, in another format, or of one slice of a volume. Each
+/// is given what was there.
+fn an_image_is_copied_only_where_it_must_be<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let made = |target, size, format, first: u32| {
+        let mut template = template_of(target, size, 2, format);
+        template.bind = PIPE_BIND_SHADER_IMAGE | PIPE_BIND_SAMPLER_VIEW;
+        let held = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+        for level in 0..2 {
+            let layers = if target == PIPE_TEXTURE_3D {
+                size[2] >> level
+            } else {
+                size[2]
+            };
+            for z in 0..layers {
+                let texels = [first + 10 * level + z; 4].map(u32::to_le_bytes).concat();
+                let side = 2 >> level;
+                let row = 4 * side;
+                let texels = &texels[..(row * side) as usize];
+                gl.write(&held, level, [0, 0, z, side, side, 1], texels, row);
+            }
+        }
+        held
+    };
+    let array = |format, first| made(PIPE_TEXTURE_2D_ARRAY, [2, 2, 5], format, first);
+    let (own, other, bytes) = (
+        array(word, 100),
+        array(word, 200),
+        array(PIPE_FORMAT_R8G8B8A8_UNORM, 300),
+    );
+    let volume = made(PIPE_TEXTURE_3D, [2, 2, 4], word, 400);
+    let told = made(PIPE_TEXTURE_2D, [2, 2, 1], word, 0);
+    let of = |texture, access: u32, level: u32, [first, last]: [u32; 2], single| ImageView {
+        shader_access: access as u16,
+        u: ImageViewU {
+            tex: ImageViewUTex {
+                first_layer: first,
+                last_layer: last,
+                level,
+                single_layer_view: single,
+                is_2d_view_of_3d: false,
+            },
+            ..image(texture, word, (0, 0), [0, 0]).u
+        },
+        ..image(texture, word, (0, 0), [0, 0])
+    };
+    let (read, write) = (PIPE_IMAGE_ACCESS_READ, PIPE_IMAGE_ACCESS_WRITE);
+    let kinds = ["uimage2D", "uimage2DArray", "uimage3D"];
+    let copied = vec![SlowPath::ReinterpretCopy];
+    // What is read, as which kind and what it holds, and the level and layer of `own` written beside it.
+    for (what, seen, kind, holds, (level, layer), routes) in [
+        (
+            "another texture",
+            of(&other, read, 0, [1, 1], true),
+            0,
+            201,
+            (0, 1),
+            vec![],
+        ),
+        (
+            "another level",
+            of(&own, read, 1, [1, 1], true),
+            0,
+            111,
+            (0, 1),
+            vec![],
+        ),
+        (
+            "the layers before",
+            of(&own, read, 0, [0, 1], false),
+            1,
+            100,
+            (0, 2),
+            vec![],
+        ),
+        (
+            "the layers after",
+            of(&own, read, 0, [2, 3], false),
+            1,
+            102,
+            (0, 1),
+            vec![],
+        ),
+        (
+            "the first of its layers",
+            of(&own, read, 0, [2, 3], false),
+            1,
+            102,
+            (0, 2),
+            copied.clone(),
+        ),
+        (
+            "the last of its layers",
+            of(&own, read, 0, [2, 3], false),
+            1,
+            102,
+            (0, 3),
+            copied.clone(),
+        ),
+        (
+            "another format",
+            of(&bytes, read, 0, [1, 1], true),
+            0,
+            301,
+            (0, 1),
+            copied.clone(),
+        ),
+        (
+            "a whole volume",
+            of(&volume, read, 0, [0, 3], false),
+            2,
+            400,
+            (0, 1),
+            vec![],
+        ),
+        (
+            "a slice",
+            of(&volume, read, 0, [2, 2], true),
+            0,
+            402,
+            (0, 1),
+            copied,
+        ),
+    ] {
+        let place = if kind == 0 { "at" } else { "ivec3(at, 0)" };
+        gl.program(&Sources {
+            compute: Some(&format!(
+                "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) readonly uniform {} seen;
+layout(r32ui, binding = 1) writeonly uniform uimage2D told;
+layout(r32ui, binding = 2) writeonly uniform uimage2D written;
+void main() {{
+    ivec2 at = ivec2(0);
+    imageStore(told, at, uvec4(imageLoad(seen, {place}).x));
+    imageStore(written, at, uvec4(7u));
+}}",
+                kinds[kind]
+            )),
+            ..Sources::default()
+        });
+        gl.write(&told, 0, [0, 0, 0, 2, 2, 1], &[0; 16], 8);
+        let stage = values::MesaShaderStage::MESA_SHADER_COMPUTE;
+        let images = [
+            seen,
+            of(&told, write, 0, [0, 0], true),
+            of(&own, write, level, [layer; 2], true),
+        ];
+        gl.context.set_shader_images(stage, 0, 3, 0, Some(&images));
+        let run = || {
+            gl.context.launch_grid(&GridInfo {
+                variable_shared_mem: 0,
+                work_dim: 1,
+                block: [1; 3],
+                last_block: [0; 3],
+                grid: [1; 3],
+                grid_base: [0; 3],
+                indirect: None,
+                indirect_offset: 0,
+                indirect_stride: 0,
+                draw_count: 0,
+                indirect_draw_count_offset: 0,
+                indirect_draw_count: None,
+            });
+        };
+        assert_eq!(taken(gl, run), routes, "{what}");
+        assert_eq!(
+            gl.texels(&told, 0, 0, 4)[..4],
+            u32::to_le_bytes(holds),
+            "{what}"
+        );
+        assert_eq!(gl.texels(&own, 0, layer, 4)[..4], [7, 0, 0, 0], "{what}");
+        gl.write(
+            &own,
+            0,
+            [0, 0, layer, 1, 1, 1],
+            &(100 + layer).to_le_bytes(),
+            4,
+        );
+    }
+    gl.ok();
 }
 
 /// Draws without a geometry program count the primitives OpenGL makes of them (its 10.1), of every range and every instance,

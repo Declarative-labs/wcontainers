@@ -385,12 +385,12 @@ pub fn depth_stencil<B: Gpu>(
 ) -> DepthStencil<B> {
     let depth = state.depth_enabled != 0;
     let [front, back] = &state.stencil;
-    let back_on = back.enabled != 0;
-    let back = if back_on { back } else { front };
     let stencil = front.enabled != 0;
+    let two_sided = stencil && back.enabled != 0;
+    let back = if two_sided { back } else { front };
     let desc = DepthStencilDesc {
         depth_compare: depth.then(|| compare(state.depth_func.0)),
-        depth_write: depth && state.depth_writemask != 0,
+        depth_write: state.depth_writemask != 0,
         stencil: stencil.then(|| (face(front), face(back))),
         stencil_read_mask: [mask_byte(front.valuemask), mask_byte(back.valuemask)],
         stencil_write_mask: [mask_byte(front.writemask), mask_byte(back.writemask)],
@@ -402,8 +402,7 @@ pub fn depth_stencil<B: Gpu>(
         }),
     };
     let [read, write] = [desc.stencil_read_mask, desc.stencil_write_mask];
-    let split = stencil
-        && (read[0] != read[1] || write[0] != write[1])
+    let split = (read[0] != read[1] || write[0] != write[1])
         && !backend.caps().features.contains(Features::STENCIL_PER_FACE);
     let mut create = |desc: &DepthStencilDesc| match backend.create_depth_stencil(desc) {
         Ok(block) => block,
@@ -426,7 +425,7 @@ pub fn depth_stencil<B: Gpu>(
         block,
         depth,
         stencil,
-        two_sided: back_on,
+        two_sided,
         faces,
         retired: retired.clone(),
     }

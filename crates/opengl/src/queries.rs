@@ -388,33 +388,25 @@ pub fn end<B: Gpu>(
                 .counter
                 .end_into(backend, tracker, slot, 0)
                 .map_err(|e| format!("a count of samples: {e:?}")),
-            Kind::Predicate(answer) => match answer.take() {
+            Kind::Predicate(answer) => match answer {
                 Some(Answer::Running { set, first }) => {
-                    let end = if paused {
-                        Ok(queries.used)
-                    } else {
-                        tracker.end_query(backend).map(|range| range.end)
+                    let (set, first) = (set.clone(), *first);
+                    // A paused one's last segment ended when it was paused.
+                    let end = match paused {
+                        true => Ok(queries.used),
+                        false => tracker.end_query(backend).map(|range| range.end),
                     };
-                    match end {
-                        Ok(end) => {
-                            queries.used = end;
-                            *answer = Some(Answer::Ended {
-                                set,
-                                queries: first..end,
-                                read: None,
-                            });
-                            Ok(())
-                        }
-                        Err(error) => {
-                            *answer = Some(Answer::Running { set, first });
-                            Err(format!("an occlusion query: {error:?}"))
-                        }
-                    }
+                    end.map(|end| {
+                        queries.used = end;
+                        *answer = Some(Answer::Ended {
+                            set,
+                            queries: first..end,
+                            read: None,
+                        });
+                    })
+                    .map_err(|error| format!("an occlusion query: {error:?}"))
                 }
-                other => {
-                    *answer = other;
-                    Err("an occlusion query ended that is not running".into())
-                }
+                _ => Err("an occlusion query ended that is not running".into()),
             },
         }
     };

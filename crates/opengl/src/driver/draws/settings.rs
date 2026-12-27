@@ -334,7 +334,14 @@ void main() {
             // By face: the comparison, the masks read and written, and the operations of a failed stencil, a failed
             // depth and a pass.
             let front = (func, 0x0f, 0xff, [pick(0), pick(1), pick(2)]);
-            let back = (FUNCS[(n + 3) % 8], 0xff, 0x3f, [pick(3), pick(4), pick(5)]);
+            // The bits written are the front's every second time, so that only those read tell the faces apart.
+            let writes = if n % 2 == 0 { 0x3f } else { 0xff };
+            let back = (
+                FUNCS[(n + 3) % 8],
+                0xff,
+                writes,
+                [pick(3), pick(4), pick(5)],
+            );
             gl.depth_stencil_of(Some(PIPE_FUNC_LESS), Some(func), |state| {
                 state.depth_writemask = 0;
                 for (face, (func, read, write, ops)) in state.stencil.iter_mut().zip([front, back])
@@ -492,7 +499,7 @@ void main() { colour = vec4(pixel / 4.0, gl_FragCoord.z, 1.0); }",
 }
 
 /// A polygon offset adds its units, each twice the depth format's step at the triangle's depth, and its factor times the
-/// triangle's slope; one that is off, or a line's, adds nothing.
+/// triangle's slope, no more than its limit either way where it has one; one that is off, or a line's, adds nothing.
 fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: &Gl<B>) {
     let size = [SIDE, SIDE, 1];
     let depth = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, size, 1, 0);
@@ -501,17 +508,21 @@ fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: &
     // From 0.5 to 0.75 of the window's depth over the four pixels of a row: a sixteenth a pixel.
     over(gl, "at.x * 0.25 + 0.25", "#version 330\nvoid main() {}");
     let step = 2f32.powi(-24);
-    for (on, units, scale) in [
-        (true, 0.0, 0.0),
-        (true, 1e5, 0.0),
-        (true, 0.0, 2.0),
-        (true, -1e5, 1.0),
-        (false, 1e5, 2.0),
+    for (on, units, scale, limit) in [
+        (true, 0.0, 0.0, 0.0),
+        (true, 1e5, 0.0, 0.0),
+        (true, 0.0, 2.0, 0.0),
+        (true, -1e5, 1.0, 0.0),
+        (true, 1e6, 0.0, 0.01),
+        (true, 0.0, -2.0, -0.03),
+        (true, 1e5, 0.0, 0.5),
+        (false, 1e5, 2.0, 0.0),
     ] {
         gl.raster_of(|state| {
             state.offset_tri = on.into();
             (state.offset_line, state.offset_point) = (1, 1);
             (state.offset_units, state.offset_scale) = (units, scale);
+            state.offset_clamp = limit;
         });
         square(gl);
         let got = gl.texels(&depth, 0, 0, 4);
@@ -520,12 +531,17 @@ fn a_polygon_offset_moves_the_depth_by_its_units_and_slope<B: HostWindows>(gl: &
         } else {
             0.0
         };
+        let bias = match limit {
+            0.0 => bias,
+            most if most > 0.0 => bias.min(most),
+            least => bias.max(least),
+        };
         for (x, texel) in got.as_chunks::<4>().0.iter().enumerate() {
             let want = 0.5 + (x % 4) as f32 / 16.0 + 1.0 / 32.0 + bias;
             let got = f32::from_le_bytes(*texel);
             assert!(
                 (got - want).abs() < 1e-5,
-                "{on} {units} {scale}: {got}, not {want}"
+                "{on} {units} {scale} {limit}: {got}, not {want}"
             );
         }
     }

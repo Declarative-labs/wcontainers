@@ -54,6 +54,8 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
         ([float, uint], [uint; 2], true),
         ([uint, float], [uint; 2], true),
         ([unorm, float], [unorm; 2], true),
+        ([float, uint], [float; 2], true),
+        ([uint, float], [float; 2], true),
         ([unorm; 2], [unorm; 2], false),
         ([srgb; 2], [srgb; 2], false),
         ([srgb; 2], [unorm; 2], true),
@@ -141,10 +143,21 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
                 "cut" => (info.scissor_enable, info.scissor) = (true, scissor),
                 _ => {}
             }
-            let before = draws(gl);
+            let seen_through = || {
+                let counts = gl.driver.shared.backend().slow_paths().counts;
+                counts[SlowPath::ReinterpretCopy as usize]
+            };
+            let before = [draws(gl), seen_through()];
             gl.context.blit(&info);
-            let drawn = draws(gl) - before;
+            let drawn = draws(gl) - before[0];
             let case = format!("{what}: {held:?} as {seen:?}");
+            if plain && copied {
+                assert_eq!(
+                    seen_through(),
+                    before[1],
+                    "{case}: a texture seen through a copy"
+                );
+            }
             // WebGPU's own copies between two formats go through a buffer, which counts as one.
             if held[0] == held[1] {
                 assert_eq!(drawn == 0, plain && copied, "{case}: {drawn} draws");

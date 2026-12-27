@@ -4,10 +4,11 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use wcontainers_gpu::{
     FanOrLoop, Gpu, IndexSource, MAX_BINDING_SETS, MAX_VERTEX_STREAMS, Object, RingKind,
-    STORAGE_WORD, caps::Features, caps::FormatUse, draw::DrawCall, draw::DrawRange,
+    STORAGE_WORD, caps::Features, caps::FormatUse, caps::Limits, draw::DrawCall, draw::DrawRange,
     draw::IndexBinding, draw::ScissorRect, draw::VertexBinding, draw::Viewport,
     format::FORMAT_FACTS, format::Format, format::FormatKind, occlusion::CountedDraw,
     occlusion::OcclusionCounter, passes::PassTracker, reflect::AddedBinding,
@@ -153,13 +154,14 @@ impl<'s, B: Gpu> Call<'s, B> {
         !matches!(self.indices, Indices::None)
     }
 
-    /// The buffer its indices are in, none for a draw without indices or with them in memory.
+    /// The buffer its indices are in and its bytes, none for a draw without indices or with them in
+    /// memory.
     fn index_buffer(&self) -> Result<Option<(&'s B::Buffer, u64)>, String> {
         let Indices::Buffer(resource) = self.indices else {
             return Ok(None);
         };
         let buffer = resource.buffer().ok_or("indices in a texture")?;
-        Ok(Some((buffer, u64::from(resource.template.width0))))
+        Ok(Some((buffer, resource.words())))
     }
 
     /// The bytes in memory of the indices of the range `d`.
@@ -187,8 +189,12 @@ pub(crate) struct Built<B: Gpu> {
     /// runs.
     pub(crate) shader: Option<B::Shader>,
     bindings: Vec<ReflectedBinding>,
-    /// The bytes each uniform block declares, by its binding in the converted program.
-    uniform_sizes: HashMap<u32, u32>,
+    /// The bytes each block of constants or of storage declares, by its binding in the converted
+    /// program: an array as long as its buffer as one element.
+    block_sizes: HashMap<u32, u32>,
+    /// The bindings of the storage the converted program may write, buffers and textures, which a
+    /// device is told of as they are bound; the API's program may be told to write more or less.
+    written: Vec<u32>,
     /// How a fragment program interpolates each input, by location.
     inputs: Vec<Interpolated>,
     /// The locations the program that is drawn writes.
@@ -214,6 +220,16 @@ pub(crate) struct Built<B: Gpu> {
     /// A fragment program forcing early depth and stencil tests: whether that differs from tests
     /// after it (it writes storage, may discard, or writes depth or the sample mask).
     early_tests: Option<bool>,
+}
+
+impl<B: Gpu> Built<B> {
+    /// The bytes the block at `b` declares.
+    fn declared(&self, b: &ReflectedBinding) -> Result<u32, &'static str> {
+        self.block_sizes
+            .get(&b.binding)
+            .copied()
+            .ok_or("a block of no size")
+    }
 }
 
 /// Deleted shader states whose conversions and pipelines a context keeps for one of equal content
@@ -572,18 +588,45 @@ impl<B: Gpu> Programs<B> {
     }
 }
 
-/// The bytes of each uniform block a converted program declares in its stage's `set`, by binding.
-fn uniform_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u32> {
+/// The bytes of each block of constants or of storage a converted program declares in its stage's
+/// `set`, by binding.
+fn block_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u32> {
+    use naga::AddressSpace as A;
     module
         .global_variables
         .iter()
-        .filter(|(_, g)| g.space == naga::AddressSpace::Uniform)
+        .filter(|(_, g)| matches!(g.space, A::Uniform | A::Storage { .. }))
         .filter_map(|(_, g)| {
             let binding = g.binding.as_ref().filter(|b| b.group == set)?;
             Some((
                 binding.binding,
                 module.types[g.ty].inner.size(module.to_ctx()),
             ))
+        })
+        .collect()
+}
+
+/// The bindings of the storage a converted program declares in its stage's `set` to write.
+fn written_storage(module: &naga::Module, set: u32) -> Vec<u32> {
+    module
+        .global_variables
+        .iter()
+        .filter_map(|(_, g)| {
+            let access = match (g.space, &module.types[g.ty].inner) {
+                (naga::AddressSpace::Storage { access }, _) => access,
+                (
+                    _,
+                    naga::TypeInner::Image {
+                        class: naga::ImageClass::Storage { access, .. },
+                        ..
+                    },
+                ) => *access,
+                _ => return None,
+            };
+            let binding = g.binding.as_ref().filter(|b| b.group == set)?;
+            access
+                .contains(naga::StorageAccess::STORE)
+                .then_some(binding.binding)
         })
         .collect()
 }
@@ -1002,7 +1045,8 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
             slow_paths: Vec::new(),
         },
     });
-    let uniform_sizes = uniform_sizes(&module.module, set);
+    let block_sizes = block_sizes(&module.module, set);
+    let written = written_storage(&module.module, set);
     let layered = layered_textures(&module.module);
     let sampled = sampled_kinds(&module.module);
     let input_kinds = input_kinds(&module.module);
@@ -1021,7 +1065,8 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     Ok(Built {
         shader: Some(shader),
         bindings,
-        uniform_sizes,
+        block_sizes,
+        written,
         inputs,
         outputs,
         helpers,
@@ -1057,7 +1102,8 @@ fn staged<B: Gpu>(
         .ok_or("a program without its form")?;
     Ok(Built {
         shader,
-        uniform_sizes: uniform_sizes(&form.module, set),
+        block_sizes: block_sizes(&form.module, set),
+        written: written_storage(&form.module, set),
         layered: layered_textures(&form.module),
         sampled_kinds: sampled_kinds(&form.module),
         bindings: reflection.bindings,
@@ -1723,8 +1769,7 @@ pub(crate) fn binding_sets<B: Gpu>(
             .iter()
             .filter(|b| b.kind == SlotKind::Uniform)
         {
-            let size = built.uniform_sizes.get(&b.binding);
-            let size = *size.ok_or("a uniform block of no size")?;
+            let size = built.declared(b)?;
             let (resource, start, bytes) = match bound.constant(b.register) {
                 Constant::Bytes(bytes) => {
                     let mut bytes = bytes.to_vec();
@@ -1761,6 +1806,22 @@ pub(crate) fn binding_sets<B: Gpu>(
                 continue;
             }
             uniforms.push((b.binding, Uniform::Range(buffer, offset, size)));
+        }
+        // Storage the program declares more of than its range holds is bound as a buffer of its own.
+        let mut stored: Vec<(u32, StoredBuffer<'_, B>, Option<usize>)> = Vec::new();
+        for b in stored_buffers(built) {
+            let Some(held) = stored_buffer(bound, b, storage_align, largest_storage)? else {
+                continue;
+            };
+            if b.register < PIPE_MAX_SHADER_IMAGES {
+                backend.record_slow_path(SlowPath::TexelBufferAsStorage);
+            }
+            let least = u64::from(built.declared(b)?).next_multiple_of(STORAGE_WORD);
+            let grown = match held.range.size < least {
+                true => Some(made.grow(backend, &held, least)?),
+                false => None,
+            };
+            stored.push((b.binding, held, grown));
         }
         let parts: Vec<&[u8]> = copies.iter().map(Vec::as_slice).collect();
         let mut offsets = vec![0; parts.len()];
@@ -1841,6 +1902,7 @@ pub(crate) fn binding_sets<B: Gpu>(
             });
         }
         for b in built.bindings.iter().filter(|b| b.added.is_none()) {
+            let writable = built.written.contains(&b.binding);
             let resource = match b.kind {
                 SlotKind::Uniform => continue,
                 SlotKind::Texture if b.register == FETCHED_UNIT => BindingResource::Texture(
@@ -1878,38 +1940,35 @@ pub(crate) fn binding_sets<B: Gpu>(
                         BindingResource::Sampler(&sampler.sampler)
                     }
                 }
-                SlotKind::Storage if b.register >= PIPE_MAX_SHADER_IMAGES => {
-                    let index = b.register - PIPE_MAX_SHADER_IMAGES;
-                    storage_buffer(bound.buffers, index, largest_storage)?
-                }
-                SlotKind::Storage if views_buffer::<B>(bound_image(bound, b.register)?) => {
-                    let image = bound_image(bound, b.register)?;
-                    backend.record_slow_path(SlowPath::TexelBufferAsStorage);
-                    BindingResource::StorageBuffer {
-                        range: image_buffer::<B>(image, storage_align)?.0,
-                        writable: writes(image),
-                    }
-                }
-                SlotKind::Storage => {
-                    let &(_, binding, writable) = images
-                        .iter()
-                        .find(|(unit, ..)| *unit == b.register)
-                        .ok_or("an image the program reads is not bound")?;
-                    match binding {
-                        ImageBinding::View(index) => BindingResource::StorageTexture {
-                            view: &made.views[index],
-                            writable,
+                SlotKind::Storage => match stored.iter().find(|(at, ..)| *at == b.binding) {
+                    Some((_, held, grown)) => BindingResource::StorageBuffer {
+                        range: match grown {
+                            Some(index) => made.grown_range(*index),
+                            None => held.range,
                         },
-                        ImageBinding::Texels(index, size) => BindingResource::StorageBuffer {
-                            range: BufferRange {
-                                buffer: made.texel_buffer(index),
-                                offset: 0,
-                                size,
+                        writable,
+                    },
+                    None => {
+                        let &(_, binding) = images
+                            .iter()
+                            .find(|(unit, _)| *unit == b.register)
+                            .ok_or("an image the program reads is not bound")?;
+                        match binding {
+                            ImageBinding::View(index) => BindingResource::StorageTexture {
+                                view: &made.views[index],
+                                writable,
                             },
-                            writable,
-                        },
+                            ImageBinding::Texels(index, size) => BindingResource::StorageBuffer {
+                                range: BufferRange {
+                                    buffer: made.texel_buffer(index),
+                                    offset: 0,
+                                    size,
+                                },
+                                writable,
+                            },
+                        }
                     }
-                }
+                },
                 SlotKind::Counter => {
                     return refused(format_args!("a storage counter in an OpenGL program"));
                 }
@@ -1931,13 +1990,48 @@ pub(crate) fn binding_sets<B: Gpu>(
     Ok(sets)
 }
 
+/// A range of a buffer a program reads as storage, and may write where the API says so.
+pub(crate) struct StoredBuffer<'a, B: Gpu> {
+    pub resource: &'a Arc<Resource<B>>,
+    pub range: BufferRange<&'a B::Buffer>,
+    pub writable: bool,
+}
+
+/// The bindings of a program's storage that may be of buffers: its blocks and its images.
+fn stored_buffers<B: Gpu>(built: &Built<B>) -> impl Iterator<Item = &ReflectedBinding> {
+    let of_api = |b: &&ReflectedBinding| b.added.is_none() && b.kind == SlotKind::Storage;
+    built.bindings.iter().filter(of_api)
+}
+
+/// What a stage has bound at the storage binding `b` where that is of a buffer: a block's range, or
+/// an image's; none for an image of a texture.
+fn stored_buffer<'a, B: Gpu>(
+    bound: &StageState<'a, B>,
+    b: &ReflectedBinding,
+    align: u64,
+    largest: u64,
+) -> Result<Option<StoredBuffer<'a, B>>, String> {
+    if let Some(index) = b.register.checked_sub(PIPE_MAX_SHADER_IMAGES) {
+        return storage_buffer(bound.buffers, index, largest).map(Some);
+    }
+    let image = bound_image(bound, b.register)?;
+    if !views_buffer::<B>(image) {
+        return Ok(None);
+    }
+    Ok(Some(StoredBuffer {
+        resource: &image.resource,
+        range: image_buffer::<B>(image, align)?.0,
+        writable: writes(image),
+    }))
+}
+
 /// The storage buffer bound at `index` of a stage's slots, as the interface binds it: its range rounded
 /// to whole words, within the buffer and the back end's largest binding.
 pub(crate) fn storage_buffer<B: Gpu>(
     slots: &[Option<Range<B>>],
     index: u32,
     largest: u64,
-) -> Result<BindingResource<'_, B>, String> {
+) -> Result<StoredBuffer<'_, B>, String> {
     let slot = slots
         .get(index as usize)
         .and_then(Option::as_ref)
@@ -1946,10 +2040,11 @@ pub(crate) fn storage_buffer<B: Gpu>(
     let buffer = resource
         .buffer()
         .ok_or("a storage buffer bound to a texture")?;
-    let bytes = whole_words(resource);
+    let bytes = resource.words();
     let offset = u64::from(slot.offset);
     let size = u64::from(slot.size).next_multiple_of(STORAGE_WORD);
-    Ok(BindingResource::StorageBuffer {
+    Ok(StoredBuffer {
+        resource,
         range: BufferRange {
             buffer,
             offset,
@@ -1998,15 +2093,15 @@ fn beside_written<B: Gpu>(
     })
 }
 
-/// How each image the program binds is bound in `made`, by its unit, with whether the program
-/// may write it; one `beside` another that is written, through a copy.
+/// How each image the program binds is bound in `made`, by its unit; one `beside` another that is
+/// written, through a copy.
 fn image_views<B: Gpu>(
     backend: &mut B,
     bound: &StageState<'_, B>,
     built: &Built<B>,
     made: &mut Images<B>,
     beside: impl Fn(&Image<B>) -> bool,
-) -> Result<Vec<(u32, ImageBinding, bool)>, String> {
+) -> Result<Vec<(u32, ImageBinding)>, String> {
     let mut views = Vec::new();
     for b in image_slots(built) {
         let image = bound_image(bound, b.register)?;
@@ -2021,7 +2116,7 @@ fn image_views<B: Gpu>(
             let beside = beside(image);
             ImageBinding::View(crate::images::image_view(backend, image, made, beside)?)
         };
-        views.push((b.register, binding, writes(image)));
+        views.push((b.register, binding));
     }
     Ok(views)
 }
@@ -2076,7 +2171,7 @@ fn close_for_copies<B: Gpu>(
 ) -> Result<(), String> {
     if built.iter().any(|&(stage, b)| {
         let beside = |image: &Image<B>| beside_written(stages, built, image);
-        makes_copies(&stages.get(stage), b, beside)
+        makes_copies(&backend.caps().limits, &stages.get(stage), b, beside)
     }) {
         tracker
             .close(backend)
@@ -2085,9 +2180,11 @@ fn close_for_copies<B: Gpu>(
     Ok(())
 }
 
-/// Whether binding a stage's resources copies texels, which is done outside a pass: a texture
-/// read from a copy of its texels, an image bound through a twin or a buffer of its texels.
+/// Whether binding a stage's resources copies bytes or texels, which is done outside a pass: a block
+/// longer than the range bound to it, a texture read from a copy of its texels, an image bound through
+/// a twin or a buffer of its texels.
 fn makes_copies<B: Gpu>(
+    limits: &Limits,
     bound: &StageState<'_, B>,
     built: &Built<B>,
     beside: impl Fn(&Image<B>) -> bool,
@@ -2100,13 +2197,26 @@ fn makes_copies<B: Gpu>(
             SlotKind::Texture if b.register != FETCHED_UNIT => {
                 bound.view(b.register).is_some_and(|view| view.copies())
             }
-            SlotKind::Storage if b.register < PIPE_MAX_SHADER_IMAGES => {
-                bound_image(bound, b.register).is_ok_and(|image| {
-                    !views_buffer::<B>(image)
-                        && (read_as_texels(built, b)
+            SlotKind::Uniform => match bound.constant(b.register) {
+                Constant::Range(resource, start, _) => {
+                    let held = u64::from(resource.template.width0).saturating_sub(start.into());
+                    built.declared(b).is_ok_and(|size| u64::from(size) > held)
+                }
+                Constant::Bytes(_) => false,
+            },
+            SlotKind::Storage => {
+                let align = limits.min_storage_offset_alignment.into();
+                match stored_buffer(bound, b, align, limits.max_storage_buffer_size) {
+                    Ok(Some(held)) => built
+                        .declared(b)
+                        .is_ok_and(|size| u64::from(size) > held.range.size),
+                    Ok(None) => bound_image(bound, b.register).is_ok_and(|image| {
+                        read_as_texels(built, b)
                             || crate::images::image_copied::<B>(image)
-                            || beside(image))
-                })
+                            || beside(image)
+                    }),
+                    Err(_) => false,
+                }
             }
             _ => false,
         })
@@ -2133,7 +2243,7 @@ fn image_buffer<'a, B: Gpu + 'a>(
     let range = image.u.buf;
     let first = u64::from(range.offset);
     let start = first - first % align;
-    let bytes = whole_words(resource);
+    let bytes = resource.words();
     let end = (first + u64::from(range.size)).next_multiple_of(STORAGE_WORD);
     let view = [
         u32::try_from(first - start).map_err(|e| e.to_string())?,
@@ -2330,7 +2440,6 @@ fn draw<B: Gpu>(
     {
         return Ok(());
     }
-    let named_layer = geometry_shader.as_ref().and_then(Drawn::named_layer);
     let bound = &context.bound;
     let (Some(raster), Some(depth_stencil), Some(blend), Some(elements)) = (
         bound.raster,
@@ -2397,6 +2506,8 @@ fn draw<B: Gpu>(
         }
         None => (api_vs.clone(), given_tes, geometry_shader.clone(), None, 0),
     };
+    // One made to draw squares names the layer after their coordinate.
+    let named_layer = gs.as_ref().and_then(Drawn::named_layer);
     if transform.half_z {
         backend.record_slow_path(SlowPath::ClipDepthRewrite);
     }
@@ -2507,11 +2618,7 @@ fn draw<B: Gpu>(
         border: border_in_program(&context.stages.get(Stage::TessEvaluation)),
         lod_bias: lod_bias_in_program(&context.stages.get(Stage::TessEvaluation)),
         texture_layers: texture_layers(&context.stages.get(Stage::TessEvaluation)),
-        interpolation: if gs.is_none() {
-            geometry.interpolation.clone()
-        } else {
-            Vec::new()
-        },
+        interpolation: geometry.interpolation.clone(),
         points_in: tcs
             .as_ref()
             .map_or(0, |tcs| tcs.prepared.control_points_out),
@@ -3634,7 +3741,7 @@ fn run_stages<B: Gpu>(
         }),
         _ => info.index_buffer()?.map(|(buffer, bytes)| StageIndex {
             buffer,
-            size: bytes.next_multiple_of(STORAGE_WORD),
+            size: bytes,
             offset: 0,
             format: info.format,
         }),
@@ -3726,7 +3833,7 @@ fn run_tessellated<B: Gpu>(
     let later = declared.is_some() || geometry.is_some();
     let indexed = info.indexed();
     let in_memory = matches!(info.indices, Indices::Memory(_));
-    if indexed && (in_memory || info.format == IndexFormat::U8) {
+    if in_memory || info.format == IndexFormat::U8 {
         return refused(format_args!(
             "patches from indices in memory or of single bytes (not built)"
         ));
@@ -3859,7 +3966,7 @@ fn run_tessellated<B: Gpu>(
         .map_err(|e| format!("the stage helper: {e:?}"))?;
     let index = info.index_buffer()?.map(|(buffer, bytes)| StageIndex {
         buffer,
-        size: bytes.next_multiple_of(STORAGE_WORD),
+        size: bytes,
         offset: 0,
         format: info.format,
     });
@@ -4011,12 +4118,7 @@ fn stream_start<B: Gpu>(
         }) => u64::from(stride) * u64::from(info.start_instance),
         _ => 0,
     };
-    (u64::from(vertex.offset) + first).min(whole_words(&vertex.resource))
-}
-
-/// The bytes of a buffer's resource, the last word whole, as it is held.
-fn whole_words<B: Gpu>(resource: &Resource<B>) -> u64 {
-    u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD)
+    (u64::from(vertex.offset) + first).min(vertex.resource.words())
 }
 
 /// The streams of the inputs at `pulled`, which the vertex program fetches itself in the draw `info`.
@@ -4049,7 +4151,7 @@ fn fetched_streams<'a, B: Gpu + 'a>(
             .ok_or("a fetched vertex stream that is not bound")?;
         let resource = &bound_stream.resource;
         let from = stream_start(elements, stream, bound_stream, info);
-        let size = whole_words(resource);
+        let size = resource.words();
         let last = from.min(size - 1);
         let start = last - last % align;
         fetched.push(Pulled {
@@ -4097,7 +4199,7 @@ struct RasterBlocks<R> {
 }
 
 /// The bound rasterizer's blocks, or with `mask` (fewer than all of the targets' samples) blocks of
-/// it with that sample mask.
+/// it with that sample mask, which a device without one refuses.
 fn masked_blocks<B: Gpu>(
     programs: &mut Programs<B>,
     backend: &mut B,
@@ -4105,9 +4207,6 @@ fn masked_blocks<B: Gpu>(
     mask: Option<u32>,
     squared: bool,
 ) -> Result<RasterBlocks<B::Raster>, String> {
-    if mask.is_some() && !backend.caps().features.contains(Features::SAMPLE_MASK) {
-        return refused(format_args!("a sample mask on a back end without one"));
-    }
     let mut made = |desc: RasterDesc| -> Result<B::Raster, String> {
         if let Some(block) = programs.masked.get(&desc) {
             return Ok(block.clone());
@@ -4172,13 +4271,12 @@ fn face_passes<'a, B: Gpu>(
 ) -> Result<Vec<FacePass<'a, B>>, String> {
     // Mesa sets the back face's reference only for a two-sided test (st/mesa's clear by a quad
     // leaves it zero), and without the test the references read nothing: the back end takes one.
-    let reference = if depth_stencil.stencil && depth_stencil.two_sided {
+    let reference = if depth_stencil.two_sided {
         reference
     } else {
         [reference[0]; 2]
     };
-    let split = depth_stencil.stencil
-        && (depth_stencil.faces.is_some() || reference[0] != reference[1])
+    let split = (depth_stencil.faces.is_some() || reference[0] != reference[1])
         && !backend.caps().features.contains(Features::STENCIL_PER_FACE);
     if !split {
         return Ok(vec![(&depth_stencil.block, &raster.block, reference)]);
@@ -4226,24 +4324,18 @@ fn read_indices<B: Gpu>(
         .index_buffer()?
         .ok_or("a draw's indices read back from no buffer")?;
     tracker.close(backend).map_err(|e| format!("{e:?}"))?;
-    // Read backs move whole words: the words around the indices, then the indices from them.
-    let (start, stop) = (u64::from(first) * bytes, end * bytes);
-    let from = start - start % STORAGE_WORD;
-    let to = stop.next_multiple_of(STORAGE_WORD);
-    let mut words = vec![0; (to - from) as usize];
+    let offset = u64::from(first) * bytes;
+    let size = end * bytes - offset;
+    let mut indices = vec![0; size as usize];
+    let source = ReadSource::Buffer {
+        buffer,
+        offset,
+        size,
+    };
     backend
-        .read_back_now(
-            &ReadSource::Buffer {
-                buffer,
-                offset: from,
-                size: to - from,
-            },
-            &mut words,
-        )
+        .read_back_now(&source, &mut indices)
         .map_err(|e| format!("{e:?}"))?;
-    words.truncate((stop - from) as usize);
-    words.drain(..(start - from) as usize);
-    Ok((words, first))
+    Ok((indices, first))
 }
 
 /// OpenGL's provoking vertex and the host's, where a draw's flat values need them swapped.
@@ -4344,10 +4436,8 @@ fn draw_ranges<B: Gpu>(
                 backend.record_slow_path(SlowPath::ProvokingRewrite);
             }
             let p = provoking.unwrap_or(same);
-            // Lists with adjacency, whose adjacent vertices are then dropped.
-            let lists = drops_adjacency;
             let conventions = (p.api, p.host);
-            let made = indices::generated(mode, d.start, d.count, lists, conventions, largest)?;
+            let made = indices::generated(mode, d.start, d.count, false, conventions, largest)?;
             if let Some(r) = made {
                 let r = indices::without_adjacency(r);
                 draw_rewritten(backend, counting, base, &r, 0, info)?;
@@ -4420,7 +4510,6 @@ fn draw_ranges<B: Gpu>(
                     backend.record_slow_path(path);
                 }
                 let Provoking { api, host } = provoking.unwrap_or(same);
-                let lists = lists_only || drops_adjacency;
                 let conventions = (api, host);
                 let restart = info.restart;
                 let made = indices::translated(
@@ -4428,7 +4517,7 @@ fn draw_ranges<B: Gpu>(
                     indices,
                     format,
                     restart,
-                    lists,
+                    lists_only,
                     conventions,
                     largest,
                 )?;
@@ -4563,7 +4652,7 @@ fn held_elements<B: Gpu>(
     from: u64,
 ) -> u64 {
     let span = u64::from(attribute.offset) + u64::from(attribute.format.bytes());
-    let left = whole_words(&vertex.resource).checked_sub(from + span);
+    let left = vertex.resource.words().checked_sub(from + span);
     left.map_or(0, |left| match layout.stride {
         0 => u64::MAX,
         stride => left / u64::from(stride) + 1,
@@ -4583,7 +4672,6 @@ fn cut_unasked<B: Gpu>(
 ) -> bool {
     let strip = matches!(topology, Topology::LineStrip | Topology::TriangleStrip);
     if !strip
-        || !info.indexed()
         || info.restart.is_some()
         || backend.caps().features.contains(Features::RESTART_SWITCH)
     {
@@ -4706,6 +4794,16 @@ fn nearest_samplers<B: Gpu>(stage: &StageState<'_, B>) -> Vec<NearestSampler> {
         .collect()
 }
 
+/// The bit of a texture unit whose sampler the program does a part of, refused past the last a
+/// variant has.
+fn unit_bit(unit: u32) -> u16 {
+    1u16.checked_shl(unit).unwrap_or_else(|| {
+        refuse(format_args!(
+            "a border colour or a bias at texture unit {unit}, past a variant's"
+        ))
+    })
+}
+
 /// The units of a stage whose sampler's border colour the program applies, a bit each: those
 /// whose texture is not integer (an integer texture's nearest load applies it, `NearestSampler`).
 fn border_in_program<B: Gpu>(stage: &StageState<'_, B>) -> u16 {
@@ -4717,12 +4815,7 @@ fn border_in_program<B: Gpu>(stage: &StageState<'_, B>) -> u16 {
         if sampler.border_in_program.is_none() || view.integer {
             continue;
         }
-        if unit >= u16::BITS {
-            refuse(format_args!(
-                "a border colour at a texture unit past the variant's"
-            ));
-        }
-        mask |= 1 << unit;
+        mask |= unit_bit(unit);
     }
     mask
 }
@@ -4779,12 +4872,7 @@ fn lod_bias_in_program<B: Gpu>(stage: &StageState<'_, B>) -> u16 {
                 "a level-of-detail bias on the sampler of an integer texture (not built)"
             ));
         }
-        if unit >= u16::BITS {
-            refuse(format_args!(
-                "a level-of-detail bias at a texture unit past the variant's"
-            ));
-        }
-        mask |= 1 << unit;
+        mask |= unit_bit(unit);
     }
     mask
 }
@@ -4832,13 +4920,206 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
-        Deleted, KEPT_DELETED, PositionTransform, ShaderId, early_tests_matter, elements, slots_of,
-        unit_of, viewport,
+        Deleted, Framebuffer, KEPT_DELETED, PIPE_MAX_SHADER_IMAGES, PositionTransform, Programs,
+        ShaderId, block_sizes, early_tests_matter, elements, second_source_alpha, slots_of,
+        unit_of, viewport, written_storage,
     };
+    use std::collections::HashMap;
     use wcontainers_gallium::{ViewportState, values::ViewportSwizzle};
+    use wcontainers_gpu::caps::Features;
     use wcontainers_gpu::reflect::{AddedBinding, ReflectedBinding, SlotKind};
+    use wcontainers_gpu::state::{
+        BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend,
+    };
+    use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, StandaloneGpu};
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    impl<B: Gpu> Programs<B> {
+        /// Numbers the blocks of storage of every program made so far as st/mesa does, after the
+        /// images: the tests' compiler counts them with those, from one on.
+        pub(crate) fn blocks_after_images(&mut self) {
+            let made = self.built.values_mut();
+            let blocks = made.flat_map(|built| &mut built.bindings);
+            for b in blocks.filter(|b| b.kind == SlotKind::Storage && b.added.is_none()) {
+                b.register += PIPE_MAX_SHADER_IMAGES - 1;
+            }
+        }
+
+        /// The keys of the modules each program made so far runs in the stage helper, by the program
+        /// they are of.
+        pub(crate) fn staged_keys(&self) -> Vec<(ShaderId, Vec<[u8; 32]>)> {
+            let of = |((id, _), built): (&(ShaderId, _), &super::Built<B>)| {
+                let modules = built.converted.as_ref()?.modules.iter();
+                Some((*id, modules.map(|m| m.key).collect()))
+            };
+            self.built.iter().filter_map(of).collect()
+        }
+    }
+
+    /// A block's bytes are those its own set declares at its binding, whatever another set has there; one of storage as long as its
+    /// buffer counts one element. What a program writes are the buffers and textures its set declares so.
+    #[test]
+    fn a_block_is_as_long_as_its_own_set_says() {
+        let source = "
+@group(0) @binding(1) var<uniform> own: vec4<f32>;
+@group(1) @binding(1) var<uniform> other: mat4x4<f32>;
+@group(0) @binding(7) var<storage> long: array<vec2<u32>>;
+@group(1) @binding(8) var<storage, read_write> fixed: array<u32, 9>;
+@group(0) @binding(9) var picture: texture_2d<f32>;
+@group(0) @binding(10) var<storage, read_write> more: array<u32>;
+@group(0) @binding(11) var told: texture_storage_2d<r32uint, write>;
+@group(0) @binding(12) var both: texture_storage_2d<r32uint, read_write>;
+@group(0) @binding(13) var seen: texture_storage_2d<r32uint, read>;
+@group(1) @binding(13) var other_told: texture_storage_2d<r32uint, write>;
+@fragment fn main() -> @location(0) vec4<f32> { return own; }";
+        let module = naga::front::wgsl::parse_str(source).expect("a program");
+        let own = HashMap::from([(1, 16), (7, 8), (10, 4)]);
+        assert_eq!(block_sizes(&module, 0), own);
+        assert_eq!(block_sizes(&module, 1), HashMap::from([(1, 64), (8, 36)]));
+        assert_eq!(written_storage(&module, 0), [10, 11, 12]);
+        assert_eq!(written_storage(&module, 1), [8, 13]);
+    }
+
+    /// The constant's alpha goes to a blend as the program's second source where one target weighs colours by both, the device
+    /// takes no factor of the alpha and has a second source, which the blend itself leaves free.
+    #[test]
+    fn a_blend_of_a_second_source_leaves_none_for_the_constants_alpha() {
+        let Ok(plain) = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None });
+        let device = |has: Features, lacks: Features| {
+            let mut caps = plain.caps().clone();
+            caps.features = (caps.features | has) - lacks;
+            let Ok(made) = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) });
+            made
+        };
+        let (second, alpha) = (Features::DUAL_SOURCE_BLEND, Features::BLEND_CONSTANT_ALPHA);
+        let blend = |colour: [BlendFactor; 2], over: [BlendFactor; 2]| {
+            let of = |[src, dst]: [BlendFactor; 2]| BlendComponent {
+                src,
+                dst,
+                op: BlendOp::Add,
+            };
+            BlendDesc {
+                targets: [RenderTargetBlend {
+                    blend: Some((of(colour), of(over))),
+                    writes: ColorWrites::all(),
+                }; MAX_COLOR_TARGETS],
+                same_for_all: true,
+                alpha_to_coverage: false,
+                logic_op: None,
+            }
+        };
+        use BlendFactor as F;
+        let (both, ones) = ([F::Constant, F::ConstantAlpha], [F::One, F::One]);
+        let (colour, constant) = (0.5f32.to_bits(), [0.5f32, 0.5, 0.5, 0.25].map(f32::to_bits));
+        let given = Some(constant[3]);
+        for (what, on, desc, targets, constant, want) in [
+            (
+                "both",
+                device(second, alpha),
+                blend(both, ones),
+                1,
+                constant,
+                given,
+            ),
+            (
+                "turned",
+                device(second, alpha),
+                blend([F::OneMinusConstantAlpha, F::OneMinusConstant], ones),
+                1,
+                constant,
+                given,
+            ),
+            (
+                "a factor of the alpha",
+                device(second | alpha, Features::empty()),
+                blend(both, ones),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "no second source",
+                device(Features::empty(), second | alpha),
+                blend(both, ones),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "two targets",
+                device(second, alpha),
+                blend(both, ones),
+                2,
+                constant,
+                None,
+            ),
+            (
+                "the colour alone",
+                device(second, alpha),
+                blend([F::Constant, F::One], ones),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "the alpha alone",
+                device(second, alpha),
+                blend([F::ConstantAlpha, F::One], ones),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "alike",
+                device(second, alpha),
+                blend(both, ones),
+                1,
+                [colour; 4],
+                None,
+            ),
+            (
+                "its own source's alpha",
+                device(second, alpha),
+                blend(both, [F::One, F::Src1Alpha]),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "less its own source's alpha",
+                device(second, alpha),
+                blend(both, [F::OneMinusSrc1Alpha, F::One]),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "its own source",
+                device(second, alpha),
+                blend(both, [F::Src1, F::One]),
+                1,
+                constant,
+                None,
+            ),
+            (
+                "less its own source",
+                device(second, alpha),
+                blend(both, [F::One, F::OneMinusSrc1]),
+                1,
+                constant,
+                None,
+            ),
+        ] {
+            let framebuffer = Framebuffer {
+                colors: (0..targets).map(|_| None).collect(),
+                ..Framebuffer::<Recorder>::default()
+            };
+            let got = second_source_alpha(&on, &desc, &framebuffer, constant);
+            assert_eq!(got, want, "{what}");
+        }
+    }
 
     /// A content key told apart by `n`.
     fn content(n: usize) -> ShaderId {

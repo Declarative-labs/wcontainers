@@ -134,6 +134,89 @@ void main() {{ colour = uvec4({value}u); }}"
     );
 }
 
+/// Of an array of two samples each layer is a texture of its own, drawn into and resolved by itself, and takes no texels written.
+#[test]
+fn layers_of_two_samples_are_each_their_own() {
+    on(
+        |caps| {
+            for samples in caps.formats.samples.iter_mut().filter(|n| **n != 0) {
+                *samples |= 1 << 1;
+            }
+        },
+        |gl| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let layers = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 2);
+            for (layer, red) in [(0, 0.2f32), (1, 0.4), (2, 0.6)] {
+                super::primitives::layers_of(gl, &layers, None, [layer; 2]);
+                let colour = [red, 0.0, 0.0, 1.0].map(f32::to_bits);
+                gl.context
+                    .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+            }
+            for (layer, red) in [(0, 51), (1, 102), (2, 153)] {
+                let to = gl.target();
+                let info = blit(
+                    (&layers, 0, area(0, 0, layer, 4, 4, 1)),
+                    (&to, 0, area(0, 0, 0, 4, 4, 1)),
+                    PIPE_MASK_RGBA,
+                );
+                gl.context.blit(&info);
+                let want = [red, 0, 0, 255].repeat(16);
+                near(&gl.texels(&to, 0, 0, 4), &want, &format!("layer {layer}"));
+            }
+            let own = beside(gl);
+            own.write(&layers, 0, [0, 0, 1, 4, 4, 1], &[1; 64], 16);
+            let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
+            assert_eq!(own.context.get_device_reset_status(), guilty);
+            own.context.destroy();
+            gl.ok();
+        },
+    );
+}
+
+/// A device that turns restarts off is handed a strip's largest index as it is, from memory and from a buffer.
+#[test]
+fn a_largest_index_is_handed_to_a_device_that_turns_restarts_off() {
+    on(
+        |caps| caps.features |= Features::RESTART_SWITCH,
+        |gl| {
+            let target = gl.target();
+            gl.framebuffer(&[&target], None);
+            gl.program(&Sources {
+                vertex: Some(PLACED),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            let mut places = floats(&[-1.0, -1.0, 1.0, -1.0, 9.0, 9.0, 1.0, 1.0]);
+            places.resize(8 * 65535, 0);
+            places.extend(floats(&[-1.0, 1.0]));
+            let places = gl.buffer(&places);
+            gl.vertices(&[(&places, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+            let bytes = [0u16, 1, 65535, 3].map(u16::to_le_bytes).concat();
+            let held = gl.buffer(&bytes);
+            for in_memory in [false, true] {
+                filled(gl, &target, [0; 4]);
+                let info = DrawInfo {
+                    index_size: 2,
+                    has_user_indices: in_memory,
+                    index: DrawInfoIndex {
+                        resource: (!in_memory).then_some(&held),
+                        user: in_memory.then_some(&bytes),
+                    },
+                    ..drawn(P::MESA_PRIM_TRIANGLE_STRIP)
+                };
+                let paths = || {
+                    [SlowPath::RestartRewrite, SlowPath::ReadBackWait].map(|path| gone(gl, path))
+                };
+                let before = paths();
+                gl.draw(&info, &[(0, 4, 0)]);
+                assert_eq!(paths(), before, "{in_memory}");
+                assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "{in_memory}");
+            }
+            gl.ok();
+        },
+    );
+}
+
 /// Without programs that run once a sample a blit of samples to samples is refused, and any other made.
 #[test]
 fn samples_are_copied_where_programs_run_for_each() {

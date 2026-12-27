@@ -352,7 +352,8 @@ void main() {{ uint n = gl_GlobalInvocationID.x; {}; }}",
 }
 
 /// A block of constants longer than the bytes or the range bound to it reads those, and zeros past the end of what holds them;
-/// so does one nothing is bound to, or a range that starts at its buffer's end. Of more bytes than it holds it reads its own.
+/// so does one nothing is bound to, or a range that starts at its buffer's end or past it. Of more bytes than it holds it reads
+/// its own. Draws of such blocks go one after another in the same pass.
 fn a_block_longer_than_its_range_reads_zeros_past_it<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -379,9 +380,9 @@ void main() {
     let memory = floats_from(50, 6);
     // One that ends where the next may start.
     let short = gl.buffer(&floats_from(150, 16));
-    let past = ConstantBuffer {
+    let past = |offset| ConstantBuffer {
         buffer: Some(&short),
-        buffer_offset: 256,
+        buffer_offset: offset,
         buffer_size: 64,
         user_buffer: None,
     };
@@ -426,7 +427,8 @@ void main() {
         ),
         (None, Some(range(256, 64)), [row(0, 0), row(116, 2)]),
         (Some(bytes(2)), None, [row(50, 2), row(0, 0)]),
-        (Some(past), Some(bytes(6)), [row(0, 0), row(50, 4)]),
+        (Some(past(256)), Some(bytes(6)), [row(0, 0), row(50, 4)]),
+        (Some(past(512)), Some(bytes(4)), [row(0, 0), row(50, 4)]),
     ] {
         // Which slot each block has is Mesa's to say: after that of the program's plain uniforms, or first where it has none, and
         // either before the other.
@@ -439,6 +441,7 @@ void main() {
                 gl.context
                     .set_constant_buffer(fragment, slot, block.as_ref());
             }
+            square(gl);
             square(gl);
             seen.push(gl.texels(&target, 0, 0, 4));
         }

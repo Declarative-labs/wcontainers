@@ -181,12 +181,8 @@ impl<B: Gpu> Streams<B> {
         new: &[Option<&Arc<StreamTarget<B>>>],
         offsets: &[u32],
     ) -> Result<(), String> {
-        if new.len() > STREAM_BUFFERS || offsets.len() < new.len() {
-            return Err(format!(
-                "{} stream output targets with {} offsets",
-                new.len(),
-                offsets.len()
-            ));
+        if new.len() > STREAM_BUFFERS {
+            return Err(format!("{} stream output targets", new.len()));
         }
         if self.filled.is_none() && new.iter().any(Option::is_some) {
             self.filled = Some(block(backend)?);
@@ -200,7 +196,7 @@ impl<B: Gpu> Streams<B> {
             let (Some(target), Some(filled)) = (bound.as_ref(), &self.filled) else {
                 continue;
             };
-            match offsets[slot] {
+            match *offsets.get(slot).ok_or("a target without its offset")? {
                 APPEND => backend.copy_buffer(&target.filled, 0, filled, word, STORAGE_WORD),
                 start => {
                     let bytes = u32::try_from(target.lead + u64::from(start))

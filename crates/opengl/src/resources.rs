@@ -60,6 +60,11 @@ impl<B: Gpu> Resource<B> {
         }
     }
 
+    /// The bytes a buffer's resource is held in, its last word whole.
+    pub fn words(&self) -> u64 {
+        whole_words(self.template.width0)
+    }
+
     /// The texture, none for a buffer or a texture held a layer a resource ([`Resource::layer`]).
     pub fn texture(&self) -> Option<(&B::Texture, &TextureDesc)> {
         match &self.storage {
@@ -141,6 +146,13 @@ fn texture_desc(caps: &Caps, template: &ResourceTemplate) -> Option<TextureDesc>
     })
 }
 
+/// The bytes a buffer of `width` is held in: whole words, one where it has none.
+fn whole_words(width: u32) -> u64 {
+    u64::from(width)
+        .next_multiple_of(STORAGE_WORD)
+        .max(STORAGE_WORD)
+}
+
 /// `pipe_screen::resource_create`: none where the back end or the interface cannot hold it.
 pub fn create<B: Gpu>(
     backend: &mut B,
@@ -156,7 +168,7 @@ pub fn create<B: Gpu>(
             MapIntent::Rarely
         };
         let desc = BufferDesc {
-            size: u64::from(template.width0.max(1)).next_multiple_of(STORAGE_WORD),
+            size: whole_words(template.width0),
             usage: BUFFER_USAGE,
             intent,
         };
@@ -349,25 +361,12 @@ fn read_mapped<B: Gpu>(backend: &mut B, mapping: &Mapping<B>, out: &mut [u8]) ->
     let resource = &mapping.resource;
     let area = &mapping.area;
     if let Some(buffer) = resource.buffer() {
-        // Read backs move whole words: the words around the range, then the range from them.
-        let offset = u64::from(unsigned(area.x));
-        let size = out.len() as u64;
-        let start = offset - offset % STORAGE_WORD;
-        let end = (offset + size).next_multiple_of(STORAGE_WORD);
-        let mut words = vec![0u8; usize::try_from(end - start).map_err(|_| ())?];
-        backend
-            .read_back_now(
-                &ReadSource::Buffer {
-                    buffer,
-                    offset: start,
-                    size: end - start,
-                },
-                &mut words,
-            )
-            .map_err(|_| ())?;
-        let from = usize::try_from(offset - start).map_err(|_| ())?;
-        out.copy_from_slice(&words[from..from + out.len()]);
-        return Ok(());
+        let bytes = ReadSource::Buffer {
+            buffer,
+            offset: unsigned(area.x).into(),
+            size: out.len() as u64,
+        };
+        return backend.read_back_now(&bytes, out).map_err(|_| ());
     }
     let Some((texture, desc)) = resource.texture() else {
         return Err(());
@@ -572,7 +571,7 @@ fn write_aspect<B: Gpu>(
         return;
     }
     let staged = match backend.create_buffer(&BufferDesc {
-        size: (data.len() as u64).next_multiple_of(STORAGE_WORD),
+        size: data.len() as u64,
         usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
         intent: MapIntent::Rarely,
     }) {

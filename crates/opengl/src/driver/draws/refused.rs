@@ -152,11 +152,40 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
     gl.context.blit(&info);
 }
 
+/// Draws a wide point, of a vertex or of a geometry program, whose fragment program reads the last location OpenGL has and its place
+/// in the point.
+fn wide_point_reading<B: HostWindows>(gl: &Gl<B>, by_geometry: bool) {
+    let point = "gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0;";
+    let geometry = format!(
+        "#version 430
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() {{ {point} EmitVertex(); }}"
+    );
+    gl.program(&Sources {
+        vertex: Some(&format!("#version 430\nvoid main() {{ {point} }}")),
+        geometry: by_geometry.then_some(geometry.as_str()),
+        ..Sources::default()
+    });
+    let kept = gl.context.set.borrow().shaders[Stage::Geometry as usize].clone();
+    gl.program(&Sources {
+        fragment: Some(
+            "#version 430
+layout(location = 31) in vec4 last;
+layout(location = 0) out vec4 colour;
+void main() { colour = last + gl_PointCoord.xyxy; }",
+        ),
+        ..Sources::default()
+    });
+    gl.context.bind_gs_state(kept.as_ref());
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+}
+
 /// Each of these calls, one a context, leaves its target as it was and its context at fault; a draw by another context of the
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 59] = [
+    let calls: [(&str, Call<B>); 63] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -441,6 +470,32 @@ void main() { colour = colour.gbra; }",
                 gl.context.bind_tcs_state(None);
                 gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
             },
+        ),
+        (
+            "an evaluation program before a geometry program without a control program",
+            |gl, _, _| {
+                super::ways::bound(gl, "by both");
+                gl.context.bind_tcs_state(None);
+                gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
+            },
+        ),
+        (
+            "patches before a geometry program without tessellation",
+            |gl, _, _| {
+                gl.context.set_patch_vertices(1);
+                super::ways::bound(gl, "by a geometry program");
+                gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 4, 0)]);
+            },
+        ),
+        (
+            "a wide point with no place left for its coordinate",
+            |gl, _, _| {
+                wide_point_reading(gl, false);
+            },
+        ),
+        (
+            "a geometry program's wide point with no place left for its coordinate",
+            |gl, _, _| wide_point_reading(gl, true),
         ),
         ("patches without tessellation", |gl, _, _| {
             gl.context.set_patch_vertices(1);

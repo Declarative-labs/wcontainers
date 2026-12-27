@@ -193,11 +193,20 @@ where
     )
 }
 
-/// A copy of texels between textures of two formats, and an upload of a part of a level of depth.
-fn copies<B: StandaloneGpu>(device: Traced<B>) -> u32
+/// A copy of texels between textures of two formats, or an upload of a part of a level of depth.
+fn copies<B: StandaloneGpu>(device: Traced<B>, uploads: bool) -> u32
 where
     Traced<B>: HostWindows,
 {
+    let copy = |gl: &Gl<Traced<B>>, [from, to, depth]: &[Held<Traced<B>>; 3], uploads: bool| {
+        let whole = pipe_box([0, 0, 0, SIDE, SIDE, 1]);
+        match uploads {
+            false => gl
+                .context
+                .resource_copy_region(to, 0, 0, 0, 0, from, 0, &whole),
+            true => gl.write(depth, 0, [1, 1, 0, 2, 2, 1], &floats(&[0.5; 4]), 8),
+        }
+    };
     each_refused(
         device,
         0,
@@ -215,19 +224,62 @@ where
                 made(PIPE_FORMAT_Z32_FLOAT),
             ]
         },
-        |gl, [from, to, depth]| {
-            let whole = pipe_box([0, 0, 0, SIDE, SIDE, 1]);
-            gl.context
-                .resource_copy_region(to, 0, 0, 0, 0, from, 0, &whole);
-            gl.write(depth, 0, [1, 1, 0, 2, 2, 1], &floats(&[0.5; 4]), 8);
-        },
-        |gl, [_, to, depth]| {
+        |gl, held| copy(gl, held, uploads),
+        |gl, held| {
+            copy(gl, held, !uploads);
+            let [_, to, depth] = held;
             let words = gl.texels(to, 0, 0, 4);
             assert_eq!(words, [1, 2, 3, 4].repeat(16));
             let depths = gl.texels(depth, 0, 0, 4);
             let row = [0.0f32, 0.5, 0.5, 0.0];
             assert_eq!(depths, floats(&[[0.0; 4], row, row, [0.0; 4]].concat()));
             [words, depths].concat()
+        },
+    )
+}
+
+/// Draws into `colour` and the larger `depth`, for which the device's pass takes a target of its own.
+fn unlike<B: HostWindows>(gl: &Gl<B>, colour: &Held<B>, depth: &Held<B>) {
+    gl.framebuffer(&[colour], Some(depth));
+}
+
+/// A clear that waits for its pass, which `call` opens and closes, of targets of unlike sizes.
+fn a_clear_waiting<B: StandaloneGpu>(
+    device: Traced<B>,
+    call: fn(&Gl<Traced<B>>, &[Held<Traced<B>>; 3]),
+) -> u32
+where
+    Traced<B>: HostWindows,
+{
+    each_refused(
+        device,
+        0,
+        |gl| {
+            let of = |format, side| gl.texture(PIPE_TEXTURE_2D, format, [side, side, 1], 1, 0);
+            let other = gl.target();
+            filled(gl, &other, [3; 4]);
+            [gl.target(), of(PIPE_FORMAT_Z32_FLOAT, 2 * SIDE), other]
+        },
+        |gl, held| {
+            unlike(gl, &held[0], &held[1]);
+            let red = [1.0f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+            let all = PIPE_CLEAR_COLOR0 | PIPE_CLEAR_DEPTH;
+            gl.context.clear(all, 0, 0, None, &red, 0.5, 0);
+            call(gl, held);
+        },
+        |gl, [colour, depth, other]| {
+            let red = gl.texels(colour, 0, 0, 4);
+            assert_eq!(red, [255, 0, 0, 255].repeat(16));
+            let depths = gl.texels(depth, 0, 0, 4);
+            let own = |n: usize| if n % 8 < 4 && n / 8 < 4 { 0.5 } else { 0.0 };
+            let own: Vec<f32> = (0..64).map(own).collect();
+            // What lies past the smaller target OpenGL leaves open.
+            let near = depths.as_chunks::<4>().0.iter().zip(&own);
+            assert!(
+                near.clone()
+                    .all(|(got, want)| *want == 0.0 || *got == want.to_le_bytes())
+            );
+            [red, gl.texels(other, 0, 0, 4)].concat()
         },
     )
 }
@@ -425,7 +477,18 @@ fn a_refused_draw_blit_or_clear_leaves_nothing_on_the_recorder() {
     assert!(blits(recorder()) > 20);
     assert!(clears(recorder()) > 4);
     assert!(a_frame() > 5);
-    assert!(copies(recorder()) >= 2);
+    assert!(copies(recorder(), false) >= 1);
+    assert!(copies(recorder(), true) >= 1);
+}
+
+/// A clear waits for the pass that makes it: one that is refused is told to the call that asked for the pass, whether a barrier, another
+/// framebuffer or a draw.
+#[test]
+fn a_refused_clear_is_told_to_the_call_that_makes_it() {
+    let barrier = |gl: &Gl<_>, _: &[_; 3]| gl.context.texture_barrier(0);
+    let another = |gl: &Gl<_>, held: &[_; 3]| gl.framebuffer(&[&held[2]], None);
+    assert!(a_clear_waiting(recorder(), barrier) >= 2);
+    assert!(a_clear_waiting(recorder(), another) >= 2);
 }
 
 #[test]
@@ -433,7 +496,8 @@ fn a_refused_draw_blit_or_clear_leaves_nothing_on_webgpu() {
     assert!(a_draw(webgpu()) > 8);
     assert!(blits(webgpu()) > 20);
     assert!(clears(webgpu()) > 4);
-    assert!(copies(webgpu()) >= 2);
+    assert!(copies(webgpu(), false) >= 1);
+    assert!(copies(webgpu(), true) >= 1);
 }
 
 #[test]

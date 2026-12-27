@@ -402,9 +402,6 @@ fn layer_views<B: Gpu>(
         .texture()
         .ok_or("a multisampled array without layers")?;
     let seen = Seen::of(template, desc, false)?;
-    if FORMAT_FACTS[seen.format as usize].linear != FORMAT_FACTS[desc.format as usize].linear {
-        return Err("a multisampled texture viewed in another format (not built)");
-    }
     let mut passing = Passing::new(retired);
     let mut views = Vec::new();
     for layer in seen.first_layer..seen.first_layer + seen.layers {
@@ -500,11 +497,7 @@ pub fn create<B: Gpu>(
                 (Ok(first), None, None)
             }
             Ok(_) => (Err("a view of no layers"), None, None),
-            // Programs are converted for one layer, and binding it says why there is none.
-            Err(why) => {
-                layers = Some(Vec::new());
-                (Err(why), None, None)
-            }
+            Err(why) => (Err(why), None, None),
         }
     } else if resource.buffer().is_some() {
         match texel_buffer::<B>(backend, template) {

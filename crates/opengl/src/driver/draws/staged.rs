@@ -12,6 +12,7 @@ on_each_device! {
     each_stage_samples_as_its_views_and_samplers_say
     patches_make_the_primitives_their_levels_name
     primitives_of_patches_reach_a_geometry_program
+    what_is_made_of_each_program_has_a_key_of_its_own
 }
 
 /// How a stage's texture is seen: as it is, its channels turned about, a layer of samples, past its edge, or by a bias to its
@@ -418,6 +419,76 @@ fn patches_make_the_primitives_their_levels_name<B: HostWindows>(gl: &Gl<B>) {
     gl.ok();
 }
 
+/// What the driver makes of a program for a draw through later stages has a key that no other program's has, by which a device may
+/// keep what it makes of it in turn.
+fn what_is_made_of_each_program_has_a_key_of_its_own<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.context.set_patch_vertices(1);
+    let places = gl.buffer(&corners());
+    let attribute: &[(u8, u16, u32, u32)] = &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)];
+    // Two of every stage, of one text but for a number: with an attribute the vertex program fetches, and with none.
+    for (n, fetches) in [(1, true), (2, true), (3, false), (4, false)] {
+        let vertex = match fetches {
+            true => format!(
+                "#version 410\nlayout(location = 0) in vec2 at;\nvoid main() {{ gl_Position = vec4(at, 0.0, 1.0) * {n}.5; }}"
+            ),
+            false => {
+                format!("#version 410\nvoid main() {{ gl_Position = vec4(0.0, 0.0, 0.0, {n}.5); }}")
+            }
+        };
+        match fetches {
+            true => gl.vertices(&[(&places, 0, 8)], attribute),
+            false => gl.vertices(&[], &[]),
+        }
+        let [control, evaluation] = cut("quads");
+        let control = control.replace(
+            "gl_in[0].gl_Position",
+            &format!("gl_in[0].gl_Position * {n}.5"),
+        );
+        let evaluation = evaluation.replace("* 2.0", &format!("* {n}.5"));
+        let geometry = |of: &str| {
+            format!(
+                "#version 410
+layout({of}) in;
+layout(points, max_vertices = 1) out;
+void main() {{ gl_Position = gl_in[0].gl_Position * {n}.5; EmitVertex(); }}"
+            )
+        };
+        levels(gl, 1, [1; 4]);
+        for (mode, tessellated, geometry) in [
+            (P::MESA_PRIM_POINTS, false, Some(geometry("points"))),
+            (P::MESA_PRIM_PATCHES, true, None),
+            (P::MESA_PRIM_PATCHES, true, Some(geometry("triangles"))),
+        ] {
+            gl.program(&Sources {
+                vertex: Some(&vertex),
+                control: tessellated.then_some(control.as_str()),
+                evaluation: tessellated.then_some(evaluation.as_str()),
+                geometry: geometry.as_deref(),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            gl.draw(&drawn(mode), &[(0, 1, 0)]);
+        }
+    }
+    let set = gl.context.set.borrow();
+    let made = set.programs.staged_keys();
+    let mut owners = std::collections::HashMap::new();
+    for (program, keys) in &made {
+        for key in keys {
+            assert_ne!(*key, [0; 32]);
+            let owner = owners.entry(*key).or_insert(*program);
+            assert_eq!(owner, program, "two programs of one key");
+        }
+    }
+    // Four vertex, four control and four evaluation programs, and eight geometry programs, or more of a text linked with others.
+    let programs: std::collections::HashSet<_> = made.iter().map(|(program, _)| *program).collect();
+    assert!(programs.len() >= 20, "{}", programs.len());
+    drop(set);
+    gl.ok();
+}
+
 /// A geometry program after a tessellated patch is given each primitive made of it, numbered by its patch, and what it makes is
 /// drawn and counted.
 fn primitives_of_patches_reach_a_geometry_program<B: HostWindows>(gl: &Gl<B>) {
@@ -425,7 +496,8 @@ fn primitives_of_patches_reach_a_geometry_program<B: HostWindows>(gl: &Gl<B>) {
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
     gl.context.set_patch_vertices(1);
-    // A square of a grid of four by four, made twice over by two triangles, has its middle's pixel white in the patch's channel.
+    // A square of a grid of four by four, made twice over by two triangles, adds a tenth twice to its middle's pixel in the
+    // patch's channel.
     let [control, evaluation] = cut("quads");
     levels(gl, 4, [4; 4]);
     let geometry = "#version 400
@@ -435,7 +507,7 @@ flat out vec4 told;
 void main() {
     vec2 low = min(min(gl_in[0].gl_Position.xy, gl_in[1].gl_Position.xy), gl_in[2].gl_Position.xy);
     gl_Position = vec4(low + 0.25, 0.0, 1.0);
-    told = vec4(gl_PrimitiveIDIn == 0, gl_PrimitiveIDIn == 1, gl_PrimitiveIDIn == 2, 1.0);
+    told = 0.1 * vec4(gl_PrimitiveIDIn == 0, gl_PrimitiveIDIn == 1, gl_PrimitiveIDIn == 2, 1.0);
     EmitVertex();
 }";
     gl.program(&Sources {
@@ -452,13 +524,17 @@ void main() { colour = told; }",
         ..Sources::default()
     });
     gl.blend(0xf, true);
-    for (patches, texel) in [(1, [255, 0, 0, 255]), (3, [255, 255, 255, 255])] {
+    for (patches, texel) in [(1, [51, 0, 0, 51]), (3, [51, 51, 51, 153])] {
         filled(gl, &target, [0; 4]);
         let count = made(gl, || {
             gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, patches, 0)])
         });
         assert_eq!(count, 32 * u64::from(patches));
-        assert_eq!(gl.texels(&target, 0, 0, 4), texel.repeat(16), "{patches}");
+        let got = gl.texels(&target, 0, 0, 4);
+        // A tenth rounds twice a patch, by half a step each.
+        for (got, want) in got.iter().zip(texel.repeat(16)) {
+            assert!(got.abs_diff(want) <= 3, "{patches}: {got}, not {want}");
+        }
     }
     gl.ok();
 }

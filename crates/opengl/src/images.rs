@@ -6,13 +6,15 @@ use std::sync::Arc;
 
 use wcontainers_gpu::{
     Gpu, Object, format::FORMAT_FACTS, format::Format, format::FormatKind, passes::PassTracker,
-    resource::BufferDesc, resource::BufferUsage, resource::CUBE_FACES, resource::CopyBufferTexture,
-    resource::Extent, resource::MapIntent, resource::Origin, resource::TextureDesc,
-    resource::TextureDimension, resource::TextureRegion, resource::TextureUsage,
-    resource::TextureViewDesc, resource::ViewDimension, resource::WriteMode, slow::SlowPath,
+    resource::BufferDesc, resource::BufferRange, resource::BufferUsage, resource::CUBE_FACES,
+    resource::CopyBufferTexture, resource::Extent, resource::MapIntent, resource::Origin,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode, slow::SlowPath,
 };
 
 use crate::bound::Image;
+use crate::draw::StoredBuffer;
 use crate::framebuffer::Attached;
 use crate::guest::refused;
 use crate::passing::Passing;
@@ -56,6 +58,18 @@ struct Texels<B: Gpu> {
     source: B::Texture,
     layout: TexelLayout,
     writable: bool,
+}
+
+/// A range of a buffer in the buffer of `declared` bytes a program reads and writes in its place, which
+/// declares more than the range holds: the range's bytes, copied in before the work and, where the program writes them, back
+/// after it, and zeros.
+struct Grown<B: Gpu> {
+    resource: Arc<Resource<B>>,
+    offset: u64,
+    size: u64,
+    writable: bool,
+    buffer: B::Buffer,
+    declared: u64,
 }
 
 /// Where an image's texels are in its texture and in the buffer they are read through.
@@ -210,6 +224,8 @@ pub struct Images<B: Gpu> {
     texels: Vec<Texels<B>>,
     /// Buffers the work reads that were made for it (uniform blocks grown to their declared size).
     pub buffers: Vec<B::Buffer>,
+    /// Storage grown to what its program declares.
+    grown: Vec<Grown<B>>,
     /// Samplers bound beside texel buffers, which programs load and never sample: Gallium binds
     /// none there, the converted program declares one.
     pub samplers: Vec<B::Sampler>,
@@ -232,6 +248,7 @@ impl<B: Gpu> Images<B> {
             twins: Vec::new(),
             texels: Vec::new(),
             buffers: Vec::new(),
+            grown: Vec::new(),
             samplers: Vec::new(),
             fetched: None,
             stand_ins: Vec::new(),
@@ -241,6 +258,53 @@ impl<B: Gpu> Images<B> {
     /// The buffer of texels `image_texels` made at `index`.
     pub fn texel_buffer(&self, index: usize) -> &B::Buffer {
         &self.texels[index].buffer
+    }
+
+    /// A buffer of `declared` bytes in place of `held`, which has fewer (outside a pass: its bytes are
+    /// copied at once). Its index for [`Images::grown_range`].
+    pub fn grow(
+        &mut self,
+        backend: &mut B,
+        held: &StoredBuffer<'_, B>,
+        declared: u64,
+    ) -> Result<usize, String> {
+        backend.record_slow_path(SlowPath::ConstantBufferGrown);
+        let usage = BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+        let buffer = backend
+            .create_buffer(&BufferDesc {
+                size: declared,
+                usage,
+                intent: MapIntent::Rarely,
+            })
+            .map_err(|e| format!("a grown range of storage: {e:?}"))?;
+        let buffer = self.passing.keep(buffer, Object::Buffer);
+        let BufferRange {
+            buffer: from,
+            offset,
+            size,
+        } = held.range;
+        if size != 0 {
+            backend.copy_buffer(from, offset, &buffer, 0, size);
+        }
+        self.grown.push(Grown {
+            resource: Arc::clone(held.resource),
+            offset,
+            size,
+            writable: held.writable && size != 0,
+            buffer,
+            declared,
+        });
+        Ok(self.grown.len() - 1)
+    }
+
+    /// The whole of the buffer [`Images::grow`] made at `index`.
+    pub fn grown_range(&self, index: usize) -> BufferRange<&B::Buffer> {
+        let grown = &self.grown[index];
+        BufferRange {
+            buffer: &grown.buffer,
+            offset: 0,
+            size: grown.declared,
+        }
     }
 
     /// A copy of the texels of `surface`, the first target, for a fragment program that reads
@@ -389,8 +453,8 @@ impl<B: Gpu> Images<B> {
         &self.stand_ins[index]
     }
 
-    /// Copies each twin and buffer of texels the program wrote back into its texture, after the pass
-    /// that is open; what was made goes.
+    /// Copies each twin and buffer of texels the program wrote back into its texture, and each grown
+    /// range it wrote into its buffer, after the pass that is open; what was made goes.
     pub fn finish(self, tracker: &mut PassTracker<B>, backend: &mut B) -> Result<(), String> {
         let closed = |e| format!("closing the pass for a copy: {e:?}");
         for t in self.texels.iter().filter(|t| t.writable) {
@@ -400,6 +464,13 @@ impl<B: Gpu> Images<B> {
                 &t.layout.region::<B>(&t.source),
                 t.layout.extent,
             );
+        }
+        for g in self.grown.iter().filter(|g| g.writable) {
+            let Some(buffer) = g.resource.buffer() else {
+                continue;
+            };
+            tracker.close(backend).map_err(closed)?;
+            backend.copy_buffer(&g.buffer, 0, buffer, g.offset, g.size);
         }
         for (twin, _) in self.twins.iter().filter(|(_, writable)| *writable) {
             tracker.close(backend).map_err(closed)?;
@@ -421,9 +492,8 @@ impl<B: Gpu> Twin<B> {
         usage: TextureUsage,
         passing: &mut Passing<B>,
     ) -> Result<Self, String> {
-        let [(width, height, bytes), theirs] =
-            [format, desc.format].map(|f| FORMAT_FACTS[f as usize].block);
-        if (width, height, bytes) != theirs || width != 1 || desc.samples != 1 {
+        let [ours, theirs] = [format, desc.format].map(|f| FORMAT_FACTS[f as usize].block);
+        if ours != theirs || desc.samples != 1 {
             return Err(format!(
                 "a texture in {:?} of {} samples seen in {format:?}, of another texel size or of \
                  several samples (not built)",
@@ -441,7 +511,8 @@ impl<B: Gpu> Twin<B> {
             height: size(desc.height),
             depth_or_layers,
         };
-        let row_pitch = extent.width * bytes;
+        let (_, _, texel_bytes) = ours;
+        let row_pitch = extent.width * texel_bytes;
         let usage = usage | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
         let texture = backend
             .create_texture(&TextureDesc {

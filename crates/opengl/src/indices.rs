@@ -258,22 +258,14 @@ pub fn without_adjacency(rewritten: Rewritten) -> Rewritten {
     }
 }
 
-/// The vertices of `count` that whole primitives take: a list's last may be unfinished.
-fn whole(mode: mesa_prim, count: u32) -> u32 {
-    match LISTS.contains(&mode) {
-        true => count - count % list_of(mode).1,
-        false => count,
-    }
-}
-
-/// Whether the host draws `mode` as it comes with OpenGL's provoking vertex.
+/// Whether `mode` stays the strip it is, drawn by the host as it comes with OpenGL's provoking vertex.
 fn as_it_comes(
     mode: mesa_prim,
     lists_only: bool,
     api: ProvokingVertex,
     host: ProvokingVertex,
 ) -> bool {
-    api == host && (LISTS.contains(&mode) || STRIPS.contains(&mode) && !lists_only)
+    api == host && STRIPS.contains(&mode) && !lists_only
 }
 
 /// The vertices `first..first + count` drawn as `mode` without indices, as indices that draw them
@@ -299,7 +291,7 @@ pub fn generated(
     };
     let vertex = |place: u32| first.wrapping_add(place);
     Ok(Some(if as_it_comes(mode, lists_only, api, host) {
-        Rewritten::new(mode, format, (0..whole(mode, count)).map(vertex))
+        Rewritten::new(mode, format, (0..count).map(vertex))
     } else {
         let places = listed(mode, count, api, host);
         Rewritten::new(list_of(mode).0, format, places.map(vertex))
@@ -351,10 +343,9 @@ pub fn translated(
     if pieces.is_empty() {
         return Ok(None);
     }
-    // Strips cut apart are one strip no more; a list's unfinished primitive goes with its piece.
+    // Strips cut apart are one strip no more.
     if as_it_comes(mode, lists_only || pieces.len() > 1, api, host) {
-        let kept = |piece: &[u32]| whole(mode, piece.len() as u32) as usize;
-        let indices = pieces.iter().flat_map(|piece| &piece[..kept(piece)]);
+        let indices = pieces.iter().copied().flatten();
         return Ok(Some(Rewritten::new(mode, format, indices.copied())));
     }
     let indices = pieces.iter().flat_map(|piece| {

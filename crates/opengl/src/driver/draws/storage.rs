@@ -4,13 +4,13 @@
 use super::seen::{image, run};
 use super::*;
 use values::MesaShaderStage as S;
-use wcontainers_gpu::resource::BindingResource;
 
 on_each_device! {
     ;
     a_block_of_storage_is_the_range_its_slot_holds
     an_image_of_a_buffer_is_the_range_it_names
     the_least_and_the_largest_of_signed_numbers_are_kept
+    a_block_longer_than_its_range_of_storage_keeps_to_it
 }
 
 /// The words of `buffer`.
@@ -49,25 +49,163 @@ fn a_block_of_storage_is_the_range_its_slot_holds<B: HostWindows>(gl: &Gl<B>) {
         let slots = &set.bound.buffers[Stage::Fragment as usize];
         let what = format!("{size} bytes from {offset} at {index}");
         let got = crate::draw::storage_buffer(slots, index, largest).expect(&what);
-        let BindingResource::StorageBuffer {
-            range,
-            writable: may,
-        } = got
-        else {
-            panic!("{what}: no storage buffer");
-        };
+        let range = got.range;
         assert!(
             std::ptr::eq(range.buffer, buffers[of].buffer().expect("a buffer")),
             "{what}"
         );
         assert_eq!(
-            (range.offset, range.size, may),
+            (range.offset, range.size, got.writable),
             (offset.into(), want, writable),
             "{what}"
         );
         assert!(crate::draw::storage_buffer(slots, 5, largest).is_err());
     }
     gl.ok();
+}
+
+/// A block of storage longer than the range bound to it, or than what its buffer holds of that, gives the range's words and zeros
+/// past them; what is written stays within the range, and all beside it is as it was. A range past its buffer's end, or an image
+/// of a buffer that has none of its texels, harms nothing. Draws of such blocks go one after another in the same pass.
+fn a_block_longer_than_its_range_of_storage_keeps_to_it<B: HostWindows>(gl: &Gl<B>) {
+    let numbers = |first: u32| (first..first + 128).flat_map(u32::to_le_bytes);
+    let (from, into) = (
+        gl.buffer(&numbers(1).collect::<Vec<_>>()),
+        gl.buffer(&[0; 512]),
+    );
+    let stage = S::MESA_SHADER_COMPUTE;
+    let bound = |buffer, offset, size| ShaderBuffer {
+        buffer: Some(buffer),
+        buffer_offset: offset,
+        buffer_size: size,
+    };
+    let group = GridInfo {
+        variable_shared_mem: 0,
+        work_dim: 1,
+        block: [8, 1, 1],
+        last_block: [0; 3],
+        grid: [1; 3],
+        grid_base: [0; 3],
+        indirect: None,
+        indirect_offset: 0,
+        indirect_stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        indirect_draw_count: None,
+    };
+    // The programs are made by a context whose first run of them, as the tests' compiler numbers their blocks, is refused.
+    let own = super::contexts::beside(gl);
+    for length in ["8", ""] {
+        own.program(&Sources {
+            compute: Some(&format!(
+                "#version 430
+layout(local_size_x = 8) in;
+layout(std430, binding = 0) readonly buffer From {{ uint from[8]; }};
+layout(std430, binding = 1) buffer Into {{ uint into[{length}]; }};
+void main() {{
+    uint i = gl_LocalInvocationIndex;
+    uint more = from[i] + 100u;
+    if ({}) into[i] += more;
+}}",
+                if length.is_empty() {
+                    "i < uint(into.length())"
+                } else {
+                    "true"
+                },
+            )),
+            ..Sources::default()
+        });
+        own.context.launch_grid(&group);
+        own.context.set.borrow_mut().programs.blocks_after_images();
+        for (from_range, given, into_range, taken) in [
+            ((0u32, 32u32), 8usize, (256u32, 32u32), 8usize),
+            ((256, 16), 4, (0, 32), 8),
+            ((0, 32), 8, (256, 12), 3),
+            ((256, 4), 1, (256, 4), 1),
+            ((496, 64), 4, (0, 32), 8),
+            ((1024, 32), 0, (256, 32), 8),
+            ((0, 32), 8, (1024, 32), 0),
+        ] {
+            // What starts at no place a device binds at is not told of by the screen.
+            if from_range.0 % 256 != 0 {
+                continue;
+            }
+            let usage = values::MapFlags(PIPE_MAP_WRITE);
+            let held: Vec<u32> = (0..128).map(|n| 1000 + n).collect();
+            let bytes: Vec<u8> = held.iter().flat_map(|w| w.to_le_bytes()).collect();
+            own.context.buffer_subdata(&into, usage, 0, 512, &bytes);
+            // The block written is the first by Mesa's count.
+            let ranges = [
+                bound(&into, into_range.0, into_range.1),
+                bound(&from, from_range.0, from_range.1),
+            ];
+            own.context
+                .set_shader_buffers(stage, 0, 2, Some(&ranges), 0b01);
+            own.context.launch_grid(&group);
+            let mut want = held;
+            for n in 0..taken {
+                let read = if n < given {
+                    from_range.0 / 4 + n as u32 + 1
+                } else {
+                    0
+                };
+                want[into_range.0 as usize / 4 + n] += read + 100;
+            }
+            let what = format!("[{length}] from {from_range:?} into {into_range:?}");
+            assert_eq!(words(&own, &into), want, "{what}");
+            let all: Vec<u32> = (1..129).collect();
+            assert_eq!(words(&own, &from), all, "{what}");
+            let status = own.driver.shared.backend().status();
+            assert_eq!(status, DeviceStatus::Ok, "{what}");
+        }
+    }
+    own.context.set_shader_buffers(stage, 0, 2, None, 0);
+    // Two draws whose program reads eight words of a range of three, and of one past its buffer's end.
+    let target = own.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT, [SIDE, SIDE, 1], 1, 0);
+    own.framebuffer(&[&target], None);
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    super::settings::over(
+        &own,
+        "0.0",
+        "#version 430
+in vec2 pixel;
+layout(std430, binding = 0) readonly buffer From { uint from[8]; };
+layout(location = 0) out uvec4 colour;
+void main() { colour = uvec4(from[int(pixel.x) + 4 * (int(pixel.y) % 2)]); }",
+    );
+    super::settings::square(&own);
+    own.context.set.borrow_mut().programs.blocks_after_images();
+    for (offset, rows) in [(256, [[65u32, 66, 67, 0], [0; 4]]), (1024, [[0; 4]; 2])] {
+        let range = [bound(&from, offset, 12)];
+        own.context
+            .set_shader_buffers(fragment, 0, 1, Some(&range), 0);
+        super::settings::square(&own);
+        super::settings::square(&own);
+        let rows: Vec<u8> = rows
+            .concat()
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let got = own.texels(&target, 0, 0, 4);
+        assert_eq!(got, rows.repeat(2), "two draws from {offset}");
+    }
+    own.context.set_shader_buffers(fragment, 0, 1, None, 0);
+    // An image of a buffer's end, and of nothing.
+    for (offset, size) in [(512, 0), (16, 0), (1024, 16)] {
+        run(
+            &own,
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) uniform uimageBuffer p;
+void main() { imageStore(p, 0, imageLoad(p, 0) + 1u); }",
+            image(&from, PIPE_FORMAT_R32_UINT, (0, 0), [offset, size]),
+        );
+        let all: Vec<u32> = (1..129).collect();
+        assert_eq!(words(&own, &from), all, "an image of {size} from {offset}");
+    }
+    let status = own.driver.shared.backend().status();
+    assert_eq!(status, DeviceStatus::Ok);
+    own.context.destroy();
 }
 
 /// An image of a buffer holds the elements of the range it names, of a byte as of a word, from any place, and as many as it says:

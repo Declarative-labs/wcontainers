@@ -28,6 +28,8 @@ on_each_device! {
     a_target_a_pixel_wide_is_fetched
     patches_are_of_the_size_that_is_set
     programs_compiled_apart_meet
+    a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size
+    a_target_seen_in_another_format_keeps_what_is_written_between_draws
 }
 
 fn bound_view<B: HostWindows>(
@@ -63,6 +65,9 @@ fn a_format_without_alpha_reads_one<B: HostWindows>(gl: &Gl<B>) {
         let of = values::Format(format);
         let held = gl.driver.is_format_supported(of, kind, 0, 0, sampled);
         assert!(held, "format {format}");
+        let deep = PIPE_BIND_DEPTH_STENCIL;
+        let held = gl.driver.is_format_supported(of, kind, 0, 0, deep);
+        assert!(!held, "depths of format {format}");
         let side = if of_blocks { 4 } else { 1 };
         let texture = gl.texture(PIPE_TEXTURE_2D, format, [side, side, 1], 1, 0);
         // A block whose every texel is of its fourth colour, which is black and holds no alpha.
@@ -994,6 +999,103 @@ void main() {
     let texel = [255u8, 128, 0, 255];
     near(&gl.texels(&first, 0, 0, 4), &texel.repeat(2), "of bytes");
     assert_eq!(gl.texels(&second, 0, 0, 4), floats(&[0.25, 0.25]));
+    gl.ok();
+}
+
+/// Draws into level `level` of `colour`, seen in `format`, and level 0 of `depth`.
+fn both_of<B: HostWindows>(
+    gl: &Gl<B>,
+    (colour, level, format): (&Held<B>, u32, u32),
+    depth: Option<&Held<B>>,
+    [width, height]: [u16; 2],
+) {
+    let surface = |texture: Option<&'_ Held<B>>, level| Surface {
+        reference: Reference { count: 0 },
+        format: texture.map_or(values::Format(0), |t| t.template.format),
+        nr_samples: 0,
+        first_layer: 0,
+        last_layer: 0,
+        level,
+        texture: None,
+    };
+    let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None, 0));
+    cbufs[0] = Surface {
+        texture: Some(colour),
+        format: values::Format(format),
+        ..surface(Some(colour), level)
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: width.into(),
+        height: height.into(),
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 1,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs,
+        zsbuf: Surface {
+            texture: depth,
+            ..surface(depth, 0)
+        },
+        resolve: None,
+    });
+}
+
+/// A level a pixel high, its texture's height halved more often than it goes, is as high as a target of one pixel beside it: the
+/// device draws into both as they are. Seen in another format it is too.
+fn a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size<B: HostWindows>(gl: &Gl<B>) {
+    let own = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let fitted = || {
+        let counts = gl.driver.shared.backend().slow_paths().counts;
+        counts[wcontainers_gpu::slow::SlowPath::AttachmentsFitted as usize]
+    };
+    for (format, colour) in [
+        (own, "vec4 colour;\nvoid main() { colour = vec4(1.0);"),
+        (
+            PIPE_FORMAT_R8G8B8A8_UINT,
+            "uvec4 colour;\nvoid main() { colour = uvec4(255u);",
+        ),
+    ] {
+        let texture = gl.texture(PIPE_TEXTURE_2D, own, [16, 2, 1], 4, 0);
+        let deep = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, [4, 1, 1], 1, 0);
+        both_of(gl, (&texture, 2, format), Some(&deep), [4, 1]);
+        gl.depth_stencil(Some(PIPE_FUNC_ALWAYS), None);
+        over(
+            gl,
+            "0.0",
+            &format!("#version 330\nlayout(location = 0) out {colour} }}"),
+        );
+        let before = fitted();
+        square(gl);
+        assert_eq!(gl.texels(&texture, 2, 0, 4), [255; 16], "{format}");
+        assert_eq!(gl.texels(&deep, 0, 0, 4), floats(&[0.5; 4]), "{format}");
+        assert_eq!(fitted(), before, "{format}");
+    }
+    gl.ok();
+}
+
+/// What is written into a texture between two draws into it, seen in another format than its own, stays beside what the second
+/// draws, and is what it blends with.
+fn a_target_seen_in_another_format_keeps_what_is_written_between_draws<B: HostWindows>(gl: &Gl<B>) {
+    let texture = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT, [SIDE, SIDE, 1], 1, 0);
+    let whole = [0, 0, 0, SIDE, SIDE, 1];
+    gl.write(&texture, 0, whole, &[10; 64], 16);
+    both_of(gl, (&texture, 0, PIPE_FORMAT_R8G8B8A8_UNORM), None, [4, 4]);
+    gl.blend(0xf, true);
+    over(
+        gl,
+        "0.0",
+        "#version 330
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(0.2); }",
+    );
+    square(gl);
+    near(&gl.texels(&texture, 0, 0, 4), &[61; 64], "the first draw");
+    gl.write(&texture, 0, whole, &[30; 64], 16);
+    square(gl);
+    near(&gl.texels(&texture, 0, 0, 4), &[81; 64], "the second");
     gl.ok();
 }
 

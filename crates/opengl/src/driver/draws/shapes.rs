@@ -102,7 +102,7 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: &Gl<B>) 
                 PIPE_TEXTURE_2D_ARRAY => ("usampler2DArray", "ivec3(at, Z)"),
                 _ => ("usampler3D", "ivec3(at, Z)"),
             };
-            for first in [0, 1] {
+            for first in [0, 1, LEVELS - 1] {
                 // The layers from the second on, or every slice.
                 let layers = if target == PIPE_TEXTURE_2D_ARRAY {
                     [1, 2]

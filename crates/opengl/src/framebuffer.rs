@@ -49,8 +49,6 @@ pub struct Framebuffer<B: Gpu> {
     pub depth: Option<Attached<B>>,
     pub width: u32,
     pub height: u32,
-    /// Its layers where it has no surface.
-    pub layers: u32,
     /// Its samples where it has no surface.
     pub samples: u32,
     pub views: Vec<B::TextureView>,
@@ -68,7 +66,6 @@ impl<B: Gpu> Default for Framebuffer<B> {
             depth: None,
             width: Default::default(),
             height: Default::default(),
-            layers: Default::default(),
             samples: Default::default(),
             views: Vec::new(),
             target_samples: Default::default(),
@@ -86,7 +83,6 @@ impl<B: Gpu> Framebuffer<B> {
             depth: Attached::of(&state.zsbuf),
             width: state.width,
             height: state.height,
-            layers: u32::from(state.layers),
             samples: u32::from(state.samples),
             ..Framebuffer::default()
         }
@@ -98,14 +94,13 @@ impl<B: Gpu> Framebuffer<B> {
     }
 
     /// The layers a draw naming layers and a clear go through one at a time: the fewest its
-    /// targets have (OpenGL leaves a layer past any target's undefined), or its own count without
-    /// targets; one where it is not layered.
+    /// targets have (OpenGL leaves a layer past any target's undefined); one where it is not
+    /// layered, or has no target, into which a primitive is drawn once whichever layer it names.
     pub fn layer_count(&self) -> u32 {
         self.surfaces()
             .map(|s| s.last_layer.saturating_sub(s.first_layer) + 1)
             .min()
-            .unwrap_or(self.layers)
-            .max(1)
+            .unwrap_or(1)
     }
 
     /// Copies each target's twin into its texture, after the work drawing into them (outside a

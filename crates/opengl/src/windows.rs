@@ -176,9 +176,17 @@ mod tests {
 
     /// A picture of 4 by 2 texels, three levels and three layers.
     fn picture(driver: &Driver<Recorder>, context: &DriverContext<Recorder>) -> Held {
+        sized(driver, context, [4, 2])
+    }
+
+    fn sized(
+        driver: &Driver<Recorder>,
+        context: &DriverContext<Recorder>,
+        [width, height]: [u32; 2],
+    ) -> Held {
         let mut template = template_of(
             PIPE_TEXTURE_2D_ARRAY,
-            [4, 2, 3],
+            [width, height, 3],
             3,
             PIPE_FORMAT_R8G8B8A8_UNORM,
         );
@@ -186,7 +194,7 @@ mod tests {
         let made = Arc::new(driver.resource_create(&template).expect("a texture"));
         let usage = values::MapFlags(PIPE_MAP_WRITE);
         for level in 0..3 {
-            let [w, h] = [4 >> level, (2 >> level).max(1)];
+            let [w, h] = [width, height].map(|n| (n >> level).max(1));
             for layer in 0..3 {
                 let texels = part(level, layer, w * h);
                 let area = pipe_box([0, 0, layer, w, h, 1]);
@@ -210,19 +218,23 @@ mod tests {
     fn a_frame_is_shown_in_its_own_window() {
         let own = Format::Rgba8Unorm;
         let (driver, context) = context(presenting(&[own]));
-        let held = picture(&driver, &context);
         let mut want = Vec::new();
-        for (level, layer, handle, window) in [
-            (0, 2, 7, 0),
-            (1, 1, 9, 1),
-            (0, 0, 7, 0),
-            (1, 2, 7, 0),
-            (1, 2, 7, 0),
-            (0, 1, 9, 1),
-            (2, 1, 9, 1),
+        let [wide, high] = [[4u32, 2], [2, 4]];
+        let held = [wide, high].map(|size| sized(&driver, &context, size));
+        for (of, level, layer, handle, window) in [
+            (0, 0, 2, 7, 0),
+            (0, 1, 1, 9, 1),
+            (0, 0, 0, 7, 0),
+            (0, 1, 2, 7, 0),
+            (0, 1, 2, 7, 0),
+            (0, 0, 1, 9, 1),
+            (0, 2, 1, 9, 1),
+            (1, 0, 1, 7, 0),
+            (1, 2, 2, 9, 1),
+            (1, 1, 0, 9, 1),
         ] {
-            driver.flush_frontbuffer(Some(&context), &held, level, layer, handle, None);
-            let size = [4 >> level, (2 >> level).max(1)];
+            driver.flush_frontbuffer(Some(&context), &held[of], level, layer, handle, None);
+            let size = [wide, high][of].map(|n| (n >> level).max(1));
             let texels = part(level, layer, size[0] * size[1]);
             want.push((window, own, size, texels));
         }

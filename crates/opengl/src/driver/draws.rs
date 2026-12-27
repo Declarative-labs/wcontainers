@@ -123,6 +123,7 @@ mod seen;
 mod settings;
 mod shapes;
 mod short;
+mod squares;
 mod staged;
 mod stages;
 mod storage;
@@ -622,7 +623,8 @@ layout(location = 0) out vec4 colour;
 void main() { colour = vec4(1.0); }";
 
 /// Every primitive OpenGL draws triangles as covers its squares from vertices, from indices of each width in a buffer or in
-/// the program's memory, restarting at the index the call names, and from arguments in a buffer.
+/// the program's memory, restarting at the index the call names, one of many or the largest of its width, and from arguments in a
+/// buffer.
 fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &Gl<B>) {
     use values::MesaPrim as P;
     let (places, target) = (gl.buffer(&corners()), gl.target());
@@ -649,11 +651,14 @@ fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &G
         (P::MESA_PRIM_TRIANGLE_STRIP, strips, true),
         (P::MESA_PRIM_TRIANGLE_FAN, fans, true),
     ] {
-        for size in [1u16, 2, 4] {
+        let sizes = [1u16, 2, 4].into_iter();
+        for (size, at) in sizes.flat_map(|size| [(size, cut), (size, u32::MAX)]) {
+            let restart_index = at & (u32::MAX >> (32 - 8 * size));
+            let named = |i: u32| if i == cut { restart_index } else { i };
             let bytes: Vec<u8> = [99, 99]
                 .iter()
                 .chain(&indices)
-                .flat_map(|i| i.to_le_bytes().into_iter().take(size.into()))
+                .flat_map(|i| named(*i).to_le_bytes().into_iter().take(size.into()))
                 .collect();
             let held = gl.buffer(&bytes);
             for user in [false, true] {
@@ -661,7 +666,7 @@ fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &G
                 let info = DrawInfo {
                     index_size: size,
                     primitive_restart: restarts,
-                    restart_index: cut,
+                    restart_index,
                     has_user_indices: user,
                     index: DrawInfoIndex {
                         resource: (!user).then_some(&held),
@@ -671,7 +676,9 @@ fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &G
                 };
                 gl.draw(&info, &[(2, indices.len() as u32, 0)]);
                 let got = gl.texels(&target, 0, 0, 4);
-                assert_eq!(got, two, "{mode:?}, {size} bytes, in memory {user}");
+                let what =
+                    format!("{mode:?}, {size} bytes, cut at {restart_index}, in memory {user}");
+                assert_eq!(got, two, "{what}");
             }
         }
     }
