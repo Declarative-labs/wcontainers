@@ -4838,8 +4838,8 @@ fn target_kinds<B: Gpu>(framebuffer: &Framebuffer<B>) -> outputs::Targets {
         .collect()
 }
 
-/// The formats of the images of textures bound at the units where a stage's program declares
-/// images without a format.
+/// The formats of the images bound at the units where a stage's program declares images without a
+/// format.
 fn image_formats<B: Gpu>(stage: &StageState<'_, B>) -> Vec<(u32, Format)> {
     let Some(shader) = stage.shader else {
         return Vec::new();
@@ -4848,9 +4848,6 @@ fn image_formats<B: Gpu>(stage: &StageState<'_, B>) -> Vec<(u32, Format)> {
         .filter(|unit| shader.prepared.formatless_images & (1 << unit) != 0)
         .filter_map(|unit| {
             let image = bound_image(stage, unit).ok()?;
-            if views_buffer::<B>(image) {
-                return None;
-            }
             Some((unit, crate::format::format(image.format.0)?))
         })
         .collect()

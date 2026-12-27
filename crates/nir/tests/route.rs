@@ -915,6 +915,48 @@ fn an_input_read_only_at_its_own_sample_is_interpolated_at_the_sample_by_the_hos
     );
 }
 
+/// An image of a buffer that declares no format is written in the one the variant names for its slot, as if it declared that, and
+/// refused without one; one that declares its format keeps it, whatever the variant names.
+#[test]
+fn an_image_of_a_buffer_without_a_format_is_written_in_the_one_the_variant_names() {
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::reflect::VariantKey;
+    let of = |layout: &str| {
+        format!(
+            "#version 450
+layout(local_size_x = 4) in;
+layout({layout}binding = 0) uniform writeonly imageBuffer colours;
+void main() {{ imageStore(colours, int(gl_GlobalInvocationID.x), vec4(0.25)); }}"
+        )
+    };
+    let made = |layout: &str, formats: &[(u32, Format)]| {
+        let program = prepared(Stage::Compute, &of(layout));
+        let Flattened {
+            flat,
+            key,
+            bindings,
+        } = drawn(&program);
+        let named = VariantKey {
+            storage_formats: formats.to_vec(),
+            ..VariantKey::default()
+        };
+        let routed = wcontainers_nir::direct::route(flat).unwrap();
+        let made = wcontainers_nir::direct::rewrite(routed, bindings, &named, &key);
+        made.map(|(module, _)| {
+            wcontainers_nir::spirv::validate(&module.module).unwrap();
+            let entry = &module.module.entry_points[0].function;
+            format!("{:?} {:?}", entry, module.module.functions)
+        })
+    };
+    let (bytes, half) = (Format::Rgba8Unorm, Format::Rgba16Float);
+    let declared = [made("rgba8, ", &[]), made("rgba16f, ", &[])].map(Result::unwrap);
+    assert_ne!(declared[0], declared[1]);
+    assert_eq!(made("", &[(0, bytes)]).unwrap(), declared[0]);
+    assert_eq!(made("", &[(0, half)]).unwrap(), declared[1]);
+    assert_eq!(made("rgba8, ", &[(0, half)]).unwrap(), declared[0]);
+    assert!(made("", &[]).is_err() && made("", &[(1, half)]).is_err());
+}
+
 #[test]
 fn an_image_without_a_format_is_declared_in_the_format_the_variant_names() {
     let program = prepared(Stage::Compute, FORMATLESS);

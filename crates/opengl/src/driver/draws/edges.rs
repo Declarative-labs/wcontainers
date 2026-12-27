@@ -999,6 +999,22 @@ void main() {
     let texel = [255u8, 128, 0, 255];
     near(&gl.texels(&first, 0, 0, 4), &texel.repeat(2), "of bytes");
     assert_eq!(gl.texels(&second, 0, 0, 4), floats(&[0.25, 0.25]));
+    // The second element on of one buffer, and of another.
+    let buffers = [16, 24].map(|size| gl.buffer(&vec![9; size]));
+    let part = |of, format| super::seen::image(of, format, (0, 0), [4, 8]);
+    run(
+        "imageBuffer",
+        "n",
+        &[part(&buffers[0], bytes), part(&buffers[1], single)],
+    );
+    let held = |of| -> Vec<u8> {
+        let numbers = super::streamed::numbers(gl, of);
+        numbers.into_iter().flat_map(f32::to_le_bytes).collect()
+    };
+    let want = [vec![9; 4], texel.repeat(2), vec![9; 4]].concat();
+    near(&held(&buffers[0]), &want, "a buffer of bytes");
+    let want = [vec![9; 4], floats(&[0.25, 0.25]), vec![9; 12]].concat();
+    assert_eq!(held(&buffers[1]), want);
     gl.ok();
 }
 

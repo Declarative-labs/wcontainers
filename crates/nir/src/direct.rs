@@ -914,7 +914,7 @@ pub struct Routed {
 }
 
 /// A program's images of buffers, each a storage buffer of words whose stand-in functions
-/// `wcontainers_shaders::typed::buffers` writes, and the format each slot declares.
+/// `wcontainers_shaders::typed::buffers` writes, and the format each slot that declares one does.
 #[derive(Default)]
 pub struct TypedBuffers {
     pub buffers: Vec<TypedBuffer>,
@@ -1186,9 +1186,9 @@ fn storage_format(f: Format) -> Result<StorageFormat, ConvertError> {
     })
 }
 
-/// The format an image of a buffer declares, as the interface names it.
-fn buffer_format(f: Format) -> Result<GpuFormat, ConvertError> {
-    Ok(match f {
+/// The format an image of a buffer declares, as the interface names it; none where it declares none.
+fn buffer_format(f: Format) -> Result<Option<GpuFormat>, ConvertError> {
+    Ok(Some(match f {
         Format::R8Unorm => GpuFormat::R8Unorm,
         Format::R8Snorm => GpuFormat::R8Snorm,
         Format::R8Uint => GpuFormat::R8Uint,
@@ -1228,17 +1228,13 @@ fn buffer_format(f: Format) -> Result<GpuFormat, ConvertError> {
         Format::Rgba32Sint => GpuFormat::Rgba32Sint,
         Format::Rgba32Float => GpuFormat::Rgba32Float,
         Format::Rg11b10Ufloat => GpuFormat::Rg11b10Float,
-        Format::None => {
-            return Err(unsupported(format_args!(
-                "an image of a buffer without a format"
-            )));
-        }
+        Format::None => return Ok(None),
         Format::Other => {
             return Err(unsupported(format_args!(
                 "an image of a buffer of another format"
             )));
         }
-    })
+    }))
 }
 
 /// The typed buffer operation of an atomic on an image of a buffer of `kind`.
@@ -1602,7 +1598,8 @@ impl Builder<'_> {
 
     /// An image of a buffer, or with `texels` an image of a texture atomics act on: a storage
     /// buffer of words at its binding, its type and access `wcontainers_shaders::typed` makes
-    /// (`TexelBufferRoute::Storage`), its format the declared one. A texture's texels are laid
+    /// (`TexelBufferRoute::Storage`), its format the declared one, or where it declares none the
+    /// one the variant converting it gives its slot. A texture's texels are laid
     /// out in it as its `HelperValue::TexelLayout` says.
     fn image_buffer(
         &mut self,
@@ -1623,7 +1620,10 @@ impl Builder<'_> {
             .binding
             .checked_sub(SLOT_KINDS[SlotKind::Storage as usize].first_binding)
             .ok_or_else(|| unsupported(format_args!("an image of a buffer out of its range")))?;
-        self.typed.formats.push((slot, buffer_format(var.format)?));
+        let declared = buffer_format(var.format)?;
+        self.typed
+            .formats
+            .extend(declared.map(|format| (slot, format)));
         // Read-write in compute programs, as their storage buffers are.
         let mut access = StorageAccess::LOAD;
         access.set(
@@ -5352,7 +5352,8 @@ pub fn rewrite(
     if !routed.typed.buffers.is_empty() {
         let typed = VariantKey {
             texel_buffers: TexelBufferRoute::Storage,
-            storage_formats: routed.typed.formats,
+            // A slot that declares its format keeps it.
+            storage_formats: [&routed.typed.formats[..], &variant.storage_formats].concat(),
             ..VariantKey::default()
         };
         wcontainers_shaders::typed::buffers(
