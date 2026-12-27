@@ -374,7 +374,6 @@ const CARRIED: &str = "_wc_linear";
 const CARRIED_W: &str = "_wc_linear_w_";
 
 /// GLSL's qualifiers of values between the stages.
-const SMOOTH: &str = "smooth";
 const NOPERSPECTIVE: &str = "noperspective";
 const IN: &str = "in";
 const OUT: &str = "out";
@@ -540,7 +539,7 @@ fn qualifiers_written(source: String, qualified: &[Qualified], noperspective: bo
                         words[at..].rotate_right(1);
                     }
                     // How it is interpolated is its declaration's first word.
-                    if q.linear && noperspective && words[0] == SMOOTH {
+                    if q.linear && noperspective {
                         words[0] = NOPERSPECTIVE;
                     }
                 }
