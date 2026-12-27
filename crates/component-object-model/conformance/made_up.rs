@@ -4,6 +4,7 @@
 //!
 //! It is right, or wrong in one thing; called directly, or as two glues would serve it, with a limit on the one list it takes. Its logs are
 //! each test's own.
+#![cfg(test)]
 
 use std::cell::{Cell, RefCell};
 

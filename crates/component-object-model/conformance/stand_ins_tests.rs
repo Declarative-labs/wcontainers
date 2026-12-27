@@ -4,6 +4,7 @@
 //!
 //! The checks are listed by the type of what they say (said.rs): one more has no arm here, which does not compile, one fewer is a variant no
 //! check makes, which does not compile either, and one that says it no longer fails its arm.
+#![cfg(test)]
 
 use super::drives::{
     Design, NotCompared, answers_not_compared, answers_not_known, differences_through_both_glues,

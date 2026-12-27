@@ -14,12 +14,10 @@ mod interfaces;
 pub mod known;
 pub mod limits;
 pub mod logged;
-#[cfg(test)]
 mod made_up;
 mod otherwise;
 mod said;
 pub mod shown;
-#[cfg(test)]
 mod stand_ins_tests;
 pub mod swept;
 pub mod whole;
