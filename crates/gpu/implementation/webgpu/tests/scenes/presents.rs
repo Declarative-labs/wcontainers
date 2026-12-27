@@ -5,7 +5,8 @@ use super::draw;
 use wcontainers_gpu::{
     Gpu, Object, caps::FormatUse, draw::ColorAttachment, draw::DrawCall, draw::DrawRange,
     draw::LoadOp, draw::PassDesc, draw::StoreOp, error::DeviceStatus, error::GpuError,
-    format::Format, state::Topology,
+    format::Format, resource::BindingEntry, resource::BindingResource, shader::StageSet,
+    state::Topology,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -73,6 +74,16 @@ pub fn frames(
         for (n, size) in SIZES.into_iter().enumerate() {
             b.configure_surface(&surface, format, size.0, size.1, n == 0)
                 .map_err(|e| format!("{e}"))?;
+            // A frame asked for and never shown is taken back as the next is asked for.
+            let unshown = b.current_texture(&surface).map_err(|e| format!("{e}"))?;
+            b.current_texture(&surface).map_err(|e| format!("{e}"))?;
+            let seen = BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&unshown),
+            };
+            let set = b.create_binding_set(&[seen]).map(|_| ());
+            refused("a frame never shown, after the next", set)?;
             for (frame, program) in (0..FRAMES).zip(&programs) {
                 let view = b.current_texture(&surface).map_err(|e| format!("{e}"))?;
                 let mut pass = PassDesc {
