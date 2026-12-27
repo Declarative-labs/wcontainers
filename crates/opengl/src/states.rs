@@ -721,6 +721,7 @@ pub fn elements<B: Gpu>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wcontainers_gallium::values;
     use wcontainers_gpu::StandaloneGpu;
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
@@ -777,6 +778,58 @@ mod tests {
             for (rates, device) in &devices {
                 let want = because.filter(|b| !*rates || *b != SlowPath::InstanceRateInShader);
                 assert_eq!(pulled_because(device, &element), want, "{what}");
+            }
+        }
+    }
+
+    /// Each of Gallium's logic operations is the interface's of its name, and one that is off is none.
+    #[test]
+    fn each_logic_operation_is_the_one_of_its_name() {
+        use LogicOp::*;
+        for (number, want) in [
+            (PIPE_LOGICOP_CLEAR, Clear),
+            (PIPE_LOGICOP_NOR, Nor),
+            (PIPE_LOGICOP_AND_INVERTED, AndInverted),
+            (PIPE_LOGICOP_COPY_INVERTED, CopyInverted),
+            (PIPE_LOGICOP_AND_REVERSE, AndReverse),
+            (PIPE_LOGICOP_INVERT, Invert),
+            (PIPE_LOGICOP_XOR, Xor),
+            (PIPE_LOGICOP_NAND, Nand),
+            (PIPE_LOGICOP_AND, And),
+            (PIPE_LOGICOP_EQUIV, Equivalent),
+            (PIPE_LOGICOP_NOOP, Noop),
+            (PIPE_LOGICOP_OR_INVERTED, OrInverted),
+            (PIPE_LOGICOP_COPY, Copy),
+            (PIPE_LOGICOP_OR_REVERSE, OrReverse),
+            (PIPE_LOGICOP_OR, Or),
+            (PIPE_LOGICOP_SET, Set),
+        ] {
+            for (enabled, want) in [(1, Some(want)), (0, None)] {
+                let rt = wcontainers_gallium::RtBlendState {
+                    blend_enable: 0,
+                    rgb_func: PIPE_BLEND_ADD,
+                    rgb_src_factor: values::Blendfactor(PIPE_BLENDFACTOR_ONE),
+                    rgb_dst_factor: values::Blendfactor(PIPE_BLENDFACTOR_ONE),
+                    alpha_func: PIPE_BLEND_ADD,
+                    alpha_src_factor: values::Blendfactor(PIPE_BLENDFACTOR_ONE),
+                    alpha_dst_factor: values::Blendfactor(PIPE_BLENDFACTOR_ONE),
+                    colormask: PIPE_MASK_RGBA,
+                };
+                let made = blend(&BlendState {
+                    independent_blend_enable: 0,
+                    logicop_enable: enabled,
+                    logicop_func: values::Logicop(number),
+                    dither: 0,
+                    alpha_to_coverage: 0,
+                    alpha_to_coverage_dither: 0,
+                    alpha_to_one: 0,
+                    max_rt: 0,
+                    advanced_blend_func: 0,
+                    blend_coherent: 0,
+                    is_yuv: 0,
+                    rt: [rt; 8],
+                });
+                assert_eq!(made.desc.logic_op, want, "operation {number}");
             }
         }
     }

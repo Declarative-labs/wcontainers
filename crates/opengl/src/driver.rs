@@ -146,8 +146,6 @@ struct Set<B: Gpu> {
     programs: Programs<B>,
     /// What blits are drawn with.
     blits: Blits<B>,
-    /// The copy of a frame into a window, made at the context's first frame.
-    present: Option<windows::Copy<B>>,
 }
 
 impl<B: Gpu> Set<B> {
@@ -210,7 +208,6 @@ impl<B: Gpu> Default for Set<B> {
             bound: Bound::default(),
             programs: Programs::default(),
             blits: Blits::default(),
-            present: None,
         }
     }
 }
@@ -466,7 +463,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
                 &mut *backend,
                 &mut tracker,
                 &mut windows,
-                &mut context.set.borrow_mut().present,
+                &mut context.set.borrow_mut().blits,
                 &windows::Frame {
                     resource,
                     level,
@@ -1036,9 +1033,6 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             old.queries.release(&mut *backend);
             old.programs.release(&mut *backend, &self.shared.retired);
         });
-        if let Some(copy) = old.present {
-            copy.release(|object| retire(&self.shared.retired, object));
-        }
         guest::forget_reset(self.key);
     }
 
@@ -1588,6 +1582,23 @@ pub(crate) mod tests {
         });
         let colour = colour.map(f32::to_bits);
         context.clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+    }
+
+    /// Something waited for is asked after once at least, until it is done or its time is over.
+    #[test]
+    fn a_wait_ends_when_it_is_done_or_its_time_is_over() {
+        let now = std::time::Instant::now();
+        let later = now + std::time::Duration::from_secs(60);
+        for (deadline, done_after, want, asked) in
+            [(now, 0, true, 1), (now, 1, false, 1), (later, 5, true, 6)]
+        {
+            let mut times = 0;
+            let done = done_by(deadline, || {
+                times += 1;
+                times > done_after
+            });
+            assert_eq!((done, times), (want, asked), "done after {done_after}");
+        }
     }
 
     /// Each of `resource_copy_region`'s places reaches the copy: the destination's level and corner, the

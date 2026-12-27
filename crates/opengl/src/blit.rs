@@ -22,6 +22,7 @@ use wcontainers_gpu::{
     state::RasterDesc, state::RenderTargetBlend, state::StencilFace, state::StencilOp,
     state::Topology, state::VertexLayoutDesc,
 };
+use wcontainers_shaders::stage::TRIANGLE_VERTICES;
 
 use crate::framebuffer::{Attached, Framebuffer};
 use crate::guest::refused;
@@ -821,6 +822,125 @@ impl Block {
     }
 }
 
+/// A picture drawn over the pixels `area` of a target of `size`.
+struct Painted<'a, B: Gpu> {
+    shape: Shape,
+    channels: ColorWrites,
+    view: &'a B::TextureView,
+    size: (u32, u32),
+    area: ScissorRect,
+}
+
+impl<B: Gpu> Blits<B> {
+    /// Draws `painted` in the open pass, read of its source as `block` says, for the stencil bit
+    /// `bit`, none for another part.
+    fn paint(
+        &mut self,
+        backend: &mut B,
+        passing: &mut Passing<B>,
+        painted: &Painted<'_, B>,
+        block: &Block,
+        bit: u8,
+    ) -> Result<(), String> {
+        let failed = |e| format!("a blit: {e:?}");
+        let program = self.program(backend, painted.shape, passing)?;
+        let blend = self.blend(backend, painted.channels)?;
+        let depth = painted.shape.writes == Writes::Depth;
+        let depth_stencil = self.depth_stencil(backend, depth, bit)?;
+        let raster = self.raster(backend)?;
+        let layout = self.layout(backend)?;
+        let bytes = block.bytes(bit.into());
+        let align = backend.caps().limits.min_uniform_offset_alignment;
+        let mut offset = [0];
+        let ring = backend
+            .write_buffer_ring(RingKind::Data, &[&bytes], align, &mut offset)
+            .map_err(failed)?;
+        let entry = |kind: SlotKind, resource| BindingEntry {
+            binding: SLOT_KINDS[kind as usize].first_binding,
+            stages: StageSet::FRAGMENT,
+            resource,
+        };
+        let set = backend
+            .create_binding_set(&[
+                entry(
+                    SlotKind::Uniform,
+                    BindingResource::UniformBuffer(BufferRange {
+                        buffer: &ring,
+                        offset: offset[0],
+                        size: bytes.len() as u64,
+                    }),
+                ),
+                entry(SlotKind::Texture, BindingResource::Texture(painted.view)),
+            ])
+            .map_err(failed)?;
+        let set = passing.keep(set, Object::BindingSet);
+        let (width, height) = painted.size;
+        backend.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[Viewport::full(width, height)],
+            scissors: &[painted.area],
+            blend_constant: [0; 4],
+            stencil_reference: [u8::MAX; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: TRIANGLE_VERTICES,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        Ok(())
+    }
+
+    /// Draws the picture `view` sees, a layer of colours as an array of one, over the open pass's
+    /// one target, as large.
+    pub fn show(
+        &mut self,
+        backend: &mut B,
+        passing: &mut Passing<B>,
+        view: &B::TextureView,
+        (width, height): (u32, u32),
+    ) -> Result<(), String> {
+        let painted = Painted {
+            shape: Shape {
+                writes: Writes::Colour,
+                kind: naga::ScalarKind::Float,
+                from_depth: false,
+                volume: false,
+                samples: 1,
+                takes: Takes::First,
+                linear: false,
+                swizzle: [0, 1, 2, 3],
+            },
+            channels: ColorWrites::all(),
+            view,
+            size: (width, height),
+            area: ScissorRect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+        };
+        let block = Block {
+            from: [0.0; 2],
+            step: [1.0; 2],
+            z: [0; 2],
+            share: 0.0,
+        };
+        self.paint(backend, passing, &painted, &block, 0)
+    }
+}
+
 /// What every slice of a blit is drawn with and into.
 struct Drawing<'a, B: Gpu> {
     view: &'a SamplerView<B>,
@@ -874,66 +994,17 @@ fn slice<B: Gpu>(
     if all.shape.writes == Writes::StencilBit {
         clear_stencil(backend, &framebuffer, all.area)?;
     }
-    let made = &mut *with.made;
-    let program = made.program(backend, all.shape, &mut passing)?;
-    let blend = made.blend(backend, all.channels)?;
-    let raster = made.raster(backend)?;
-    let layout = made.layout(backend)?;
-    let align = backend.caps().limits.min_uniform_offset_alignment;
+    let painted = Painted {
+        shape: all.shape,
+        channels: all.channels,
+        view: all.view.view()?,
+        size: (wide, high),
+        area: all.area,
+    };
     for bit in bits {
-        let depth = all.shape.writes == Writes::Depth;
-        let depth_stencil = made.depth_stencil(backend, depth, bit)?;
-        let bytes = block.bytes(bit.into());
-        let mut offset = [0];
-        let ring = backend
-            .write_buffer_ring(RingKind::Data, &[&bytes], align, &mut offset)
-            .map_err(failed)?;
-        let entry = |kind: SlotKind, resource| BindingEntry {
-            binding: SLOT_KINDS[kind as usize].first_binding,
-            stages: StageSet::FRAGMENT,
-            resource,
-        };
-        let set = backend
-            .create_binding_set(&[
-                entry(
-                    SlotKind::Uniform,
-                    BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offset[0],
-                        size: bytes.len() as u64,
-                    }),
-                ),
-                entry(
-                    SlotKind::Texture,
-                    BindingResource::Texture(all.view.view()?),
-                ),
-            ])
-            .map_err(failed)?;
-        let set = passing.keep(set, Object::BindingSet);
         with.tracker.before_draw(backend, &[]).map_err(failed)?;
-        backend.draw(&DrawCall {
-            program: &program,
-            blend: &blend,
-            depth_stencil: &depth_stencil,
-            raster: &raster,
-            vertex_layout: &layout,
-            bindings: [Some(&set), None, None, None],
-            vertex_buffers: &[],
-            index: None,
-            topology: Topology::TriangleList,
-            restart: false,
-            viewports: &[Viewport::full(wide, high)],
-            scissors: &[all.area],
-            blend_constant: [0; 4],
-            stencil_reference: [u8::MAX; 2],
-            immediates: &[],
-            range: DrawRange::Vertices {
-                first: 0,
-                count: crate::windows::COPY_VERTICES,
-                first_instance: 0,
-                instances: 1,
-            },
-        });
+        with.made
+            .paint(backend, &mut passing, &painted, block, bit)?;
     }
     framebuffer.copy_back_twins(with.tracker, backend)?;
     with.tracker.close(backend).map_err(failed)

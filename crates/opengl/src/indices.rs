@@ -571,4 +571,55 @@ mod tests {
             );
         }
     }
+
+    /// A strip or a list that needs no other order and no restart stays what it is, its last unfinished primitive left out of a
+    /// list; one that does not is a list of its primitives.
+    #[test]
+    fn a_draw_is_made_over_only_where_it_must() {
+        let made = |mode, lists, api, host| {
+            let r = generated(mode, 4, 8, lists, api, host).expect("primitives");
+            (r.primitive, r.count())
+        };
+        for (mode, kept, listed) in [
+            (
+                MESA_PRIM_TRIANGLES,
+                (MESA_PRIM_TRIANGLES, 6),
+                (MESA_PRIM_TRIANGLES, 6),
+            ),
+            (MESA_PRIM_LINES, (MESA_PRIM_LINES, 8), (MESA_PRIM_LINES, 8)),
+            (
+                MESA_PRIM_TRIANGLE_STRIP,
+                (MESA_PRIM_TRIANGLE_STRIP, 8),
+                (MESA_PRIM_TRIANGLES, 18),
+            ),
+            (
+                MESA_PRIM_LINE_STRIP,
+                (MESA_PRIM_LINE_STRIP, 8),
+                (MESA_PRIM_LINES, 14),
+            ),
+        ] {
+            assert_eq!(made(mode, false, Last, Last), kept, "{mode:?}");
+            assert_eq!(made(mode, true, First, First), listed, "{mode:?} as a list");
+            assert_eq!(made(mode, false, Last, First), listed, "{mode:?} turned");
+        }
+        assert_eq!(
+            made(MESA_PRIM_TRIANGLE_FAN, false, First, First),
+            (MESA_PRIM_TRIANGLES, 18)
+        );
+    }
+
+    /// A list is made only where a buffer holds the longest its primitives may need, of six vertices each.
+    #[test]
+    fn a_list_no_buffer_holds_is_refused() {
+        for (mode, count, primitives) in [
+            (MESA_PRIM_TRIANGLE_FAN, 12, 10u64),
+            (MESA_PRIM_LINE_LOOP, 12, 12),
+            (MESA_PRIM_TRIANGLES, 12, 4),
+        ] {
+            let bytes = primitives * 6 * 4;
+            assert!(listable(mode, count, bytes).is_ok(), "{mode:?}");
+            assert!(listable(mode, count, bytes - 1).is_err(), "{mode:?}");
+        }
+        assert!(listable(MESA_PRIM_TRIANGLE_FAN, u32::MAX, u32::MAX.into()).is_err());
+    }
 }

@@ -371,3 +371,111 @@ pub fn second_source(module: &mut Module, alpha: u32) -> Result<(), String> {
     function.body = rewrite_returns(body, &mut function.expressions, &make);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The one member of each entry of a program's result: its offset, the bytes it takes and its binding.
+    fn members(module: &Module) -> (Vec<(u32, u32, naga::Binding)>, u32) {
+        let result = module.entry_points[0].function.result.as_ref();
+        let result = result.expect("a result");
+        assert!(result.binding.is_none());
+        let TypeInner::Struct { members, span } = &module.types[result.ty].inner else {
+            panic!("no structure");
+        };
+        let each = members.iter().map(|m| {
+            let size = module.types[m.ty].inner.size(module.to_ctx());
+            (m.offset, size, m.binding.clone().expect("a binding"))
+        });
+        (each.collect(), *span)
+    }
+
+    fn valid(module: &Module) {
+        let capabilities = naga::valid::Capabilities::all();
+        let flags = naga::valid::ValidationFlags::all();
+        let checked = naga::valid::Validator::new(flags, capabilities).validate(module);
+        checked.unwrap_or_else(|e| panic!("{e:?}"));
+    }
+
+    fn at(location: u32, blend_src: Option<u32>) -> naga::Binding {
+        naga::Binding::Location {
+            location,
+            interpolation: None,
+            sampling: None,
+            blend_src,
+            per_primitive: false,
+        }
+    }
+
+    const NARROW: &str = "struct Out {
+    @builtin(frag_depth) depth: f32,
+    @location(0) first: vec2<f32>,
+    @location(1) second: u32,
+    @location(2) third: vec4<f32>,
+}
+@fragment fn main() -> Out { return Out(0.5, vec2<f32>(0.25), 7u, vec4<f32>(1.0)); }";
+
+    /// Each output at a target is as wide as four and of the target's kind, the others as they were, laid out one after another
+    /// as each is aligned.
+    #[test]
+    fn a_result_is_laid_out_anew_where_its_outputs_grow() {
+        let mut module = naga::front::wgsl::parse_str(NARROW).expect("a program");
+        fit(
+            &mut module,
+            &vec![(0, ScalarKind::Float), (1, ScalarKind::Sint)],
+        );
+        valid(&module);
+        let depth = naga::Binding::BuiltIn(naga::BuiltIn::FragDepth);
+        let mut want = vec![(0, 4, depth.clone())];
+        want.extend([0, 1, 2].map(|n| (16 * (n + 1), 16, at(n, None))));
+        let (got, span) = members(&module);
+        let plain = |(offset, size, binding): (u32, u32, naga::Binding)| match binding {
+            naga::Binding::Location { location, .. } => (offset, size, Some(location)),
+            _ => (offset, size, None),
+        };
+        let [got, want] = [got, want].map(|m| m.into_iter().map(plain).collect::<Vec<_>>());
+        assert_eq!((got, span), (want, 64));
+        // The second is a number of its target's kind.
+        let result = module.entry_points[0].function.result.as_ref();
+        let ty = result.expect("a result").ty;
+        let TypeInner::Struct { members, .. } = &module.types[ty].inner else {
+            panic!("no structure");
+        };
+        let second = module.types[members[2].ty].inner.scalar();
+        assert_eq!(second.map(|s| s.kind), Some(ScalarKind::Sint));
+    }
+
+    /// A second source stands beside the colour at location 0 and what is no colour, in place of the colours after it; a program
+    /// without a colour there has none to give.
+    #[test]
+    fn a_second_source_takes_the_place_of_the_later_colours() {
+        let mut module = naga::front::wgsl::parse_str(NARROW).expect("a program");
+        // As the driver does, after the outputs are as wide as their targets.
+        fit(&mut module, &vec![(0, ScalarKind::Float)]);
+        second_source(&mut module, 0.75f32.to_bits()).expect("a second source");
+        valid(&module);
+        let (got, span) = members(&module);
+        let sources: Vec<_> = got
+            .iter()
+            .map(|(offset, _, binding)| match binding {
+                naga::Binding::Location {
+                    location,
+                    blend_src,
+                    ..
+                } => (*offset, Some((*location, *blend_src))),
+                _ => (*offset, None),
+            })
+            .collect();
+        let want = [
+            (0, None),
+            (16, Some((0, Some(0)))),
+            (32, Some((0, Some(1)))),
+        ];
+        assert_eq!((sources.as_slice(), span), (&want[..], 48));
+        let none = "struct Out { @builtin(frag_depth) depth: f32, @location(1) second: vec4<f32> }
+@fragment fn main() -> Out { return Out(0.5, vec4<f32>(1.0)); }";
+        let mut module = naga::front::wgsl::parse_str(none).expect("a program");
+        assert!(second_source(&mut module, 0).is_err());
+    }
+}
