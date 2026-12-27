@@ -964,10 +964,10 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         && routed.helpers.is_empty()
         && routed.typed.buffers.is_empty()
         && routed.rewrites == wcontainers_nir::direct::Rewrites::default()
-        && routed.slow_paths.is_empty()
         && !forces_early_tests(&routed.module)
         && !binds_arrays(&routed.module)
     {
+        let slow_paths = std::mem::take(&mut routed.slow_paths);
         let module = wcontainers_nir::direct::plain(routed).map_err(|e| e.to_string())?;
         let info = wcontainers_nir::spirv::validate(&module).map_err(|e| e.to_string())?;
         let entry_point = module
@@ -986,7 +986,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
             bindings,
             Vec::new(),
             0,
-            Vec::new(),
+            slow_paths,
             None,
         )
     } else {
@@ -3868,19 +3868,14 @@ fn run_tessellated<B: Gpu>(
         StageSet::COMPUTE,
         &mut images,
     )?;
-    // The evaluation program runs as compute work too when a stage follows it, and only so
-    // before a geometry program (whose pass-through draws), so that it may write storage.
+    // The evaluation program runs as compute work when a stage follows it.
     let evaluation_sets = if later {
         binding_sets(
             backend,
             &context.stages,
             &[(Stage::TessEvaluation, built_evaluation)],
             &[],
-            if built_geometry.is_some() {
-                StageSet::COMPUTE
-            } else {
-                StageSet::VERTEX.union(StageSet::COMPUTE)
-            },
+            StageSet::COMPUTE,
             &mut images,
         )?
     } else {

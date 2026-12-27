@@ -10,6 +10,7 @@ on_each_device! {
     a_block_of_storage_is_the_range_its_slot_holds
     an_image_of_a_buffer_is_the_range_it_names
     the_least_and_the_largest_of_signed_numbers_are_kept
+    the_least_and_the_largest_of_a_blocks_signed_words_are_kept
     a_block_longer_than_its_range_of_storage_keeps_to_it
 }
 
@@ -50,6 +51,56 @@ fn a_block_of_storage_is_the_range_its_slot_holds<B: HostWindows>(gl: &Gl<B>) {
         assert_eq!((got.offset, got.size), (offset.into(), want), "{what}");
         assert!(crate::draw::storage_buffer(slots, 5, largest).is_err());
     }
+    gl.ok();
+}
+
+/// The same of a block of signed words beside one of none.
+fn the_least_and_the_largest_of_a_blocks_signed_words_are_kept<B: HostWindows>(gl: &Gl<B>) {
+    let own = super::contexts::beside(gl);
+    own.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 4) in;
+layout(std430, binding = 0) buffer Held { int held[2]; uint count; };
+void main() {
+    int n = int(gl_GlobalInvocationID.x) * 3 - 7;
+    atomicMin(held[0], n);
+    atomicMax(held[1], n);
+    atomicAdd(count, 1u);
+}",
+        ),
+        ..Sources::default()
+    });
+    let group = GridInfo {
+        variable_shared_mem: 0,
+        work_dim: 1,
+        block: [4, 1, 1],
+        last_block: [0; 3],
+        grid: [2, 1, 1],
+        grid_base: [0; 3],
+        indirect: None,
+        indirect_offset: 0,
+        indirect_stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        indirect_draw_count: None,
+    };
+    // The first run, as the tests' compiler numbers the program's blocks, is refused.
+    own.context.launch_grid(&group);
+    own.context.set.borrow_mut().programs.blocks_after_images(0);
+    let held = own.buffer(&[5i32, -50, 100].map(i32::to_le_bytes).concat());
+    let range = [ShaderBuffer {
+        buffer: Some(&held),
+        buffer_offset: 0,
+        buffer_size: 12,
+    }];
+    let stage = S::MESA_SHADER_COMPUTE;
+    own.context
+        .set_shader_buffers(stage, 0, 1, Some(&range), 0b1);
+    own.context.launch_grid(&group);
+    assert_eq!(words(&own, &held), [-7i32 as u32, 14, 108]);
+    own.context.set_shader_buffers(stage, 0, 1, None, 0);
+    own.context.destroy();
     gl.ok();
 }
 

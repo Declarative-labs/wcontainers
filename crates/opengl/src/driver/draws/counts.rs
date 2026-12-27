@@ -192,7 +192,13 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
         level: 0,
         texture: None,
     };
-    for ([width, height], samples, want) in [([3u16, 2], 0, 6), ([2, 3], 0, 6), ([2, 4], 4, 32)] {
+    for ([width, height], samples, want) in [
+        ([3u16, 2], 0, 6),
+        ([2, 3], 0, 6),
+        ([2, 4], 4, 32),
+        ([1, 3], 0, 3),
+        ([3, 1], 0, 3),
+    ] {
         gl.context.set_framebuffer_state(&FramebufferState {
             width: width.into(),
             height: height.into(),

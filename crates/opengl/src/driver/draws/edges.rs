@@ -24,6 +24,7 @@ on_each_device! {
     an_array_of_textures_is_read_by_every_stage
     each_face_keeps_to_its_own_bits_of_the_stencil
     each_face_compares_its_own_bits_of_the_stencil
+    a_long_buffer_of_texels_is_read_to_its_last
     integers_are_wrapped_and_levelled_as_their_sampler_says
     an_image_without_a_format_is_written_in_its_own
     a_target_a_pixel_wide_is_fetched
@@ -937,6 +938,37 @@ void main() {
             assert_eq!([got[4], got[7]], [left, right], "{what}: {got:?}");
         }
     }
+    gl.ok();
+}
+
+/// A buffer of more texels than a texture has rows or columns is read to its last.
+fn a_long_buffer_of_texels_is_read_to_its_last<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    let texels: Vec<u8> = (0..40_000u32).flat_map(u32::to_le_bytes).collect();
+    let held = gl.buffer(&texels);
+    let whole = view_of(gl, &held, (PIPE_BUFFER, format), [0, 0], [0, 9_999], PLAIN);
+    bound_view(gl, &whole, |_| {});
+    let places = [0u32, 1, 2_047, 2_048, 16_383, 16_384, 20_000, 39_999];
+    over(
+        gl,
+        "0.0",
+        &format!(
+            "#version 330
+in vec2 pixel;
+uniform usamplerBuffer one;
+layout(location = 0) out uvec4 colour;
+void main() {{
+    int at[8] = int[]({});
+    colour = texelFetch(one, at[int(pixel.x) + 4 * (int(pixel.y) % 2)]);
+}}",
+            places.map(|n| n.to_string()).join(", ")
+        ),
+    );
+    square(gl);
+    let want = places.map(u32::to_le_bytes).concat().repeat(2);
+    assert_eq!(gl.texels(&target, 0, 0, 4), want);
     gl.ok();
 }
 
