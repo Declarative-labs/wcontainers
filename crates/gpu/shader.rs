@@ -44,7 +44,8 @@ pub enum Program<'a, B: crate::Gpu> {
     /// A vertex shader and an optional fragment shader (depth-only passes have none). Every location
     /// the fragment shader reads, the vertex shader writes, with the same type, interpolation and
     /// sampling (WebGPU's and GLSL ES's linking rule; unstated ones are WGSL's defaults: a float
-    /// perspective at the centre, a flat value from the first vertex); it may write more. Shaders converted apart agree through
+    /// perspective at the centre, a flat value from the first vertex); it may write more. What the
+    /// fragment shader writes at a target or an aspect the pass has not, its depth too, goes nowhere. Shaders converted apart agree through
     /// [`crate::reflect::VariantKey::output_interpolation`] and [`crate::reflect::VariantKey::linked`].
     Render {
         vertex: &'a B::Shader,

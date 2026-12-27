@@ -1004,8 +1004,14 @@ fn render_pipeline(
             }));
         }
     }
+    // A depth goes nowhere where there is none to write.
+    let takes_depth = key.targets.depth_stencil.is_some_and(crate::has_depth);
     let fragment = match fragment {
-        Some(f) => Some((f.0.raw.clone(), crate::ENTRY_POINT, targets)),
+        Some(f) => {
+            let depthless = f.0.depthless.as_ref().filter(|_| !takes_depth);
+            let module = depthless.unwrap_or(&f.0.raw).clone();
+            Some((module, crate::ENTRY_POINT, targets))
+        }
         None if targets.iter().all(Option::is_none) => None,
         // WebGPU draws into colour targets only with a fragment stage: one writing nothing.
         None => Some((no_fragment(gpu), crate::fill::NO_FRAGMENT, targets)),
@@ -1017,10 +1023,7 @@ fn render_pipeline(
         wgpu::PrimitiveTopology::TriangleList | wgpu::PrimitiveTopology::TriangleStrip
     );
     let depth_stencil = key.targets.depth_stencil.map(|f| {
-        let has_depth = matches!(
-            FORMAT_FACTS[f as usize].kind,
-            FormatKind::Depth | FormatKind::DepthStencil
-        );
+        let has_depth = crate::has_depth(f);
         let stencil = ds.stencil.filter(|_| crate::has_stencil(f));
         wgpu::DepthStencilState {
             format: convert::texture_format(f),

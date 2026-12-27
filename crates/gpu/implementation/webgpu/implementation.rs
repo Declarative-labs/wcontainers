@@ -11,6 +11,7 @@
 
 mod blocks;
 mod convert;
+mod depthless;
 mod draw;
 mod edge;
 mod fill;
@@ -390,6 +391,9 @@ struct ShaderObj {
     stage: naga::ShaderStage,
     /// Its entry point alone, named [`ENTRY_POINT`].
     raw: wgpu::ShaderModule,
+    /// The same for a pass without a depth target, of a fragment program that writes a depth
+    /// ([`depthless::without_depth`]).
+    depthless: Option<wgpu::ShaderModule>,
     /// Per set, the texture bits of the textures it samples through a sampler.
     paired: [u128; MAX_BINDING_SETS],
     /// The colour targets it has an output for, a bit a slot.
@@ -1753,12 +1757,15 @@ impl Gpu for WebGpu {
             name: ENTRY_POINT.into(),
             ..entry
         }];
-        let raw = self
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None,
-                source: wgpu::ShaderSource::Naga(Cow::Owned(given)),
-            });
+        let depthless = depthless::without_depth(&given);
+        let made = |module| {
+            self.device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: None,
+                    source: wgpu::ShaderSource::Naga(Cow::Owned(module)),
+                })
+        };
+        let (raw, depthless) = (made(given), depthless.map(made));
         let number = self.id();
         let made = HeldShader(Rc::new(ShaderObj {
             module: module.module.clone(),
@@ -1767,6 +1774,7 @@ impl Gpu for WebGpu {
             entry_index,
             stage: module.module.entry_points[entry_index].stage,
             raw,
+            depthless,
             targets: module.color_targets(),
             attributes: module.attribute_locations(),
         }));
@@ -2722,7 +2730,15 @@ fn made_as(
     Ok((held, format, usage))
 }
 
-/// Whether a format has stencil (true) or is a depth format.
+/// Whether a format has depth.
+fn has_depth(format: Format) -> bool {
+    matches!(
+        FORMAT_FACTS[format as usize].kind,
+        FormatKind::Depth | FormatKind::DepthStencil
+    )
+}
+
+/// Whether a format has stencil.
 fn has_stencil(format: Format) -> bool {
     matches!(
         FORMAT_FACTS[format as usize].kind,

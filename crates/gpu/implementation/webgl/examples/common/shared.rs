@@ -101,6 +101,7 @@ shared!(
     each_aspect_a_pass_only_reads_is_loaded_in_it,
     each_of_many_primitives_blends_over_the_bits_a_packed_target_holds,
     a_target_of_stencil_alone_takes_a_block_that_writes_depth,
+    a_programs_depth_goes_nowhere_without_a_depth_target,
     every_way_to_read_an_array_takes_its_layer,
     indexed_strips_restart_and_add_the_base_vertex,
     an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows,

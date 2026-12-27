@@ -4189,6 +4189,121 @@ pub fn a_target_of_stencil_alone_takes_a_block_that_writes_depth<B: Gpu>(mut b: 
     ok(&mut b);
 }
 
+/// A program that writes a depth, beside a colour, between two or alone, does so where the pass has a depth target; where it has none,
+/// or one of stencil alone, the depth goes nowhere and each colour to its target.
+pub fn a_programs_depth_goes_nowhere_without_a_depth_target<B: Gpu>(mut b: B) {
+    const BETWEEN: &str = "
+struct O { @location(0) a: vec4<f32>, @builtin(frag_depth) d: f32, @location(1) b: vec4<f32> }
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> O {
+    if p.x < 1.0 { return O(vec4<f32>(1.0, 0.0, 0.0, 1.0), 0.25, vec4<f32>(0.0, 0.0, 1.0, 1.0)); }
+    return O(vec4<f32>(0.0, 1.0, 0.0, 1.0), 0.75, vec4<f32>(1.0));
+}";
+    const BESIDE: &str = "
+struct O { @builtin(frag_depth) d: f32, @location(0) a: vec4<f32> }
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> O {
+    if p.x < 1.0 { return O(0.25, vec4<f32>(1.0, 0.0, 0.0, 1.0)); }
+    return O(0.75, vec4<f32>(0.0, 1.0, 0.0, 1.0));
+}";
+    const ALONE: &str = "
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @builtin(frag_depth) f32 {
+    if p.x < 1.0 { return 0.25; }
+    return 0.75;
+}";
+    let has = |b: &B, format: Format| {
+        let uses = b.caps().formats.uses[format as usize];
+        uses.contains(FormatUse::DEPTH_STENCIL)
+    };
+    let (depth, stencil) = (Format::Depth32Float, Format::Stencil8);
+    let deep = [None, Some(depth), Some(stencil)];
+    let deep: Vec<_> = deep
+        .into_iter()
+        .filter(|f| f.is_none_or(|f| has(&b, f)))
+        .collect();
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let bl = blend(&mut b, opaque());
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(2, 1);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    let (red, green, blue, white) = (
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255; 4],
+    );
+    let held = [9; 4];
+    for (source, colours) in [
+        (BETWEEN, [[red, green], [blue, white]]),
+        (BESIDE, [[red, green], [held; 2]]),
+        (ALONE, [[held; 2], [held; 2]]),
+    ] {
+        let fragment = shader(&mut b, source, "fs", ShaderStage::Fragment);
+        let p = Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        };
+        let p = b.create_program(&p).expect("create_program");
+        for &format in &deep {
+            let made = [(); 2].map(|()| {
+                let usage = TextureUsage::RENDER.union(TextureUsage::COPY_SRC);
+                let t = texture(&mut b, Format::Rgba8Unorm, (2, 1), 1, 1, usage);
+                let v = view(&mut b, &t, Format::Rgba8Unorm);
+                (t, v)
+            });
+            let below = format.map(|format| {
+                let usage = TextureUsage::RENDER.union(TextureUsage::COPY_SRC);
+                let t = texture(&mut b, format, (2, 1), 1, 1, usage);
+                let v = view(&mut b, &t, format);
+                (t, v)
+            });
+            let ds = depth_test(&mut b, Some(CompareFn::Always), true);
+            let grey = LoadOp::Clear(f32_bits([9.0 / 255.0; 4]));
+            let mut pass = color_pass::<B>(&made[0].1, grey);
+            pass.colors[1] = color_pass::<B>(&made[1].1, grey).colors[0].take();
+            pass.depth = below.as_ref().map(|(_, view)| DepthAttachment {
+                view,
+                depth: (format == Some(depth)).then_some(AspectOps {
+                    load: LoadOp::Clear(1.0f32.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: (format == Some(stencil)).then_some(AspectOps {
+                    load: LoadOp::Clear(5),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+            });
+            let topology = Topology::TriangleList;
+            let drawn = call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                topology,
+                vertices(0, 3),
+            );
+            pass_of(&mut b, &pass, &[drawn]);
+            for ((t, _), want) in made.iter().zip(colours) {
+                let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(2, 1, 1), 4);
+                assert_eq!(got, want.concat(), "{format:?} of {source}");
+            }
+            if let (Some((t, _)), true) = (&below, format == Some(depth)) {
+                let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(2, 1, 1), 4);
+                let want = [0.25f32, 0.75].map(f32::to_le_bytes).concat();
+                assert_eq!(got, want, "the depths of {source}");
+            }
+            ok(&mut b);
+        }
+    }
+}
+
 /// One program reads layers of arrays in every way it may: a colour array through two samplers, and a depth array through a
 /// comparison sampler, through a plain one at whole and fractional levels, and by loads. Each read takes the layer it names.
 pub fn every_way_to_read_an_array_takes_its_layer<B: Gpu>(mut b: B) {
@@ -21524,6 +21639,11 @@ macro_rules! tests {
         #[test]
         fn each_aspect_a_pass_only_reads_is_loaded_in_it() {
             $crate::each_aspect_a_pass_only_reads_is_loaded_in_it($value);
+        }
+
+        #[test]
+        fn a_programs_depth_goes_nowhere_without_a_depth_target() {
+            $crate::a_programs_depth_goes_nowhere_without_a_depth_target($value);
         }
 
         #[test]
