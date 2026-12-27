@@ -43,8 +43,6 @@ struct Shape {
     writes: Writes,
     /// The kind of value the source's texels are.
     kind: naga::ScalarKind,
-    /// The source is a depth texture's depth.
-    from_depth: bool,
     /// The source is a volume texture, of which two slices may blend.
     volume: bool,
     /// The source's samples.
@@ -115,21 +113,15 @@ impl Shape {
             _ => "f32",
         };
         let multisampled = self.samples != 1;
-        let texture = match (self.from_depth, multisampled, self.volume) {
-            (true, true, _) => "texture_depth_multisampled_2d".into(),
-            (true, false, _) => "texture_depth_2d_array".into(),
-            (false, true, _) => format!("texture_multisampled_2d<{scalar}>"),
-            (false, false, true) => format!("texture_3d<{scalar}>"),
-            (false, false, false) => format!("texture_2d_array<{scalar}>"),
+        let texture = match (multisampled, self.volume) {
+            (true, _) => "texture_multisampled_2d",
+            (false, true) => "texture_3d",
+            (false, false) => "texture_2d_array",
         };
         let load = match (multisampled, self.volume) {
             (true, _) => "textureLoad(picture, at, s)",
             (false, true) => "textureLoad(picture, vec3<i32>(at, z), 0)",
             (false, false) => "textureLoad(picture, at, z, 0)",
-        };
-        let load = match self.from_depth {
-            true => format!("vec4<f32>({load}, 0.0, 0.0, 1.0)"),
-            false => load.into(),
         };
         let texel = match self.linear {
             true => {
@@ -188,7 +180,7 @@ impl Shape {
         format!(
             "struct Block {{ start: vec2<f32>, pace: vec2<f32>, z: vec2<i32>, next: f32, bit: u32 }}
 @group(0) @binding({block}) var<uniform> block: Block;
-@group(0) @binding({picture}) var picture: {texture};
+@group(0) @binding({picture}) var picture: {texture}<{scalar}>;
 @vertex fn {VERTEX_ENTRY}(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
     let corner = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4<f32>(corner * 2.0 - 1.0, 0.0, 1.0);
@@ -728,17 +720,11 @@ fn drawn<B: Gpu>(
     let stencil = writes == Writes::StencilBit;
     let view = seen(backend, with.retired, source, stencil);
     view.copy_texels(backend)?;
-    let from_kind =
-        crate::format::format(view.template.format.0).map(|f| FORMAT_FACTS[f as usize].kind);
     let samples = [source.samples(), target.samples()];
     let float = view.sampled == naga::ScalarKind::Float && writes == Writes::Colour;
     let shape = Shape {
         writes,
         kind: view.sampled,
-        from_depth: matches!(
-            from_kind,
-            Some(FormatKind::Depth | FormatKind::DepthStencil)
-        ),
         volume: source.resource.template.target.0 == PIPE_TEXTURE_3D,
         samples: samples[0],
         takes: match samples {
@@ -914,7 +900,6 @@ impl<B: Gpu> Blits<B> {
             shape: Shape {
                 writes: Writes::Colour,
                 kind: naga::ScalarKind::Float,
-                from_depth: false,
                 volume: false,
                 samples: 1,
                 takes: Takes::First,
@@ -1040,13 +1025,12 @@ mod tests {
     fn every_blits_program_is_valid() {
         use naga::ScalarKind::{Float, Sint, Uint};
         let mut made = 0;
-        for (writes, kind, from_depth) in [
-            (Writes::Colour, Float, false),
-            (Writes::Colour, Uint, false),
-            (Writes::Colour, Sint, false),
-            (Writes::Depth, Float, true),
-            (Writes::Depth, Float, false),
-            (Writes::StencilBit, Uint, false),
+        for (writes, kind) in [
+            (Writes::Colour, Float),
+            (Writes::Colour, Uint),
+            (Writes::Colour, Sint),
+            (Writes::Depth, Float),
+            (Writes::StencilBit, Uint),
         ] {
             let float = kind == Float && writes == Writes::Colour;
             let kinds = [
@@ -1058,13 +1042,12 @@ mod tests {
             ];
             for (samples, volume, takes) in kinds {
                 for linear in [false, true] {
-                    if (linear || takes == Takes::Average) && !float || volume && from_depth {
+                    if (linear || takes == Takes::Average) && !float {
                         continue;
                     }
                     let shape = Shape {
                         writes,
                         kind,
-                        from_depth,
                         volume,
                         samples,
                         takes,
@@ -1085,7 +1068,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(made, 29);
+        assert_eq!(made, 26);
     }
 
     /// An axis reads its source at each pixel's centre from its box's start by the boxes' ratio, forwards or back, and a box of no
