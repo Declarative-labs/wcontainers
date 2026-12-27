@@ -385,10 +385,7 @@ fn read_mapped<B: Gpu>(backend: &mut B, mapping: &Mapping<B>, out: &mut [u8]) ->
             join_depth_stencil(desc.format, &depth, &stencil, out);
             Ok(())
         }
-        None => read(
-            FORMAT_FACTS[desc.format as usize].kind == FormatKind::Stencil,
-            out,
-        ),
+        None => read(false, out),
     }
 }
 
@@ -530,12 +527,7 @@ pub fn write_texels<B: Gpu>(
         write(true, &stencil, row_pitch / texel as u32, stencil_mode);
         return;
     }
-    write(
-        FORMAT_FACTS[desc.format as usize].kind == FormatKind::Stencil,
-        data,
-        row_pitch,
-        mode,
-    );
+    write(false, data, row_pitch, mode);
 }
 
 /// Writes one aspect's texels into a region. Part of a level of depth or stencil goes through a

@@ -110,7 +110,9 @@ fn a_part_of_any_width_is_written_at_any_pitch<B: HostWindows>(gl: &Gl<B>) {
                     assert_eq!(got, words, "{format} at {:?}, layer {z}", [x, y, w, h]);
                 }
                 if [PIPE_FORMAT_Z32_FLOAT_S8X24_UINT, PIPE_FORMAT_S8_UINT].contains(&format) {
-                    let stencils = gl.aspect(&texture, 1, z as u32, 1, true);
+                    // Only a format with both names the one read.
+                    let both = format != PIPE_FORMAT_S8_UINT;
+                    let stencils = gl.aspect(&texture, 1, z as u32, 1, both);
                     let want: Vec<u8> = want.iter().map(|n| *n as u8 + 100).collect();
                     assert_eq!(stencils, want, "stencil, layer {z}");
                 }
@@ -1040,7 +1042,7 @@ void main() {
 /// A stage reads an image that another stage of the same draw writes elsewhere in, whichever of the two comes first.
 fn an_image_one_stage_reads_and_another_writes_is_both<B: HostWindows>(gl: &Gl<B>) {
     let features = gl.driver.shared.caps.features;
-    if !features.contains(Features::VERTEX_STORAGE_WRITE | Features::FRAGMENT_STORAGE_WRITE) {
+    if !features.contains(Features::FRAGMENT_STORAGE_WRITE) {
         return;
     }
     let target = gl.target();

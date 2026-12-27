@@ -103,6 +103,26 @@ fn a_query_counts_what_its_draws_leave<B: HostWindows>(gl: &Gl<B>) {
         assert_eq!(gl.result(&query), 5);
         c.destroy_query(query);
     }
+    // Of two parts, about a time that counts for none, the second alone sees something; and then the first.
+    let mut query = query;
+    let nowhere = "#version 330
+layout(location = 0) out vec4 colour;
+void main() { discard; }";
+    for parts in [[nowhere, WHITE], [WHITE, nowhere], [nowhere, nowhere]] {
+        let begun = c.begin_query(query).unwrap_or_else(|_| panic!("begun"));
+        for (at, part) in parts.into_iter().enumerate() {
+            c.set_active_query_state(true);
+            over(gl, "0.0", part);
+            square(gl);
+            c.set_active_query_state(false);
+            over(gl, "0.0", if at == 0 { WHITE } else { nowhere });
+            square(gl);
+        }
+        query = gl.ended(begun);
+        c.set_active_query_state(true);
+        let sees = parts.contains(&WHITE);
+        assert_eq!(gl.result(&query), u64::from(sees), "{parts:?}");
+    }
     // As many samples as a byte counts to and one more, whose lowest byte is nought.
     let wide = gl.texture(
         PIPE_TEXTURE_2D,

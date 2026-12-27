@@ -531,10 +531,10 @@ void main() {
         &|| {
             gl.program(&Sources {
                 vertex: Some(
-                    "#version 330
-out float before;
-flat out int told;
-out float after;
+                    "#version 410
+layout(location = 0) out float before;
+layout(location = 1) flat out int told;
+layout(location = 2) out float after;
 void main() {
     before = float(gl_VertexID);
     told = gl_VertexID;
@@ -543,10 +543,10 @@ void main() {
 }",
                 ),
                 fragment: Some(
-                    "#version 330
-in float before;
-flat in int told;
-in float after;
+                    "#version 410
+layout(location = 0) in float before;
+layout(location = 1) flat in int told;
+layout(location = 2) in float after;
 layout(location = 0) out vec4 colour;
 void main() { colour = vec4(told >= 0 && abs(before + after - 1.0) < 0.01 ? 1.0 : 0.0); }",
                 ),
