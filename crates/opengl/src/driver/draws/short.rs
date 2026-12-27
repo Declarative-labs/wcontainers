@@ -489,6 +489,8 @@ fn a_refused_clear_is_told_to_the_call_that_makes_it() {
     let another = |gl: &Gl<_>, held: &[_; 3]| gl.framebuffer(&[&held[2]], None);
     assert!(a_clear_waiting(recorder(), barrier) >= 2);
     assert!(a_clear_waiting(recorder(), another) >= 2);
+    let seen_otherwise = |gl: &Gl<_>, held: &[_; 3]| into(gl, &held[2], PIPE_FORMAT_R32_UINT);
+    assert!(a_clear_waiting(webgpu(), seen_otherwise) >= 2);
 }
 
 #[test]

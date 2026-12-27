@@ -26,6 +26,7 @@ on_each_device! {
     an_image_read_beside_one_written_gives_what_was_there
     a_fragment_program_writes_images_of_other_formats
     an_image_copied_for_a_draw_ends_the_pass_before_it
+    a_buffer_of_no_byte_reads_nought
 }
 
 fn write_flag(more: u32) -> values::MapFlags {
@@ -338,6 +339,44 @@ fn cubes_and_empty_buffers_are_made<B: HostWindows>(gl: &Gl<B>) {
     }
     let empty = template_of(PIPE_BUFFER, [0, 1, 1], 1, PIPE_FORMAT_R8_UNORM);
     assert!(gl.driver.resource_create(&empty).is_some());
+    gl.ok();
+}
+
+/// A buffer of no byte gives nought to a draw whose places and constants it is given for.
+fn a_buffer_of_no_byte_reads_nought<B: HostWindows>(gl: &Gl<B>) {
+    let empty = template_of(PIPE_BUFFER, [0, 1, 1], 1, PIPE_FORMAT_R8_UNORM);
+    let empty = gl.driver.resource_create(&empty).expect("no byte");
+    let empty = Arc::new(empty);
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+layout(location = 0) in vec2 at;
+void main() {
+    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+    gl_Position = vec4(corner + at, 0.0, 1.0);
+}",
+        ),
+        fragment: Some(
+            "#version 330
+uniform vec4 added;
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(1.0) - added; }",
+        ),
+        ..Sources::default()
+    });
+    gl.vertices(&[(&empty, 0, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+    let constants = ConstantBuffer {
+        buffer: Some(&empty),
+        buffer_offset: 0,
+        buffer_size: 16,
+        user_buffer: None,
+    };
+    gl.context
+        .set_constant_buffer(S::MESA_SHADER_FRAGMENT, 0, Some(&constants));
+    super::settings::square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64]);
     gl.ok();
 }
 

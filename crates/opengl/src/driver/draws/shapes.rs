@@ -126,7 +126,9 @@ fn every_part_of_a_texture_is_sampled_as_it_is_seen<B: HostWindows>(gl: &Gl<B>) 
                     } else {
                         deep
                     };
+                    let level_of_it = level;
                     for z in 0..deep {
+                        let level = level_of_it - first;
                         // Each pixel of the picture a texel of the part, the later ones again.
                         let source = format!(
                             "#version 400
@@ -136,12 +138,12 @@ layout(location = 0) out uvec4 colour;
 void main() {{
     int n = (int(pixel.x) + 4 * int(pixel.y)) % {};
     ivec2 at = ivec2(n % {w}, n / {w});
-    uvec4 v = texelFetch(s, {}, {});
+    uvec4 v = texelFetch(s, {}, {level});
     colour = {};
+    if (textureSize(s, {level}).xy != ivec2({w}, {h})) colour = uvec4(77u);
 }}",
                             w * h,
                             place.replace('Z', &z.to_string()),
-                            level - first,
                             // Of a word, its bytes, lowest first.
                             if format == SEEN {
                                 "v"
@@ -154,13 +156,13 @@ void main() {{
                         let want: Vec<u8> = (0..16)
                             .flat_map(|n| {
                                 let n = n % (w * h);
-                                texel(level, z + layers[0], n % w, n / w)
+                                texel(level_of_it, z + layers[0], n % w, n / w)
                             })
                             .collect();
                         let got = gl.texels(&picture, 0, 0, 4);
                         assert_eq!(
                             got, want,
-                            "{format} of {target} {size:?}, level {level}, {z}"
+                            "{format} of {target} {size:?}, level {level_of_it} from {first}, {z}"
                         );
                     }
                 }

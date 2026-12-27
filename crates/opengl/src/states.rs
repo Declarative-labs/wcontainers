@@ -229,6 +229,15 @@ fn pulled_because<B: Gpu>(backend: &B, element: &VertexElement) -> Option<SlowPa
     }
 }
 
+/// The width a line of `asked` is drawn in: without wide lines the back end draws one width, to which
+/// the screen's range clamps OpenGL's; Mesa's own states for drawing triangles leave the width zero.
+fn line_width(caps: &Caps, asked: f32) -> f32 {
+    match caps.features.contains(Features::WIDE_LINES) {
+        true => asked,
+        false => caps.limits.max_line_width,
+    }
+}
+
 fn factor(f: u32) -> BlendFactor {
     match f {
         PIPE_BLENDFACTOR_ONE => BlendFactor::One,
@@ -501,14 +510,7 @@ pub fn raster<B: Gpu>(backend: &mut B, retired: &Retired<B>, state: &RasterizerS
         depth_bias_clamp: bias(state.offset_clamp),
         depth_clip: state.depth_clip_near != 0,
         scissor: state.scissor != 0,
-        // Without wide lines the back end draws one width, to which the screen's range clamps
-        // OpenGL's; Mesa's own states for drawing triangles leave the width zero.
-        line_width: if caps.features.contains(Features::WIDE_LINES) {
-            state.line_width
-        } else {
-            caps.limits.max_line_width
-        }
-        .to_bits(),
+        line_width: line_width(&caps, state.line_width).to_bits(),
         provoking: host_provoking,
         depth_minus_one: false,
         sample_mask: u32::MAX,
@@ -723,6 +725,25 @@ mod tests {
     use wcontainers_gallium::values;
     use wcontainers_gpu::StandaloneGpu;
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    /// A line is as wide as its state says on a device that draws wide ones, and as the device draws every line on one that does
+    /// not, whatever its state says.
+    #[test]
+    fn a_line_is_as_wide_as_the_device_draws_it() {
+        let made = |caps| <Recorder as StandaloneGpu>::new(RecorderConfig { caps });
+        let full = made(None).expect("a recorder");
+        for (wide, most, asked, want) in [
+            (true, 8.0, 5.0, 5.0),
+            (false, 1.0, 5.0, 1.0),
+            (false, 1.0, 0.0, 1.0),
+        ] {
+            let mut caps = full.caps().clone();
+            caps.features.set(Features::WIDE_LINES, wide);
+            caps.limits.max_line_width = most;
+            let got = line_width(&caps, asked);
+            assert_eq!(got, want, "{asked}, wide {wide}");
+        }
+    }
 
     /// An attribute is read by the device where its stride and its place in it are multiples WebGPU takes, up to four, and it
     /// ends within its stride, or every vertex reads one; by the program otherwise, and where it steps by several instances on

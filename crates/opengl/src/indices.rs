@@ -641,5 +641,25 @@ mod tests {
             assert!(listable(mode, count, bytes - 1).is_err(), "{mode:?}");
         }
         assert!(listable(MESA_PRIM_TRIANGLE_FAN, u32::MAX, u32::MAX.into()).is_err());
+        // By vertices and by indices alike, and of no whole primitive none is needed.
+        for (count, primitives) in [(12u32, 4u64), (2, 0)] {
+            let bytes = primitives * 6 * 4;
+            let indices = vec![0; 2 * count as usize];
+            let made = |largest| {
+                let mode = MESA_PRIM_TRIANGLES;
+                let of = (Last, Last);
+                let short = IndexFormat::U16;
+                [
+                    generated(mode, 0, count, false, of, largest),
+                    translated(mode, &indices, short, None, false, of, largest),
+                ]
+            };
+            for made in made(bytes) {
+                assert_eq!(made.map(|made| made.is_some()), Ok(primitives != 0));
+            }
+            if primitives != 0 {
+                assert!(made(bytes - 1).iter().all(Result::is_err));
+            }
+        }
     }
 }

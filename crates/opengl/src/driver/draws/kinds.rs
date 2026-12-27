@@ -203,6 +203,28 @@ void main() {{
             &format!("layers {first} to {last}"),
         );
     }
+    // An array of one layer has that one.
+    let one = gl.texture(array, samples.template.format.0, [SIDE, SIDE, 1], 1, 4);
+    super::primitives::layers_of(gl, &one, None, [0; 2]);
+    let colour = [0.6f32, 0.0, 0.0, 1.0].map(f32::to_bits);
+    gl.context
+        .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+    gl.framebuffer(&[&target], None);
+    let of = (array, one.template.format.0);
+    let view = view_of(gl, &one, of, [0, 0], [0, 0], PLAIN);
+    gl.context
+        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+    over(
+        gl,
+        "0.0",
+        "#version 400
+uniform sampler2DMSArray s;
+layout(location = 0) out vec4 colour;
+void main() { colour = texelFetch(s, ivec3(1, 2, 0), 2); }",
+    );
+    square(gl);
+    let want = [153, 0, 0, 255].repeat(16);
+    near(&gl.texels(&target, 0, 0, 4), &want, "an array of one");
     gl.ok();
 }
 

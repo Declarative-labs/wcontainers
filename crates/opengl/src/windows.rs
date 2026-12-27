@@ -144,7 +144,7 @@ mod tests {
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
     use super::*;
-    use crate::driver::tests::context;
+    use crate::driver::tests::{ADDED, context};
     use crate::driver::{Driver, DriverContext};
     use crate::pipe::*;
     use crate::resources::tests::{Device, pipe_box, template_of};
@@ -239,6 +239,8 @@ mod tests {
             want.push((window, own, size, texels));
         }
         assert_eq!(shown(&driver), want);
+        // Each window once, by the number its surface is made with.
+        ADDED.with_borrow(|added| assert_eq!(*added, [(0, 7), (1, 9)]));
         assert_eq!(driver.backend().status(), DeviceStatus::Ok);
         assert_eq!(driver.backend().violations(), [""; 0]);
     }

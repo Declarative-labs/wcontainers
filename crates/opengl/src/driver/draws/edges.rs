@@ -1071,7 +1071,7 @@ fn both_of<B: HostWindows>(
 }
 
 /// A level a pixel high, its texture's height halved more often than it goes, is as high as a target of one pixel beside it: the
-/// device draws into both as they are. Seen in another format it is too.
+/// device draws into both as they are, and not into one beside a higher. Seen in another format it is too.
 fn a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size<B: HostWindows>(gl: &Gl<B>) {
     let own = PIPE_FORMAT_R8G8B8A8_UNORM;
     let fitted = || {
@@ -1085,20 +1085,24 @@ fn a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size<B: HostWindows>(gl:
             "uvec4 colour;\nvoid main() { colour = uvec4(255u);",
         ),
     ] {
-        let texture = gl.texture(PIPE_TEXTURE_2D, own, [16, 2, 1], 4, 0);
-        let deep = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, [4, 1, 1], 1, 0);
-        both_of(gl, (&texture, 2, format), Some(&deep), [4, 1]);
-        gl.depth_stencil(Some(PIPE_FUNC_ALWAYS), None);
-        over(
-            gl,
-            "0.0",
-            &format!("#version 330\nlayout(location = 0) out {colour} }}"),
-        );
-        let before = fitted();
-        square(gl);
-        assert_eq!(gl.texels(&texture, 2, 0, 4), [255; 16], "{format}");
-        assert_eq!(gl.texels(&deep, 0, 0, 4), floats(&[0.5; 4]), "{format}");
-        assert_eq!(fitted(), before, "{format}");
+        for high in [1, 2] {
+            let texture = gl.texture(PIPE_TEXTURE_2D, own, [16, 2, 1], 4, 0);
+            let deep = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_Z32_FLOAT, [4, high, 1], 1, 0);
+            both_of(gl, (&texture, 2, format), Some(&deep), [4, 1]);
+            gl.depth_stencil(Some(PIPE_FUNC_ALWAYS), None);
+            over(
+                gl,
+                "0.0",
+                &format!("#version 330\nlayout(location = 0) out {colour} }}"),
+            );
+            let before = fitted();
+            square(gl);
+            assert_eq!(gl.texels(&texture, 2, 0, 4), [255; 16], "{format}");
+            let depths = gl.texels(&deep, 0, 0, 4);
+            assert_eq!(depths[..16], floats(&[0.5; 4]), "{format}");
+            // Beside a higher one the device draws where both are.
+            assert_eq!(fitted() > before, high > 1, "{format}, {high} high");
+        }
     }
     gl.ok();
 }

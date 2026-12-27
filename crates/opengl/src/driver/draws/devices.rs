@@ -173,6 +173,55 @@ fn layers_of_two_samples_are_each_their_own() {
     );
 }
 
+/// A device that reads a stream once every so many instances is handed one that has as many elements as those instances read,
+/// and no more.
+#[test]
+fn a_stream_read_every_second_instance_is_handed_to_a_device_that_does() {
+    on(
+        |caps| assert!(caps.features.contains(Features::INSTANCE_STEP_RATE)),
+        |gl| {
+            let target = gl.target();
+            gl.framebuffer(&[&target], None);
+            gl.program(&Sources {
+                vertex: Some(
+                    "#version 330
+layout(location = 0) in vec2 at;
+void main() { gl_Position = vec4(at + vec2(gl_InstanceID % 2, 0.0), 0.0, 1.0); }",
+                ),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            });
+            // Pixel 0 of row 0, and of row 2; the instance after each is two pixels further.
+            let places = gl.buffer(&floats(&[-0.75, -0.75, -0.75, 0.25]));
+            let format = PIPE_FORMAT_R32G32_FLOAT;
+            let pulled = || {
+                [
+                    SlowPath::VertexPulledInShader,
+                    SlowPath::InstanceRateInShader,
+                ]
+                .map(|path| gone(gl, path))
+            };
+            let before = pulled();
+            for (instances, rows) in [
+                (4, ["#.#.", "....", "#.#.", "...."]),
+                (3, ["#.#.", "....", "#...", "...."]),
+            ] {
+                filled(gl, &target, [0; 4]);
+                gl.vertices(&[(&places, 0, 8)], &[(0, 0, format, 2)]);
+                let info = DrawInfo {
+                    instance_count: instances,
+                    ..drawn(P::MESA_PRIM_POINTS)
+                };
+                gl.draw(&info, &[(0, 1, 0)]);
+                let got = gl.texels(&target, 0, 0, 4);
+                assert_eq!(got, picture(rows, [255; 4]), "{instances}");
+            }
+            assert_eq!(pulled(), before);
+            gl.ok();
+        },
+    );
+}
+
 /// A device that turns restarts off is handed a strip's largest index as it is, from memory and from a buffer.
 #[test]
 fn a_largest_index_is_handed_to_a_device_that_turns_restarts_off() {

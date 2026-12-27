@@ -640,12 +640,12 @@ fn each_primitive_covers_its_squares_however_it_is_called<B: HostWindows>(gl: &G
     let square = |x, y| [v(x, y), v(x + 1, y), v(x, y + 1), v(x + 1, y + 1)];
     let cut = 77;
     // Two squares apart, as each primitive names their corners; a fan goes round.
-    let strips = [&square(0, 0)[..], &[cut], &square(2, 1)].concat();
+    let strips = [&square(3, 0)[..], &[cut], &square(2, 3)].concat();
     let round = |[a, b, c, d]: [u32; 4]| [a, b, d, c];
-    let fans = [&round(square(0, 0))[..], &[cut], &round(square(2, 1))].concat();
+    let fans = [&round(square(3, 0))[..], &[cut], &round(square(2, 3))].concat();
     let list = |[a, b, c, d]: [u32; 4]| [a, b, c, c, b, d];
-    let lists = [list(square(0, 0)), list(square(2, 1))].concat();
-    let two = picture(["#...", "..#.", "....", "...."], [255; 4]);
+    let lists = [list(square(3, 0)), list(square(2, 3))].concat();
+    let two = picture(["...#", "....", "....", "..#."], [255; 4]);
     for (mode, indices, restarts) in [
         (P::MESA_PRIM_TRIANGLES, lists, false),
         (P::MESA_PRIM_TRIANGLE_STRIP, strips, true),

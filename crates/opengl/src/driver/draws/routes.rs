@@ -510,20 +510,22 @@ void main() {
         &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3], None),
         vec![R::IndexWidened, R::ReadBackWait],
     );
-    // The last vertex, numbered as the largest of 8 or of 16 bits, is the third corner's.
-    let numbered_largest = || {
+    // The last vertex, numbered as the largest of 16 or of 8 bits, is the third corner's; no other past the fourth is in the
+    // picture.
+    let numbered_as = |largest: u32| {
         gl.program(&Sources {
-            vertex: Some(
+            vertex: Some(&format!(
                 "#version 330
-void main() {
-    int n = gl_VertexID == 65535 || gl_VertexID == 255 ? 2 : gl_VertexID;
-    gl_Position = vec4(vec2(n & 1, n >> 1) * 2.0 - 1.0, 0.5, 1.0);
-}",
-            ),
+void main() {{
+    int n = gl_VertexID == {largest} ? 2 : gl_VertexID;
+    gl_Position = n > 3 ? vec4(9.0) : vec4(vec2(n & 1, n >> 1) * 2.0 - 1.0, 0.5, 1.0);
+}}"
+            )),
             fragment: Some(white),
             ..Sources::default()
         });
     };
+    let numbered_largest = || numbered_as(65535);
     check(
         "the largest index without a restart",
         &numbered_largest,
@@ -542,9 +544,10 @@ void main() {
             vec![R::RestartRewrite],
         );
     }
+    let numbered_largest_byte = || numbered_as(255);
     check(
         "the largest byte of a list",
-        &numbered_largest,
+        &numbered_largest_byte,
         &|| in_memory(P::MESA_PRIM_TRIANGLES, 1, &[0, 1, 255, 255, 1, 3], None),
         vec![R::IndexWidened],
     );

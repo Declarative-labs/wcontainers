@@ -55,7 +55,7 @@ fn constants<B: HostWindows>(gl: &Gl<B>, stage: S, values: &[f32; 4]) {
 }
 
 /// A vertex program that gives a wide point's place and size gives what it samples too, its channels turned and its border's
-/// colour, and each program reads its own block of constants, the point's square being drawn by another.
+/// colour, and each program reads its own constants, in the slot the point's square reads its own from.
 fn a_wide_point_is_given_what_its_program_samples<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -65,7 +65,7 @@ fn a_wide_point_is_given_what_its_program_samples<B: HostWindows>(gl: &Gl<B>) {
             "#version 330
 uniform sampler2D one;
 uniform usampler2D two;
-layout(std140) uniform Placed { vec4 placed; };
+uniform vec4 placed;
 flat out vec4 told;
 void main() {
     gl_Position = vec4(placed.xy + vec2(0.0, float(gl_VertexID)), 0.0, 1.0);
@@ -76,7 +76,7 @@ void main() {
         fragment: Some(
             "#version 330
 flat in vec4 told;
-layout(std140) uniform Added { vec4 added; };
+uniform vec4 added;
 layout(location = 0) out vec4 colour;
 void main() { colour = told + added; }",
         ),

@@ -1299,20 +1299,18 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             let made =
                 set.framebuffer
                     .layer_targets(&mut *backend, 0, &mut twins, &self.shared.retired);
-            let (targets, views, samples) = match made {
-                Ok(made) => made,
-                Err(why) => {
-                    // The last one's views are gone: nothing is drawn into until another is set.
-                    let closed = tracker.put_back(&mut *backend, None);
-                    refuse(format_args!("framebuffer: {why} ({closed:?})"));
-                }
-            };
-            set.framebuffer.target_samples = samples;
-            set.framebuffer.twins = twins;
-            set.framebuffer.views = views;
-            if let Err(error) = set.framebuffer.copy_into_twins(&mut tracker, &mut backend) {
-                refuse(format_args!("framebuffer: {error}"));
-            }
+            let made = made.and_then(|(targets, views, samples)| {
+                set.framebuffer.target_samples = samples;
+                set.framebuffer.twins = twins;
+                set.framebuffer.views = views;
+                let copied = set.framebuffer.copy_into_twins(&mut tracker, &mut backend);
+                copied.map(|()| targets)
+            });
+            let targets = made.unwrap_or_else(|why| {
+                // The last one's views are gone: nothing is drawn into until another is set.
+                let closed = tracker.put_back(&mut *backend, None);
+                refuse(format_args!("framebuffer: {why} ({closed:?})"))
+            });
             // One of no surface and no size is drawn into by nothing.
             let of_any = !set.framebuffer.views.is_empty() || targets.empty.is_some();
             if let Err(error) = tracker.put_back(&mut *backend, of_any.then_some(targets)) {
@@ -1524,9 +1522,15 @@ pub(crate) mod tests {
         Device, bytes, copied, copied_bytes, numbered, pipe_box, texels,
     };
 
+    thread_local! {
+        /// The windows the test of this thread was asked to add, by number and handle.
+        pub(crate) static ADDED: RefCell<Vec<(u32, usize)>> = const { RefCell::new(Vec::new()) };
+    }
+
     /// The recorder shows a window of any handle but nought.
     impl HostWindows for Recorder {
-        fn add_window_of(&mut self, _: u32, handle: *mut c_void) -> bool {
+        fn add_window_of(&mut self, number: u32, handle: *mut c_void) -> bool {
+            ADDED.with_borrow_mut(|added| added.push((number, handle.addr())));
             !handle.is_null()
         }
     }
