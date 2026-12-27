@@ -725,4 +725,17 @@ mod tests {
             [true, true, false]
         );
     }
+
+    /// A point's coordinate passes at the locations the host passes between stages that leave the pass-through its two inputs.
+    #[test]
+    fn a_points_coordinate_passes_where_the_host_has_a_place() {
+        for (slots, attributes, last) in [(5, 100, 4), (100, 6, 4), (6, 8, 5)] {
+            let mut limits = device().limits;
+            (limits.inter_stage_slots, limits.vertex_attributes) = (slots, attributes);
+            for at in 0..10 {
+                let passes = point_coordinate_passes(&limits, at);
+                assert_eq!(passes, at <= last, "{at} of {slots} and {attributes}");
+            }
+        }
+    }
 }

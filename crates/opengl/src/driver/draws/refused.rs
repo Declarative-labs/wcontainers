@@ -135,7 +135,7 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 53] = [
+    let calls: [(&str, Call<B>); 54] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -189,6 +189,16 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
         }),
         ("a blit of texels seen as smaller ones", |gl, target, _| {
             numbers_of(gl, PIPE_FORMAT_R32G32_UINT, target);
+        }),
+        ("samples resolved as another format's", |gl, _, _| {
+            let (rgba, bgra) = (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_B8G8R8A8_UNORM);
+            let of =
+                |format, samples| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
+            let (samples, single) = (of(rgba, 4), of(bgra, 0));
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let mut info = blit((&samples, 0, whole), (&single, 0, whole), PIPE_MASK_RGBA);
+            info.src.format = values::Format(bgra);
+            gl.context.blit(&info);
         }),
         ("a blit of depths seen as numbers", |gl, target, _| {
             numbers_of(gl, PIPE_FORMAT_Z32_FLOAT, target);

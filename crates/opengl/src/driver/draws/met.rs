@@ -35,12 +35,23 @@ fn a_constants_colour_and_alpha_weigh_one_blend<B: HostWindows>(gl: &Gl<B>) {
     let features = gl.driver.shared.caps.features;
     let both = Some(([0.2, 0.4, 0.6], [0.5; 3]));
     let into_two = both.filter(|_| features.contains(Features::BLEND_CONSTANT_ALPHA));
+    let more_ways = || {
+        let counts = gl.driver.shared.backend().slow_paths().counts;
+        counts[SlowPath::BlendInShader as usize]
+    };
     for (targets, constant, source, dest, weights) in [
         // Of the source's half by the constant's colour, and of the target's fifth by its alpha.
         (1, apart, colour, alpha, both),
         (1, apart, alpha, colour, Some(([0.5; 3], [0.2, 0.4, 0.6]))),
         (1, apart, colour, less, both),
         (1, apart, alpha, less, Some(([0.5; 3], [0.5; 3]))),
+        (
+            1,
+            apart,
+            colour,
+            colour,
+            Some(([0.2, 0.4, 0.6], [0.2, 0.4, 0.6])),
+        ),
         (2, [0.25; 4], colour, alpha, Some(([0.25; 3], [0.25; 3]))),
         (2, apart, alpha, less, Some(([0.5; 3], [0.5; 3]))),
         (2, apart, colour, alpha, into_two),
@@ -68,7 +79,18 @@ void main() { first = vec4(0.5, 0.5, 0.5, 0.25); second = first; }",
             }
         });
         own.context.set_blend_color(&BlendColor { color: constant });
+        let before = more_ways();
         square(&own);
+        // The program gives the alpha only where both are asked for, differ, and the device has no factor of it.
+        let gives = targets == 1
+            && [source, dest].contains(&colour)
+            && source != dest
+            && !features.contains(Features::BLEND_CONSTANT_ALPHA);
+        assert_eq!(
+            more_ways() - before,
+            u64::from(gives),
+            "{source:?} and {dest:?}"
+        );
         let what = format!("{targets} targets, {constant:?}, {source:?} and {dest:?}");
         let texel = |rgb: [f32; 3]| rgb.map(|v| (v * 255.0).round() as u8);
         let want = weights.map(|(s, d): ([f32; 3], [f32; 3])| {
@@ -187,7 +209,11 @@ void main() { colour = told; }",
         let pair = PIPE_FORMAT_R32G32_FLOAT;
         gl.vertices(
             &[(&held, lead, 24)],
-            &[(0, 0, pair, 0), (0, 8, pair, 0), (0, 16, pair, 0)],
+            &[
+                (0, 0, PIPE_FORMAT_R32G32_SINT, 0),
+                (0, 8, pair, 0),
+                (0, 16, pair, 0),
+            ],
         );
         gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
         let got = gl.texels(&target, 0, 0, 16);
@@ -333,7 +359,7 @@ void main() {{ {more} colour = vec4(1.0); }}"
 }
 
 /// A point of one pixel gives its program the coordinate of its centre, and a program the layer nought where nothing names one,
-/// among other values the program is given before and after.
+/// among other values the program is given before and after, its face too.
 fn a_point_of_one_pixel_reads_its_centre<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -351,13 +377,16 @@ flat in int before;
 in float after;
 layout(location = 0) out vec4 colour;
 void main() {
-    colour = vec4(gl_PointCoord.x, float(before + gl_Layer) / 255.0, after, gl_PointCoord.y);
+    int front = gl_FrontFacing ? 3 : 0;
+    colour = vec4(gl_PointCoord.x, float(before + gl_Layer + front) / 255.0, after, gl_PointCoord.y);
 }",
         ),
         ..Sources::default()
     });
     gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
-    let row: Vec<u8> = (0..4u8).flat_map(|n| [128, 10 * n, 51 * n, 128]).collect();
+    let row: Vec<u8> = (0..4u8)
+        .flat_map(|n| [128, 10 * n + 3, 51 * n, 128])
+        .collect();
     near(&gl.texels(&target, 0, 0, 4)[..16], &row, "points");
     gl.ok();
 }

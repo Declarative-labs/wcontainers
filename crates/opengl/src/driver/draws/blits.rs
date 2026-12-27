@@ -479,6 +479,7 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
             false,
         ),
         ("another format", whole, whole, bgra, [format, bgra], false),
+        ("another's format", whole, whole, bgra, [format; 2], false),
         ("seen as another", whole, whole, format, [srgb; 2], false),
     ] {
         for (level, layer) in [(0, 0), (1, 2)] {
@@ -545,6 +546,14 @@ fn a_whole_resolve_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
 fn a_resolve_of_a_part_or_to_another_size_is_drawn<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
     let whole = area(0, 0, 0, 4, 4, 1);
+    // The lowest level of a texture as wide as a pixel and no more high.
+    let samples = gl.texture(PIPE_TEXTURE_2D, format, [2, 1, 1], 1, 4);
+    half(gl, &samples, 0);
+    let to = gl.texture(PIPE_TEXTURE_2D, format, [4, 1, 1], 2, 0);
+    let (all, before) = (area(0, 0, 0, 2, 1, 1), draws(gl));
+    gl.context
+        .blit(&blit((&samples, 0, all), (&to, 1, all), PIPE_MASK_RGBA));
+    assert_eq!((draws(gl), gl.texels(&to, 1, 0, 4)), (before, vec![255; 8]));
     for (what, [wide, high], from_box, [width, height], to_box, own) in [
         (
             "a level twice as wide as high",

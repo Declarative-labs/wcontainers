@@ -9,6 +9,7 @@ use super::*;
 on_each_device! {
     a_block_longer_than_its_range_reads_zeros_past_it;
     a_texture_of_another_kind_reads_as_none
+    a_vertex_programs_block_stands_beside_the_streams_it_fetches
     each_layer_of_samples_is_read_by_its_number
     an_image_changed_at_once_keeps_every_change
 }
@@ -156,6 +157,25 @@ fn each_layer_of_samples_is_read_by_its_number<B: HostWindows>(gl: &Gl<B>) {
             .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
     }
     gl.framebuffer(&[&target], None);
+    // As numbers of another kind every layer reads as none.
+    let of = (array, samples.template.format.0);
+    let view = view_of(gl, &samples, of, [0, 0], [0, 3], PLAIN);
+    gl.context
+        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+    over(
+        gl,
+        "0.0",
+        "#version 400
+in vec2 pixel;
+uniform usampler2DMSArray s;
+layout(location = 0) out vec4 colour;
+void main() {
+    uvec4 read = texelFetch(s, ivec3(1, 2, int(pixel.x)), 2);
+    colour = read == uvec4(0u) ? vec4(1.0) : vec4(0.0);
+}",
+    );
+    square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "of another kind");
     for [first, last] in [[0, 3], [1, 2], [3, 3]] {
         let of = (array, samples.template.format.0);
         let view = view_of(gl, &samples, of, [0, 0], [first, last], PLAIN);
@@ -183,6 +203,55 @@ void main() {{
             &format!("layers {first} to {last}"),
         );
     }
+    gl.ok();
+}
+
+/// A vertex program that fetches a stream itself, for which the driver keeps constants of its own, reads all of its block, longer
+/// than those, beside it.
+fn a_vertex_programs_block_stands_beside_the_streams_it_fetches<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+layout(location = 0) in vec2 at;
+layout(std140) uniform Shades { vec4 shades[6]; };
+out vec4 shade;
+void main() { gl_Position = vec4(at, 0.0, 1.0); shade = shades[0] + shades[5]; }",
+        ),
+        fragment: Some(
+            "#version 330
+in vec4 shade;
+layout(location = 0) out vec4 colour;
+void main() { colour = shade; }",
+        ),
+        ..Sources::default()
+    });
+    // From no place a device fetches at.
+    let corners = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let held = gl.buffer(&[&[0u8; 3][..], &corners, &[0]].concat());
+    gl.vertices(&[(&held, 3, 8)], &[(0, 0, PIPE_FORMAT_R32G32_FLOAT, 0)]);
+    let shades: Vec<f32> = (0..6)
+        .flat_map(|n| [0.1 * n as f32, 0.2, 0.0, 0.5])
+        .collect();
+    let shades = floats(&shades);
+    let given = ConstantBuffer {
+        buffer: None,
+        buffer_offset: 0,
+        buffer_size: 96,
+        user_buffer: Some(&shades),
+    };
+    let vertex = values::MesaShaderStage::MESA_SHADER_VERTEX;
+    // Which slot the block has is Mesa's to say.
+    for slot in [0, 1] {
+        gl.context.set_constant_buffer(vertex, slot, Some(&given));
+    }
+    gl.draw(&drawn(values::MesaPrim::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+    near(
+        &gl.texels(&target, 0, 0, 4),
+        &[128, 102, 0, 255].repeat(16),
+        "a shade",
+    );
     gl.ok();
 }
 
@@ -283,19 +352,23 @@ void main() {{ uint n = gl_GlobalInvocationID.x; {}; }}",
 }
 
 /// A block of constants longer than the bytes or the range bound to it reads those, and zeros past the end of what holds them;
-/// so does one nothing is bound to.
+/// so does one nothing is bound to, or a range that starts at its buffer's end. Of more bytes than it holds it reads its own.
 fn a_block_longer_than_its_range_reads_zeros_past_it<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     over(
         gl,
         "0.0",
-        "#version 330
+        "#version 400
 in vec2 pixel;
 layout(std140) uniform First { vec4 first[4]; };
 layout(std140) uniform Second { vec4 second[4]; };
 layout(location = 0) out vec4 colour;
-void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
+void main() {
+    colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)];
+    // Nought in every bit, or a texel whose alpha is one.
+    if (colour.a != 1.0 && floatBitsToUint(colour) != uvec4(0u)) colour = vec4(0.5);
+}",
     );
     let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
     let texel = |n: u32| [n as f32 / 255.0, 0.0, 0.0, 1.0];
@@ -303,7 +376,15 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
         |n: u32, count: u32| floats(&(n..n + count).map(texel).collect::<Vec<_>>().concat());
     // Eighteen of them, the first of the last two at the alignment every device takes.
     let held = gl.buffer(&floats_from(100, 18));
-    let memory = floats_from(50, 3);
+    let memory = floats_from(50, 6);
+    // One that ends where the next may start.
+    let short = gl.buffer(&floats_from(150, 16));
+    let past = ConstantBuffer {
+        buffer: Some(&short),
+        buffer_offset: 256,
+        buffer_size: 64,
+        user_buffer: None,
+    };
     let range = |from: u32, bytes: u32| ConstantBuffer {
         buffer: Some(&held),
         buffer_offset: from,
@@ -345,6 +426,7 @@ void main() { colour = (pixel.y < 2.0 ? first : second)[int(pixel.x)]; }",
         ),
         (None, Some(range(256, 64)), [row(0, 0), row(116, 2)]),
         (Some(bytes(2)), None, [row(50, 2), row(0, 0)]),
+        (Some(past), Some(bytes(6)), [row(0, 0), row(50, 4)]),
     ] {
         // Which slot each block has is Mesa's to say: after that of the program's plain uniforms, or first where it has none, and
         // either before the other.

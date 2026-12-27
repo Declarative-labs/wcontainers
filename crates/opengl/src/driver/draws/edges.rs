@@ -20,6 +20,8 @@ on_each_device! {
     a_cube_seen_in_another_format_keeps_its_faces
     a_border_beside_the_levels_a_sampler_keeps_to
     a_packed_attribute_stands_beside_others
+    a_dispatch_reads_channels_as_its_view_says
+    an_array_of_textures_is_read_by_every_stage
 }
 
 fn bound_view<B: HostWindows>(
@@ -678,5 +680,137 @@ void main() { colour = told; }",
         let want = want.map(u32::to_le_bytes).concat().repeat(16);
         assert_eq!(gl.texels(&target, 0, 0, 16), want, "{kind} of {format}");
     }
+    gl.ok();
+}
+
+/// A dispatch is given a texture's channels in the places its view says, which alone the driver counts as done in the program.
+fn a_dispatch_reads_channels_as_its_view_says<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let picture = gl.target();
+    filled(gl, &picture, [10, 20, 30, 40]);
+    let word = PIPE_FORMAT_R32_UINT;
+    let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, word);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    let compute = S::MESA_SHADER_COMPUTE;
+    let sampler = gl.context.create_sampler_state(&plain_sampler());
+    let sampler = sampler.expect("a sampler");
+    gl.context
+        .bind_sampler_states(compute, 0, &[Some(&sampler)]);
+    let swizzled = || {
+        let counts = gl.driver.shared.backend().slow_paths().counts;
+        counts[wcontainers_gpu::slow::SlowPath::SwizzleInShader as usize]
+    };
+    for (swizzle, more, want) in [
+        (PLAIN, 0, [10u8, 20, 30, 40]),
+        ([3, 2, 0, 1], 1, [40, 30, 10, 20]),
+    ] {
+        let view = view_of(
+            gl,
+            &picture,
+            (PIPE_TEXTURE_2D, format),
+            [0, 0],
+            [0, 0],
+            swizzle,
+        );
+        gl.context
+            .set_sampler_views(compute, 0, 1, 0, Some(&[Some(&view)]));
+        let before = swizzled();
+        super::seen::run(
+            gl,
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) writeonly uniform uimage2D told;
+uniform sampler2D one;
+void main() {
+    vec4 read = texelFetch(one, ivec2(1), 0);
+    imageStore(told, ivec2(gl_GlobalInvocationID.x, 0), uvec4(packUnorm4x8(read)));
+}",
+            super::seen::image(&told, word, (0, 0), [0, 0]),
+        );
+        assert_eq!(gl.texels(&told, 0, 0, 4), want.repeat(2), "{swizzle:?}");
+        assert_eq!(swizzled() - before, more, "{swizzle:?}");
+    }
+    gl.ok();
+}
+
+/// Every stage reads both textures of an array of two, each its own.
+fn an_array_of_textures_is_read_by_every_stage<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    let stages = [
+        S::MESA_SHADER_VERTEX,
+        S::MESA_SHADER_TESS_CTRL,
+        S::MESA_SHADER_TESS_EVAL,
+        S::MESA_SHADER_GEOMETRY,
+        S::MESA_SHADER_FRAGMENT,
+    ];
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let sampler = gl.context.create_sampler_state(&plain_sampler());
+    let sampler = sampler.expect("a sampler");
+    // Texture n of stage s holds a bit of its own.
+    for (at, stage) in stages.into_iter().enumerate() {
+        let views = [0, 1].map(|n| {
+            let one = gl.texture(PIPE_TEXTURE_2D, format, [1, 1, 1], 1, 0);
+            let bit = 1u16 << (2 * at + n);
+            let [low, high] = bit.to_le_bytes();
+            gl.write(&one, 0, [0, 0, 0, 1, 1, 1], &[low, high, 0, 0], 4);
+            view_of(gl, &one, (PIPE_TEXTURE_2D, format), [0, 0], [0, 0], PLAIN)
+        });
+        let views = views.each_ref().map(Some);
+        gl.context
+            .bind_sampler_states(stage, 0, &[Some(&sampler); 2]);
+        gl.context.set_sampler_views(stage, 0, 2, 0, Some(&views));
+    }
+    let read = "vec2 read() { return texelFetch(two[0], ivec2(0), 0).xy + texelFetch(two[1], ivec2(0), 0).xy; }";
+    let head = format!("#version 410\nuniform sampler2D two[2];\n{read}\n");
+    let vertex = format!(
+        "{head}flat out vec2 told;
+void main() {{ told = read(); gl_Position = vec4(0.0); }}"
+    );
+    let control = format!(
+        "{head}layout(vertices = 1) out;
+flat in vec2 told[];
+patch out vec2 more;
+void main() {{
+    more = told[0] + read();
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}}"
+    );
+    let evaluation = format!(
+        "{head}layout(quads, equal_spacing, ccw) in;
+patch in vec2 more;
+flat out vec2 told;
+void main() {{ told = more + read(); gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0); }}"
+    );
+    let geometry = format!(
+        "{head}layout(triangles) in;
+layout(triangle_strip, max_vertices = 3) out;
+flat in vec2 told[];
+flat out vec2 passed;
+void main() {{
+    vec2 own = told[0] + read();
+    for (int i = 0; i < 3; i++) {{ gl_Position = gl_in[i].gl_Position; passed = own; EmitVertex(); }}
+}}"
+    );
+    let fragment = format!(
+        "{head}flat in vec2 passed;
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(passed + read(), 0.0, 1.0); }}"
+    );
+    gl.program(&Sources {
+        vertex: Some(&vertex),
+        control: Some(&control),
+        evaluation: Some(&evaluation),
+        geometry: Some(&geometry),
+        fragment: Some(&fragment),
+        ..Sources::default()
+    });
+    gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, 1, 0)]);
+    let want = [255, 3, 0, 255].repeat(16);
+    near(&gl.texels(&target, 0, 0, 4), &want, "all ten");
     gl.ok();
 }

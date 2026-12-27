@@ -890,7 +890,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         key_transform: variant.transform,
         fetch_unit: FETCHED_UNIT,
         fetch_multisampled: variant.samples > 1,
-        samples: variant.samples.max(1),
+        samples: variant.samples,
     };
     let flattened = shader
         .variant(&settings, &variant.swizzles, &variant.nearest)
@@ -4846,6 +4846,15 @@ mod tests {
                 false,
                 [8.0, 17.0, 4.0, 6.0],
                 [0.25, 0.75],
+                (false, false, false),
+            ),
+            // From 0 where from -1 would do as well.
+            (
+                [2.0, 3.0, 0.25],
+                [10.0, 20.0, 0.5],
+                false,
+                [8.0, 17.0, 4.0, 6.0],
+                [0.5, 0.75],
                 (false, false, false),
             ),
             (

@@ -564,8 +564,10 @@ fn a_draw_counts_the_primitives_it_makes<B: HostWindows>(gl: &Gl<B>) {
                 (state.rasterizer_discard, state.cull_face) = (discards, culls);
             });
             for (counts, instances) in [(vec![13], 1), (vec![7, 0, 14], 3), (vec![1], 2)] {
+                // Without indices a restart says nothing.
                 let info = DrawInfo {
                     instance_count: instances,
+                    primitive_restart: instances == 3,
                     ..drawn(mode)
                 };
                 let ranges: Vec<_> = counts.iter().map(|&n| (2, n, 0)).collect();

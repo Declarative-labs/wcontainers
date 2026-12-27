@@ -848,11 +848,13 @@ fn an_image_read_beside_one_written_gives_what_was_there<B: HostWindows>(gl: &Gl
             compute: Some(
                 "#version 430
 layout(local_size_x = 2, local_size_y = 2) in;
-layout(r32ui, binding = 0) writeonly uniform uimage2D written;
-layout(r32ui, binding = 1) readonly uniform uimage2DArray seen;
+layout(r32ui, binding = 0) writeonly uniform uimage2D spare;
+layout(r32ui, binding = 1) writeonly uniform uimage2D written;
+layout(r32ui, binding = 2) readonly uniform uimage2DArray seen;
 void main() {
     ivec2 at = ivec2(gl_GlobalInvocationID.xy);
     uint all = imageLoad(seen, ivec3(at, 0)).x + imageLoad(seen, ivec3(at, 1)).x;
+    imageStore(spare, at, uvec4(5u));
     imageStore(written, at, uvec4(all + 100u));
 }",
             ),
@@ -862,6 +864,11 @@ void main() {
         let written = ImageView {
             shader_access: PIPE_IMAGE_ACCESS_WRITE as u16,
             ..image(&held, word, (2, 0), [0, 0])
+        };
+        let spare = gl.target();
+        let spare_of = ImageView {
+            shader_access: PIPE_IMAGE_ACCESS_WRITE as u16,
+            ..image(&spare, word, (0, 0), [0, 0])
         };
         let seen = ImageView {
             shader_access: PIPE_IMAGE_ACCESS_READ as u16,
@@ -878,7 +885,7 @@ void main() {
             ..image(&held, word, (1, 0), [0, 0])
         };
         gl.context
-            .set_shader_images(stage, 0, 2, 0, Some(&[written, seen]));
+            .set_shader_images(stage, 0, 3, 0, Some(&[spare_of, written, seen]));
         let group = GridInfo {
             variable_shared_mem: 0,
             work_dim: 1,
@@ -925,6 +932,9 @@ fn a_fragment_program_writes_images_of_other_formats<B: HostWindows>(gl: &Gl<B>)
         Arc::new(gl.driver.resource_create(&template).expect("a texture"))
     };
     let (bytes, words) = (made(PIPE_FORMAT_R8G8B8A8_UNORM), made(word));
+    // A draw before it, whose pass is open.
+    over(gl, "0.0", WHITE);
+    square(gl);
     over(
         gl,
         "0.0",

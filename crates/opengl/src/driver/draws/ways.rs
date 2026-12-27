@@ -160,6 +160,23 @@ void main() {{
             ..own(first.clone())
         },
         Way {
+            name: "by a geometry program of triangles",
+            mode: P::MESA_PRIM_TRIANGLES,
+            vertices: 3,
+            corners: true,
+            geometry: Some(geometry("triangles", 3, "gl_in[corner].gl_Position")),
+            ..own(format!(
+                "#version 410
+flat out int number;
+void main() {{
+    int corner = gl_VertexID % 3;
+    number = gl_VertexID / 3;
+    gl_Position = {};
+}}",
+                place("(gl_VertexID / 3)", corner)
+            ))
+        },
+        Way {
             name: "by tessellation",
             mode: P::MESA_PRIM_PATCHES,
             control: Some(control.into()),
@@ -334,6 +351,10 @@ fn every_way_draws_the_same_cells<B: HostWindows>(gl: &Gl<B>) {
             );
             gl.raster_of(|state| {
                 (state.clip_halfz, state.flatshade_first) = (halfz, first);
+                // Nothing culls a point.
+                if name.starts_with("as points") {
+                    state.cull_face = PIPE_FACE_FRONT_AND_BACK;
+                }
             });
             let what = format!("{name}, upside down {upside_down}, {scale} from {middle}, {first}");
             super::settings::filled(gl, &target, [1; 4]);
