@@ -1782,7 +1782,7 @@ mod suite_tests {
     use super::super::classify::{Classified, Method, Part, Return, Scalar};
     use super::super::registry::{Command, Param};
     use super::super::sets::{EGL, OPENGL_ES};
-    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, own_value, pixel_bytes, pixel_value, slice_length, variants, write_counted, write_dropping, write_logged};
+    use super::{Logged, U8, argument_call, element_value, fake_method, flag_value, given_back_checks, given_values, log_kind, own_value, pixel_bytes, pixel_value, slice_length, variants, write_arguments, write_counted, write_dropping, write_logged};
     use crate::rust_types::{BOOL, F32, I32, I64, U32};
 
     const WORD: Scalar = Scalar { rust: U32, c: U32 };
@@ -1902,22 +1902,33 @@ mod suite_tests {
 
     #[test]
     fn each_argument_is_passed_logged_and_checked() {
-        let count = |slice: usize| Part::CountOf { slice, multiplier: 1, scalar: SIGNED };
-        let method = made_up(vec![count(1), Part::SliceIn { elem: WORD }, count(3), Part::SliceOut { elem: WORD }, Part::TextIn, Part::BytesIn, Part::GuardedOut { elem: WORD, by: 0, guard: 3, refused: Vec::new() }, Part::BoundedIn { elem: WORD, most: 3 }, Part::ArrayBufferOffset], Return::Unit);
+        let count = |slice: usize, multiplier: usize| Part::CountOf { slice, multiplier, scalar: SIGNED };
+        let method = made_up(vec![count(1, 2), Part::SliceIn { elem: WORD }, count(3, 1), Part::SliceOut { elem: WORD }, Part::TextIn, Part::BytesIn, Part::GuardedOut { elem: WORD, by: 0, guard: 3, refused: Vec::new() }, Part::BoundedIn { elem: WORD, most: 3 }, Part::ArrayBufferOffset], Return::Unit);
         let lines = [
             "    {",
-            "        let a1 = vec![45_u32, 46_u32];",
+            "        let a1 = vec![45_u32, 46_u32, 47_u32, 48_u32];",
             "        let mut a3 = vec![0_u32; 3];",
             "        let a5: Vec<u8> = vec![74_u8, 75_u8];",
             "        let mut a6 = vec![0_u32; 3];",
             "        let a7 = vec![87_u32, 88_u32];",
             "        gl.made_up(&a1, &mut a3, c\"first text of 1\", &a5, &mut a6, &a7, 16);",
-            "        calls.expect(\"glMadeUp\", &format!(\"glMadeUp 2 [45,46] 3 p 'first text of 1' {} p [87,88,0] 16\", bytes(&a5)));",
+            "        calls.expect(\"glMadeUp\", &format!(\"glMadeUp 2 [45,46,47,48] 3 p 'first text of 1' {} p [87,88,0] 16\", bytes(&a5)));",
             "        calls.wrote(\"glMadeUp\", 3, &a3);",
             "        calls.wrote(\"glMadeUp\", 6, &a6);",
             "    }",
         ];
         assert_eq!(argument_call(&OPENGL_ES, &method, 1, 0, false).expect("written").lines().collect::<Vec<_>>(), lines);
+    }
+
+    #[test]
+    fn each_extensions_method_is_called_again_with_none_named() {
+        let extension = Method { extensions: vec!["GL_X".to_string()], ..made_up(vec![Part::Value(WORD)], Return::Unit) };
+        let classified = Classified { methods: vec![made_up(vec![], Return::Unit), extension], counts: std::collections::BTreeMap::new() };
+        let written = write_arguments(&OPENGL_ES, &classified).expect("written");
+        let (every, refused) = written.split_once("fn every_extension_refused(").expect("two functions");
+        let calls = |text: &str| -> Vec<String> { text.lines().filter_map(|line| line.split_once("gl.made_up(")).map(|(_, rest)| rest.to_string()).collect() };
+        assert_eq!([calls(every), calls(refused)], [vec![");".to_string(), "1101);".to_string()], vec!["1101);".to_string()]]);
+        assert_eq!([every.matches("calls.expect(").count(), every.matches("calls.not_reached(").count(), refused.matches("calls.not_reached(").count()], [2, 0, 1]);
     }
 
     #[test]
