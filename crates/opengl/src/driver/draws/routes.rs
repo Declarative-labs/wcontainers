@@ -390,6 +390,23 @@ void main() {
         vec![R::InstanceRateInShader],
     );
     // Twice the instances a stream of two elements has, each read by two.
+    // A stream of an unaligned stride beside one of every second instance: each its own way.
+    check(
+        "two attributes each its own way",
+        &|| {
+            attribute(PIPE_FORMAT_R16G16_SNORM, 6, 0, halves(6), "given.xy");
+            let (held, one) = (gl.buffer(&halves(6)), gl.buffer(&[0; 32]));
+            gl.vertices(
+                &[(&held, 0, 6), (&one, 0, 8)],
+                &[
+                    (0, 0, PIPE_FORMAT_R16G16_SNORM, 0),
+                    (1, 0, PIPE_FORMAT_R32G32_FLOAT, 2),
+                ],
+            );
+        },
+        &plain,
+        vec![R::VertexPulledInShader, R::InstanceRateInShader],
+    );
     check(
         "every second of four instances",
         &|| {
@@ -463,6 +480,36 @@ void main() {
         vec![R::FanConverted],
     );
     check("flat values", &numbered, &plain, vec![R::ProvokingRewrite]);
+    check(
+        "flat values between others",
+        &|| {
+            gl.program(&Sources {
+                vertex: Some(
+                    "#version 330
+out float before;
+flat out int told;
+out float after;
+void main() {
+    before = float(gl_VertexID);
+    told = gl_VertexID;
+    after = 1.0 - float(gl_VertexID);
+    gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0, 0.5, 1.0);
+}",
+                ),
+                fragment: Some(
+                    "#version 330
+in float before;
+flat in int told;
+in float after;
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(told >= 0 && abs(before + after - 1.0) < 0.01 ? 1.0 : 0.0); }",
+                ),
+                ..Sources::default()
+            });
+        },
+        &plain,
+        vec![R::ProvokingRewrite],
+    );
     check(
         "flat values of the first",
         &|| {
@@ -544,6 +591,34 @@ void main() {{
             vec![R::RestartRewrite],
         );
     }
+    check(
+        "bytes that restart at another, of flat values",
+        &numbered,
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 1, &[0, 1, 2, 3, 77], Some(77)),
+        vec![
+            R::ProvokingRewrite,
+            R::RestartRewrite,
+            R::IndexWidened,
+            R::ReadBackWait,
+        ],
+    );
+    check(
+        "ranges of bytes, the last first and the first between",
+        &nothing,
+        &|| {
+            let held = gl.buffer(&[0, 1, 2, 2, 1, 3, 3, 1, 2]);
+            let info = DrawInfo {
+                index_size: 1,
+                index: DrawInfoIndex {
+                    resource: Some(&held),
+                    user: None,
+                },
+                ..drawn(P::MESA_PRIM_TRIANGLES)
+            };
+            gl.draw(&info, &[(6, 3, 0), (0, 3, 0), (3, 3, 0)]);
+        },
+        vec![R::IndexWidened, R::ReadBackWait],
+    );
     let numbered_largest_byte = || numbered_as(255);
     check(
         "the largest byte of a list",

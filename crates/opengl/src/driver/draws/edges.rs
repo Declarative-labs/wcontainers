@@ -29,6 +29,8 @@ on_each_device! {
     patches_are_of_the_size_that_is_set
     programs_compiled_apart_meet
     a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size
+    a_vertex_programs_texture_is_copied_after_the_draws_before
+    a_stage_after_is_given_what_every_attribute_holds
     a_target_seen_in_another_format_keeps_what_is_written_between_draws
     two_textures_of_each_way_are_each_seen_their_own
     layered_targets_of_unlike_depth_are_drawn_where_both_go
@@ -1032,7 +1034,8 @@ void main() {
 }
 
 /// Two textures seen each way a program sees one otherwise than the device does are each seen their own: with channels picked, past
-/// an edge with a border's colour, by a bias, as integers past an edge, and as layers of samples.
+/// an edge with a border's colour, by a bias, as integers past an edge, as layers of samples, as numbers of another kind than they
+/// hold, and as a buffer's texels.
 fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) {
     let words = PIPE_FORMAT_R32G32B32A32_UINT;
     let target = gl.texture(PIPE_TEXTURE_2D, words, [SIDE, SIDE, 1], 1, 0);
@@ -1094,31 +1097,64 @@ fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) 
                 .expect("a sampler"),
         );
     }
+    for unit in [10, 11] {
+        let texture = made(bytes, unit);
+        views.push(view_of(
+            gl,
+            &texture,
+            (PIPE_TEXTURE_2D, bytes),
+            [0, 1],
+            [0, 0],
+            PLAIN,
+        ));
+        samplers.push(
+            gl.context
+                .create_sampler_state(&plain_sampler())
+                .expect("a sampler"),
+        );
+    }
+    for unit in [12u8, 13] {
+        let texels: Vec<u8> = (0..32).map(|n| 10 * unit + n).collect();
+        let held = gl.buffer(&texels);
+        views.push(view_of(
+            gl,
+            &held,
+            (PIPE_BUFFER, whole),
+            [0, 0],
+            [0, 1],
+            PLAIN,
+        ));
+    }
     gl.framebuffer(&[&target], None);
     let fragment = S::MESA_SHADER_FRAGMENT;
-    let bound: Vec<_> = samplers.iter().map(Some).collect();
+    // No sampler is bound with a buffer's texels.
+    let bound: Vec<_> = samplers.iter().map(Some).chain([None; 2]).collect();
     gl.context.bind_sampler_states(fragment, 0, &bound);
     let bound: Vec<_> = views.iter().map(Some).collect();
     gl.context
-        .set_sampler_views(fragment, 0, 10, 0, Some(&bound));
+        .set_sampler_views(fragment, 0, 14, 0, Some(&bound));
     let read = |n: usize| match n {
         0 | 1 => format!("textureLod(t{n}, vec2(0.25), 0.0)"),
         2 | 3 => format!("textureLod(t{n}, vec2(-3.0, 0.5), 0.0)"),
         4 | 5 => format!("textureLod(t{n}, vec2(0.25), {}.0 - 1.0)", 5 - n),
         6 | 7 => format!("vec4(textureLod(t{n}, vec2(-3.0, 0.5), 0.0)) / 255.0"),
-        _ => format!("texelFetch(t{n}, ivec3(1, 1, {}), 2)", n - 7),
+        8 | 9 => format!("texelFetch(t{n}, ivec3(1, 1, {}), 2)", n - 7),
+        10 | 11 => format!("vec4(texelFetch(t{n}, ivec2(0), 0)) / 255.0"),
+        _ => format!("vec4(texelFetch(t{n}, {})) / 255.0", n - 10),
     };
-    let declared: String = (0..10)
+    let declared: String = (0..14)
         .map(|n| {
             let kind = match n {
-                6 | 7 => "usampler2D",
+                6 | 7 | 10 => "usampler2D",
+                11 => "isampler2D",
+                12 | 13 => "usamplerBuffer",
                 8 | 9 => "sampler2DMSArray",
                 _ => "sampler2D",
             };
             format!("layout(binding = {n}) uniform {kind} t{n};\n")
         })
         .collect();
-    let reads: String = (0..10)
+    let reads: String = (0..14)
         .map(|n| format!("    if (n == {n}) read = {};\n", read(n)))
         .collect();
     over(
@@ -1145,6 +1181,9 @@ void main() {{
         n @ (4 | 5) => [1, 2, 3, 4].map(|c| 10 * n + c + 100),
         8 => [21, 0, 0, 255],
         9 => [32, 0, 0, 255],
+        // A texture that is not complete.
+        10 | 11 => [0, 0, 0, 1],
+        n @ (12 | 13) => [0, 1, 2, 3].map(|c| 10 * n + 4 * (n - 10) + c),
         _ => [0; 4],
     });
     let want = want.concat().into_iter().flat_map(u32::to_le_bytes);
@@ -1307,6 +1346,168 @@ fn a_level_a_pixel_high_is_drawn_beside_a_target_of_its_size<B: HostWindows>(gl:
             // Beside a higher one the device draws where both are.
             assert_eq!(fitted() > before, high > 1, "{format}, {high} high");
         }
+    }
+    gl.ok();
+}
+
+/// A vertex program before a geometry program, before tessellation and before both reads each of its attributes, two of one stream
+/// and one of another between them, from its own place.
+fn a_stage_after_is_given_what_every_attribute_holds<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.context.set_patch_vertices(1);
+    let texel = |n: u8| [n, n + 1, n + 2, n + 3];
+    let point = |x: f32, first: u8, last: u8| -> Vec<u8> {
+        [
+            texel(first).to_vec(),
+            floats(&[x, -1.0]),
+            texel(last).to_vec(),
+        ]
+        .concat()
+    };
+    let held = gl.buffer(&[point(9.0, 1, 2), point(-1.0, 10, 20), point(0.0, 30, 40)].concat());
+    let other = gl.buffer(&[texel(3), texel(100), texel(150)].concat());
+    let unorm = PIPE_FORMAT_R8G8B8A8_UNORM;
+    gl.vertices(
+        &[(&held, 0, 16), (&other, 0, 4)],
+        &[
+            (0, 0, unorm, 0),
+            (1, 0, unorm, 0),
+            (0, 4, PIPE_FORMAT_R32G32_FLOAT, 0),
+            (0, 12, unorm, 0),
+        ],
+    );
+    let vertex = "#version 410
+layout(location = 0) in vec4 first;
+layout(location = 1) in vec4 second;
+layout(location = 2) in vec2 at;
+layout(location = 3) in vec4 third;
+flat out vec4 sum;
+void main() { gl_Position = vec4(at, 0.0, 1.0); sum = first + second + third; }";
+    let control = "#version 410
+layout(vertices = 1) out;
+flat in vec4 sum[];
+patch out vec4 kept;
+void main() {
+    gl_out[gl_InvocationID].gl_Position = gl_in[0].gl_Position;
+    kept = sum[0];
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let evaluation = |out: &str| {
+        format!(
+            "#version 410
+layout(quads, equal_spacing, ccw) in;
+patch in vec4 kept;
+flat out vec4 {out};
+void main() {{ {out} = kept; gl_Position = gl_in[0].gl_Position + vec4(gl_TessCoord.xy * vec2(1.0, 2.0), 0.0, 0.0); }}"
+        )
+    };
+    let geometry = |of: &str, count: u32, given: &str, offset: &str| {
+        format!(
+            "#version 410
+layout({of}) in;
+layout(triangle_strip, max_vertices = 4) out;
+flat in vec4 {given}[];
+flat out vec4 told;
+void main() {{
+    for (int i = 0; i < {count}; i++) {{ told = {given}[0]; gl_Position = {offset}; EmitVertex(); }}
+}}"
+        )
+    };
+    let square_of = geometry(
+        "points",
+        4,
+        "sum",
+        "gl_in[0].gl_Position + vec4(vec2(i & 1, i >> 1) * vec2(1.0, 2.0), 0.0, 0.0)",
+    );
+    let passed = geometry("triangles", 3, "sent", "gl_in[i].gl_Position");
+    let [alone, before] = ["told", "sent"].map(evaluation);
+    for (mode, control, evaluation, geometry) in [
+        (P::MESA_PRIM_POINTS, None, None, Some(&square_of)),
+        (P::MESA_PRIM_PATCHES, Some(control), Some(&alone), None),
+        (
+            P::MESA_PRIM_PATCHES,
+            Some(control),
+            Some(&before),
+            Some(&passed),
+        ),
+    ] {
+        gl.program(&Sources {
+            vertex: Some(vertex),
+            control,
+            evaluation: evaluation.map(String::as_str),
+            geometry: geometry.map(String::as_str),
+            fragment: Some(
+                "#version 410
+flat in vec4 told;
+layout(location = 0) out vec4 colour;
+void main() { colour = told; }",
+            ),
+            ..Sources::default()
+        });
+        filled(gl, &target, [0; 4]);
+        gl.draw(&drawn(mode), &[(1, 2, 0)]);
+        let sum = |a: u8, b: u8, c: u8| [0u8, 3, 6, 9].map(|more| a + b + c + more);
+        let (left, right) = (sum(10, 100, 20), sum(30, 150, 40));
+        let row = [left, left, right, right].concat();
+        let what = format!("{mode:?}, geometry {}", geometry.is_some());
+        near(&gl.texels(&target, 0, 0, 4), &row.repeat(4), &what);
+    }
+    gl.ok();
+}
+
+/// A texture that the vertex program alone reads through a copy, seen in another format or as a buffer's texels, is copied after the
+/// draws before it, whose pass is open until then.
+fn a_vertex_programs_texture_is_copied_after_the_draws_before<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let (word, bytes) = (PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R8G8B8A8_UNORM);
+    let texture = gl.texture(PIPE_TEXTURE_2D, word, [2, 2, 1], 1, 0);
+    let texels = [50u8, 60, 70, 80].repeat(4);
+    gl.write(&texture, 0, [0, 0, 0, 2, 2, 1], &texels, 8);
+    let held = gl.buffer(&texels);
+    let seen = [
+        (
+            &texture,
+            (PIPE_TEXTURE_2D, bytes),
+            "sampler2D",
+            "ivec2(1), 0",
+        ),
+        (&held, (PIPE_BUFFER, bytes), "samplerBuffer", "1"),
+    ];
+    for (of, kind, sampler, place) in seen {
+        filled(gl, &target, [0; 4]);
+        over(gl, "0.0", WHITE);
+        square(gl);
+        gl.program(&Sources {
+            vertex: Some(&format!(
+                "#version 330
+uniform {sampler} one;
+flat out vec4 told;
+void main() {{
+    told = texelFetch(one, {place});
+    gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * vec2(1.0, 2.0) - 1.0, 0.0, 1.0);
+}}"
+            )),
+            fragment: Some(
+                "#version 330
+flat in vec4 told;
+layout(location = 0) out vec4 colour;
+void main() { colour = told; }",
+            ),
+            ..Sources::default()
+        });
+        let view = view_of(gl, of, kind, [0, 0], [0, 0], PLAIN);
+        let plain = gl.context.create_sampler_state(&plain_sampler());
+        let plain = plain.expect("a sampler");
+        let vertex = S::MESA_SHADER_VERTEX;
+        gl.context.bind_sampler_states(vertex, 0, &[Some(&plain)]);
+        gl.context
+            .set_sampler_views(vertex, 0, 1, 0, Some(&[Some(&view)]));
+        square(gl);
+        let row = [[50, 60, 70, 80], [50, 60, 70, 80], [255; 4], [255; 4]].concat();
+        near(&gl.texels(&target, 0, 0, 4), &row.repeat(4), sampler);
     }
     gl.ok();
 }

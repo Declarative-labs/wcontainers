@@ -533,6 +533,25 @@ void main() {
             vec![R::FanConverted, R::ReadBackWait],
         ),
         (fan, Some(round), 2, true, None, true, vec![R::FanConverted]),
+        // Several at once, each told.
+        (
+            fan,
+            Some(round),
+            1,
+            false,
+            None,
+            true,
+            vec![R::FanConverted, R::IndexWidened, R::ReadBackWait],
+        ),
+        (
+            strip,
+            Some(four),
+            1,
+            true,
+            Some(9),
+            false,
+            vec![R::ProvokingRewrite, R::RestartRewrite, R::IndexWidened],
+        ),
     ] {
         gl.raster_of(|state| state.flatshade_first = first.into());
         let given = indices.unwrap_or(four);

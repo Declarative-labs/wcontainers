@@ -436,6 +436,7 @@ fn a_program_reads_what_its_target_holds<B: HostWindows>(gl: &Gl<B>) {
         (PIPE_FORMAT_R32G32B32A32_FLOAT, 16, "vec4", true),
         (PIPE_FORMAT_R8G8B8A8_UINT, 4, "uvec4", false),
     ] {
+        let beside = gl.target();
         // Level 1 of layer 2 of three is drawn into; every part has bytes of its own.
         let target = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [2 * SIDE, 2 * SIDE, 3], 2, 0);
         let given = |level: u32, layer: u32| -> Vec<u8> {
@@ -465,20 +466,33 @@ fn a_program_reads_what_its_target_holds<B: HostWindows>(gl: &Gl<B>) {
             height: SIDE,
             layers: 0,
             samples: 0,
-            nr_cbufs: 1,
+            nr_cbufs: 2,
             pls_enabled: false,
             downscale_cbufs: false,
             _pad: 0,
             viewmask: 0,
-            cbufs: std::array::from_fn(|i| surface(i == 0)),
+            cbufs: std::array::from_fn(|i| match i {
+                0 => surface(true),
+                1 => Surface {
+                    texture: Some(&beside),
+                    format: beside.template.format,
+                    first_layer: 0,
+                    last_layer: 0,
+                    level: 0,
+                    ..surface(false)
+                },
+                _ => surface(false),
+            }),
             zsbuf: surface(false),
             resolve: None,
         });
+        // Another target beside the one that is read, which holds something else.
         let turned = format!(
             "#version 330
 #extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
 layout(noncoherent, location = 0) inout {kind} colour;
-void main() {{ colour = colour.yxwz; }}"
+layout(location = 1) out vec4 other;
+void main() {{ colour = colour.yxwz; other = vec4(1.0); }}"
         );
         gl.program(&Sources {
             vertex: Some(PLACED),

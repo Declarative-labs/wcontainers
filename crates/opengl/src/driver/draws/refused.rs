@@ -152,6 +152,16 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
     gl.context.blit(&info);
 }
 
+fn stream<'a, B: Gpu>(buffer: &'a Held<B>, user: bool) -> VertexBuffer<'a, Resource<B>> {
+    VertexBuffer {
+        is_user_buffer: user,
+        buffer_offset: 0,
+        buffer: VertexBufferBuffer {
+            resource: Some(buffer),
+        },
+    }
+}
+
 /// Draws a wide point, of a vertex or of a geometry program, whose fragment program reads the last location the device passes a value
 /// at and its place in the point.
 fn wide_point_reading<B: HostWindows>(gl: &Gl<B>, by_geometry: bool) {
@@ -186,7 +196,7 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 63] = [
+    let calls: [(&str, Call<B>); 66] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -582,14 +592,28 @@ void main() { colour = colour.gbra; }",
         ("a stippled polygon", |gl, _, _| {
             gl.raster_of_none(|state| state.poly_stipple_enable = 1);
         }),
+        ("a blit into texels seen as larger ones", |gl, _, _| {
+            let own = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT, [SIDE, SIDE, 1], 1, 0);
+            let wide = PIPE_FORMAT_R32G32_UINT;
+            let wide = gl.texture(PIPE_TEXTURE_2D, wide, [SIDE, SIDE, 1], 1, 0);
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let mut info = blit((&own, 0, whole), (&wide, 0, whole), PIPE_MASK_RGBA);
+            info.dst.format = values::Format(PIPE_FORMAT_R32_UINT);
+            gl.context.blit(&info);
+        }),
+        (
+            "a second stream of the program's memory",
+            |gl, _, buffer| {
+                gl.context
+                    .set_vertex_buffers(&[false, true].map(|user| stream(buffer, user)));
+            },
+        ),
+        ("a first stream of the program's memory", |gl, _, buffer| {
+            gl.context
+                .set_vertex_buffers(&[true, false].map(|user| stream(buffer, user)));
+        }),
         ("a stream of the program's memory", |gl, _, buffer| {
-            gl.context.set_vertex_buffers(&[VertexBuffer {
-                is_user_buffer: true,
-                buffer_offset: 0,
-                buffer: VertexBufferBuffer {
-                    resource: Some(buffer),
-                },
-            }]);
+            gl.context.set_vertex_buffers(&[stream(buffer, true)]);
         }),
         ("constants of another length than given", |gl, _, _| {
             let short = ConstantBuffer {

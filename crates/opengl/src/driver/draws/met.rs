@@ -3,6 +3,7 @@
 
 use super::contexts::beside;
 use super::settings::{filled, near, over, square};
+use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 use values::MesaPrim as P;
 use wcontainers_gpu::slow::SlowPath;
@@ -465,7 +466,8 @@ void main() { colour = vec4(colour.r > 0.3 ? 1.0 : 0.0, colour.r, 0.0, 1.0); }",
 }
 
 /// What a context made of a program is given back once so many others were deleted after it, whatever kind of program it was:
-/// drawn plainly, as large points, through a geometry program or through tessellation, or dispatched.
+/// drawn plainly, as large points, through a geometry program or through tessellation, or dispatched; each in two ways, for which
+/// two of everything are made.
 fn what_was_made_of_a_deleted_program_goes_after_others<B: Counted>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -495,15 +497,52 @@ void main() { gl_Position = vec4(gl_TessCoord.xy, 0.0, 1.0); }";
         let compute = format!(
             "#version 430
 layout(local_size_x = 1) in;
-shared uint held;
-void main() {{ held = {n}u; }}"
+layout(r32ui, binding = 0) writeonly uniform uimage2D told;
+uniform sampler2D s;
+void main() {{ imageStore(told, ivec2(0), uvec4(texelFetch(s, ivec2(0), 0).x * 255.0) + {n}u); }}"
         );
-        (own, compute)
+        // One reads a value more than any program before it writes, so that a point's place is passed after that.
+        let later = format!(
+            "#version 430
+layout(location = 5) in vec4 more;
+layout(location = 0) out vec4 c;
+void main() {{ c = more + vec4(gl_PointCoord, 0.0, 0.{n}); }}"
+        );
+        (own, compute, later)
+    };
+    let compute_stage = values::MesaShaderStage::MESA_SHADER_COMPUTE;
+    let word = PIPE_FORMAT_R32_UINT;
+    let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, word);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    let image = super::seen::image(&told, word, (0, 0), [0, 0]);
+    gl.context
+        .set_shader_images(compute_stage, 0, 1, 0, Some(&[image]));
+    let sampler = gl.context.create_sampler_state(&plain_sampler());
+    let sampler = sampler.expect("a sampler");
+    gl.context
+        .bind_sampler_states(compute_stage, 0, &[Some(&sampler)]);
+    let own_format = (PIPE_TEXTURE_2D, PIPE_FORMAT_R8G8B8A8_UNORM);
+    let views = [PLAIN, [2, 1, 0, 3]]
+        .map(|channels| view_of(gl, &target, own_format, [0, 0], [0, 0], channels));
+    let half = SIDE as f32 / 2.0;
+    let upright = |up: f32| {
+        gl.context.set_viewport_states(
+            0,
+            &[ViewportState {
+                scale: [half, half * up, 0.5],
+                translate: [half, half, 0.5],
+                swizzle_x: values::ViewportSwizzle(0),
+                swizzle_y: values::ViewportSwizzle(2),
+                swizzle_z: values::ViewportSwizzle(4),
+                swizzle_w: values::ViewportSwizzle(6),
+            }],
+        );
     };
     let shaders = |gl: &Gl<B>| gl.context.set.borrow().shaders.clone();
     // Draws, and gives the programs back as st/mesa does.
     let run = |kind: usize, n: u32| {
-        let (own, compute) = sources(n);
+        let (own, compute, later) = sources(n);
         let fragment = Some(own.as_str());
         // Every stage's text is this program's alone.
         let place = |text: &str| text.replace("0.0, 1.0)", &format!("0.0{n}, 1.0)"));
@@ -532,23 +571,36 @@ void main() {{ held = {n}u; }}"
             3 => P::MESA_PRIM_PATCHES,
             _ => P::MESA_PRIM_POINTS,
         };
-        if kind == 4 {
-            gl.context.launch_grid(&GridInfo {
-                variable_shared_mem: 0,
-                work_dim: 1,
-                block: [1; 3],
-                last_block: [0; 3],
-                grid: [1; 3],
-                grid_base: [0; 3],
-                indirect: None,
-                indirect_offset: 0,
-                indirect_stride: 0,
-                draw_count: 0,
-                indirect_draw_count_offset: 0,
-                indirect_draw_count: None,
-            });
-        } else {
-            gl.draw(&drawn(mode), &[(0, 3, 0)]);
+        let mut others = Vec::new();
+        for (way, view) in views.iter().enumerate() {
+            upright(if way == 0 { 1.0 } else { -1.0 });
+            gl.context
+                .set_sampler_views(compute_stage, 0, 1, 0, Some(&[Some(view)]));
+            if kind == 1 && way == 1 {
+                others.extend(gl.context.set.borrow().shaders[Stage::Fragment as usize].clone());
+                gl.program(&Sources {
+                    fragment: Some(&later),
+                    ..Sources::default()
+                });
+            }
+            if kind == 4 {
+                gl.context.launch_grid(&GridInfo {
+                    variable_shared_mem: 0,
+                    work_dim: 1,
+                    block: [1; 3],
+                    last_block: [0; 3],
+                    grid: [1; 3],
+                    grid_base: [0; 3],
+                    indirect: None,
+                    indirect_offset: 0,
+                    indirect_stride: 0,
+                    draw_count: 0,
+                    indirect_draw_count_offset: 0,
+                    indirect_draw_count: None,
+                });
+            } else {
+                gl.draw(&drawn(mode), &[(0, 3, 0)]);
+            }
         }
         let bound = shaders(gl);
         let c = &gl.context;
@@ -558,7 +610,7 @@ void main() {{ held = {n}u; }}"
         c.bind_tcs_state(None);
         c.bind_tes_state(None);
         c.bind_compute_state(None);
-        for shader in bound.into_iter().flatten() {
+        for shader in bound.into_iter().flatten().chain(others) {
             c.delete_vs_state(shader);
         }
     };

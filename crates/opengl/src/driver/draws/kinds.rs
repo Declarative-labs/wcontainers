@@ -431,7 +431,17 @@ void main() {
         };
         (0..4).map(of).collect::<Vec<_>>().concat()
     };
+    // One of seventeen, the last where the next may start.
+    let tail = gl.buffer(&floats_from(200, 17));
+    let last = ConstantBuffer {
+        buffer: Some(&tail),
+        buffer_offset: 256,
+        buffer_size: 64,
+        user_buffer: None,
+    };
     for (first, second, rows) in [
+        // Both longer than what is left of their buffers.
+        (Some(range(256, 32)), Some(last), [row(116, 2), row(216, 1)]),
         (
             Some(range(0, 64)),
             Some(bytes(3)),

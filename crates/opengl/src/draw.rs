@@ -657,27 +657,20 @@ fn written_locations(module: &naga::Module) -> Vec<u32> {
 
 /// How an entry point interpolates each input it reads at a location.
 fn input_interpolation(module: &naga::Module) -> Vec<Interpolated> {
-    let mut found = Vec::new();
-    let mut note = |binding: &Option<naga::Binding>| {
-        if let Some(naga::Binding::Location {
-            location,
-            interpolation,
-            sampling,
-            ..
-        }) = binding
-        {
-            found.push((*location, *interpolation, *sampling));
-        }
-    };
-    for entry in &module.entry_points {
-        for argument in &entry.function.arguments {
-            note(&argument.binding);
-            if let naga::TypeInner::Struct { members, .. } = &module.types[argument.ty].inner {
-                members.iter().for_each(|m| note(&m.binding));
-            }
-        }
-    }
-    found
+    // The route gives each input as an argument of its own.
+    let entries = module.entry_points.iter();
+    entries
+        .flat_map(|entry| &entry.function.arguments)
+        .filter_map(|argument| match argument.binding {
+            Some(naga::Binding::Location {
+                location,
+                interpolation,
+                sampling,
+                ..
+            }) => Some((location, interpolation, sampling)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The scalar kind of each input of a module's entry point at a location.
