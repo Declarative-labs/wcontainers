@@ -45,7 +45,7 @@ pub enum MapIntent {
 
 /// A buffer to create. A front whose API makes a buffer of a size that is not a whole number of
 /// [`crate::STORAGE_WORD`]s, and may bind it as storage up to its end, rounds the size up, so that
-/// the binding, rounded up too, lies inside it.
+/// the binding, rounded up too, lies inside it. Every byte of a new buffer is zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BufferDesc {
     pub size: u64,

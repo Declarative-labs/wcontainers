@@ -171,9 +171,7 @@ pub(crate) struct Built<B: Gpu> {
     pub(crate) shader: Option<B::Shader>,
     bindings: Vec<ReflectedBinding>,
     /// The bytes each uniform block declares, by its binding in the converted program.
-    uniform_sizes: HashMap<u32, u64>,
-    /// The program reads values interpolated flat, taken from the provoking vertex.
-    flat_inputs: bool,
+    uniform_sizes: HashMap<u32, u32>,
     /// How a fragment program interpolates each input, by location.
     inputs: Vec<Interpolated>,
     /// The helper constants the program reads, and their block's bytes.
@@ -186,7 +184,7 @@ pub(crate) struct Built<B: Gpu> {
     layered: Vec<u32>,
     /// The kind of value each texture binding samples.
     sampled_kinds: Vec<(u32, naga::ScalarKind)>,
-    /// The kind of value each input a vertex program reads from its streams is, by location.
+    /// The kind of value each input the program reads at a location is.
     input_kinds: Vec<(u32, naga::ScalarKind)>,
     /// A vertex program converted for the stage helper: its module, with its outputs.
     converted: Option<Converted>,
@@ -226,7 +224,7 @@ const TESSELLATED: &[Stage] = &[Stage::Vertex, Stage::TessControl, Stage::TessEv
 const TESSELLATED_GEOMETRY: usize = TESSELLATED.len();
 
 /// A vertex program's stage helper by it and the geometry program after it (none: zero), their
-/// variants, and whether the stream stage was added to count what the draw made.
+/// variants, and whether it has a stream stage.
 type StagedKey = (ShaderId, Variant, ShaderId, Variant, bool);
 
 /// The stream output declaration of a stage helper that only counts what a draw made.
@@ -433,9 +431,7 @@ impl<B: Gpu> Staged<B> {
             self.indices = Some((buffer, size));
         }
         let (buffer, _) = self.indices.as_ref().ok_or("the helper's indices")?;
-        let mut words = bytes.to_vec();
-        words.resize(size as usize, 0);
-        backend.write_buffer(buffer, 0, &words, WriteMode::Discard);
+        backend.write_buffer(buffer, 0, bytes, WriteMode::Discard);
         Ok(())
     }
 }
@@ -558,18 +554,17 @@ impl<B: Gpu> Programs<B> {
 }
 
 /// The bytes of each uniform block a converted program declares in its stage's `set`, by binding.
-fn uniform_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u64> {
-    let mut layouter = naga::proc::Layouter::default();
-    if layouter.update(module.to_ctx()).is_err() {
-        return HashMap::new();
-    }
+fn uniform_sizes(module: &naga::Module, set: u32) -> HashMap<u32, u32> {
     module
         .global_variables
         .iter()
         .filter(|(_, g)| g.space == naga::AddressSpace::Uniform)
         .filter_map(|(_, g)| {
             let binding = g.binding.as_ref().filter(|b| b.group == set)?;
-            Some((binding.binding, u64::from(layouter[g.ty].size)))
+            Some((
+                binding.binding,
+                module.types[g.ty].inner.size(module.to_ctx()),
+            ))
         })
         .collect()
 }
@@ -597,28 +592,11 @@ fn output_interpolation(inputs: &[Interpolated]) -> Vec<(u32, Interpolation)> {
         .collect()
 }
 
-/// Whether an entry point's inputs include a flat value.
-fn flat_inputs(module: &naga::Module) -> bool {
-    let flat = |binding: &Option<naga::Binding>| {
-        matches!(
-            binding,
-            Some(naga::Binding::Location {
-                interpolation: Some(naga::Interpolation::Flat),
-                ..
-            })
-        )
-    };
-    module.entry_points.iter().any(|entry| {
-        entry.function.arguments.iter().any(|argument| {
-            flat(&argument.binding)
-                || match &module.types[argument.ty].inner {
-                    naga::TypeInner::Struct { members, .. } => {
-                        members.iter().any(|m| flat(&m.binding))
-                    }
-                    _ => false,
-                }
-        })
-    })
+/// Whether a program reads values interpolated flat, taken from the provoking vertex.
+fn flat_inputs(inputs: &[Interpolated]) -> bool {
+    inputs
+        .iter()
+        .any(|&(_, interpolation, _)| interpolation == Some(naga::Interpolation::Flat))
 }
 
 /// How an entry point interpolates each input it reads at a location.
@@ -643,7 +621,6 @@ fn input_interpolation(module: &naga::Module) -> Vec<Interpolated> {
             }
         }
     }
-    found.sort_unstable_by_key(|&(location, ..)| location);
     found
 }
 
@@ -684,15 +661,11 @@ fn fit_input_kinds<B: Gpu>(
     vertex: Variant,
     elements: &Elements<B>,
 ) -> Result<Variant, String> {
+    // An input the program fetches already is none of the converted program's.
     let built = programs.built_for(backend, shader, &vertex)?;
-    let taken = |location: u32| {
-        vertex.pulled.iter().any(|&(l, _)| l == location)
-            || vertex.packed.iter().any(|&(l, _)| l == location)
-    };
     let mismatched: Vec<(u32, VertexFormat)> = built
         .input_kinds
         .iter()
-        .filter(|&&(location, _)| !taken(location))
         .filter_map(|&(location, kind)| {
             let format = elements.format(location)?;
             (vertex_kind(format) != kind).then_some((location, format))
@@ -702,9 +675,7 @@ fn fit_input_kinds<B: Gpu>(
         return Ok(vertex);
     }
     backend.record_slow_path(SlowPath::VertexPulledInShader);
-    let mut pulled = vertex.pulled.clone();
-    pulled.extend(mismatched);
-    pulled.sort_unstable_by_key(|&(location, _)| location);
+    let pulled = [vertex.pulled.clone(), mismatched].concat();
     Ok(Variant { pulled, ..vertex })
 }
 
@@ -770,17 +741,13 @@ fn slots_of(bindings: &[ReflectedBinding], kind: SlotKind, units: u16) -> Result
     Ok(slots)
 }
 
-/// The unit bound at a slot of `kind` the program binds.
+/// The unit bound at a slot of `kind` the program binds, whose arrays are split ([`elements`]).
 fn unit_of(bindings: &[ReflectedBinding], kind: SlotKind, slot: u32) -> Option<u32> {
+    let binding = SLOT_KINDS[kind as usize].first_binding + slot;
     bindings
         .iter()
-        .filter(|b| b.kind == kind && b.added.is_none())
-        .find(|b| {
-            ((b.binding - SLOT_KINDS[b.kind as usize].first_binding)
-                ..(b.binding - SLOT_KINDS[b.kind as usize].first_binding) + b.count)
-                .contains(&slot)
-        })
-        .map(|b| b.register + slot - (b.binding - SLOT_KINDS[b.kind as usize].first_binding))
+        .find(|b| b.added.is_none() && b.binding == binding)
+        .map(|b| b.register)
 }
 
 /// A program's outputs and inputs fitted to the stages and targets it meets.
@@ -882,19 +849,12 @@ fn read_named_layer(module: &mut naga::Module, at: Option<u32>) {
             }
             continue;
         }
-        let zero = match module.types[function.arguments[index].ty].inner {
-            naga::TypeInner::Scalar(naga::Scalar {
-                kind: naga::ScalarKind::Uint,
-                ..
-            }) => naga::Literal::U32(0),
-            _ => naga::Literal::I32(0),
-        };
         function.arguments.remove(index);
         let index = index as u32;
         for (_, e) in function.expressions.iter_mut() {
             match e {
                 naga::Expression::FunctionArgument(i) if *i == index => {
-                    *e = naga::Expression::Literal(zero);
+                    *e = naga::Expression::Literal(naga::Literal::I32(0));
                 }
                 naga::Expression::FunctionArgument(i) if *i > index => *i -= 1,
                 _ => {}
@@ -1021,7 +981,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     let uniform_sizes = uniform_sizes(&module.module, set);
     let layered = layered_textures(&module.module);
     let sampled = sampled_kinds(&module.module);
-    let flat_inputs = flat_inputs(&module.module);
+    let input_kinds = input_kinds(&module.module);
     let inputs = input_interpolation(&module.module);
     let pulled = bindings
         .iter()
@@ -1037,22 +997,52 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
         shader: Some(shader),
         bindings,
         uniform_sizes,
-        flat_inputs,
         inputs,
         helpers,
         helper_size,
         pulled,
         layered,
         sampled_kinds: sampled,
-        input_kinds: if stage.shader_stage() == ShaderStage::Vertex {
-            input_kinds(&module.module)
-        } else {
-            Vec::new()
-        },
+        input_kinds,
         converted,
         tessellator: None,
         slow_paths,
         early_tests,
+    })
+}
+
+/// A program converted for the stage helper, the first of whose forms the helper runs (or draws, of
+/// an evaluation program), binding its resources in `set`; `shader` is what a draw of what the helper
+/// made runs.
+fn staged<B: Gpu>(
+    shader: Option<B::Shader>,
+    mut converted: Converted,
+    set: u32,
+    tessellator: Option<Tessellator>,
+) -> Result<Built<B>, String> {
+    // The shaders crate's staged forms split every array of resources as its rewrite does.
+    let reflection = &mut converted.reflection;
+    reflection.bindings = elements(std::mem::take(&mut reflection.bindings));
+    let reflection = reflection.clone();
+    let form = converted
+        .modules
+        .first()
+        .ok_or("a program without its form")?;
+    Ok(Built {
+        shader,
+        uniform_sizes: uniform_sizes(&form.module, set),
+        layered: layered_textures(&form.module),
+        sampled_kinds: sampled_kinds(&form.module),
+        bindings: reflection.bindings,
+        inputs: Vec::new(),
+        helpers: reflection.helpers,
+        helper_size: reflection.helper_size,
+        pulled: Vec::new(),
+        input_kinds: Vec::new(),
+        slow_paths: reflection.slow_paths,
+        converted: Some(converted),
+        tessellator,
+        early_tests: None,
     })
 }
 
@@ -1091,39 +1081,18 @@ fn convert_geometry<B: Gpu>(
     let mut converted = wcontainers_nir::direct::geometry(routed, bindings, &rewrites, key)
         .map_err(|e| e.to_string())?;
     stream::name_outputs(&mut converted.reflection.outputs);
-    split_arrays(&mut converted);
-    let [compute, passthrough] = converted.modules.as_slice() else {
-        return refused(format_args!(
-            "a geometry program's forms other than compute work and its pass-through"
-        ));
-    };
-    let mut drawn = passthrough.clone();
-    let steps = drawn_from_records(variant.transform);
-    if steps != PositionTransform::default() {
-        crate::position::transform(&mut drawn.module, steps)?;
-        drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
-    }
+    let mut drawn = converted
+        .modules
+        .get(PASSTHROUGH_MODULE)
+        .ok_or("a geometry program without its pass-through")?
+        .clone();
+    crate::position::transform(&mut drawn.module, drawn_from_records(variant.transform))?;
+    drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
     let shader = backend
         .create_shader(&drawn)
         .map_err(|e| format!("{e:?}"))?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Compute);
-    Ok(Built {
-        shader: Some(shader),
-        bindings: converted.reflection.bindings.clone(),
-        uniform_sizes: uniform_sizes(&compute.module, set),
-        flat_inputs: false,
-        inputs: Vec::new(),
-        helpers: converted.reflection.helpers.clone(),
-        helper_size: converted.reflection.helper_size,
-        pulled: Vec::new(),
-        layered: layered_textures(&compute.module),
-        sampled_kinds: sampled_kinds(&compute.module),
-        input_kinds: Vec::new(),
-        slow_paths: converted.reflection.slow_paths.clone(),
-        converted: Some(converted),
-        tessellator: None,
-        early_tests: None,
-    })
+    staged(Some(shader), converted, set, None)
 }
 
 /// A tessellation control program through route B in the stage helper's compute form, for input
@@ -1144,32 +1113,10 @@ fn convert_control<B: Gpu>(
         ..VariantKey::default()
     };
     let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
-    let mut converted =
-        wcontainers_nir::direct::hull(routed, bindings, tessellator, &rewrites, key)
-            .map_err(|e| e.to_string())?;
-    split_arrays(&mut converted);
-    let compute = converted
-        .modules
-        .first()
-        .ok_or("a control program without its compute form")?;
+    let converted = wcontainers_nir::direct::hull(routed, bindings, tessellator, &rewrites, key)
+        .map_err(|e| e.to_string())?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Compute);
-    Ok(Built {
-        shader: None,
-        bindings: converted.reflection.bindings.clone(),
-        uniform_sizes: uniform_sizes(&compute.module, set),
-        flat_inputs: false,
-        inputs: Vec::new(),
-        helpers: converted.reflection.helpers.clone(),
-        helper_size: converted.reflection.helper_size,
-        pulled: Vec::new(),
-        layered: layered_textures(&compute.module),
-        sampled_kinds: sampled_kinds(&compute.module),
-        input_kinds: Vec::new(),
-        slow_paths: converted.reflection.slow_paths.clone(),
-        converted: Some(converted),
-        tessellator: None,
-        early_tests: None,
-    })
+    staged(None, converted, set, None)
 }
 
 /// A tessellation evaluation program through route B in the vertex form that draws the
@@ -1198,36 +1145,16 @@ fn convert_evaluation<B: Gpu>(
     // Its outputs, which the shaders crate keeps as given, are its vertex form's, as a vertex
     // program's are; they are interpolated as the fragment program's inputs, as a vertex
     // program's are (Mesa's linker may pack an integer value flat into a float one).
-    if let Some(drawn) = converted.modules.first_mut() {
-        meet_inputs(&mut drawn.module, &variant.interpolation);
-        drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
-        converted.reflection.outputs = stream::outputs(&drawn.module);
-    }
-    stream::name_outputs(&mut converted.reflection.outputs);
-    split_arrays(&mut converted);
     let drawn = converted
         .modules
-        .first()
+        .first_mut()
         .ok_or("an evaluation program without its vertex form")?;
+    meet_inputs(&mut drawn.module, &variant.interpolation);
+    drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
+    converted.reflection.outputs = stream::outputs(&drawn.module);
     let shader = backend.create_shader(drawn).map_err(|e| format!("{e:?}"))?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Vertex);
-    Ok(Built {
-        shader: Some(shader),
-        bindings: converted.reflection.bindings.clone(),
-        uniform_sizes: uniform_sizes(&drawn.module, set),
-        flat_inputs: false,
-        inputs: Vec::new(),
-        helpers: converted.reflection.helpers.clone(),
-        helper_size: converted.reflection.helper_size,
-        pulled: Vec::new(),
-        layered: layered_textures(&drawn.module),
-        sampled_kinds: sampled_kinds(&drawn.module),
-        input_kinds: Vec::new(),
-        slow_paths: converted.reflection.slow_paths.clone(),
-        converted: Some(converted),
-        tessellator: Some(tessellator),
-        early_tests: None,
-    })
+    staged(Some(shader), converted, set, Some(tessellator))
 }
 
 /// Whether a draw's forced early tests can give another result than tests after the program: a
@@ -1489,7 +1416,7 @@ fn blend_for<B: Gpu>(
             BlendFactor::OneMinusConstantAlpha,
         ]);
         let reads_colour = reads([BlendFactor::Constant, BlendFactor::OneMinusConstant]);
-        if reads_alpha && second_source {
+        if second_source {
             for f in colour {
                 *f = second_source_of_alpha(*f);
             }
@@ -1512,12 +1439,8 @@ fn blend_for<B: Gpu>(
             .get(i)
             .and_then(Option::as_ref)
             .and_then(|s| crate::format::format(s.format));
-        let blends = format.is_some_and(|f| {
-            !matches!(
-                FORMAT_FACTS[f as usize].kind,
-                FormatKind::Uint | FormatKind::Sint
-            ) && caps.formats.uses[f as usize].contains(FormatUse::BLEND)
-        });
+        let blends =
+            format.is_some_and(|f| caps.formats.uses[f as usize].contains(FormatUse::BLEND));
         if !blends {
             target.blend = None;
         }
@@ -1558,15 +1481,16 @@ pub(crate) struct Pulled<'a, B: Gpu> {
     stride: u32,
     /// How many instances read one element; zero for a stream read per vertex.
     divisor: u32,
+    /// What the draw's first instance adds to the instances before each is divided.
+    bias: u32,
 }
 
-/// The helper constants of `built` for a draw from `first_instance`, of the stage `bound`.
+/// The helper constants of `built`, of the stage `bound`.
 fn helper_block<B: Gpu>(
     built: &Built<B>,
     bound: &StageState<'_, B>,
     pulled: &[Pulled<'_, B>],
     storage_align: u64,
-    first_instance: u32,
 ) -> Result<Vec<u8>, String> {
     let mut block = vec![0; built.helper_size as usize];
     let sampler = |slot: u32| -> Result<&states::Sampler<B>, String> {
@@ -1584,8 +1508,7 @@ fn helper_block<B: Gpu>(
                     .find(|p| p.location == input)
                     .ok_or("a fetched input without its stream")?;
                 let offset = (p.stream_offset % storage_align) as u32 + p.attribute_offset;
-                let bias = p.divisor.saturating_sub(1).wrapping_mul(first_instance);
-                vec![offset, p.stride, p.divisor, bias]
+                vec![offset, p.stride, p.divisor, p.bias]
             }
             HelperValue::BorderColor { sampler: slot } => sampler(slot)?.border_color.to_vec(),
             HelperValue::LodBias { sampler: slot } => vec![sampler(slot)?.lod_bias.to_bits()],
@@ -1609,14 +1532,14 @@ fn helper_block<B: Gpu>(
                     .ok_or("a border colour without its texture")?;
                 vec![view.components]
             }
-            HelperValue::TexelBufferView { set, binding } => {
+            HelperValue::TexelBufferView { binding, .. } => {
                 let slot = built
                     .bindings
                     .iter()
-                    .find(|b| b.set == set && b.binding == binding)
+                    .find(|b| b.binding == binding)
                     .ok_or("a texel buffer's slot unbound")?;
                 let unit = slot.register;
-                if slot.kind == SlotKind::Storage && read_as_texels(built, slot) {
+                if read_as_texels(built, slot) {
                     // An image of a texture read as its texels: every texel of the buffer.
                     let layout = crate::images::texel_layout::<B>(bound_image(bound, unit)?)?;
                     vec![0, layout.texels()]
@@ -1725,7 +1648,6 @@ pub(crate) fn binding_sets<B: Gpu>(
     stages: &Bindings<'_, B>,
     all: &[(Stage, &Built<B>)],
     pulled: &[Pulled<'_, B>],
-    first_instance: u32,
     vertex_visible: StageSet,
     made: &mut Images<B>,
 ) -> Result<[Option<B::BindingSet>; MAX_BINDING_SETS], String> {
@@ -1738,7 +1660,7 @@ pub(crate) fn binding_sets<B: Gpu>(
     // Every stage's helper constants, in the one helper set.
     let mut blocks = Vec::new();
     for &(stage, b) in all.iter().filter(|(_, b)| b.helper_size != 0) {
-        let bytes = helper_block(b, &stages.get(stage), pulled, storage_align, first_instance)?;
+        let bytes = helper_block(b, &stages.get(stage), pulled, storage_align)?;
         blocks.push((stage, bytes));
     }
     sets[HELPER_SET as usize] = helper_set(backend, &blocks, vertex_visible, &mut made.passing)?;
@@ -1766,7 +1688,7 @@ pub(crate) fn binding_sets<B: Gpu>(
                 .push(made.passing.keep(sampler, Object::Sampler));
         }
         // Uniform blocks the program reads that the frontend handed as bytes go through the
-        // ring first, each grown to the block's declared size.
+        // ring first, each as long as the program declares it.
         let mut copies: Vec<Vec<u8>> = Vec::new();
         let mut uniforms: Vec<(u32, Uniform<'_, B>)> = Vec::new();
         for b in built
@@ -1774,11 +1696,12 @@ pub(crate) fn binding_sets<B: Gpu>(
             .iter()
             .filter(|b| b.kind == SlotKind::Uniform)
         {
-            let declared = built.uniform_sizes.get(&b.binding).copied().unwrap_or(0);
+            let size = built.uniform_sizes.get(&b.binding);
+            let size = *size.ok_or("a uniform block of no size")?;
             let (resource, start, bytes) = match bound.constant(b.register) {
                 Constant::Bytes(bytes) => {
                     let mut bytes = bytes.to_vec();
-                    bytes.resize(bytes.len().max(declared as usize), 0);
+                    bytes.resize(size as usize, 0);
                     copies.push(bytes);
                     uniforms.push((b.binding, Uniform::Copied));
                     continue;
@@ -1788,13 +1711,12 @@ pub(crate) fn binding_sets<B: Gpu>(
             let buffer = resource
                 .buffer()
                 .ok_or("a uniform block bound to a texture")?;
-            let size = u64::from(bytes).max(declared);
+            let size = u64::from(size);
             let (offset, end) = (u64::from(start), u64::from(resource.template.width0));
             if offset + size > end {
                 // Read past the buffer's end as zero: the bound bytes moved into a buffer of
                 // the declared size.
                 backend.record_slow_path(SlowPath::ConstantBufferGrown);
-                let size = size.next_multiple_of(STORAGE_WORD);
                 let grown = backend
                     .create_buffer(&BufferDesc {
                         size,
@@ -1802,8 +1724,6 @@ pub(crate) fn binding_sets<B: Gpu>(
                         intent: MapIntent::Rarely,
                     })
                     .map_err(|e| format!("a grown uniform block: {e:?}"))?;
-                let zeros = vec![0; size as usize];
-                backend.write_buffer(&grown, 0, &zeros, WriteMode::Ordered);
                 let bound = end.saturating_sub(offset).min(u64::from(bytes));
                 let whole = bound - bound % STORAGE_WORD;
                 if whole != 0 {
@@ -1890,20 +1810,8 @@ pub(crate) fn binding_sets<B: Gpu>(
                 .ok_or("a multisampled array the program reads is not bound")?;
             // A view of another kind than the program reads is read through its stand-in, every
             // layer alike.
-            let first = built
-                .bindings
-                .iter()
-                .find(|m| {
-                    m.added.is_none()
-                        && m.kind == SlotKind::Texture
-                        && ((m.binding - SLOT_KINDS[m.kind as usize].first_binding)
-                            ..(m.binding - SLOT_KINDS[m.kind as usize].first_binding) + m.count)
-                            .contains(&slot)
-                })
-                .map(|m| {
-                    m.binding + slot - (m.binding - SLOT_KINDS[m.kind as usize].first_binding)
-                });
-            let stand_in = stand_ins.iter().find(|&&(at, _)| Some(at) == first);
+            let first = SLOT_KINDS[SlotKind::Texture as usize].first_binding + slot;
+            let stand_in = stand_ins.iter().find(|&&(at, _)| at == first);
             let view = match stand_in {
                 Some(&(_, index)) => made.stand_in_view(index),
                 None => view
@@ -2047,10 +1955,8 @@ enum ImageBinding {
 /// texels (route B's `HelperValue::TexelLayout` of its slot).
 fn read_as_texels<B: Gpu>(built: &Built<B>, b: &ReflectedBinding) -> bool {
     built.helpers.iter().any(|h| {
-        h.value
-            == HelperValue::TexelLayout {
-                slot: b.binding - SLOT_KINDS[b.kind as usize].first_binding,
-            }
+        matches!(h.value, HelperValue::TexelLayout { slot }
+            if b.binding == SLOT_KINDS[SlotKind::Storage as usize].first_binding + slot)
     })
 }
 
@@ -2279,7 +2185,7 @@ fn draw_indirect<B: Gpu>(
     } else {
         size_of::<DrawArraysArguments>()
     };
-    let stride = (indirect.stride as usize).max(size);
+    let stride = indirect.stride as usize;
     let draws = indirect.draw_count as usize;
     let span = (draws.saturating_sub(1) * stride + size) as u64;
     let resource = indirect
@@ -2334,9 +2240,7 @@ fn draw_indirect<B: Gpu>(
             count: arguments.count,
             index_bias: arguments.base_vertex,
         };
-        if call.instance_count > 0 {
-            draw(context, backend, &call, std::slice::from_ref(&range))?;
-        }
+        draw(context, backend, &call, std::slice::from_ref(&range))?;
     }
     Ok(())
 }
@@ -2422,14 +2326,11 @@ fn draw<B: Gpu>(
             "a draw without rasterizer, depth, blend or vertex state"
         ));
     };
-    let drops_adjacency = !staged_primitives && !tessellated && topology(mode).is_none();
-    let api_topology =
-        topology(mode).or_else(|| without_adjacency(mode).filter(|_| drops_adjacency));
-    if !staged_primitives && !tessellated && api_topology.is_none() {
-        return refused(format_args!(
-            "a primitive with adjacency without a geometry program, or one the screen does not \
-             report"
-        ));
+    // Of a primitive with adjacency its own vertices alone, where no geometry program takes it.
+    let drops_adjacency = topology(mode).is_none();
+    let api_topology = topology(mode).or_else(|| without_adjacency(mode));
+    if !tessellated && api_topology.is_none() {
+        return refused(format_args!("a primitive the screen does not report"));
     }
     let (Some(api_vs), Some(fs)) = (api_vs, fs) else {
         return refused(format_args!("a draw without a vertex or fragment program"));
@@ -2463,8 +2364,6 @@ fn draw<B: Gpu>(
         (None, _) => None,
     };
     let fragment_shader = &Drawn::Given(Rc::clone(&fs));
-    // A geometry program the API bound, rewritten to make squares, keeps its own variant.
-    let own_squares = squares.is_none() || staged_primitives;
     // Where the squares read their block: 0 for the squares' own geometry program, another for a
     // geometry program rewritten to make them.
     let api_vs = &Drawn::Given(api_vs);
@@ -2503,7 +2402,7 @@ fn draw<B: Gpu>(
             || fs.prepared.fetches_target
             || fs.prepared.writes_sample_mask
         {
-            context.framebuffer.target_samples.max(1)
+            context.framebuffer.target_samples
         } else {
             0
         },
@@ -2534,7 +2433,7 @@ fn draw<B: Gpu>(
     // from the other vertex.
     let staged_provoking = Provoking {
         api: raster.provoking,
-        host: if built_fragment.flat_inputs {
+        host: if flat_inputs(&inputs) {
             raster.host_provoking
         } else {
             raster.provoking
@@ -2552,18 +2451,9 @@ fn draw<B: Gpu>(
             .iter()
             .filter_map(|&l| Some((l, elements.format(l)?)))
             .collect(),
-        streamed: false,
-        targets: Vec::new(),
-        second_source: None,
         packed: elements.packed.clone(),
-        points_in: 0,
-        tessellator: None,
-        samples: 0,
-        image_formats: Vec::new(),
         texture_layers: texture_layers(&context.stages.get(Stage::Vertex)),
-        named_layer: None,
-        point_coord: None,
-        counting: false,
+        ..Variant::default()
     };
     let vertex = fit_input_kinds(programs, backend, &vs, vertex, elements)?;
     // The program fetches the inputs of other kinds as well, so the draw binds their streams too.
@@ -2574,25 +2464,16 @@ fn draw<B: Gpu>(
         .collect();
     // The geometry program takes the position's transform, the vertex program's streamed as
     // written.
-    let geometry = if !own_squares {
-        // A point's square samples nothing.
-        Variant {
-            transform,
-            interpolation: inputs.clone(),
-            ..Variant::default()
-        }
-    } else {
-        Variant {
-            transform,
-            swizzles: swizzles(&context.stages.get(Stage::Geometry)),
-            nearest: nearest_samplers(&context.stages.get(Stage::Geometry)),
-            border: border_in_program(&context.stages.get(Stage::Geometry)),
-            lod_bias: lod_bias_in_program(&context.stages.get(Stage::Geometry)),
-            texture_layers: texture_layers(&context.stages.get(Stage::Geometry)),
-            interpolation: inputs,
-            named_layer,
-            ..Variant::default()
-        }
+    let geometry = Variant {
+        transform,
+        swizzles: swizzles(&context.stages.get(Stage::Geometry)),
+        nearest: nearest_samplers(&context.stages.get(Stage::Geometry)),
+        border: border_in_program(&context.stages.get(Stage::Geometry)),
+        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Geometry)),
+        texture_layers: texture_layers(&context.stages.get(Stage::Geometry)),
+        interpolation: inputs,
+        named_layer,
+        ..Variant::default()
     };
     // The evaluation program draws the tessellated points with the position's transform, for its
     // control program's patches; before a geometry program, which takes its position as a vertex
@@ -2672,9 +2553,8 @@ fn draw<B: Gpu>(
             elements,
             (info, d),
             staged_provoking,
-        );
-        context.stages.square = None;
-        match made? {
+        )?;
+        match made {
             Some(made) => Some(made),
             None => return Ok(()),
         }
@@ -2682,18 +2562,16 @@ fn draw<B: Gpu>(
         for path in paths {
             backend.record_slow_path(path);
         }
-        if context.streams.active() {
-            for d in draws {
-                run_stages(
-                    context,
-                    backend,
-                    (&vs, &vertex),
-                    None,
-                    elements,
-                    (info, d),
-                    staged_provoking,
-                )?;
-            }
+        for d in draws {
+            run_stages(
+                context,
+                backend,
+                (&vs, &vertex),
+                None,
+                elements,
+                (info, d),
+                staged_provoking,
+            )?;
         }
         None
     } else {
@@ -2722,17 +2600,15 @@ fn draw<B: Gpu>(
                          streaming or counting (not built)"
                     ));
                 }
-                if context.streams.active() {
-                    run_stages(
-                        context,
-                        backend,
-                        (api_vs, &vertex),
-                        None,
-                        elements,
-                        (info, d),
-                        staged_provoking,
-                    )?;
-                }
+                run_stages(
+                    context,
+                    backend,
+                    (api_vs, &vertex),
+                    None,
+                    elements,
+                    (info, d),
+                    staged_provoking,
+                )?;
                 let stages = (vertex_stage, geometry_stage);
                 draw_squares(
                     context,
@@ -2750,17 +2626,16 @@ fn draw<B: Gpu>(
             None => return Ok(()),
         }
     };
-    if !context.streams.active() {
-        // The stage helper counted what a geometry or tessellation stage made.
-        let staged = (gs.is_some() && point_coord.is_none()) || tessellated;
-        if !staged {
-            context.queries.count_drawn(
-                mode,
-                draws.iter().map(|d| d.count),
-                info.instance_count,
-                info.restart.is_some(),
-            )?;
-        }
+    // The stage helper counted what it streamed and what a geometry program made, but squares; of
+    // patches nothing is counted here.
+    let unstaged = gs.is_none() || point_coord.is_some();
+    if unstaged && streamed(context, api_vs)?.0 != Streamed::Written {
+        context.queries.count_drawn(
+            mode,
+            draws.iter().map(|d| d.count),
+            info.instance_count,
+            info.restart.is_some(),
+        )?;
     }
     let topology = match &made {
         Some(m) => m.out.topology,
@@ -2793,9 +2668,8 @@ fn draw<B: Gpu>(
     // Flat values from the vertex OpenGL names where the host takes the other: indices rewritten
     // (the stage helper turned what it made already).
     let flat_from_other = raster.provoking != raster.host_provoking
-        && built[1].flat_inputs
-        && topology != Topology::PointList
-        && made.is_none();
+        && flat_inputs(&built[1].inputs)
+        && topology != Topology::PointList;
     let provoking = flat_from_other.then_some(Provoking {
         api: raster.provoking,
         host: raster.host_provoking,
@@ -2827,7 +2701,7 @@ fn draw<B: Gpu>(
         Some(_) if first_stage == Stage::TessEvaluation => (Vec::new(), &both[..]),
         Some(_) => (Vec::new(), &both[1..]),
         None => (
-            fetched_streams(elements, context.bound.vertex_buffers, &pulled)?,
+            fetched_streams(elements, context.bound.vertex_buffers, &pulled, info)?,
             &both[..],
         ),
     };
@@ -2848,7 +2722,6 @@ fn draw<B: Gpu>(
         &context.stages,
         drawn,
         &fetched,
-        info.start_instance,
         StageSet::VERTEX,
         &mut images,
     )?;
@@ -2881,7 +2754,6 @@ fn draw<B: Gpu>(
                         &context.stages.get(Stage::Fragment),
                         &[],
                         storage_align,
-                        info.start_instance,
                     )
                 })
                 .transpose()?;
@@ -2999,38 +2871,32 @@ fn draw<B: Gpu>(
                 .map_err(|e| format!("a layer's targets: {e:?}"))?;
         }
         if let Some(helpers) = &layered {
-            let count = if runs > 1 { runs } else { 0 };
             sets[HELPER_SET as usize] =
-                Some(helpers.set(backend, run, count, &mut images.passing)?);
+                Some(helpers.set(backend, run, runs, &mut images.passing)?);
         }
         let mut scissors = Vec::new();
         let area = context
             .tracker
             .before_draw(backend, &[])
             .map_err(|e| format!("{e:?}"))?;
-        let scissor = bound.scissor.map_or(
-            ScissorRect {
-                x: 0,
-                y: 0,
-                width: 0,
-                height: 0,
-            },
-            |s| ScissorRect {
-                x: s.minx,
-                y: s.miny,
-                width: s.maxx.saturating_sub(s.minx),
-                height: s.maxy.saturating_sub(s.miny),
-            },
-        );
+        // Before any is set it is empty.
+        let corners = |s: &ScissorState| [s.minx, s.miny, s.maxx, s.maxy];
+        let [x, y, right, top] = bound.scissor.map(corners).unwrap_or_default();
+        let scissor = ScissorRect {
+            x,
+            y,
+            width: right.saturating_sub(x),
+            height: top.saturating_sub(y),
+        };
         match (raster.scissor, area) {
             (true, Some(area)) => cut_scissors(&[scissor], area, &mut scissors),
             (true, None) => scissors.push(scissor),
             (false, Some(area)) => scissors.push(area),
             (false, None) => {}
         }
-        let samples = context.framebuffer.target_samples.clamp(1, u32::BITS);
-        let all = u32::MAX >> (u32::BITS - samples);
-        let mask = Some(bound.sample_mask & all).filter(|&m| samples > 1 && m != all);
+        let samples = context.framebuffer.target_samples;
+        let all = u32::MAX.unbounded_shr(u32::BITS.saturating_sub(samples));
+        let mask = Some(bound.sample_mask & all).filter(|&m| samples != 1 && m != all);
         let blocks = masked_blocks(context.programs, backend, raster, mask, squared)?;
         let bound = &context.bound;
         let passes = face_passes(
@@ -3041,29 +2907,6 @@ fn draw<B: Gpu>(
             triangles(topology) && !squared,
             bound.stencil_ref,
         )?;
-        let base = DrawCall {
-            program: &program,
-            blend: &blend,
-            depth_stencil: &depth_stencil.block,
-            raster: &raster.block,
-            vertex_layout: &layout,
-            bindings: std::array::from_fn(|set| sets[set].as_ref()),
-            vertex_buffers: &streams,
-            index: None,
-            topology,
-            restart,
-            viewports: std::slice::from_ref(&viewport),
-            scissors: &scissors,
-            blend_constant,
-            stencil_reference: bound.stencil_ref,
-            immediates: &[],
-            range: DrawRange::Vertices {
-                first: 0,
-                count: 0,
-                first_instance: 0,
-                instances: 0,
-            },
-        };
         let mut counting = match &counting_program {
             Some(program) => Some(Counting {
                 counter: context.queries.counter().ok_or("the count of samples")?,
@@ -3075,18 +2918,29 @@ fn draw<B: Gpu>(
             None => None,
         };
         for (depth_stencil, block, stencil_reference) in passes {
+            // What each draw of it draws is its own.
             let pass = DrawCall {
+                program: &program,
+                blend: &blend,
                 depth_stencil,
                 raster: block,
-                stencil_reference,
+                vertex_layout: &layout,
+                bindings: std::array::from_fn(|set| sets[set].as_ref()),
+                vertex_buffers: &streams,
                 index: None,
+                topology,
+                restart,
+                viewports: std::slice::from_ref(&viewport),
+                scissors: &scissors,
+                blend_constant,
+                stencil_reference,
+                immediates: &[],
                 range: DrawRange::Vertices {
                     first: 0,
                     count: 0,
                     first_instance: 0,
                     instances: 0,
                 },
-                ..base
             };
             match &made {
                 Some(m) => draw_made(backend, &mut counting, &pass, &m.out)?,
@@ -3152,8 +3006,8 @@ struct LayeredHelpers {
 }
 
 impl LayeredHelpers {
-    /// The helper set of run `run` of a framebuffer of `count` layers (zero where it is not
-    /// layered: every primitive is then drawn in the one run, as OpenGL draws it).
+    /// The helper set of run `run` of a framebuffer of `count` layers (one where it is not layered:
+    /// every primitive is then drawn in the one run, as OpenGL draws it).
     fn set<B: Gpu>(
         &self,
         backend: &mut B,
@@ -3382,7 +3236,7 @@ fn helper_indices<B: Gpu>(
     let indexed = info.indexed();
     let restarts_as_helper = info.restart.is_some() == strip && !info.restarts_elsewhere();
     // The helper reads 16- and 32-bit indices.
-    let widened = indexed && info.format == IndexFormat::U8;
+    let widened = info.format == IndexFormat::U8;
     // The helper gives an odd triangle of a strip its first vertex first, as Direct3D does;
     // OpenGL with the last vertex provoking gives it the strip's order of its first two.
     let reordered = provoking == ProvokingVertex::Last
@@ -3594,6 +3448,30 @@ fn square_block<B: Gpu>(viewport: &ViewportState, raster: &Raster<B>) -> Vec<u8>
     words.iter().flat_map(|w| w.to_ne_bytes()).collect()
 }
 
+/// What becomes of the primitives the last stage before the rasterizer makes, beside their drawing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Streamed {
+    Not,
+    /// Written to the bound targets, and counted.
+    Written,
+    /// Counted alone, by the stream stage run without buffers.
+    Counted,
+}
+
+/// What is streamed of the program `last`, the last before the rasterizer, and the declaration its
+/// stream stage is made with.
+fn streamed<B: Gpu>(
+    context: &Context<'_, B>,
+    last: &Drawn,
+) -> Result<(Streamed, Option<StreamOutput>), String> {
+    let declared = last.streamed().clone()?;
+    Ok(match declared {
+        Some(declared) if context.streams.active() => (Streamed::Written, Some(declared)),
+        _ if context.queries.counts_primitives() => (Streamed::Counted, Some(counted_only())),
+        _ => (Streamed::Not, None),
+    })
+}
+
 /// One range of points drawn as squares (`PointsAsQuads`): the stage helper runs the vertex
 /// program and the geometry program making squares, which reads `block` as its uniform block
 /// `at`, and neither streams nor counts what it makes (the API's points are counted as drawn).
@@ -3618,7 +3496,6 @@ fn draw_squares<B: Gpu>(
         provoking,
     );
     context.queries.resume(counts);
-    context.stages.square = None;
     made
 }
 
@@ -3636,21 +3513,11 @@ fn run_stages<B: Gpu>(
     (info, d): (&Call<'_, B>, &DrawStartCountBias),
     provoking: Provoking,
 ) -> Result<Option<Made<B>>, String> {
-    let declared = geometry
-        .map_or(vs.streamed(), |(gs, _)| gs.streamed())
-        .clone()?;
-    let streaming = context.streams.active() && declared.is_some();
-    if geometry.is_none() && !streaming {
+    let last = geometry.map_or(vs, |(gs, _)| gs);
+    let (streamed, declared) = streamed(context, last)?;
+    if geometry.is_none() && streamed != Streamed::Written {
         return Ok(None);
     }
-    // Primitives a geometry program made are counted by the stream stage, run without buffers.
-    let counting = !streaming && context.queries.counts_primitives();
-    let added = counting && declared.is_none();
-    let declared = if added {
-        Some(counted_only())
-    } else {
-        declared
-    };
     let mode = info.mode;
     // A draw of no whole primitive records nothing, its statistics included.
     if indices::primitives(mode, d.count) == 0 {
@@ -3665,10 +3532,14 @@ fn run_stages<B: Gpu>(
             r.count(),
         ),
     };
-    let (streamed, locations) = streamed_variant(vertex, elements, geometry.is_none());
+    context
+        .tracker
+        .close(backend)
+        .map_err(|e| format!("{e:?}"))?;
+    let (variant, locations) = streamed_variant(vertex, elements, geometry.is_none());
     let programs = &mut *context.programs;
-    programs.built_for(backend, vs, &streamed)?;
-    let vertex_key = (vs.id(), streamed);
+    programs.built_for(backend, vs, &variant)?;
+    let vertex_key = (vs.id(), variant);
     let geometry_key = geometry.map(|(gs, v)| (gs.id(), v.clone()));
     let built_vertex = &programs.built[&vertex_key];
     let built_geometry = match &geometry_key {
@@ -3680,17 +3551,13 @@ fn run_stages<B: Gpu>(
             "helper constants in a geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
+    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations, info)?;
     let mut images = Images::new(context.retired);
-    let mut bound_stages = vec![(Stage::Vertex, built_vertex)];
-    bound_stages.extend(built_geometry.map(|g| (Stage::Geometry, g)));
-    close_for_copies(context.tracker, backend, &context.stages, &bound_stages)?;
     let vertex_sets = binding_sets(
         backend,
         &context.stages,
         &[(Stage::Vertex, built_vertex)],
         &fetched,
-        info.start_instance,
         StageSet::VERTEX.union(StageSet::COMPUTE),
         &mut images,
     )?;
@@ -3700,7 +3567,6 @@ fn run_stages<B: Gpu>(
             &context.stages,
             &[(Stage::Geometry, g)],
             &[],
-            info.start_instance,
             StageSet::COMPUTE,
             &mut images,
         )?,
@@ -3712,7 +3578,7 @@ fn run_stages<B: Gpu>(
         vertex_key.1.clone(),
         geometry_id,
         geometry_variant,
-        added,
+        declared.is_some(),
     );
     if !programs.staged.contains_key(&key) {
         let vertex_forms = built_vertex
@@ -3735,10 +3601,6 @@ fn run_stages<B: Gpu>(
             .insert(key.clone(), Staged::new(backend, stages, desc)?);
     }
     let staged = programs.staged.get_mut(&key).ok_or("the stage helper")?;
-    context
-        .tracker
-        .close(backend)
-        .map_err(|e| format!("{e:?}"))?;
     // Rewritten indices go to a buffer of the helper's, which it reads as storage.
     if let HelperIndices::Rewritten(r) = &host_indices {
         staged.write_indices(backend, r.indices())?;
@@ -3780,12 +3642,10 @@ fn run_stages<B: Gpu>(
             instances: info.instance_count,
         },
     };
-    let stream_output = if streaming {
-        Some(context.streams.targets()?)
-    } else if counting {
-        Some(context.streams.counted(backend)?)
-    } else {
-        None
+    let stream_output = match streamed {
+        Streamed::Written => Some(context.streams.targets()?),
+        Streamed::Counted => Some(context.streams.counted(backend)?),
+        Streamed::Not => None,
     };
     if geometry.is_some() {
         staged
@@ -3806,7 +3666,7 @@ fn run_stages<B: Gpu>(
     );
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
-    if streaming || counting {
+    if streamed != Streamed::Not {
         let statistics = context.streams.statistics()?;
         context.queries.count_emitted(backend, statistics)?;
     }
@@ -3841,17 +3701,7 @@ fn run_tessellated<B: Gpu>(
     if points == 0 || d.count < u32::from(points) {
         return Ok(None);
     }
-    let declared = geometry
-        .map_or(tes.streamed(), |(gs, _)| gs.streamed())
-        .clone()?;
-    let streaming = context.streams.active() && declared.is_some();
-    // Primitives made are counted by the stream stage, run without buffers.
-    let counting = !streaming && context.queries.counts_primitives();
-    let declared = match (streaming, counting) {
-        (true, _) => declared,
-        (false, true) => Some(declared.unwrap_or_else(counted_only)),
-        (false, false) => None,
-    };
+    let (streamed, declared) = streamed(context, geometry.map_or(tes, |(gs, _)| gs))?;
     // After the domain stage the helper runs a stage of its own.
     let later = declared.is_some() || geometry.is_some();
     let indexed = info.indexed();
@@ -3861,9 +3711,13 @@ fn run_tessellated<B: Gpu>(
             "patches from indices in memory or of single bytes (not built)"
         ));
     }
-    let (streamed, locations) = streamed_variant(vertex, elements, false);
+    context
+        .tracker
+        .close(backend)
+        .map_err(|e| format!("{e:?}"))?;
+    let (variant, locations) = streamed_variant(vertex, elements, false);
     let programs = &mut *context.programs;
-    programs.built_for(backend, vs, &streamed)?;
+    programs.built_for(backend, vs, &variant)?;
     let tessellator = programs
         .built_for(backend, tes, evaluation)?
         .tessellator
@@ -3888,7 +3742,7 @@ fn run_tessellated<B: Gpu>(
     let geometry_key = geometry.map_or_else(Default::default, |(gs, v)| (id(gs), v.clone()));
     let key = (
         [
-            (id(vs), streamed),
+            (id(vs), variant),
             (id(tcs), control),
             (id(tes), computed),
             geometry_key,
@@ -3903,21 +3757,13 @@ fn run_tessellated<B: Gpu>(
             "helper constants in a control or geometry program (not built)"
         ));
     }
-    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations)?;
+    let fetched = fetched_streams(elements, context.bound.vertex_buffers, &locations, info)?;
     let mut images = Images::new(context.retired);
-    let mut bound_stages = vec![
-        (Stage::Vertex, built_vertex),
-        (Stage::TessControl, built_control),
-        (Stage::TessEvaluation, built_evaluation),
-    ];
-    bound_stages.extend(built_geometry.map(|g| (Stage::Geometry, g)));
-    close_for_copies(context.tracker, backend, &context.stages, &bound_stages)?;
     let vertex_sets = binding_sets(
         backend,
         &context.stages,
         &[(Stage::Vertex, built_vertex)],
         &fetched,
-        info.start_instance,
         StageSet::VERTEX.union(StageSet::COMPUTE),
         &mut images,
     )?;
@@ -3926,7 +3772,6 @@ fn run_tessellated<B: Gpu>(
         &context.stages,
         &[(Stage::TessControl, built_control)],
         &[],
-        info.start_instance,
         StageSet::COMPUTE,
         &mut images,
     )?;
@@ -3938,7 +3783,6 @@ fn run_tessellated<B: Gpu>(
             &context.stages,
             &[(Stage::TessEvaluation, built_evaluation)],
             &[],
-            info.start_instance,
             if built_geometry.is_some() {
                 StageSet::COMPUTE
             } else {
@@ -3955,7 +3799,6 @@ fn run_tessellated<B: Gpu>(
             &context.stages,
             &[(Stage::Geometry, g)],
             &[],
-            info.start_instance,
             StageSet::COMPUTE,
             &mut images,
         )?,
@@ -3993,10 +3836,6 @@ fn run_tessellated<B: Gpu>(
         .stages
         .provoking(backend, provoking.api, provoking.host)
         .map_err(|e| format!("the stage helper: {e:?}"))?;
-    context
-        .tracker
-        .close(backend)
-        .map_err(|e| format!("{e:?}"))?;
     let index = info.index_buffer()?.map(|(buffer, bytes)| StageIndex {
         buffer,
         size: bytes.next_multiple_of(STORAGE_WORD),
@@ -4019,12 +3858,10 @@ fn run_tessellated<B: Gpu>(
             instances: info.instance_count,
         }
     };
-    let stream_output = if streaming {
-        Some(context.streams.targets()?)
-    } else if counting {
-        Some(context.streams.counted(backend)?)
-    } else {
-        None
+    let stream_output = match streamed {
+        Streamed::Written => Some(context.streams.targets()?),
+        Streamed::Counted => Some(context.streams.counted(backend)?),
+        Streamed::Not => None,
     };
     let draw = StageDraw {
         vertex_sets: std::array::from_fn(|set| vertex_sets[set].as_ref()),
@@ -4045,7 +3882,7 @@ fn run_tessellated<B: Gpu>(
     };
     images.finish(backend);
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
-    if streaming || counting {
+    if streamed != Streamed::Not {
         let statistics = context.streams.statistics()?;
         context.queries.count_emitted(backend, statistics)?;
     }
@@ -4091,14 +3928,8 @@ fn streamed_variant<B: Gpu>(
     elements: &Elements<B>,
     last: bool,
 ) -> (Variant, Vec<u32>) {
-    let mut locations: Vec<u32> = elements
-        .desc
-        .attributes
-        .iter()
-        .flatten()
-        .map(|a| a.location)
-        .collect();
-    locations.sort_unstable();
+    let attributes = elements.desc.attributes.iter().flatten();
+    let locations: Vec<u32> = attributes.map(|a| a.location).collect();
     let variant = Variant {
         pulled: locations
             .iter()
@@ -4144,11 +3975,12 @@ fn drawn_from_records(drawn: PositionTransform) -> PositionTransform {
     }
 }
 
-/// The streams of the inputs at `pulled`, which the vertex program fetches itself.
+/// The streams of the inputs at `pulled`, which the vertex program fetches itself in the draw `info`.
 fn fetched_streams<'a, B: Gpu + 'a>(
     elements: &Elements<B>,
     streams: &'a [Option<Vertex<B>>],
     pulled: &[u32],
+    info: &Call<'_, B>,
 ) -> Result<Vec<Pulled<'a, B>>, String> {
     let mut fetched = Vec::new();
     for &location in pulled {
@@ -4168,6 +4000,10 @@ fn fetched_streams<'a, B: Gpu + 'a>(
             .and_then(Option::as_ref)
             .ok_or("a fetched vertex stream that is not bound")?;
         let resource = &bound_stream.resource;
+        let divisor: u32 = match layout.step {
+            StepMode::Vertex => 0,
+            StepMode::Instance(n) => n,
+        };
         fetched.push(Pulled {
             location,
             buffer: resource.buffer().ok_or("a vertex stream in a texture")?,
@@ -4175,10 +4011,8 @@ fn fetched_streams<'a, B: Gpu + 'a>(
             stream_offset: u64::from(bound_stream.offset),
             attribute_offset: attribute.offset,
             stride: layout.stride,
-            divisor: match layout.step {
-                StepMode::Vertex => 0,
-                StepMode::Instance(n) => n,
-            },
+            divisor,
+            bias: divisor.saturating_sub(1).wrapping_mul(info.start_instance),
         });
     }
     Ok(fetched)
@@ -4660,7 +4494,6 @@ fn pulled_inputs<B: Gpu>(
             note(SlowPath::VertexPulledInShader, &mut paths);
         }
     }
-    pulled.sort_unstable();
     (pulled, paths)
 }
 
@@ -4697,12 +4530,6 @@ fn elements(bindings: Vec<ReflectedBinding>) -> Vec<ReflectedBinding> {
             })
         })
         .collect()
-}
-
-/// A staged program's bindings as its forms bind them: the shaders crate's staged forms split
-/// every array of resources as its rewrite does.
-fn split_arrays(converted: &mut Converted) {
-    converted.reflection.bindings = elements(std::mem::take(&mut converted.reflection.bindings));
 }
 
 /// Values by unit of `kind`, by the slots the route binds those units at.
@@ -4898,8 +4725,8 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Deleted, KEPT_DELETED, PositionTransform, ShaderId, early_tests_matter, slots_of, unit_of,
-        viewport,
+        Deleted, KEPT_DELETED, PositionTransform, ShaderId, early_tests_matter, elements, slots_of,
+        unit_of, viewport,
     };
     use wcontainers_gallium::{ViewportState, values::ViewportSwizzle};
     use wcontainers_gpu::reflect::{AddedBinding, ReflectedBinding, SlotKind};
@@ -5063,6 +4890,10 @@ mod tests {
             Ok(1 << 3 | 1 << 1 | 1 << 9)
         );
         assert_eq!(slots_of(&bindings, texture, units), Ok(1));
+        let past = [at(texture, 3, 1, 32 + 16), at(texture, 4, 1, 32 + 15)];
+        assert_eq!(slots_of(&past, texture, 1 << 4), Ok(1 << 15));
+        assert!(slots_of(&past, texture, 1 << 3).is_err());
+        let bindings = elements(bindings.into());
         for (slot, unit) in [
             (0, Some(5)),
             (1, Some(6)),
@@ -5074,8 +4905,5 @@ mod tests {
             assert_eq!(unit_of(&bindings, sampler, slot), unit, "slot {slot}");
         }
         assert_eq!(unit_of(&bindings, texture, 0), Some(1));
-        let past = [at(texture, 3, 1, 32 + 16), at(texture, 4, 1, 32 + 15)];
-        assert_eq!(slots_of(&past, texture, 1 << 4), Ok(1 << 15));
-        assert!(slots_of(&past, texture, 1 << 3).is_err());
     }
 }

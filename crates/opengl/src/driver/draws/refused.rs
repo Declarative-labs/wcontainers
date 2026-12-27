@@ -38,11 +38,21 @@ void main() {{ colour = vec4(texelFetch(one, ivec2(0), 0)); }}"
     square(gl);
 }
 
+/// Blits a texture of `format` into `target`, each seen as numbers of 32 bits.
+fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
+    let from = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    let whole = area(0, 0, 0, 4, 4, 1);
+    let mut info = blit((&from, 0, whole), (target, 0, whole), PIPE_MASK_RGBA);
+    let word = values::Format(PIPE_FORMAT_R32_UINT);
+    (info.src.format, info.dst.format) = (word, word);
+    gl.context.blit(&info);
+}
+
 /// Each of these calls, one a context, leaves its target as it was and its context at fault; a draw by another context of the
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 33] = [
+    let calls: [(&str, Call<B>); 39] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -79,6 +89,55 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
                 ..blit((&from, 0, whole), (target, 0, whole), PIPE_MASK_RGBA)
             };
             gl.context.blit(&info);
+        }),
+        ("a blit of texels seen as no format", |gl, target, _| {
+            let from = gl.target();
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let mut info = blit((&from, 0, whole), (target, 0, whole), PIPE_MASK_RGBA);
+            info.src.format = values::Format(PIPE_FORMAT_NONE);
+            gl.context.blit(&info);
+        }),
+        ("a blit into texels seen as no format", |gl, target, _| {
+            let from = gl.target();
+            let whole = area(0, 0, 0, 4, 4, 1);
+            let mut info = blit((&from, 0, whole), (target, 0, whole), PIPE_MASK_RGBA);
+            info.dst.format = values::Format(PIPE_FORMAT_NONE);
+            gl.context.blit(&info);
+        }),
+        ("a blit of texels seen as smaller ones", |gl, target, _| {
+            numbers_of(gl, PIPE_FORMAT_R32G32_UINT, target);
+        }),
+        ("a blit of depths seen as numbers", |gl, target, _| {
+            numbers_of(gl, PIPE_FORMAT_Z32_FLOAT, target);
+        }),
+        ("a draw into nothing", |gl, _, _| {
+            let surface = || Surface {
+                reference: Reference { count: 0 },
+                format: values::Format(PIPE_FORMAT_NONE),
+                nr_samples: 0,
+                first_layer: 0,
+                last_layer: 0,
+                level: 0,
+                texture: None,
+            };
+            gl.context.set_framebuffer_state(&FramebufferState {
+                width: 0,
+                height: 0,
+                layers: 0,
+                samples: 0,
+                nr_cbufs: 0,
+                pls_enabled: false,
+                downscale_cbufs: false,
+                _pad: 0,
+                viewmask: 0,
+                cbufs: std::array::from_fn(|_| surface()),
+                zsbuf: surface(),
+                resolve: None,
+            });
+            square(gl);
+        }),
+        ("a target seen as no format", |gl, _, _| {
+            into(gl, &gl.target(), PIPE_FORMAT_NONE);
         }),
         ("a copy of a buffer into a texture", |gl, target, buffer| {
             let one = area(0, 0, 0, 1, 1, 1);
@@ -338,6 +397,10 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
         call(&own, &target, &buffer);
         assert_eq!(own.context.get_device_reset_status(), guilty, "{what}");
         assert_eq!(own.texels(&target, 0, 0, 4), [5; 64], "{what}");
+        // Whatever the call left behind it, the context's next draw is one the device takes or none.
+        square(&own);
+        let status = own.driver.shared.backend().status();
+        assert_eq!(status, DeviceStatus::Ok, "a draw after {what}");
         // A context made after it draws as if nothing had been asked.
         let next = beside(gl);
         let target = ready(&next);

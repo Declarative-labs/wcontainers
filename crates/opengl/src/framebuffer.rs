@@ -165,12 +165,10 @@ impl<B: Gpu> Framebuffer<B> {
         let mut views = Vec::new();
         let mut samples = self.samples.max(1);
         for (slot, surface) in targets.colors.iter_mut().zip(&self.colors) {
-            let Some(made) = (match surface {
-                Some(surface) => target(backend, surface, run, twins, &mut passing)?,
-                None => None,
-            }) else {
+            let Some(surface) = surface else {
                 continue;
             };
+            let made = target(backend, surface, run, twins, &mut passing)?;
             views.push(made.view.clone());
             samples = made.samples;
             *slot = Some(ColorTarget {
@@ -178,9 +176,8 @@ impl<B: Gpu> Framebuffer<B> {
                 resolve: None,
             });
         }
-        if let Some(surface) = &self.depth
-            && let Some(made) = target(backend, surface, run, twins, &mut passing)?
-        {
+        if let Some(surface) = &self.depth {
+            let made = target(backend, surface, run, twins, &mut passing)?;
             views.push(made.view.clone());
             samples = made.samples;
             targets.depth = Some(made);
@@ -291,19 +288,25 @@ fn through_twin<B: Gpu>(backend: &B, format: Format, desc: &TextureDesc) -> bool
         && !reinterprets
 }
 
-/// A view to draw into of layer `layer` of one surface's texture, with the format it is seen in;
-/// none for a surface of no texture or of a format the device lacks.
+/// What a surface of `resource`, seen in `format`, is of on the host.
+fn seen<B: Gpu>(
+    resource: &Resource<B>,
+    format: u32,
+) -> Result<(&B::Texture, &TextureDesc, Format), String> {
+    let (texture, desc) = resource.texture().ok_or("a target in a buffer")?;
+    let format = crate::format::format(format)
+        .ok_or_else(|| format!("a target in Gallium's format {format}, which the device lacks"))?;
+    Ok((texture, desc, format))
+}
+
+/// A view to draw into of layer `layer` of one surface's texture, with the format it is seen in.
 pub fn surface_view<B: Gpu>(
     backend: &mut B,
     surface: &Attached<B>,
     layer: u32,
-) -> Result<Option<(B::TextureView, Format)>, String> {
+) -> Result<(B::TextureView, Format), String> {
     let (resource, layer) = surface.resource.layer(layer);
-    let (Some((texture, desc)), Some(format)) =
-        (resource.texture(), crate::format::format(surface.format))
-    else {
-        return Ok(None);
-    };
+    let (texture, desc, format) = seen(resource, surface.format)?;
     if through_twin(backend, format, desc) {
         return refused(format_args!(
             "a target in {format:?} of a texture in {:?}, which the host views only in its own \
@@ -330,7 +333,7 @@ pub fn surface_view<B: Gpu>(
             },
         )
         .map_err(|e| format!("a target's view: {e:?}"))?;
-    Ok(Some((view, format)))
+    Ok((view, format))
 }
 
 /// The pass tracker's target of layer `run` of one surface (its first layer and on), with the view
@@ -342,14 +345,10 @@ fn target<B: Gpu>(
     run: u32,
     twins: &mut Vec<Twin<B>>,
     passing: &mut Passing<B>,
-) -> Result<Option<Target<B>>, String> {
+) -> Result<Target<B>, String> {
     let first = surface.first_layer + run;
     let (resource, layer) = surface.resource.layer(first);
-    let (Some((texture, desc)), Some(format)) =
-        (resource.texture(), crate::format::format(surface.format))
-    else {
-        return Ok(None);
-    };
+    let (texture, desc, format) = seen(resource, surface.format)?;
     let size = |n: u32| (n >> surface.level).max(1);
     if through_twin(backend, format, desc) {
         let part = Part {
@@ -386,13 +385,11 @@ fn target<B: Gpu>(
             samples: 1,
         };
         twins.push(twin);
-        return Ok(Some(target));
+        return Ok(target);
     }
-    let Some((view, format)) = surface_view(backend, surface, first)? else {
-        return Ok(None);
-    };
+    let (view, format) = surface_view(backend, surface, first)?;
     let three_d = desc.dimension == TextureDimension::D3;
-    Ok(Some(Target {
+    Ok(Target {
         view: passing.keep(view, Object::TextureView),
         texture: texture.clone(),
         format,
@@ -403,5 +400,5 @@ fn target<B: Gpu>(
         width: size(desc.width),
         height: size(desc.height),
         samples: desc.samples,
-    }))
+    })
 }

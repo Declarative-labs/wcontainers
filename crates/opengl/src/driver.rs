@@ -322,9 +322,7 @@ impl<B: HostWindows> DriverContext<B> {
         };
         let mut backend = self.closed();
         let viewed = framebuffer::surface_view(&mut *backend, &surface, surface.first_layer);
-        let Some((view, format)) = viewed.unwrap_or_else(|why| refuse(why)) else {
-            refuse("a clear of a surface of no texture or of a format the device lacks");
-        };
+        let (view, format) = viewed.unwrap_or_else(|why| refuse(why));
         let cleared = backend.clear_rects(&view, format, value, &[rect]);
         backend.destroy(Object::TextureView(view));
         if let Err(error) = cleared {
@@ -1313,17 +1311,26 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
                 retire(&self.shared.retired, object);
             }
             let mut twins = Vec::new();
-            let (targets, views, samples) = set
-                .framebuffer
-                .layer_targets(&mut *backend, 0, &mut twins, &self.shared.retired)
-                .unwrap_or_else(|why| refuse(format_args!("framebuffer: {why}")));
+            let made =
+                set.framebuffer
+                    .layer_targets(&mut *backend, 0, &mut twins, &self.shared.retired);
+            let (targets, views, samples) = match made {
+                Ok(made) => made,
+                Err(why) => {
+                    // The last one's views are gone: nothing is drawn into until another is set.
+                    let closed = tracker.put_back(&mut *backend, None);
+                    refuse(format_args!("framebuffer: {why} ({closed:?})"));
+                }
+            };
             set.framebuffer.target_samples = samples;
             set.framebuffer.twins = twins;
             set.framebuffer.views = views;
             if let Err(error) = set.framebuffer.copy_into_twins(&mut tracker, &mut backend) {
                 refuse(format_args!("framebuffer: {error}"));
             }
-            if let Err(error) = tracker.set_targets(&mut *backend, targets) {
+            // One of no surface and no size is drawn into by nothing.
+            let of_any = !set.framebuffer.views.is_empty() || targets.empty.is_some();
+            if let Err(error) = tracker.put_back(&mut *backend, of_any.then_some(targets)) {
                 refuse(format_args!("framebuffer: {error:?}"));
             }
         });

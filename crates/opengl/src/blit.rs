@@ -100,7 +100,7 @@ impl<B: Gpu> Default for Blits<B> {
 const VERTEX_ENTRY: &str = "vs";
 const FRAGMENT_ENTRY: &str = "fs";
 /// The words of the program's uniform block.
-const BLOCK_WORDS: usize = 12;
+const BLOCK_WORDS: usize = 8;
 
 impl Shape {
     /// The program's WGSL. Its block holds where the source is read at a pixel's centre (`start` and
@@ -113,7 +113,7 @@ impl Shape {
             naga::ScalarKind::Uint => "u32",
             _ => "f32",
         };
-        let multisampled = self.samples > 1;
+        let multisampled = self.samples != 1;
         let texture = match (self.from_depth, multisampled, self.volume) {
             (true, true, _) => "texture_depth_multisampled_2d".into(),
             (true, false, _) => "texture_depth_2d_array".into(),
@@ -154,7 +154,7 @@ impl Shape {
         };
         let slices = match self.volume && self.kind == naga::ScalarKind::Float {
             true => {
-                "    return mix(texel(point, block.z.x, s), texel(point, block.z.y, s), block.next.x);"
+                "    return mix(texel(point, block.z.x, s), texel(point, block.z.y, s), block.next);"
             }
             false => "    return texel(point, block.z.x, s);",
         };
@@ -181,11 +181,11 @@ impl Shape {
             ),
             Writes::StencilBit => (
                 String::new(),
-                "    if (u32(t.x) & block.bit.x) == 0u { discard; }".into(),
+                "    if (u32(t.x) & block.bit) == 0u { discard; }".into(),
             ),
         };
         format!(
-            "struct Block {{ start: vec2<f32>, pace: vec2<f32>, z: vec2<i32>, next: vec2<f32>, bit: vec4<u32> }}
+            "struct Block {{ start: vec2<f32>, pace: vec2<f32>, z: vec2<i32>, next: f32, bit: u32 }}
 @group(0) @binding({block}) var<uniform> block: Block;
 @group(0) @binding({picture}) var picture: {texture};
 @vertex fn {VERTEX_ENTRY}(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
@@ -383,9 +383,14 @@ impl<B: Gpu> Side<'_, B> {
     fn is_whole(&self) -> bool {
         let side = |size: u32| i64::from((size >> self.level).max(1));
         let (area, template) = (&self.area, &self.resource.template);
-        (area.x, area.y, area.depth) == (0, 0, 1)
+        (area.x == 0 && area.y == 0 && area.depth == 1)
             && i64::from(area.width) == side(template.width0)
             && i64::from(area.height) == side(template.height0)
+    }
+
+    /// Whether it is seen in its texture's own format.
+    fn is_own(&self) -> bool {
+        self.format == self.resource.template.format.0
     }
 
     fn samples(&self) -> u32 {
@@ -453,7 +458,7 @@ pub fn blit<B: Gpu>(
         let layer = |side: &Side<'_, B>| -> Result<(Option<Arc<Resource<B>>>, PipeBox), String> {
             let z = side.area.z + i;
             let of = side.resource.layers();
-            let held = of.get(usize::try_from(z).unwrap_or(usize::MAX)).cloned();
+            let held = usize::try_from(z).ok().and_then(|z| of.get(z)).cloned();
             if held.is_none() && !of.is_empty() {
                 return Err("a blit of a layer past a multisampled array's".into());
             }
@@ -491,9 +496,6 @@ fn one<B: Gpu>(
     target: &Side<'_, B>,
     asked: &Asked<'_>,
 ) -> Result<(), String> {
-    with.tracker
-        .close(backend)
-        .map_err(|e| format!("closing a pass: {e:?}"))?;
     let plain = asked.mask == COLOUR
         && asked.scissor.is_none()
         && asked.swizzle.is_none()
@@ -527,14 +529,13 @@ fn whole_resolve<B: Gpu>(backend: &mut B, source: &Side<'_, B>, target: &Side<'_
     // The host resolves only formats it averages; a draw takes the rest (integers, one sample of
     // each pixel, as OpenGL resolves them).
     let resolves = backend.caps().formats.uses[format as usize].contains(FormatUse::RESOLVE);
-    let own = |side: &Side<'_, B>| side.format == side.resource.template.format.0;
     let (a, b) = (&source.area, &target.area);
     let plain = resolves
-        && source.samples() > 1
+        && source.samples() != 1
         && target.samples() == 1
         && source.format == target.format
-        && own(source)
-        && own(target)
+        && source.is_own()
+        && target.is_own()
         && (a.width, a.height) == (b.width, b.height)
         && source.is_whole()
         && target.is_whole();
@@ -580,8 +581,7 @@ fn bit_copy<B: Gpu>(
         let theirs = &FORMAT_FACTS[f as usize];
         theirs.block == (1, 1, facts.block.2) && !theirs.depth_stencil
     };
-    let own = |side: &Side<'_, B>| side.format == side.resource.template.format.0;
-    let reinterprets = !own(source) || !own(target);
+    let reinterprets = !source.is_own() || !target.is_own();
     let exact = matches!(facts.kind, FormatKind::Uint | FormatKind::Sint)
         || reinterprets && facts.linear == format;
     let (a, b) = (&source.area, &target.area);
@@ -589,7 +589,7 @@ fn bit_copy<B: Gpu>(
         && exact
         && [from_desc, to_desc]
             .iter()
-            .all(|d| one_texel(d.format) && d.samples <= 1)
+            .all(|d| one_texel(d.format) && d.samples == 1)
         && a.width > 0
         && a.height > 0
         && a.depth > 0
@@ -646,8 +646,7 @@ fn seen<B: Gpu>(
     };
     let template = &source.resource.template;
     let volume = template.target.0 == PIPE_TEXTURE_3D;
-    let multisampled = source.samples() > 1;
-    let layers = if volume { 0 } else { template.array_size };
+    let multisampled = source.samples() != 1;
     views::create(
         backend,
         retired,
@@ -668,7 +667,7 @@ fn seen<B: Gpu>(
             u: SamplerViewU {
                 tex: SamplerViewUTex {
                     first_layer: 0,
-                    last_layer: u32::from(layers).saturating_sub(1),
+                    last_layer: u32::from(template.array_size).saturating_sub(1),
                     first_level: source.level,
                     last_level: source.level,
                     min_lod_clamp: 0.0,
@@ -695,9 +694,10 @@ fn drawn<B: Gpu>(
     writes: Writes,
 ) -> Result<(), String> {
     let (a, b) = (&source.area, &target.area);
-    let (Some(across), Some(down)) = (
+    let (Some(across), Some(down), Some(deep)) = (
         axis((a.x, a.width), (b.x, b.width)),
         axis((a.y, a.height), (b.y, b.height)),
+        axis((a.z.into(), a.depth.into()), (b.z.into(), b.depth.into())),
     ) else {
         return Ok(());
     };
@@ -705,7 +705,7 @@ fn drawn<B: Gpu>(
         [s.minx, s.maxx, s.miny, s.maxy].map(i64::from)
     });
     let clipped = |low: i32, high: i32, least: i64, most: i64| {
-        let low = i64::from(low).max(least).max(0);
+        let low = i64::from(low).max(least);
         let high = i64::from(high).min(most);
         u32::try_from(low).ok().zip(u32::try_from(high - low).ok())
     };
@@ -715,9 +715,6 @@ fn drawn<B: Gpu>(
     ) else {
         return Ok(());
     };
-    if width == 0 || height == 0 {
-        return Ok(());
-    }
     let area = ScissorRect {
         x,
         y,
@@ -727,9 +724,8 @@ fn drawn<B: Gpu>(
     let stencil = writes == Writes::StencilBit;
     let view = seen(backend, with.retired, source, stencil);
     view.copy_texels(backend)?;
-    let from_kind = crate::format::format(view.template.format.0)
-        .map(|f| FORMAT_FACTS[f as usize].kind)
-        .filter(|_| !stencil);
+    let from_kind =
+        crate::format::format(view.template.format.0).map(|f| FORMAT_FACTS[f as usize].kind);
     let samples = [source.samples(), target.samples()];
     let float = view.sampled == naga::ScalarKind::Float && writes == Writes::Colour;
     let shape = Shape {
@@ -742,8 +738,9 @@ fn drawn<B: Gpu>(
         volume: source.resource.template.target.0 == PIPE_TEXTURE_3D,
         samples: samples[0],
         takes: match samples {
-            [from, to] if from > 1 && from == to => Takes::Each,
-            [from, 1] if from > 1 && float && !asked.first_sample => Takes::Average,
+            [1, _] => Takes::First,
+            [from, to] if from == to => Takes::Each,
+            [_, 1] if float && !asked.first_sample => Takes::Average,
             _ => Takes::First,
         },
         linear: asked.linear && float,
@@ -763,8 +760,6 @@ fn drawn<B: Gpu>(
         Writes::Depth => SlowPath::DepthWrittenByDraw,
         Writes::StencilBit => SlowPath::StencilWrittenByDraw,
     });
-    let slices = i32::from(b.depth).unsigned_abs();
-    let deep = f32::from(a.depth) / f32::from(b.depth);
     let all = Drawing {
         view: &view,
         shape,
@@ -774,11 +769,11 @@ fn drawn<B: Gpu>(
     };
     let kept = with.tracker.targets().cloned();
     let mut done = Ok(());
-    for i in 0..slices {
+    for layer in (deep.0..deep.1).filter_map(|layer| u32::try_from(layer).ok()) {
         // Where the slice's middle falls in the source, as its first and next slices and the share
         // of the next.
-        let middle = f32::from(a.z) + (i as f32 + 0.5) * deep;
-        let (first, share) = match shape.volume && shape.linear && slices != 1 {
+        let middle = deep.2 + (layer as f32 + 0.5) * deep.3;
+        let (first, share) = match shape.volume && shape.linear {
             true => (
                 (middle - 0.5).floor(),
                 (middle - 0.5) - (middle - 0.5).floor(),
@@ -796,7 +791,6 @@ fn drawn<B: Gpu>(
             z: [within(first), within(first + 1.0)],
             share,
         };
-        let layer = (i32::from(b.z) + i as i32).unsigned_abs();
         done = done.and_then(|()| slice(with, backend, &all, layer, &block));
     }
     let back = with.tracker.put_back(backend, kept);
@@ -818,9 +812,8 @@ impl Block {
         let [from, step] = [self.from, self.step].map(|v| v.map(f32::to_bits));
         let z = self.z.map(i32::cast_unsigned);
         let share = self.share.to_bits();
-        let words: [u32; BLOCK_WORDS] = [
-            from[0], from[1], step[0], step[1], z[0], z[1], share, 0, bit, 0, 0, 0,
-        ];
+        let words: [u32; BLOCK_WORDS] =
+            [from[0], from[1], step[0], step[1], z[0], z[1], share, bit];
         words.into_iter().flat_map(u32::to_le_bytes).collect()
     }
 }
@@ -863,25 +856,11 @@ fn slice<B: Gpu>(
     for object in framebuffer.objects() {
         passing.hold(object);
     }
-    if framebuffer.views.is_empty() {
-        return refused(format_args!(
-            "a blit into a texture seen in Gallium's format {}, which the device lacks",
-            all.target.format
-        ));
-    }
     let size = targets.colors[0].as_ref().map_or_else(
         || targets.depth.as_ref().map(|t| (t.width, t.height)),
         |c| Some((c.target.width, c.target.height)),
     );
     let (wide, high) = size.unwrap_or_default();
-    let area = ScissorRect {
-        width: all.area.width.min(wide.saturating_sub(all.area.x)),
-        height: all.area.height.min(high.saturating_sub(all.area.y)),
-        ..all.area
-    };
-    if area.width == 0 || area.height == 0 {
-        return Ok(());
-    }
     framebuffer.copy_into_twins(with.tracker, backend)?;
     with.tracker.set_targets(backend, targets).map_err(failed)?;
     // The stencil is cleared within the blit, then each bit of it set where the source has it.
@@ -890,7 +869,7 @@ fn slice<B: Gpu>(
         Writes::Colour | Writes::Depth => vec![0],
     };
     if all.shape.writes == Writes::StencilBit {
-        clear_stencil(backend, &framebuffer, area)?;
+        clear_stencil(backend, &framebuffer, all.area)?;
     }
     let made = &mut *with.made;
     let program = made.program(backend, all.shape, &mut passing)?;
@@ -941,7 +920,7 @@ fn slice<B: Gpu>(
             topology: Topology::TriangleList,
             restart: false,
             viewports: &[Viewport::full(wide, high)],
-            scissors: &[area],
+            scissors: &[all.area],
             blend_constant: [0; 4],
             stencil_reference: [u8::MAX; 2],
             immediates: &[],
@@ -967,8 +946,7 @@ fn clear_stencil<B: Gpu>(
         .depth
         .as_ref()
         .ok_or("a stencil blit into no stencil")?;
-    let (view, format) = crate::framebuffer::surface_view(backend, surface, surface.first_layer)?
-        .ok_or("a stencil blit into a format the device lacks")?;
+    let (view, format) = crate::framebuffer::surface_view(backend, surface, surface.first_layer)?;
     let value = wcontainers_gpu::ClearValue::DepthStencil {
         depth: None,
         stencil: Some(0),

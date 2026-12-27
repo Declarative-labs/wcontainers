@@ -1187,7 +1187,7 @@ fn a_blit_takes_depth_and_stencil<B: HostWindows>(gl: &Gl<B>) {
         (PIPE_MASK_Z, true, false),
         (PIPE_MASK_S, false, true),
     ] {
-        let to = made([0.9; 4], [0x33; 4]);
+        let to = made([0.9; 4], [0x66; 4]);
         // Turned over, so that it is no copy of the whole.
         let source = (&from, 0, area(0, 2, 0, 2, -2, 1));
         gl.context
@@ -1200,7 +1200,7 @@ fn a_blit_takes_depth_and_stencil<B: HostWindows>(gl: &Gl<B>) {
         let stencils = if stencil {
             [0xa5, 0x5a, 0x01, 0x80]
         } else {
-            [0x33; 4]
+            [0x66; 4]
         };
         assert_eq!(
             gl.texels(&to, 0, 0, 4),
@@ -1213,5 +1213,18 @@ fn a_blit_takes_depth_and_stencil<B: HostWindows>(gl: &Gl<B>) {
             "stencils, mask {mask:#x}"
         );
     }
+    // Of the format whose depth takes 24 bits, its stencil in the last byte of each texel.
+    let made = |stencils: [u32; 4]| {
+        let packed = PIPE_FORMAT_Z24_UNORM_S8_UINT;
+        let t = gl.texture(PIPE_TEXTURE_2D, packed, [2, 2, 1], 1, 0);
+        let texels = stencils.map(|s| (s << 24 | 0x40_0000).to_le_bytes());
+        gl.write(&t, 0, [0, 0, 0, 2, 2, 1], &texels.concat(), 8);
+        t
+    };
+    let (from, to) = (made([0x01, 0x80, 0xa5, 0x5a]), made([0x66; 4]));
+    let source = (&from, 0, area(0, 2, 0, 2, -2, 1));
+    let into = (&to, 0, area(0, 0, 0, 2, 2, 1));
+    gl.context.blit(&blit(source, into, PIPE_MASK_ZS));
+    assert_eq!(gl.aspect(&to, 0, 0, 1, true), [0xa5, 0x5a, 0x01, 0x80]);
     gl.ok();
 }

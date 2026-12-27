@@ -61,7 +61,6 @@ pub(crate) fn dispatch<B: Gpu>(
         &context.stages,
         &[(Stage::Compute, built)],
         &[],
-        0,
         StageSet::COMPUTE,
         &mut images,
     )?;
