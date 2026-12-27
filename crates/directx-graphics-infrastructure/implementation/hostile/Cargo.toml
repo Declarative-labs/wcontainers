@@ -31,7 +31,7 @@ wcontainers-directx-graphics-infrastructure-conformance = { path = "../../confor
 
 wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }
 # The proof-only wrapper that an access turn is handed over in.
-vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 
 [lints]
 workspace = true

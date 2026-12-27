@@ -3289,7 +3289,7 @@ pub(super) fn write_bytes_tests(folder: &Path, bytes: &str, make: &str) -> Resul
 }
 
 /// The manifest line of the owner's bytes of a slice held alone, which the hostile tests lend as the caller's bytes.
-const EXCLUSIVE_SLICE_DEPENDENCY: &str = "wcontainers-volatile-bytes-exclusive-slice = { path = \"../../../volatile-bytes/implementation/exclusive-slice\" }\n# The proof-only wrapper that an access turn is handed over in.\nvstd = { version = \"=0.0.0-2026-11-22-0344\", default-features = false, features = [\"alloc\"] }";
+const EXCLUSIVE_SLICE_DEPENDENCY: &str = "wcontainers-volatile-bytes-exclusive-slice = { path = \"../../../volatile-bytes/implementation/exclusive-slice\" }\n# The proof-only wrapper that an access turn is handed over in.\nvstd = { version = \"=0.0.0-2026-12-06-0432\", default-features = false, features = [\"alloc\"] }";
 
 /// The package of the checks every suite makes on its own results (templates/suite_checks.rs).
 pub(super) const SUITE_CHECKS_PACKAGE: &str = "wcontainers-component-object-model-conformance";
