@@ -111,11 +111,8 @@ pub fn outputs(module: &naga::Module) -> Vec<StageValue> {
             stream: 0,
         });
     };
-    match &module.types[result.ty].inner {
-        naga::TypeInner::Struct { members, .. } => {
-            members.iter().for_each(|m| note(&m.binding, m.ty));
-        }
-        _ => note(&result.binding, result.ty),
+    if let naga::TypeInner::Struct { members, .. } = &module.types[result.ty].inner {
+        members.iter().for_each(|m| note(&m.binding, m.ty));
     }
     values
 }

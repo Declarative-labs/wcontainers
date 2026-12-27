@@ -27,7 +27,7 @@ use crate::bound::Bound;
 use crate::device::HostWindows;
 use crate::draw::{Context, Programs, State};
 use crate::framebuffer::{self, Framebuffer};
-use crate::guest::{self, guest_call, refuse};
+use crate::guest::{self, guest_call, refuse, screen_call};
 use crate::pipe::*;
 use crate::queries::{self, ActiveQuery, EndOnlyQuery, Queries, Query};
 use crate::resources::{self, Mapping, Resource};
@@ -75,8 +75,7 @@ impl<B: Gpu> Shared<B> {
         let mut backend = whole(&self.backend);
         if let DeviceStatus::Lost(reason) = backend.status() {
             drop(backend);
-            guest::DEVICE_LOST.store(true, Ordering::Relaxed);
-            refuse(format_args!("the device was lost: {reason:?}"));
+            guest::lost(reason);
         }
         let retired = std::mem::take(&mut *whole(&self.retired));
         for object in retired {
@@ -112,13 +111,13 @@ impl<B: HostWindows> Driver<B> {
 
 /// The screen on the GPU the back end finds, or none (Mesa then tries its next driver).
 pub fn driver() -> Option<Driver<wcontainers_gpu_webgpu::WebGpu>> {
-    guest_call(guest::SCREEN, None, || {
+    screen_call(None, || {
         crate::device::webgpu().map(|(backend, name)| Driver::new(backend, name))
     })
 }
 
-/// The keys of contexts, each made once in the process's life (0 is the screen's).
-static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(guest::SCREEN + 1);
+/// The keys of contexts, each made once in the process's life.
+static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// The state st/mesa sets between draws that the trait's calls moved so far keep.
 struct Set<B: Gpu> {
@@ -199,12 +198,12 @@ impl<B: Gpu> Default for Set<B> {
             samplers: std::array::from_fn(|_| vec![None; PIPE_MAX_SAMPLERS as usize]),
             views: std::array::from_fn(|_| vec![None; PIPE_MAX_SHADER_SAMPLER_VIEWS as usize]),
             shaders: Default::default(),
-            blend_color: [0; states::COLOR_CHANNELS],
-            stencil_ref: [0; 2],
+            blend_color: Default::default(),
+            stencil_ref: Default::default(),
             sample_mask: u32::MAX,
             viewport: None,
             scissor: None,
-            patch_vertices: 0,
+            patch_vertices: Default::default(),
             framebuffer: Framebuffer::default(),
             queries: Queries::default(),
             streams: Streams::default(),
@@ -283,11 +282,7 @@ impl<B: HostWindows> DriverContext<B> {
         } else {
             self.shared.backend()
         };
-        let mapped = resources::map(&mut *backend, resource, level, usage, area);
-        if mapped.is_none() {
-            guest::end_if_lost(&mut *backend);
-        }
-        mapped
+        resources::map(&mut *backend, resource, level, usage, area)
     }
 
     /// The program st/mesa handed over, noted live on the screen.
@@ -302,11 +297,9 @@ impl<B: HostWindows> DriverContext<B> {
         self.call((), || {
             let mut live = whole(&self.shared.live);
             let gone = live.deleted(shader);
-            if !gone.is_empty() {
-                let mut backend = self.shared.backend();
-                let mut set = self.set.borrow_mut();
-                set.programs.deleted(&mut *backend, &live, gone);
-            }
+            let mut backend = self.shared.backend();
+            let mut set = self.set.borrow_mut();
+            set.programs.deleted(&mut *backend, &live, gone);
         });
     }
 
@@ -414,7 +407,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
 
     /// Reports every slow path the device took, with how many times, at the end of its life.
     fn destroy(&self) {
-        guest_call(guest::SCREEN, (), || {
+        screen_call((), || {
             let mut backend = self.shared.backend();
             for (reason, count) in crate::screen::slow_path_counts(&mut *backend) {
                 eprintln!(
@@ -433,24 +426,16 @@ impl<B: HostWindows> Gallium for Driver<B> {
         fence: &Arc<Flushed<B>>,
         timeout: u64,
     ) -> bool {
-        guest_call(guest::SCREEN, true, || {
+        screen_call(true, || {
             let mut backend = self.shared.backend();
-            let now = std::time::Instant::now();
-            let Some(deadline) = (timeout != WAIT_WITHOUT_LIMIT)
-                .then(|| now.checked_add(std::time::Duration::from_nanos(timeout)))
-                .flatten()
-            else {
-                backend.wait_fence(&fence.fence);
-                return true;
-            };
-            loop {
-                if backend.fence_done(&fence.fence) {
-                    return true;
+            let limit = std::time::Duration::from_nanos(timeout);
+            let deadline = std::time::Instant::now().checked_add(limit);
+            match deadline.filter(|_| timeout != WAIT_WITHOUT_LIMIT) {
+                Some(deadline) => done_by(deadline, || backend.fence_done(&fence.fence)),
+                None => {
+                    backend.wait_fence(&fence.fence);
+                    true
                 }
-                if std::time::Instant::now() >= deadline {
-                    return false;
-                }
-                std::thread::yield_now();
             }
         })
     }
@@ -467,7 +452,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
         winsys_drawable_handle: u64,
         _: Option<&PipeBox>,
     ) {
-        guest_call(guest::SCREEN, (), || {
+        screen_call((), || {
             let Some(context) = ctx else {
                 eprintln!(
                     "{}: a frame shown without a context is not shown",
@@ -519,16 +504,14 @@ impl<B: HostWindows> Gallium for Driver<B> {
         storage_sample_count: u32,
         bindings: u32,
     ) -> bool {
-        guest_call(guest::SCREEN, false, || {
-            crate::format::supported(
-                &self.shared.caps.formats,
-                format.0,
-                target.0,
-                sample_count,
-                storage_sample_count,
-                bindings,
-            )
-        })
+        crate::format::supported(
+            &self.shared.caps.formats,
+            format.0,
+            target.0,
+            sample_count,
+            storage_sample_count,
+            bindings,
+        )
     }
 
     /// The interface's limits over Mesa's defaults.
@@ -553,7 +536,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
     }
 
     fn resource_create(&self, template: &ResourceTemplate) -> Option<Resource<B>> {
-        guest_call(guest::SCREEN, None, || {
+        screen_call(None, || {
             let mut backend = self.shared.backend();
             resources::create(
                 &mut *backend,
@@ -562,6 +545,19 @@ impl<B: HostWindows> Gallium for Driver<B> {
                 template,
             )
         })
+    }
+}
+
+/// Asks whether something is `done` until it is, once at least, or `deadline` has passed.
+fn done_by(deadline: std::time::Instant, mut done: impl FnMut() -> bool) -> bool {
+    loop {
+        if done() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::yield_now();
     }
 }
 
@@ -1021,7 +1017,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// The work the context recorded is done, its open pass and the clears that wait for one too;
     /// its states go with it, and its reset is forgotten.
     fn destroy(&self) {
-        guest_call(guest::SCREEN, (), || {
+        screen_call((), || {
             let (mut backend, mut tracker) = self.recording();
             // No other context need close these passes any more.
             whole(&self.shared.recording).take();
@@ -1035,7 +1031,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         }
         old.streams.release(&self.shared.retired);
         old.blits.release(&self.shared.retired);
-        guest_call(guest::SCREEN, (), || {
+        screen_call((), || {
             let mut backend = self.shared.backend();
             old.queries.release(&mut *backend);
             old.programs.release(&mut *backend, &self.shared.retired);
@@ -1120,11 +1116,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     /// The open pass ends and everything recorded is submitted; the fence is that submission's.
     fn flush(&self, _: values::FlushFlags) -> Option<Flushed<B>> {
         self.call(None, || {
-            let mut backend = self.closed();
-            let fence = backend.submit();
-            if let DeviceStatus::Lost(reason) = backend.status() {
-                refuse(format_args!("the device was lost: {reason:?}"));
-            }
+            let fence = self.closed().submit();
             Some(Flushed { fence })
         })
     }
@@ -1205,14 +1197,13 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             if let Err(reason) = crate::compute::dispatch(&mut context, &mut *backend, info) {
                 refuse(format_args!("{reason}"));
             }
-            guest::end_if_lost(&mut *backend);
         });
     }
 
     /// Later work sees what earlier work wrote, to targets or storage: the open pass ends (the host
     /// orders passes and dispatches after the ones before).
     fn memory_barrier(&self, _: u32) {
-        self.texture_barrier(0);
+        self.call((), || drop(self.closed()));
     }
 
     /// Draws and clears are skipped while the query's answer equals `condition`; every mode

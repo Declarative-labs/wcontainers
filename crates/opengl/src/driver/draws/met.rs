@@ -269,15 +269,23 @@ void main() { colour = told; }",
 }
 
 /// A program that asks for the depth and stencil tests before it runs is drawn where they pass the same before and after it,
-/// and refused where they do not: it discards or writes its depth's place, and a test is made of a target attached.
+/// and refused where they do not: it discards or writes its depth or an image, and a test is made of a target attached. A mask of
+/// samples says nothing of a target of one.
 fn tests_a_program_asks_for_early_are_refused_where_they_matter<B: HostWindows>(gl: &Gl<B>) {
     let guilty = values::ResetStatus(PIPE_GUILTY_CONTEXT_RESET);
-    for (discards, attached, depth, stencil, refused) in [
-        (false, true, Some(PIPE_FUNC_ALWAYS), None, false),
-        (true, false, Some(PIPE_FUNC_ALWAYS), None, false),
-        (true, true, None, None, false),
-        (true, true, Some(PIPE_FUNC_ALWAYS), None, true),
-        (true, true, None, Some(PIPE_FUNC_ALWAYS), true),
+    let discard = "if (pixel.x < 1.0) discard;";
+    let (depth, samples) = ("gl_FragDepth = 0.5;", "gl_SampleMask[0] = 1;");
+    let stored = "imageStore(p, ivec2(0), uvec4(1u));";
+    for (more, attached, depth, stencil, refused) in [
+        ("", true, Some(PIPE_FUNC_ALWAYS), None, false),
+        (discard, false, Some(PIPE_FUNC_ALWAYS), None, false),
+        (discard, true, None, None, false),
+        (discard, true, Some(PIPE_FUNC_ALWAYS), None, true),
+        (discard, true, None, Some(PIPE_FUNC_ALWAYS), true),
+        (depth, true, Some(PIPE_FUNC_ALWAYS), None, true),
+        (samples, true, Some(PIPE_FUNC_ALWAYS), None, false),
+        (stored, true, Some(PIPE_FUNC_ALWAYS), None, true),
+        (stored, true, None, None, false),
     ] {
         let own = beside(gl);
         let target = own.target();
@@ -285,25 +293,29 @@ fn tests_a_program_asks_for_early_are_refused_where_they_matter<B: HostWindows>(
         let deep = own.texture(PIPE_TEXTURE_2D, both, [SIDE, SIDE, 1], 1, 0);
         own.framebuffer(&[&target], attached.then_some(&deep));
         own.depth_stencil(depth, stencil);
-        let discard = if discards {
-            "if (pixel.x < 1.0) discard;"
-        } else {
-            ""
-        };
+        let word = PIPE_FORMAT_R32_UINT;
+        let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, word);
+        template.bind = PIPE_BIND_SHADER_IMAGE;
+        let told = Arc::new(own.driver.resource_create(&template).expect("a texture"));
+        let image = super::seen::image(&told, word, (0, 0), [0, 0]);
+        let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+        own.context
+            .set_shader_images(fragment, 0, 1, 0, Some(&[image]));
         over(
             &own,
             "0.0",
             &format!(
-                "#version 420
+                "#version 430
 layout(early_fragment_tests) in;
+layout(r32ui, binding = 0) writeonly uniform uimage2D p;
 in vec2 pixel;
 layout(location = 0) out vec4 colour;
-void main() {{ {discard} colour = vec4(1.0); }}"
+void main() {{ {more} colour = vec4(1.0); }}"
             ),
         );
         square(&own);
-        let what = format!("discards {discards}, attached {attached}, {depth:?}, {stencil:?}");
-        let row = match (refused, discards) {
+        let what = format!("{more}, attached {attached}, {depth:?}, {stencil:?}");
+        let row = match (refused, more == discard) {
             (true, _) => "....",
             (false, true) => ".###",
             (false, false) => "####",

@@ -1,0 +1,682 @@
+//! The smallest and the oddest a draw meets: the level that is one texel wide, targets of unlike sizes, elements and channels a
+//! format lacks, places known only when a program runs, and what a program says of its samples and its layers.
+
+use super::primitives::layers_of;
+use super::settings::{filled, near, over, square};
+use super::stages::{PLAIN, plain_sampler, view_of};
+use super::*;
+use values::MesaPrim as P;
+use values::MesaShaderStage as S;
+
+on_each_device! {
+    a_scissor_before_any_is_set_holds_no_pixel;
+    a_format_without_alpha_reads_one
+    targets_of_unlike_sizes_are_drawn_where_both_are
+    a_program_covers_the_samples_it_says
+    a_program_knows_where_its_samples_are
+    a_layer_is_told_to_the_fragments_drawn_there
+    a_buffer_of_texels_is_as_long_as_its_range
+    texels_are_gathered_from_where_the_program_says
+    a_cube_seen_in_another_format_keeps_its_faces
+    a_border_beside_the_levels_a_sampler_keeps_to
+    a_packed_attribute_stands_beside_others
+}
+
+fn bound_view<B: HostWindows>(
+    gl: &Gl<B>,
+    view: &Arc<<Driver<B> as Gallium>::SamplerView>,
+    change: impl FnOnce(&mut SamplerState),
+) {
+    let mut state = plain_sampler();
+    change(&mut state);
+    let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    gl.context
+        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(view)]));
+}
+
+/// A format whose fourth channel holds nothing reads one there, whichever channel of the view picks it.
+fn a_format_without_alpha_reads_one<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    for (format, alpha) in [
+        (PIPE_FORMAT_B8G8R8X8_UNORM, 255u8),
+        (PIPE_FORMAT_B8G8R8A8_UNORM, 7),
+        (PIPE_FORMAT_DXT1_RGB, 255),
+        (PIPE_FORMAT_DXT1_RGBA, 0),
+    ] {
+        let of_blocks = [PIPE_FORMAT_DXT1_RGB, PIPE_FORMAT_DXT1_RGBA].contains(&format);
+        let (kind, sampled) = (
+            values::TextureTarget(PIPE_TEXTURE_2D),
+            PIPE_BIND_SAMPLER_VIEW,
+        );
+        let of = values::Format(format);
+        let held = gl.driver.is_format_supported(of, kind, 0, 0, sampled);
+        assert!(held, "format {format}");
+        let side = if of_blocks { 4 } else { 1 };
+        let texture = gl.texture(PIPE_TEXTURE_2D, format, [side, side, 1], 1, 0);
+        // A block whose every texel is of its fourth colour, which is black and holds no alpha.
+        let texels: &[u8] = match of_blocks {
+            true => &[0, 0, 255, 255, 255, 255, 255, 255],
+            false => &[90, 60, 30, 7],
+        };
+        gl.write(
+            &texture,
+            0,
+            [0, 0, 0, side, side, 1],
+            texels,
+            texels.len() as u32,
+        );
+        let [red, green, blue] = if of_blocks { [0; 3] } else { [30, 60, 90] };
+        for (swizzle, want) in [
+            (PLAIN, [red, green, blue, alpha]),
+            ([3, 1, 0, 3], [alpha, green, red, alpha]),
+        ] {
+            let view = view_of(
+                gl,
+                &texture,
+                (PIPE_TEXTURE_2D, format),
+                [0, 0],
+                [0, 0],
+                swizzle,
+            );
+            over(
+                gl,
+                "0.0",
+                "#version 330
+uniform sampler2D one;
+layout(location = 0) out vec4 colour;
+void main() { colour = textureLod(one, vec2(0.5), 0.0); }",
+            );
+            bound_view(gl, &view, |_| {});
+            square(gl);
+            let what = format!("{format}, {swizzle:?}");
+            near(&gl.texels(&target, 0, 0, 4), &want.repeat(16), &what);
+        }
+    }
+    gl.ok();
+}
+
+/// A context that has set no scissor and tests by it draws nothing.
+fn a_scissor_before_any_is_set_holds_no_pixel<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    over(gl, "0.0", WHITE);
+    gl.raster(true);
+    square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [0; 64]);
+    gl.raster(false);
+    square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64]);
+    gl.ok();
+}
+
+/// Targets of two sizes, one a level and a layer of its texture, are drawn where both have pixels (what the rest then holds
+/// OpenGL leaves open), and their other parts keep what they hold.
+fn targets_of_unlike_sizes_are_drawn_where_both_are<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    // Level 1 of layer 2 is of four texels by two; the other target of three by four.
+    let first = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [8, 4, 3], 2, 0);
+    let second = gl.texture(PIPE_TEXTURE_2D, format, [3, 4, 1], 1, 0);
+    for (level, side) in [(0u32, [8u32, 4]), (1, [4, 2])] {
+        for layer in 0..3 {
+            let texels = vec![10 * level as u8 + layer as u8 + 1; (4 * side[0] * side[1]) as usize];
+            let part = [0, 0, layer, side[0], side[1], 1];
+            gl.write(&first, level, part, &texels, 4 * side[0]);
+        }
+    }
+    gl.write(&second, 0, [0, 0, 0, 3, 4, 1], &[9; 48], 12);
+    let surface = |texture: Option<&'_ Held<B>>, level, layer| Surface {
+        reference: Reference { count: 0 },
+        format: values::Format(if texture.is_some() { format } else { 0 }),
+        nr_samples: 0,
+        first_layer: layer,
+        last_layer: layer,
+        level,
+        texture: None,
+    };
+    let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None, 0, 0));
+    cbufs[0] = Surface {
+        texture: Some(&first),
+        ..surface(Some(&first), 1, 2)
+    };
+    cbufs[1] = Surface {
+        texture: Some(&second),
+        ..surface(Some(&second), 0, 0)
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: 3,
+        height: 2,
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 2,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs,
+        zsbuf: surface(None, 0, 0),
+        resolve: None,
+    });
+    over(
+        gl,
+        "0.0",
+        "#version 330
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec4 second;
+void main() { first = vec4(1.0); second = vec4(0.2); }",
+    );
+    square(gl);
+    for (got, wide, drawn) in [
+        (gl.texels(&first, 1, 2, 4), 4, 255u8),
+        (gl.texels(&second, 0, 0, 4), 3, 51),
+    ] {
+        for (n, texel) in got.as_chunks::<4>().0.iter().enumerate() {
+            let both = n % wide < 3 && n / wide < 2;
+            assert!(
+                !both || *texel == [drawn; 4],
+                "pixel {n} of {wide}: {texel:?}"
+            );
+        }
+    }
+    for (level, layer) in [(0, 0), (0, 2), (1, 0), (1, 1)] {
+        let held = 10 * level as u8 + layer as u8 + 1;
+        let got = gl.texels(&first, level, layer, 4);
+        assert!(
+            got.iter().all(|b| *b == held),
+            "level {level}, layer {layer}"
+        );
+    }
+    gl.ok();
+}
+
+/// A program's own mask leaves out samples of a target of several, and is nothing to one of one.
+fn a_program_covers_the_samples_it_says<B: HostWindows>(gl: &Gl<B>) {
+    let whole = area(0, 0, 0, 4, 4, 1);
+    gl.raster_of(|state| state.multisample = 1);
+    for (samples, mask, red) in [
+        (4u8, 0b0101, 128u8),
+        (4, 0b1000, 64),
+        (4, 0b1111, 255),
+        (0, 0b0010, 255),
+    ] {
+        let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+        let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
+        gl.framebuffer(&[&target], None);
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
+        over(
+            gl,
+            "0.0",
+            &format!(
+                "#version 400
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(1.0); gl_SampleMask[0] = {mask}; }}"
+            ),
+        );
+        square(gl);
+        let single = gl.target();
+        gl.context.blit(&blit(
+            (&target, 0, whole),
+            (&single, 0, whole),
+            PIPE_MASK_RGBA,
+        ));
+        let what = format!("{mask:#b} of {samples}");
+        near(&gl.texels(&single, 0, 0, 4), &[red; 64], &what);
+    }
+    gl.ok();
+}
+
+/// A program is told the place of each of its samples in its pixel (of four, the places every API gives them), and of one its
+/// middle, from the row Mesa counts from: it tells the program which in its first constants, here the first row drawn.
+fn a_program_knows_where_its_samples_are<B: HostWindows>(gl: &Gl<B>) {
+    let source = |sample: &str| {
+        format!(
+            "#version 400
+layout(location = 0) out vec4 colour;
+void main() {{
+    colour = gl_SampleID == {sample} ? vec4(gl_SamplePosition, 0.0, 1.0) : vec4(0.0);
+}}"
+        )
+    };
+    let whole = area(0, 0, 0, 4, 4, 1);
+    gl.raster_of(|state| state.multisample = 1);
+    let rows = floats(&[1.0, 0.0, -1.0, SIDE as f32]);
+    let told = ConstantBuffer {
+        buffer: None,
+        buffer_offset: 0,
+        buffer_size: 16,
+        user_buffer: Some(&rows),
+    };
+    gl.context
+        .set_constant_buffer(S::MESA_SHADER_FRAGMENT, 0, Some(&told));
+    for (samples, places) in [
+        (
+            4u8,
+            vec![
+                [0.375f32, 0.125],
+                [0.875, 0.375],
+                [0.125, 0.625],
+                [0.625, 0.875],
+            ],
+        ),
+        (0, vec![[0.5, 0.5]]),
+    ] {
+        for (sample, place) in places.iter().enumerate() {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples);
+            gl.framebuffer(&[&target], None);
+            over(gl, "0.0", &source(&sample.to_string()));
+            square(gl);
+            let single = gl.target();
+            gl.context.blit(&blit(
+                (&target, 0, whole),
+                (&single, 0, whole),
+                PIPE_MASK_RGBA,
+            ));
+            // Of several, the average of one that tells and the others' noughts.
+            let share = 255.0 / places.len() as f32;
+            let [x, y] = place.map(|v| (v * share).round() as u8);
+            let want = [x, y, 0, share.round() as u8].repeat(16);
+            let what = format!("sample {sample} of {samples}");
+            near(&gl.texels(&single, 0, 0, 4), &want, &what);
+        }
+    }
+    gl.ok();
+}
+
+/// A fragment is told the layer its primitive names, among other values it is given, where there are several and where there is
+/// one; and what it samples beside that is its own, a border's colour too. A clear reaches two layers.
+fn a_layer_is_told_to_the_fragments_drawn_there<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let targets = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 0);
+    let picture = gl.target();
+    filled(gl, &picture, [200; 4]);
+    let own = (PIPE_TEXTURE_2D, format);
+    let view = view_of(gl, &picture, own, [0, 0], [0, 0], PLAIN);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some("#version 400\nflat out int number;\nvoid main() { number = gl_VertexID; gl_Position = vec4(0.0); }"),
+        geometry: Some(
+            "#version 400
+layout(points) in;
+layout(triangle_strip, max_vertices = 4) out;
+flat in int number[];
+flat out float before;
+out float after;
+void main() {
+    for (int i = 0; i < 4; i++) {
+        gl_Position = vec4(2.0 * float(i & 1) - 1.0, 2.0 * float(i >> 1) - 1.0, 0.0, 1.0);
+        gl_Layer = number[0];
+        before = 40.0;
+        after = 60.0 + float(number[0]);
+        EmitVertex();
+    }
+}",
+        ),
+        fragment: Some(
+            "#version 430
+flat in float before;
+in float after;
+uniform sampler2D one;
+layout(location = 0) out vec4 colour;
+void main() {
+    float border = textureLod(one, vec2(2.0), 0.0).x;
+    colour = vec4(before + 10.0 * float(gl_Layer), after, 0.0, 255.0) / 255.0;
+    colour.z = border;
+}",
+        ),
+        ..Sources::default()
+    });
+    bound_view(gl, &view, |state| {
+        state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+        state.wrap_t = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+        state.border_color = [0.4f32; 4].map(f32::to_bits);
+    });
+    let points = drawn(P::MESA_PRIM_POINTS);
+    for (layers, first, count) in [([1u16, 2], 0u32, 2u32), ([0, 0], 2, 1)] {
+        for layer in 0..3 {
+            let whole = [0, 0, layer, SIDE, SIDE, 1];
+            gl.write(&targets, 0, whole, &[1; 64], 16);
+        }
+        layers_of(gl, &targets, None, layers);
+        let grey = [0.2f32; 4].map(f32::to_bits);
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &grey, 0.0, 0);
+        for layer in 0..3u16 {
+            let cleared = (layers[0]..=layers[1]).contains(&layer);
+            let want = if cleared { [51; 64] } else { [1; 64] };
+            let got = gl.texels(&targets, 0, layer.into(), 4);
+            assert_eq!(got, want, "layer {layer} of {layers:?} cleared");
+        }
+        gl.draw(&points, &[(first, count, 0)]);
+        for layer in 0..3u32 {
+            let own = layer.wrapping_sub(layers[0].into());
+            let several = layers[1] != layers[0];
+            let named = if several { own } else { first };
+            let want = match (u32::from(layers[0])..=layers[1].into()).contains(&layer) {
+                true => [40 + 10 * named as u8, 60 + named as u8, 102, 255],
+                false => [1; 4],
+            };
+            let what = format!("layer {layer} of {layers:?}");
+            near(&gl.texels(&targets, 0, layer, 4), &want.repeat(16), &what);
+        }
+    }
+    gl.ok();
+}
+
+/// A buffer of texels is as many as its range holds, none of a range of nothing, and more than a texture is wide; each is read at
+/// its number.
+fn a_buffer_of_texels_is_as_long_as_its_range<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    let many = 9000u32;
+    let held = gl.buffer(
+        &(0..many)
+            .map(|n| n + 7)
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    for (offset, count) in [(0u32, many), (256, 5), (16, 0), (1024, 8192), (256, 8193)] {
+        let template = SamplerViewTemplate {
+            format: values::Format(format),
+            astc_decode_format: 0,
+            is_tex2d_from_buf: false,
+            target: values::TextureTarget(PIPE_BUFFER),
+            swizzle_r: values::Swizzle(0),
+            swizzle_g: values::Swizzle(1),
+            swizzle_b: values::Swizzle(2),
+            swizzle_a: values::Swizzle(3),
+            u: wcontainers_gallium::SamplerViewU {
+                tex: wcontainers_gallium::SamplerViewUTex {
+                    first_layer: 0,
+                    last_layer: 0,
+                    first_level: 0,
+                    last_level: 0,
+                    min_lod_clamp: 0.0,
+                },
+                buf: wcontainers_gallium::SamplerViewUBuf {
+                    offset,
+                    size: 4 * count,
+                },
+                tex2d_from_buf: Tex2dFromBuf {
+                    offset: 0,
+                    row_stride: 0,
+                    width: 0,
+                    height: 0,
+                },
+            },
+        };
+        let view = gl.context.create_sampler_view(&held, &template);
+        let view = Arc::new(view.expect("a view"));
+        over(
+            gl,
+            "0.0",
+            "#version 330
+in vec2 pixel;
+uniform usamplerBuffer one;
+layout(location = 0) out uvec4 colour;
+void main() {
+    int size = textureSize(one);
+    int at = int(pixel.x) == 0 ? 0 : int(pixel.x) == 1 ? size - 1 : size / 2;
+    colour = uvec4(pixel.x > 3.0 ? uint(size) : size == 0 ? 1u : texelFetch(one, at).x);
+}",
+        );
+        let fragment = S::MESA_SHADER_FRAGMENT;
+        gl.context.bind_sampler_states(fragment, 0, &[None]);
+        gl.context
+            .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(&view)]));
+        square(gl);
+        let first = offset / 4 + 7;
+        let row = match count {
+            0 => [1, 1, 1, 0],
+            _ => [first, first + count - 1, first + count / 2, count],
+        };
+        let row = row.map(u32::to_le_bytes).concat();
+        let got = gl.texels(&target, 0, 0, 4);
+        assert_eq!(got, row.repeat(4), "{count} from {offset}");
+    }
+    gl.ok();
+}
+
+/// Four texels are gathered from about the place a program names, moved by as many as it says only when it runs.
+fn texels_are_gathered_from_where_the_program_says<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    let picture = gl.target();
+    let texels: Vec<u8> = (0..16u8).flat_map(|n| [10 * n, 0, 0, 0]).collect();
+    gl.write(&picture, 0, [0, 0, 0, 4, 4, 1], &texels, 16);
+    gl.framebuffer(&[&target], None);
+    let own = (PIPE_TEXTURE_2D, PIPE_FORMAT_R8G8B8A8_UNORM);
+    let view = view_of(gl, &picture, own, [0, 0], [0, 0], PLAIN);
+    over(
+        gl,
+        "0.0",
+        "#version 400
+in vec2 pixel;
+uniform sampler2D one;
+layout(location = 0) out vec4 colour;
+void main() {
+    // About the corner of texels 0, 1, 4 and 5, and as far on as the pixel is.
+    ivec2 on = ivec2(min(pixel, vec2(2.0)));
+    colour = textureGatherOffset(one, vec2(0.25), on);
+}",
+    );
+    bound_view(gl, &view, |_| {});
+    square(gl);
+    let want: Vec<u8> = (0..16u8)
+        .flat_map(|n| {
+            let corner = (n % 4).min(2) + 4 * (n / 4).min(2);
+            // The lower left texel first, and round against the clock.
+            [corner + 4, corner + 5, corner + 1, corner].map(|t| 10 * t)
+        })
+        .collect();
+    near(&gl.texels(&target, 0, 0, 4), &want, "gathered");
+    gl.ok();
+}
+
+/// A cube of one format seen in another gives each face's texels as the other's.
+fn a_cube_seen_in_another_format_keeps_its_faces<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    let word = PIPE_FORMAT_R32_UINT;
+    for (cube, layers, kind, z) in [
+        (PIPE_TEXTURE_CUBE, 6u32, "samplerCube", ""),
+        (PIPE_TEXTURE_CUBE_ARRAY, 12, "samplerCubeArray", ", 1.0"),
+    ] {
+        let held = gl.texture(cube, word, [4, 4, layers], 2, 0);
+        for face in 0..layers {
+            for (level, side) in [(0, 4u32), (1, 2)] {
+                let texel = [face as u8 + 1, 100 + level as u8, 7, 255];
+                let part = [0, 0, face, side, side, 1];
+                gl.write(
+                    &held,
+                    level,
+                    part,
+                    &texel.repeat((side * side) as usize),
+                    4 * side,
+                );
+            }
+        }
+        for (format, prefix, scale) in [
+            (PIPE_FORMAT_R8G8B8A8_UNORM, "", "1.0"),
+            (PIPE_FORMAT_R8G8B8A8_UINT, "u", "(1.0 / 255.0)"),
+        ] {
+            let view = view_of(gl, &held, (cube, format), [0, 1], [0, layers - 1], PLAIN);
+            for (face, direction) in [
+                "vec3(1.0, 0.1, 0.1)",
+                "vec3(-1.0, 0.1, 0.1)",
+                "vec3(0.1, 1.0, 0.1)",
+                "vec3(0.1, -1.0, 0.1)",
+                "vec3(0.1, 0.1, 1.0)",
+                "vec3(0.1, 0.1, -1.0)",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                gl.framebuffer(&[&target], None);
+                let place = match z {
+                    "" => direction.to_owned(),
+                    _ => format!("vec4({direction}{z})"),
+                };
+                over(
+                    gl,
+                    "0.0",
+                    &format!(
+                        "#version 400
+in vec2 pixel;
+uniform {prefix}{kind} one;
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(textureLod(one, {place}, pixel.x < 2.0 ? 0.0 : 1.0)) * {scale}; }}"
+                    ),
+                );
+                bound_view(gl, &view, |_| {});
+                square(gl);
+                let first = if z.is_empty() { 1 } else { 7 };
+                let texel = |level: u8| [face as u8 + first, 100 + level, 7, 255];
+                let row = [texel(0), texel(0), texel(1), texel(1)].concat();
+                let what = format!("face {face} of {kind} as {format}");
+                near(&gl.texels(&target, 0, 0, 4), &row.repeat(4), &what);
+            }
+        }
+    }
+    gl.ok();
+}
+
+/// A sampler whose border the program gives keeps to the levels it says and takes the level its anisotropy leaves, inside the
+/// texture as at its border.
+fn a_border_beside_the_levels_a_sampler_keeps_to<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let texture = gl.texture(PIPE_TEXTURE_2D, format, [32, 32, 1], 6, 0);
+    for level in 0..6u32 {
+        let side = 32u32 >> level;
+        let texels = [40 * (level as u8 + 1); 4].repeat((side * side) as usize);
+        gl.write(&texture, level, [0, 0, 0, side, side, 1], &texels, 4 * side);
+    }
+    gl.framebuffer(&[&target], None);
+    let view = view_of(
+        gl,
+        &texture,
+        (PIPE_TEXTURE_2D, format),
+        [0, 5],
+        [0, 0],
+        PLAIN,
+    );
+    // A pixel is four texels across and one up; `at` moves the place outside the texture.
+    let source = |at: &str| {
+        format!(
+            "#version 330
+in vec2 pixel;
+uniform sampler2D one;
+layout(location = 0) out vec4 colour;
+void main() {{ colour = texture(one, vec2(pixel.x / 8.0, pixel.y / 32.0) + {at}); }}"
+        )
+    };
+    for (anisotropy, least, most, level) in [
+        (0, 0.0, 1000.0, 2u8),
+        (0, 0.0, 1.0, 1),
+        (0, 3.0, 1000.0, 3),
+        (4, 0.0, 1000.0, 0),
+        (4, 1.0, 1000.0, 1),
+    ] {
+        for (at, inside) in [("vec2(0.25)", true), ("vec2(3.0)", false)] {
+            over(gl, "0.0", &source(at));
+            bound_view(gl, &view, |state| {
+                state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                state.wrap_t = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                state.border_color = [0.2f32; 4].map(f32::to_bits);
+                state.min_mip_filter = values::TexMipfilter(PIPE_TEX_MIPFILTER_NEAREST);
+                state.max_anisotropy = anisotropy;
+                (state.min_lod, state.max_lod) = (least, most);
+                if anisotropy > 1 {
+                    let linear = values::TexFilter::PIPE_TEX_FILTER_LINEAR;
+                    (state.min_img_filter, state.mag_img_filter) = (linear, linear);
+                    state.min_mip_filter = values::TexMipfilter(PIPE_TEX_MIPFILTER_LINEAR);
+                }
+            });
+            square(gl);
+            let want = if inside { 40 * (level + 1) } else { 51 };
+            let what = format!("{anisotropy}, {least} to {most}, inside {inside}");
+            near(&gl.texels(&target, 0, 0, 4), &[want; 64], &what);
+        }
+    }
+    gl.ok();
+}
+
+/// An attribute packed in one word is unpacked beside others that are not, for a program that reads one of its parts, or two, or
+/// the bits of all four; the least of a signed fraction is minus one.
+fn a_packed_attribute_stands_beside_others<B: HostWindows>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32G32B32A32_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, word, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    // -512, 511, 0 and -2; as fractions -1, 1, 0 and -1. Then a place, before and after it.
+    let packed = 0x200u32 | 511 << 10 | 2 << 30;
+    let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+    let bytes: Vec<u8> = corners
+        .iter()
+        .flat_map(|[x, y]| [floats(&[*x]), packed.to_le_bytes().to_vec(), floats(&[*y])].concat())
+        .collect();
+    let held = gl.buffer(&bytes);
+    let fraction = |v: f32| v.to_bits();
+    for (kind, read, format, want) in [
+        (
+            "float",
+            "uvec4(floatBitsToUint(given), 1u, 1u, 1u)",
+            PIPE_FORMAT_R10G10B10A2_SNORM,
+            [fraction(-1.0), 1, 1, 1],
+        ),
+        (
+            "vec2",
+            "uvec4(floatBitsToUint(given), 1u, 1u)",
+            PIPE_FORMAT_R10G10B10A2_SNORM,
+            [fraction(-1.0), fraction(1.0), 1, 1],
+        ),
+        (
+            "vec4",
+            "floatBitsToUint(given)",
+            PIPE_FORMAT_R10G10B10A2_SNORM,
+            [fraction(-1.0), fraction(1.0), 0, fraction(-1.0)],
+        ),
+        (
+            "vec4",
+            "floatBitsToUint(given)",
+            PIPE_FORMAT_R10G10B10A2_SSCALED,
+            [fraction(-512.0), fraction(511.0), 0, fraction(-2.0)],
+        ),
+        (
+            "uvec4",
+            "given",
+            PIPE_FORMAT_R10G10B10A2_USCALED,
+            [fraction(512.0), fraction(511.0), 0, fraction(2.0)],
+        ),
+    ] {
+        gl.program(&Sources {
+            vertex: Some(&format!(
+                "#version 330
+layout(location = 0) in float x;
+layout(location = 1) in {kind} given;
+layout(location = 2) in float y;
+flat out uvec4 told;
+void main() {{ gl_Position = vec4(x, y, 0.0, 1.0); told = {read}; }}"
+            )),
+            fragment: Some(
+                "#version 330
+flat in uvec4 told;
+layout(location = 0) out uvec4 colour;
+void main() { colour = told; }",
+            ),
+            ..Sources::default()
+        });
+        let single = PIPE_FORMAT_R32_FLOAT;
+        gl.vertices(
+            &[(&held, 0, 12)],
+            &[(0, 0, single, 0), (0, 4, format, 0), (0, 8, single, 0)],
+        );
+        gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+        let want = want.map(u32::to_le_bytes).concat().repeat(16);
+        assert_eq!(gl.texels(&target, 0, 0, 16), want, "{kind} of {format}");
+    }
+    gl.ok();
+}

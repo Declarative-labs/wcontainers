@@ -380,6 +380,45 @@ fn storage_buffers_are_held_by_their_slots<B: HostWindows>(gl: &Gl<B>) {
     // Two slots given one buffer: the second is emptied.
     set(fragment, 3, 2, Some(&three[..1]), 0b11);
     assert_eq!(of(fragment), [held[0], (3, 0, 0, 64, true)]);
+    // The slots of a call and those it empties after them, of images and of views.
+    let texture = gl.target();
+    let format = texture.template.format.0;
+    let image = |_| super::seen::image(&texture, format, (0, 0), [0, 0]);
+    let view = super::stages::view_of(
+        gl,
+        &texture,
+        (PIPE_TEXTURE_2D, format),
+        [0, 0],
+        [0, 0],
+        super::stages::PLAIN,
+    );
+    let images = || {
+        let set = gl.context.set.borrow();
+        let slots = set.bound.images[Stage::Fragment as usize].iter();
+        slots.take(8).map(Option::is_some).collect::<Vec<_>>()
+    };
+    let views = || {
+        let set = gl.context.set.borrow();
+        let slots = set.views[Stage::Fragment as usize].iter();
+        slots.take(8).map(Option::is_some).collect::<Vec<_>>()
+    };
+    let four = [Some(&view); 4];
+    gl.context
+        .set_shader_images(fragment, 1, 4, 0, Some(&[0; 4].map(image)));
+    gl.context.set_sampler_views(fragment, 1, 4, 0, Some(&four));
+    for held in [images(), views()] {
+        assert_eq!(held, [false, true, true, true, true, false, false, false]);
+    }
+    gl.context
+        .set_shader_images(fragment, 1, 1, 2, Some(&[image(0)]));
+    gl.context
+        .set_sampler_views(fragment, 1, 1, 2, Some(&four[..1]));
+    for held in [images(), views()] {
+        assert_eq!(held, [false, true, false, false, true, false, false, false]);
+    }
+    gl.context.set_shader_images(fragment, 0, 0, 5, None);
+    gl.context.set_sampler_views(fragment, 0, 0, 5, None);
+    assert_eq!([images(), views()].concat(), [false; 16]);
     set(vertex, 0, 1, Some(&three[1..2]), 0);
     set(fragment, 2, 1, None, 1);
     assert_eq!(of(fragment), [(3, 0, 0, 64, true)]);

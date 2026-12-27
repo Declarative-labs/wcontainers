@@ -38,6 +38,89 @@ void main() {{ colour = vec4(texelFetch(one, ivec2(0), 0)); }}"
     square(gl);
 }
 
+/// Draws into a framebuffer of no surface and of that size.
+fn empty<B: HostWindows>(gl: &Gl<B>, [width, height]: [u16; 2]) {
+    let surface = || Surface {
+        reference: Reference { count: 0 },
+        format: values::Format(PIPE_FORMAT_NONE),
+        nr_samples: 0,
+        first_layer: 0,
+        last_layer: 0,
+        level: 0,
+        texture: None,
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: width.into(),
+        height: height.into(),
+        layers: 0,
+        samples: 0,
+        nr_cbufs: 0,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs: std::array::from_fn(|_| surface()),
+        zsbuf: surface(),
+        resolve: None,
+    });
+    square(gl);
+}
+
+/// Makes `call` with two layers of an array as the target, seen in another format than theirs, which hold what they held after.
+fn layered<B: HostWindows>(gl: &Gl<B>, call: impl FnOnce(&Gl<B>)) {
+    let held = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let layers = gl.texture(PIPE_TEXTURE_2D_ARRAY, held, [SIDE, SIDE, 2], 1, 0);
+    for layer in 0..2 {
+        gl.write(&layers, 0, [0, 0, layer, SIDE, SIDE, 1], &[6; 64], 16);
+    }
+    let surface = |of: Option<&'_ Held<B>>, format| Surface {
+        reference: Reference { count: 0 },
+        format: values::Format(format),
+        nr_samples: 0,
+        first_layer: 0,
+        last_layer: u32::from(of.is_some()),
+        level: 0,
+        texture: None,
+    };
+    let mut cbufs: [Surface<'_, Resource<B>>; 8] = std::array::from_fn(|_| surface(None, 0));
+    cbufs[0] = Surface {
+        texture: Some(&layers),
+        ..surface(Some(&layers), PIPE_FORMAT_R32_UINT)
+    };
+    gl.context.set_framebuffer_state(&FramebufferState {
+        width: SIDE,
+        height: SIDE,
+        layers: 2,
+        samples: 0,
+        nr_cbufs: 1,
+        pls_enabled: false,
+        downscale_cbufs: false,
+        _pad: 0,
+        viewmask: 0,
+        cbufs,
+        zsbuf: surface(None, 0),
+        resolve: None,
+    });
+    call(gl);
+    for layer in 0..2 {
+        assert_eq!(gl.texels(&layers, 0, layer, 4), [6; 64]);
+    }
+}
+
+/// Adds to a texel of `texture`, seen as numbers of 32 bits.
+fn added<B: HostWindows>(gl: &Gl<B>, texture: &Held<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let source = "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) uniform uimage2D p;
+void main() { imageAtomicAdd(p, ivec2(0), 1u); }";
+    super::seen::run(
+        gl,
+        source,
+        super::seen::image(texture, word, (0, 0), [0, 0]),
+    );
+}
+
 /// Blits a texture of `format` into `target`, each seen as numbers of 32 bits.
 fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
     let from = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
@@ -52,7 +135,7 @@ fn numbers_of<B: HostWindows>(gl: &Gl<B>, format: u32, target: &Held<B>) {
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 42] = [
+    let calls: [(&str, Call<B>); 53] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -110,31 +193,92 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
         ("a blit of depths seen as numbers", |gl, target, _| {
             numbers_of(gl, PIPE_FORMAT_Z32_FLOAT, target);
         }),
-        ("a draw into nothing", |gl, _, _| {
-            let surface = || Surface {
-                reference: Reference { count: 0 },
-                format: values::Format(PIPE_FORMAT_NONE),
-                nr_samples: 0,
-                first_layer: 0,
-                last_layer: 0,
-                level: 0,
-                texture: None,
+        ("a draw into nothing", |gl, _, _| empty(gl, [0, 0])),
+        ("a draw into no row", |gl, _, _| empty(gl, [3, 0])),
+        ("a draw into no column", |gl, _, _| empty(gl, [0, 3])),
+        ("a count of a strip that restarts", |gl, _, buffer| {
+            let info = DrawInfo {
+                index_size: 4,
+                primitive_restart: true,
+                restart_index: 3,
+                index: DrawInfoIndex {
+                    resource: Some(buffer),
+                    user: None,
+                },
+                ..drawn(P::MESA_PRIM_TRIANGLE_STRIP)
             };
-            gl.context.set_framebuffer_state(&FramebufferState {
-                width: 0,
-                height: 0,
-                layers: 0,
-                samples: 0,
-                nr_cbufs: 0,
-                pls_enabled: false,
-                downscale_cbufs: false,
-                _pad: 0,
-                viewmask: 0,
-                cbufs: std::array::from_fn(|_| surface()),
-                zsbuf: surface(),
-                resolve: None,
+            let made = gl.begun(values::QueryType::PIPE_QUERY_PRIMITIVES_GENERATED);
+            gl.draw(&info, &[(0, 4, 0)]);
+            gl.context.destroy_query_active_query(made);
+        }),
+        ("a target of depths seen as numbers", |gl, _, _| {
+            let depth = PIPE_FORMAT_Z32_FLOAT;
+            let deep = gl.texture(PIPE_TEXTURE_2D, depth, [SIDE, SIDE, 1], 1, 0);
+            into(gl, &deep, PIPE_FORMAT_R32_FLOAT);
+        }),
+        ("a clear of layers seen in another format", |gl, _, _| {
+            layered(gl, |gl| {
+                gl.context
+                    .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
             });
+        }),
+        ("a draw into layers seen in another format", |gl, _, _| {
+            layered(gl, |gl| {
+                gl.context.set_patch_vertices(1);
+                gl.program(&Sources {
+                    vertex: Some("#version 400\nvoid main() { gl_Position = vec4(0.0); }"),
+                    geometry: Some(
+                        "#version 400
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() { gl_Position = vec4(0.0); gl_Layer = 1; EmitVertex(); }",
+                    ),
+                    fragment: Some("#version 400\nlayout(location = 0) out uvec4 c;\nvoid main() { c = uvec4(1u); }"),
+                    ..Sources::default()
+                });
+                gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+            });
+        }),
+        ("a fetched target seen in another format", |gl, _, _| {
+            let seen = gl.target();
+            into(gl, &seen, PIPE_FORMAT_R8G8B8A8_SRGB);
+            over(
+                gl,
+                "0.0",
+                "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = colour.gbra; }",
+            );
             square(gl);
+        }),
+        ("a fetched target there is none of", |gl, _, _| {
+            gl.framebuffer(&[], None);
+            over(
+                gl,
+                "0.0",
+                "#version 330
+#extension GL_EXT_shader_framebuffer_fetch_non_coherent : require
+layout(noncoherent, location = 0) inout vec4 colour;
+void main() { colour = colour.gbra; }",
+            );
+            square(gl);
+        }),
+        ("an atomic on texels of another size", |gl, _, _| {
+            let wide = PIPE_FORMAT_R32G32_UINT;
+            let texture = gl.texture(PIPE_TEXTURE_2D, wide, [SIDE, SIDE, 1], 1, 0);
+            added(gl, &texture);
+        }),
+        ("an atomic on samples", |gl, _, _| {
+            let word = PIPE_FORMAT_R32_UINT;
+            let texture = gl.texture(PIPE_TEXTURE_2D, word, [SIDE, SIDE, 1], 1, 4);
+            added(gl, &texture);
+        }),
+        ("rows further apart than a number tells", |gl, target, _| {
+            let usage = values::MapFlags(PIPE_MAP_WRITE);
+            let two = pipe_box([0, 0, 0, 1, 1, 2]);
+            gl.context
+                .texture_subdata(target, 0, usage, &two, &[1; 64], 4, 1 << 40);
         }),
         ("a target seen as no format", |gl, _, _| {
             into(gl, &gl.target(), PIPE_FORMAT_NONE);

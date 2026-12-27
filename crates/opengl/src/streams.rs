@@ -212,9 +212,8 @@ impl<B: Gpu> Streams<B> {
         Ok(())
     }
 
-    /// Lets every target go, with the context, and gives the block back.
+    /// Gives the block back, with the context, whose targets go with it.
     pub fn release(&mut self, retired: &Retired<B>) {
-        self.targets = Default::default();
         if let Some(filled) = self.filled.take() {
             retire(retired, Object::Buffer(filled));
         }

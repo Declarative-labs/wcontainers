@@ -420,7 +420,6 @@ pub fn end<B: Gpu>(
     };
     match ended {
         Ok(()) => {
-            held(&query.0).paused = false;
             queries.stop(&query.0);
             Ok(Query(query.0))
         }
@@ -696,10 +695,8 @@ pub fn condition_holds<B: Gpu>(
         ));
     }
     backend.record_slow_path(SlowPath::PredicationWait);
-    Ok(match value(&mut state, tracker, backend, true)? {
-        Some(answer) => (answer != 0) != *condition,
-        None => true,
-    })
+    let answer = value(&mut state, tracker, backend, true)?;
+    Ok(answer.is_none_or(|answer| (answer != 0) != *condition))
 }
 
 /// `pipe_context.set_active_query_state`: st/mesa's own draws (blits, clears) count in no query;

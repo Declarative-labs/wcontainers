@@ -250,7 +250,8 @@ fn targets_go_on_from_where_they_were_filled<B: HostWindows>(gl: &Gl<B>) {
     let buffer = gl.buffer(&floats(&[-9.0; 32]));
     // Two parts of one buffer, the second from no place a device binds at.
     let [first, second] = [(8, 40), (68, 40)].map(|(at, size)| target(gl, &buffer, at, size));
-    bind(gl, &[Some(&first)], Some(0));
+    // One never filled goes on from its start.
+    bind(gl, &[Some(&first)], None);
     gl.draw(&points, &[(1, 2, 0), (5, 1, 0)]);
     bind(gl, &[Some(&second)], Some(4));
     gl.draw(&points, &[(10, 1, 0)]);

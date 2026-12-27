@@ -124,8 +124,6 @@ impl<B: Gpu> Drop for Sampler<B> {
 
 pub struct Elements<B: Gpu> {
     pub desc: VertexLayoutDesc,
-    /// The streams the elements read.
-    pub streams: u32,
     /// The inputs the vertex program fetches itself whatever their streams' offsets, by location,
     /// and why: a layout the back end cannot read (`VertexPulledInShader`) or an instance step it
     /// lacks (`InstanceRateInShader`).
@@ -442,6 +440,16 @@ fn fill_mode(mode: u32) -> FillMode {
     }
 }
 
+/// How the triangles a rasterizer state keeps are filled; none where its two faces are filled apart.
+fn fill(state: &RasterizerState) -> Option<FillMode> {
+    match state.cull_face {
+        PIPE_FACE_FRONT => Some(fill_mode(state.fill_back)),
+        PIPE_FACE_BACK => Some(fill_mode(state.fill_front)),
+        _ if state.fill_front == state.fill_back => Some(fill_mode(state.fill_front)),
+        _ => None,
+    }
+}
+
 /// The host's depth steps in one unit of OpenGL's polygon offset. The host's step is 2^-n of an
 /// n-bit depth format (Direct3D's and Vulkan's rule, which WebGPU takes), and a positive offset of
 /// one such step at a depth halfway between two stored values can round to the value the depth
@@ -452,12 +460,8 @@ const DEPTH_STEPS_PER_OFFSET_UNIT: f32 = 2.0;
 /// `pipe_context::create_rasterizer_state`.
 pub fn raster<B: Gpu>(backend: &mut B, retired: &Retired<B>, state: &RasterizerState) -> Raster<B> {
     let cull_face = state.cull_face;
-    let (front_fill, back_fill) = (state.fill_front, state.fill_back);
-    let fill = match cull_face {
-        PIPE_FACE_FRONT => fill_mode(back_fill),
-        PIPE_FACE_BACK => fill_mode(front_fill),
-        _ if front_fill == back_fill => fill_mode(front_fill),
-        _ => refuse(format_args!("front and back faces filled differently")),
+    let Some(fill) = fill(state) else {
+        refuse(format_args!("front and back faces filled differently"));
     };
     if state.poly_stipple_enable != 0 {
         refuse(format_args!("polygon stippling"));
@@ -665,13 +669,6 @@ pub fn elements<B: Gpu>(
         streams: [None; MAX_VERTEX_STREAMS],
         attributes: [None; MAX_VERTEX_STREAMS],
     };
-    if elements.len() > MAX_VERTEX_STREAMS {
-        refuse(format_args!(
-            "{} vertex elements, more than the screen reports",
-            elements.len()
-        ));
-    }
-    let mut streams = 0;
     let mut pulled = Vec::new();
     let mut packed = Vec::new();
     for (location, element) in (0u32..).zip(elements) {
@@ -690,9 +687,12 @@ pub fn elements<B: Gpu>(
                 "a vertex format the screen does not report, pipe_format {format}"
             ));
         };
-        let Some(slot) = desc.streams.get_mut(usize::from(stream)) else {
+        let (Some(slot), Some(attribute)) = (
+            desc.streams.get_mut(usize::from(stream)),
+            desc.attributes.get_mut(location as usize),
+        ) else {
             refuse(format_args!(
-                "vertex stream {stream}, past those the screen reports"
+                "vertex element {location} of stream {stream}, past those the screen reports"
             ));
         };
         *slot = Some(VertexStream {
@@ -702,17 +702,15 @@ pub fn elements<B: Gpu>(
                 n => StepMode::Instance(n),
             },
         });
-        desc.attributes[location as usize] = Some(VertexAttribute {
+        *attribute = Some(VertexAttribute {
             location,
             stream,
             offset: u32::from(element.src_offset),
             format,
         });
-        streams = streams.max(u32::from(stream) + 1);
     }
     Elements {
         desc,
-        streams,
         pulled,
         blocks: RefCell::new(HashMap::new()),
         packed,

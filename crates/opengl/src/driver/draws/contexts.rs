@@ -139,6 +139,48 @@ fn a_pass_goes_on_until_another_context_records<B: HostWindows>(gl: &Gl<B>) {
     other.context.destroy();
 }
 
+/// Once the device is lost no call of any context goes on, each answers that nothing was made or known and that what it waits for
+/// is over, and every context is told that it was reset by a fault that is not its own.
+#[test]
+fn a_lost_device_ends_every_contexts_calls() {
+    let driver = Driver::new(recorder(), CString::new("a device").expect("a name"));
+    let context = driver.context_create(0, 0).expect("a context");
+    let gl = Gl::new((driver, context));
+    let other = beside(&gl);
+    let (target, buffer) = (gl.target(), gl.buffer(&[1; 16]));
+    let fence = Arc::new(gl.context.flush(values::FlushFlags(0)).expect("a fence"));
+    let query = other.ended(other.begun(Q::PIPE_QUERY_OCCLUSION_PREDICATE));
+    let stamp = other
+        .context
+        .create_query_end_only_query(Q::PIPE_QUERY_TIMESTAMP, 0)
+        .expect("a timestamp");
+    // The recorder draws no lines, and is lost to a draw of one.
+    gl.framebuffer(&[&target], None);
+    over(&gl, "0.0", WHITE);
+    let line = drawn(values::MesaPrim::MESA_PRIM_LINES);
+    gl.draw(&line, &[(0, 2, 0)]);
+    let reset = values::ResetStatus(PIPE_UNKNOWN_CONTEXT_RESET);
+    for gl in [&other, &gl] {
+        let (c, whole) = (&gl.context, pipe_box([0, 0, 0, 16, 1, 1]));
+        assert!(c.flush(values::FlushFlags(0)).is_none());
+        let read = values::MapFlags(PIPE_MAP_READ);
+        assert!(c.buffer_map(&buffer, 0, read, &whole).is_none());
+        assert!(!c.get_query_result(&query, true, &mut [0; 8]));
+        assert!(!c.end_query_end_only_query(&stamp));
+        assert!(!c.get_query_result_end_only_query(&stamp, true, &mut [0; 8]));
+        assert_eq!(c.get_timestamp(), 0);
+        let format = target.template.format;
+        assert!(!c.generate_mipmap(&target, format, 0, 0, 0, 0));
+        let kind = Q::PIPE_QUERY_OCCLUSION_PREDICATE;
+        assert!(c.create_query(kind, 0).is_none());
+        assert_eq!(c.get_device_reset_status(), reset);
+    }
+    assert!(gl.driver.resource_create(&target.template).is_none());
+    assert!(gl.driver.fence_finish(None, &fence, u64::MAX));
+    assert!(gl.driver.fence_finish(None, &fence, 0));
+    gl.driver.destroy();
+}
+
 /// A context destroyed with a pass open, a query running in it and a clear waiting leaves its targets as they ask; the device's
 /// other contexts go on, and one made after it starts without its fault.
 fn a_destroyed_context_leaves_what_it_drew_and_takes_its_fault_with_it<B: HostWindows>(gl: &Gl<B>) {
@@ -167,6 +209,7 @@ fn a_destroyed_context_leaves_what_it_drew_and_takes_its_fault_with_it<B: HostWi
                 .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &red, 0.0, 0);
         }
         other.context.destroy();
+        assert_ne!(other.context.get_device_reset_status(), fault);
         dot(gl, x, 0);
         let mut row = [[0; 4]; 16];
         row[4 + x as usize] = [255; 4];

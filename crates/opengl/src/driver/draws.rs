@@ -108,7 +108,9 @@ on_each_device! {
 mod blits;
 mod called;
 mod contexts;
+mod counts;
 mod devices;
+mod edges;
 mod held;
 mod kinds;
 mod lives;
@@ -122,6 +124,7 @@ mod shapes;
 mod short;
 mod staged;
 mod stages;
+mod storage;
 mod streamed;
 mod ways;
 
@@ -996,7 +999,7 @@ void main() {
         },
     };
     gl.context.set_shader_images(stage, 0, 1, 0, Some(&[image]));
-    let counts = gl.buffer(&[9u32, 2, 1, 1].map(u32::to_le_bytes).concat());
+    let counts = gl.buffer(&[0u32, 2, 1, 1].map(u32::to_le_bytes).concat());
     let grid = |indirect, grid| GridInfo {
         variable_shared_mem: 0,
         work_dim: 1,

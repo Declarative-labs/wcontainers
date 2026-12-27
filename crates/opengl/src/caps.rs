@@ -315,7 +315,6 @@ pub fn fill_shader(caps: &mut ShaderCaps, stage: MesaShaderStage, ours: &Caps) {
         .min(PIPE_MAX_SHADER_BUFFERS);
     let images = limits
         .storage_textures_per_stage
-        .min(PIPE_MAX_SHADER_IMAGES)
         .min(SLOT_KINDS[SlotKind::Storage as usize].slots - buffers);
     // Geometry and control programs run as compute work in the stage helper (`GeometryAsCompute`,
     // `TessellationAsCompute`), which reads and writes storage as compute programs do; a vertex
@@ -346,9 +345,7 @@ pub fn fill_shader(caps: &mut ShaderCaps, stage: MesaShaderStage, ours: &Caps) {
     let samplers = limits
         .samplers_per_stage
         .min(limits.textures_per_stage)
-        .min(SLOT_KINDS[SlotKind::Sampler as usize].slots)
-        .min(SLOT_KINDS[SlotKind::Texture as usize].slots)
-        .min(PIPE_MAX_SAMPLERS);
+        .min(SLOT_KINDS[SlotKind::Sampler as usize].slots);
     caps.max_texture_samplers = samplers;
     caps.max_sampler_views = samplers;
     caps.supported_irs = 1 << PIPE_SHADER_IR_NIR;
@@ -575,6 +572,9 @@ mod tests {
         let caps = filled(&ours, true, 3);
         assert_eq!(caps.max_shader_buffer_size, u32::MAX);
         assert!(!caps.anisotropic_filter && caps.max_texture_anisotropy == 1.0);
+        ours.limits.max_anisotropy = 2;
+        let caps = filled(&ours, false, 3);
+        assert!(caps.anisotropic_filter && caps.max_texture_anisotropy == 2.0);
     }
 
     /// Each stage is reported what its programs take in and give, the buffers, images and samplers it may bind, and storage only
@@ -661,7 +661,7 @@ mod tests {
             screen.caps(&mut caps);
             assert_eq!(caps.compute, computes);
             assert_eq!(caps.max_texture_2d_size, 8192);
-            let mut compute = given::compute(3);
+            let mut compute = given::compute(5);
             screen.compute_caps(&mut compute);
             let want = ComputeCaps {
                 address_bits: 32,
@@ -670,9 +670,9 @@ mod tests {
                 max_block_size: [101, 102, 103],
                 max_threads_per_block: 105,
                 max_local_size: 106,
-                ..given::compute(3)
+                ..given::compute(5)
             };
-            assert_eq!(compute, if computes { want } else { given::compute(3) });
+            assert_eq!(compute, if computes { want } else { given::compute(5) });
             for (stage, has) in [
                 (S::MESA_SHADER_VERTEX, true),
                 (S::MESA_SHADER_FRAGMENT, true),

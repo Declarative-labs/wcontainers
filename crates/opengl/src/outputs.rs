@@ -40,10 +40,10 @@ fn shape(inner: &TypeInner) -> Option<(u32, ScalarKind)> {
     }
 }
 
-/// One output to fit: its member (none for a result that is the output itself), its shape, the
-/// target's kind and the output's new type.
+/// One output to fit: its member of the program's result, a structure as the route makes every one,
+/// its shape, the target's kind and the output's new type.
 struct Fit {
-    member: Option<u32>,
+    member: u32,
     components: u32,
     kind: ScalarKind,
     target: ScalarKind,
@@ -68,22 +68,16 @@ pub fn fit(module: &mut Module, targets: &Targets) {
         _ => None,
     };
     let result_ty = result.ty;
-    let members = match &module.types[result_ty].inner {
-        TypeInner::Struct { members, .. } => Some(members.clone()),
-        _ => None,
+    let TypeInner::Struct { members, .. } = &module.types[result_ty].inner else {
+        return;
     };
-    let outputs: Vec<(Option<u32>, Handle<Type>, Option<ScalarKind>)> = match &members {
-        Some(members) => members
-            .iter()
-            .enumerate()
-            .map(|(i, m)| (Some(i as u32), m.ty, target_at(&m.binding)))
-            .collect(),
-        None => vec![(None, result_ty, target_at(&result.binding))],
-    };
+    let mut members = members.clone();
     let mut fits = Vec::new();
-    for (member, ty, target) in outputs {
-        let Some(target) = target else { continue };
-        let Some((components, kind)) = shape(&module.types[ty].inner) else {
+    for (member, m) in (0..).zip(&members) {
+        let Some(target) = target_at(&m.binding) else {
+            continue;
+        };
+        let Some((components, kind)) = shape(&module.types[m.ty].inner) else {
             continue;
         };
         if components == WIDE && kind == target {
@@ -113,16 +107,11 @@ pub fn fit(module: &mut Module, targets: &Targets) {
     if fits.is_empty() {
         return;
     }
-    let (new_ty, count) = match members {
-        Some(mut members) => {
-            for f in &fits {
-                members[f.member.expect("a member") as usize].ty = f.ty;
-            }
-            let count = members.len() as u32;
-            (restruct(module, result_ty, members), Some(count))
-        }
-        None => (fits[0].ty, None),
-    };
+    for f in &fits {
+        members[f.member as usize].ty = f.ty;
+    }
+    let count = members.len() as u32;
+    let new_ty = restruct(module, result_ty, members);
     let function = &mut module.entry_points[0].function;
     if let Some(result) = function.result.as_mut() {
         result.ty = new_ty;
@@ -144,13 +133,13 @@ pub fn fit(module: &mut Module, targets: &Targets) {
         let start = exprs.len();
         let mut fitted = Vec::new();
         for (f, fill) in fits.iter().zip(fillers) {
-            let mut e = match f.member {
-                Some(index) => exprs.append(
-                    Expression::AccessIndex { base: value, index },
-                    Span::UNDEFINED,
-                ),
-                None => value,
-            };
+            let mut e = exprs.append(
+                Expression::AccessIndex {
+                    base: value,
+                    index: f.member,
+                },
+                Span::UNDEFINED,
+            );
             if f.kind != f.target {
                 let cast = Expression::As {
                     expr: e,
@@ -172,25 +161,20 @@ pub fn fit(module: &mut Module, targets: &Targets) {
             }
             fitted.push((f.member, e));
         }
-        let new = match count {
-            Some(count) => {
-                let components = (0..count)
-                    .map(|index| match fitted.iter().find(|p| p.0 == Some(index)) {
-                        Some(&(_, e)) => e,
-                        None => exprs.append(
-                            Expression::AccessIndex { base: value, index },
-                            Span::UNDEFINED,
-                        ),
-                    })
-                    .collect();
-                let compose = Expression::Compose {
-                    ty: new_ty,
-                    components,
-                };
-                exprs.append(compose, Span::UNDEFINED)
-            }
-            None => fitted[0].1,
+        let components = (0..count)
+            .map(|index| match fitted.iter().find(|p| p.0 == index) {
+                Some(&(_, e)) => e,
+                None => exprs.append(
+                    Expression::AccessIndex { base: value, index },
+                    Span::UNDEFINED,
+                ),
+            })
+            .collect();
+        let compose = Expression::Compose {
+            ty: new_ty,
+            components,
         };
+        let new = exprs.append(compose, Span::UNDEFINED);
         (exprs.range_from(start), new)
     };
     function.body = rewrite_returns(body, &mut function.expressions, &make);
@@ -298,21 +282,14 @@ pub fn second_source(module: &mut Module, alpha: u32) -> Result<(), String> {
         ));
     };
     let result_ty = result.ty;
-    let (mut members, single) = match &module.types[result_ty].inner {
-        TypeInner::Struct { members, .. } => (members.clone(), false),
-        _ => (
-            vec![StructMember {
-                name: None,
-                ty: result_ty,
-                binding: result.binding.clone(),
-                offset: 0,
-            }],
-            true,
-        ),
+    let TypeInner::Struct { members, .. } = &module.types[result_ty].inner else {
+        return refused(format_args!(
+            "a second source for a program whose result is no structure"
+        ));
     };
-    let mut first = false;
+    // The members the draw takes, each with its place in the result.
     let mut kept = Vec::new();
-    for (index, m) in members.iter_mut().enumerate() {
+    for (index, mut m) in (0u32..).zip(members.iter().cloned()) {
         if let Some(naga::Binding::Location {
             location,
             blend_src,
@@ -323,19 +300,17 @@ pub fn second_source(module: &mut Module, alpha: u32) -> Result<(), String> {
                 continue;
             }
             *blend_src = Some(0);
-            first = true;
         }
-        kept.push(index as u32);
+        kept.push((index, m));
     }
-    let mut members: Vec<StructMember> = kept
-        .iter()
-        .map(|&index| members[index as usize].clone())
-        .collect();
-    if !first {
+    let colour =
+        |(_, m): &(u32, StructMember)| matches!(m.binding, Some(naga::Binding::Location { .. }));
+    if !kept.iter().any(colour) {
         return refused(format_args!(
             "a second source for a program writing no colour"
         ));
     }
+    let (kept, mut members): (Vec<u32>, Vec<StructMember>) = kept.into_iter().unzip();
     let ty = module.types.insert(
         Type {
             name: None,
@@ -362,7 +337,6 @@ pub fn second_source(module: &mut Module, alpha: u32) -> Result<(), String> {
     let function = &mut module.entry_points[0].function;
     if let Some(result) = function.result.as_mut() {
         result.ty = new_ty;
-        result.binding = None;
     }
     let body = std::mem::take(&mut function.body);
     let make = |value: Handle<Expression>, exprs: &mut Arena<Expression>| {
@@ -371,18 +345,15 @@ pub fn second_source(module: &mut Module, alpha: u32) -> Result<(), String> {
             Span::UNDEFINED,
         );
         let start = exprs.len();
-        let mut components: Vec<Handle<Expression>> = if single {
-            vec![value]
-        } else {
-            kept.iter()
-                .map(|&index| {
-                    exprs.append(
-                        Expression::AccessIndex { base: value, index },
-                        Span::UNDEFINED,
-                    )
-                })
-                .collect()
-        };
+        let mut components: Vec<Handle<Expression>> = kept
+            .iter()
+            .map(|&index| {
+                exprs.append(
+                    Expression::AccessIndex { base: value, index },
+                    Span::UNDEFINED,
+                )
+            })
+            .collect();
         components.push(exprs.append(
             Expression::Splat {
                 size: VectorSize::Quad,

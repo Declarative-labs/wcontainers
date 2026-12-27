@@ -7,13 +7,15 @@ use std::sync::Arc;
 use naga::VectorSize;
 use wcontainers_gallium::{SamplerViewTemplate, values};
 use wcontainers_gpu::{
-    Gpu, Object, caps::Features, format::FORMAT_FACTS, format::Format, format::FormatKind,
+    Gpu, Object, format::FORMAT_FACTS, format::Format, format::FormatKind,
     reflect::TEXEL_BUFFER_TEXTURE_WIDTH, resource::CopyBufferTexture, resource::Extent,
     resource::Origin, resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
     resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension, slow::SlowPath,
 };
 use wcontainers_nir::mesa::Swizzle;
 
+use crate::images::flat;
+use crate::passing::Passing;
 use crate::pipe::*;
 use crate::resources::Resource;
 use crate::states::{Retired, retire};
@@ -287,7 +289,7 @@ impl Seen {
             dimension,
             first_level: range.first_level,
             levels,
-            first_layer: if three_d { 0 } else { range.first_layer },
+            first_layer: range.first_layer,
             // A view of one layer reads only its first layer, whatever range Gallium gives it
             // (st/mesa and the blitter give a cube's or an array's whole range).
             layers: if three_d || dimension == ViewDimension::D2 {
@@ -310,15 +312,7 @@ fn view_twin<B: Gpu>(
         return Ok(None);
     };
     let seen = Seen::of(template, desc, false)?;
-    let reinterprets = desc.reinterpret
-        && backend
-            .caps()
-            .features
-            .contains(Features::FORMAT_REINTERPRET);
-    if seen.stencil
-        || FORMAT_FACTS[seen.format as usize].linear == FORMAT_FACTS[desc.format as usize].linear
-        || reinterprets
-    {
+    if FORMAT_FACTS[seen.format as usize].linear == FORMAT_FACTS[desc.format as usize].linear {
         return Ok(None);
     }
     if FORMAT_FACTS[seen.format as usize].block != FORMAT_FACTS[desc.format as usize].block
@@ -327,7 +321,7 @@ fn view_twin<B: Gpu>(
     {
         return Err("a view in a format of another block than its texture's");
     }
-    if desc.samples > 1 {
+    if desc.samples != 1 {
         return Err("a multisampled texture viewed in another format (not built)");
     }
     let side = |n: u32| (n >> seen.first_level).max(1);
@@ -342,7 +336,7 @@ fn view_twin<B: Gpu>(
                 TextureDimension::D2 => seen.layers,
             },
             mip_levels: seen.levels,
-            samples: 1,
+            samples: desc.samples,
             usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
             cube: matches!(
                 seen.dimension,
@@ -398,6 +392,7 @@ fn texture_view<B: Gpu>(
 /// texture each, first first, or why there are none.
 fn layer_views<B: Gpu>(
     backend: &mut B,
+    retired: &Retired<B>,
     resource: &Resource<B>,
     template: &SamplerViewTemplate,
 ) -> Result<Vec<B::TextureView>, &'static str> {
@@ -407,44 +402,34 @@ fn layer_views<B: Gpu>(
         .texture()
         .ok_or("a multisampled array without layers")?;
     let seen = Seen::of(template, desc, false)?;
-    if !seen.stencil
-        && FORMAT_FACTS[seen.format as usize].linear != FORMAT_FACTS[desc.format as usize].linear
-    {
+    if FORMAT_FACTS[seen.format as usize].linear != FORMAT_FACTS[desc.format as usize].linear {
         return Err("a multisampled texture viewed in another format (not built)");
     }
+    let mut passing = Passing::new(retired);
     let mut views = Vec::new();
     for layer in seen.first_layer..seen.first_layer + seen.layers {
-        let made = resource
+        let (texture, _) = resource
             .layer(layer)
             .0
             .texture()
-            .ok_or("a view of layers past its texture's")
-            .and_then(|(texture, _)| {
-                backend
-                    .create_view(
-                        texture,
-                        &TextureViewDesc {
-                            format: seen.format,
-                            dimension: ViewDimension::D2,
-                            base_mip: seen.first_level,
-                            mip_count: seen.levels,
-                            base_layer: 0,
-                            layer_count: 1,
-                            stencil: seen.stencil,
-                        },
-                    )
-                    .map_err(|_| "a view the device does not make")
-            });
-        match made {
-            Ok(made) => views.push(made),
-            Err(why) => {
-                for made in views {
-                    backend.destroy(Object::TextureView(made));
-                }
-                return Err(why);
-            }
-        }
+            .ok_or("a view of layers past its texture's")?;
+        let made = backend
+            .create_view(
+                texture,
+                &TextureViewDesc {
+                    format: seen.format,
+                    dimension: ViewDimension::D2,
+                    base_mip: seen.first_level,
+                    mip_count: seen.levels,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil: seen.stencil,
+                },
+            )
+            .map_err(|_| "a view the device does not make")?;
+        views.push(passing.keep(made, Object::TextureView));
     }
+    passing.leave();
     Ok(views)
 }
 
@@ -459,22 +444,14 @@ fn texel_buffer<B: Gpu>(
     let range = template.u.buf;
     let length = range.size / texel_bytes;
     let rows = length.div_ceil(TEXEL_BUFFER_TEXTURE_WIDTH).max(1);
-    if rows > backend.caps().limits.max_texture_2d {
-        return Err("a texel buffer longer than its texture holds");
-    }
+    let extent = Extent {
+        width: TEXEL_BUFFER_TEXTURE_WIDTH,
+        height: rows,
+        depth_or_layers: 1,
+    };
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
     let texture = backend
-        .create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format,
-            width: TEXEL_BUFFER_TEXTURE_WIDTH,
-            height: rows,
-            depth_or_layers: 1,
-            mip_levels: 1,
-            samples: 1,
-            usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
-            cube: false,
-            reinterpret: false,
-        })
+        .create_texture(&flat(format, extent, 1, usage))
         .map_err(|_| "a texel buffer's texture the device does not make")?;
     let viewed = backend.create_view(
         &texture,
@@ -516,7 +493,7 @@ pub fn create<B: Gpu>(
 ) -> SamplerView<B> {
     let mut layers = None;
     let (view, texels, twin) = if !resource.layers().is_empty() {
-        match layer_views::<B>(backend, resource, template) {
+        match layer_views::<B>(backend, retired, resource, template) {
             Ok(mut views) if !views.is_empty() => {
                 let first = views.remove(0);
                 layers = Some(views);

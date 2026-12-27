@@ -117,7 +117,7 @@ fn texture_desc(caps: &Caps, template: &ResourceTemplate) -> Option<TextureDesc>
     // creation). Depth formats are never images, whatever their caps say.
     if uses.contains(FormatUse::STORAGE_WRITE)
         && !FORMAT_FACTS[format as usize].depth_stencil
-        && template.nr_samples <= 1
+        && template.nr_samples.max(1) == 1
     {
         usage |= TextureUsage::STORAGE;
     }
@@ -571,10 +571,8 @@ fn write_aspect<B: Gpu>(
         backend.write_texture(region, extent, data, row_pitch, rows_per_layer, mode);
         return;
     }
-    let mut words = data.to_vec();
-    words.resize(data.len().next_multiple_of(STORAGE_WORD as usize), 0);
     let staged = match backend.create_buffer(&BufferDesc {
-        size: words.len() as u64,
+        size: (data.len() as u64).next_multiple_of(STORAGE_WORD),
         usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
         intent: MapIntent::Rarely,
     }) {
@@ -583,7 +581,7 @@ fn write_aspect<B: Gpu>(
             "the buffer part of a depth or stencil level is written from: {error:?}"
         )),
     };
-    backend.write_buffer(&staged, 0, &words, WriteMode::Discard);
+    backend.write_buffer(&staged, 0, data, WriteMode::Discard);
     backend.copy_buffer_to_texture(
         &CopyBufferTexture {
             buffer: &staged,
@@ -650,7 +648,7 @@ pub fn subdata<B: Gpu>(
 }
 
 /// Copies `extent` texels from one region into another whose texels are as large, their bits unchanged: by one copy where
-/// their formats are one but for sRGB, or either is of depth or of blocks (which `Gpu::copy_texture` copies to and from
+/// their formats are one but for sRGB, or either is of blocks (which `Gpu::copy_texture` copies to and from
 /// theirs), else through a buffer, as the interface copies between no others.
 pub fn copy_bits<B: Gpu>(
     backend: &mut B,
@@ -659,7 +657,7 @@ pub fn copy_bits<B: Gpu>(
     extent: Extent,
 ) -> Result<(), String> {
     let facts = [from_format, to_format].map(|f| &FORMAT_FACTS[f as usize]);
-    let own = facts.iter().any(|f| f.depth_stencil || f.block.0 > 1);
+    let own = facts.iter().any(|f| f.block.0 != 1);
     if own || facts[0].linear == facts[1].linear {
         backend.copy_texture(from, to, extent);
         return Ok(());
@@ -668,7 +666,7 @@ pub fn copy_bits<B: Gpu>(
     let rows = extent.height * extent.depth_or_layers;
     let buffer = backend
         .create_buffer(&BufferDesc {
-            size: (u64::from(row_pitch) * u64::from(rows)).next_multiple_of(STORAGE_WORD),
+            size: u64::from(row_pitch) * u64::from(rows),
             usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
             intent: MapIntent::Rarely,
         })

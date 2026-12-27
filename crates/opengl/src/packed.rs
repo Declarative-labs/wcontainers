@@ -260,9 +260,6 @@ pub fn unpack_inputs(module: &mut Module, packed: &[(u32, Packed)]) -> Result<()
     for a in &mut inner.arguments {
         a.binding = None;
     }
-    if let Some(r) = &mut inner.result {
-        r.binding = None;
-    }
     let name = inner.name.take();
     let inner = module.functions.append(inner, Span::UNDEFINED);
     let mut b = Builder {

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use wcontainers_gallium::{FramebufferState, Surface};
 use wcontainers_gpu::{
-    Gpu, MAX_COLOR_TARGETS, Object, caps::Features, draw::EmptyPass, format::FORMAT_FACTS,
-    format::Format, passes::ColorTarget, passes::PassTargets, passes::PassTracker, passes::Target,
+    Gpu, MAX_COLOR_TARGETS, Object, draw::EmptyPass, format::FORMAT_FACTS, format::Format,
+    passes::ColorTarget, passes::PassTargets, passes::PassTracker, passes::Target,
     resource::TextureDesc, resource::TextureDimension, resource::TextureUsage,
     resource::TextureViewDesc, resource::ViewDimension,
 };
@@ -66,12 +66,12 @@ impl<B: Gpu> Default for Framebuffer<B> {
         Framebuffer {
             colors: Vec::new(),
             depth: None,
-            width: 0,
-            height: 0,
-            layers: 0,
-            samples: 0,
+            width: Default::default(),
+            height: Default::default(),
+            layers: Default::default(),
+            samples: Default::default(),
             views: Vec::new(),
-            target_samples: 1,
+            target_samples: Default::default(),
             twins: Vec::new(),
         }
     }
@@ -80,9 +80,9 @@ impl<B: Gpu> Default for Framebuffer<B> {
 impl<B: Gpu> Framebuffer<B> {
     /// The framebuffer st/mesa set, its surfaces held, with no views yet.
     pub fn of(state: &FramebufferState<'_, Resource<B>>) -> Self {
-        let colors = usize::from(state.nr_cbufs).min(MAX_COLOR_TARGETS);
+        let colors = state.cbufs.iter().take(state.nr_cbufs.into());
         Framebuffer {
-            colors: state.cbufs[..colors].iter().map(Attached::of).collect(),
+            colors: colors.map(Attached::of).collect(),
             depth: Attached::of(&state.zsbuf),
             width: state.width,
             height: state.height,
@@ -273,19 +273,10 @@ impl Clear {
     }
 }
 
-/// Whether a colour target in `format` of a texture `desc` describes is drawn into through a twin:
-/// the host views a texture only in its own format or its sRGB twin unless it reinterprets.
-fn through_twin<B: Gpu>(backend: &B, format: Format, desc: &TextureDesc) -> bool {
-    let reinterprets = desc.reinterpret
-        && backend
-            .caps()
-            .features
-            .contains(Features::FORMAT_REINTERPRET);
-    let colour = !FORMAT_FACTS[format as usize].depth_stencil
-        && !FORMAT_FACTS[desc.format as usize].depth_stencil;
-    colour
-        && FORMAT_FACTS[format as usize].linear != FORMAT_FACTS[desc.format as usize].linear
-        && !reinterprets
+/// Whether a texture `desc` describes is seen in `format` only through a twin: the host views it in its
+/// own format or its sRGB twin, as none is made to be seen otherwise.
+fn through_twin(format: Format, desc: &TextureDesc) -> bool {
+    FORMAT_FACTS[format as usize].linear != FORMAT_FACTS[desc.format as usize].linear
 }
 
 /// What a surface of `resource`, seen in `format`, is of on the host.
@@ -296,6 +287,14 @@ fn seen<B: Gpu>(
     let (texture, desc) = resource.texture().ok_or("a target in a buffer")?;
     let format = crate::format::format(format)
         .ok_or_else(|| format!("a target in Gallium's format {format}, which the device lacks"))?;
+    // Depths are seen as themselves alone: the host copies none into a twin.
+    let of_depths = |f: Format| FORMAT_FACTS[f as usize].depth_stencil;
+    if through_twin(format, desc) && (of_depths(format) || of_depths(desc.format)) {
+        return refused(format_args!(
+            "a target in {format:?} of a texture in {:?}",
+            desc.format
+        ));
+    }
     Ok((texture, desc, format))
 }
 
@@ -307,7 +306,7 @@ pub fn surface_view<B: Gpu>(
 ) -> Result<(B::TextureView, Format), String> {
     let (resource, layer) = surface.resource.layer(layer);
     let (texture, desc, format) = seen(resource, surface.format)?;
-    if through_twin(backend, format, desc) {
+    if through_twin(format, desc) {
         return refused(format_args!(
             "a target in {format:?} of a texture in {:?}, which the host views only in its own \
              format, cleared alone (not built)",
@@ -350,7 +349,7 @@ fn target<B: Gpu>(
     let (resource, layer) = surface.resource.layer(first);
     let (texture, desc, format) = seen(resource, surface.format)?;
     let size = |n: u32| (n >> surface.level).max(1);
-    if through_twin(backend, format, desc) {
+    if through_twin(format, desc) {
         let part = Part {
             mip: surface.level,
             first: layer,

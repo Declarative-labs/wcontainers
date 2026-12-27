@@ -254,8 +254,7 @@ pub fn supported(
     // A framebuffer without attachments: the pass tracker's empty pass, of the samples its own
     // attachment takes.
     if format == PIPE_FORMAT_NONE {
-        return bindings == PIPE_BIND_RENDER_TARGET
-            && (sampled == 1 || caps.takes_samples(Format::R8Unorm, sampled));
+        return bindings == PIPE_BIND_RENDER_TARGET && caps.takes_samples(Format::R8Unorm, sampled);
     }
     if let Some(depth_stencil) = stencil_view(format) {
         return bindings == PIPE_BIND_SAMPLER_VIEW
@@ -294,7 +293,7 @@ pub fn supported(
         && dimension
         && caps.uses[ours as usize].contains(needed)
         && sampled == storage_samples.max(1)
-        && (sampled == 1 || caps.takes_samples(ours, sampled))
+        && caps.takes_samples(ours, sampled)
 }
 
 #[cfg(test)]

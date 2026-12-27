@@ -439,7 +439,7 @@ impl<B: Gpu> Staged<B> {
             let buffer = backend
                 .create_buffer(&BufferDesc {
                     size,
-                    usage: BufferUsage::INDEX.union(BufferUsage::STORAGE),
+                    usage: BufferUsage::INDEX | BufferUsage::STORAGE | BufferUsage::COPY_DST,
                     intent: MapIntent::Often,
                 })
                 .map_err(|e| format!("{e:?}"))?;
@@ -1199,15 +1199,13 @@ fn writes_depth_or_mask(module: &naga::Module) -> bool {
         )
     };
     module.entry_points.iter().any(|ep| {
-        ep.function.result.as_ref().is_some_and(|r| {
-            written(&r.binding)
-                || match module.types[r.ty].inner {
-                    naga::TypeInner::Struct { ref members, .. } => {
-                        members.iter().any(|m| written(&m.binding))
-                    }
-                    _ => false,
-                }
-        })
+        let result = ep
+            .function
+            .result
+            .as_ref()
+            .map(|r| &module.types[r.ty].inner);
+        matches!(result, Some(naga::TypeInner::Struct { members, .. })
+            if members.iter().any(|m| written(&m.binding)))
     })
 }
 
@@ -1861,7 +1859,8 @@ pub(crate) fn binding_sets<B: Gpu>(
                     }
                 }
                 SlotKind::Storage if b.register >= PIPE_MAX_SHADER_IMAGES => {
-                    storage_buffer(bound, b.register - PIPE_MAX_SHADER_IMAGES, largest_storage)?
+                    let index = b.register - PIPE_MAX_SHADER_IMAGES;
+                    storage_buffer(bound.buffers, index, largest_storage)?
                 }
                 SlotKind::Storage if views_buffer::<B>(bound_image(bound, b.register)?) => {
                     let image = bound_image(bound, b.register)?;
@@ -1912,15 +1911,14 @@ pub(crate) fn binding_sets<B: Gpu>(
     Ok(sets)
 }
 
-/// The storage buffer bound at `index` of a stage, as the interface binds it: its range rounded
+/// The storage buffer bound at `index` of a stage's slots, as the interface binds it: its range rounded
 /// to whole words, within the buffer and the back end's largest binding.
-fn storage_buffer<'a, B: Gpu>(
-    bound: &StageState<'a, B>,
+pub(crate) fn storage_buffer<B: Gpu>(
+    slots: &[Option<Range<B>>],
     index: u32,
     largest: u64,
-) -> Result<BindingResource<'a, B>, String> {
-    let slot = bound
-        .buffers
+) -> Result<BindingResource<'_, B>, String> {
+    let slot = slots
         .get(index as usize)
         .and_then(Option::as_ref)
         .ok_or("a storage buffer the program reads is not bound")?;
@@ -1928,7 +1926,7 @@ fn storage_buffer<'a, B: Gpu>(
     let buffer = resource
         .buffer()
         .ok_or("a storage buffer bound to a texture")?;
-    let bytes = u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD);
+    let bytes = whole_words(resource);
     let offset = u64::from(slot.offset);
     let size = u64::from(slot.size).next_multiple_of(STORAGE_WORD);
     Ok(BindingResource::StorageBuffer {
@@ -2115,7 +2113,7 @@ fn image_buffer<'a, B: Gpu + 'a>(
     let range = image.u.buf;
     let first = u64::from(range.offset);
     let start = first - first % align;
-    let bytes = u64::from(resource.template.width0).next_multiple_of(STORAGE_WORD);
+    let bytes = whole_words(resource);
     let end = (first + u64::from(range.size)).next_multiple_of(STORAGE_WORD);
     let view = [
         u32::try_from(first - start).map_err(|e| e.to_string())?,
@@ -2798,16 +2796,12 @@ fn draw<B: Gpu>(
             offset: 0,
         })),
         None => {
-            for i in 0..elements.streams as usize {
+            for (i, stream) in bound.vertex_buffers.iter().enumerate() {
                 let read =
                     elements.desc.attributes.iter().flatten().any(|a| {
                         usize::from(a.stream) == i && pulled_mask & (1 << a.location) == 0
                     });
-                let stream = bound
-                    .vertex_buffers
-                    .get(i)
-                    .and_then(Option::as_ref)
-                    .filter(|_| read);
+                let stream = stream.as_ref().filter(|_| read);
                 streams.push(stream.and_then(|s| {
                     Some(VertexBinding {
                         buffer: s.resource.buffer()?,
@@ -2971,13 +2965,7 @@ fn draw<B: Gpu>(
             .map_err(|e| format!("the framebuffer's targets: {e:?}"))?;
     }
     drawn?;
-    if images.copies_back() {
-        context
-            .tracker
-            .close(backend)
-            .map_err(|e| format!("closing the pass for a copy: {e:?}"))?;
-    }
-    images.finish(backend);
+    images.finish(context.tracker, backend)?;
     context
         .framebuffer
         .copy_back_twins(context.tracker, backend)
@@ -3663,7 +3651,7 @@ fn run_stages<B: Gpu>(
             stream_output,
         },
     );
-    images.finish(backend);
+    images.finish(context.tracker, backend)?;
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streamed != Streamed::Not {
         let statistics = context.streams.statistics()?;
@@ -3880,7 +3868,7 @@ fn run_tessellated<B: Gpu>(
     } else {
         staged.stages.run(backend, &draw)
     };
-    images.finish(backend);
+    images.finish(context.tracker, backend)?;
     let out = ran.map_err(|e: StageError| format!("the stage helper: {e:?}"))?;
     if streamed != Streamed::Not {
         let statistics = context.streams.statistics()?;

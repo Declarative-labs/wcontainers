@@ -79,6 +79,6 @@ pub(crate) fn dispatch<B: Gpu>(
         immediates: &[],
         groups,
     });
-    images.finish(backend);
+    images.finish(context.tracker, backend)?;
     result.map_err(|e| format!("a dispatch: {e:?}"))
 }
