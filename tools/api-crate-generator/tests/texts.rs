@@ -111,6 +111,22 @@ fn galliums_c_takes_in_the_header_written_beside_it() {
     }
 }
 
+/// Checks that each copy from Mesa's structures is declared, defined once and used, and that C calls no other.
+#[test]
+#[ignore = "needs GAC_MESA"]
+fn galliums_c_calls_the_copies_it_declares() {
+    let texts = written("copies", "gallium", &gallium_inputs());
+    let direct = |file: &str| texts[&["gallium/implementation/direct/", file].concat()].as_str();
+    let copy = |word: &str| word.starts_with("wc_flat_") && word.ends_with("_from");
+    let named = |text: &str| -> Vec<String> { text.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_' && letter != '.').filter(|word| copy(word)).map(str::to_string).collect() };
+    let lines = |file: &str, end: &str| named(&direct(file).lines().filter(|line| line.starts_with("void ") && line.ends_with(end)).collect::<Vec<_>>().join("\n"));
+    let defined = lines("flat.c", ")");
+    assert!(defined.contains(&"wc_flat_pipe_blit_info_from".to_string()), "{defined:?}");
+    assert_eq!([lines("flat.h", ");"), lines("flat.c", ");")], [defined.clone(), defined.clone()]);
+    let used: BTreeSet<String> = named(direct("serve.c")).into_iter().chain(named(direct("caller.c"))).collect();
+    assert_eq!(used, defined.into_iter().collect());
+}
+
 /// `D3D12_COMMAND_SIGNATURE_DESC`: "`NumArgumentDescs`: Specifies the number of arguments in the command signature" (d3d12.h's page).
 #[test]
 #[ignore = "needs GAC_WINMD"]
