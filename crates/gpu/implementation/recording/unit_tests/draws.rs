@@ -4,10 +4,12 @@
 //! layer selection; the program's bindings by WebGPU's binding layouts; and the buffer bytes a draw
 //! reads, by the no-overwrite rule that keeps writes off them.
 
-use crate::draw::{ClipVertex, address, assemble, blend_op, clip, compare, stencil_op};
+use crate::draw::{ClipVertex, address, assemble, blend_op, clip, compare, restarts, stencil_op};
 use crate::recorder::{full, texture_bytes};
 use crate::{Id, Recorder, RecorderConfig};
-use wcontainers_gpu::{draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
+use wcontainers_gpu::{
+    caps::Features, draw::*, error::*, format::*, resource::*, shader::*, state::*, *,
+};
 
 const PROGRAMS: &str = "
 enable wgpu_binding_array;
@@ -2033,6 +2035,28 @@ fn each_topology_draws_its_whole_primitives_in_order() {
             Ok(want),
             "{topology:?} {places:?} {provoking:?}"
         );
+    }
+}
+
+/// A draw restarts at the largest index where it asks to; one that does not is a strip's on a device without the switch alone.
+#[test]
+fn a_strip_restarts_unasked_where_no_switch_turns_it_off() {
+    let (without, with) = (
+        Features::all() - Features::RESTART_SWITCH,
+        Features::RESTART_SWITCH,
+    );
+    for (topology, strip) in [
+        (Topology::PointList, false),
+        (Topology::LineList, false),
+        (Topology::LineStrip, true),
+        (Topology::TriangleList, false),
+        (Topology::TriangleStrip, true),
+    ] {
+        for features in [without, with] {
+            assert!(restarts(true, topology, features), "{topology:?}");
+        }
+        assert_eq!(restarts(false, topology, without), strip, "{topology:?}");
+        assert!(!restarts(false, topology, with), "{topology:?}");
     }
 }
 

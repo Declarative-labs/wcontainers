@@ -1287,6 +1287,13 @@ fn state_rules(
     Ok(())
 }
 
+/// Whether an indexed draw of `topology` restarts at the largest index: where it is `asked` to, and every strip where the
+/// device has no switch that turns it off.
+pub(crate) fn restarts(asked: bool, topology: Topology, features: Features) -> bool {
+    let strip = matches!(topology, Topology::LineStrip | Topology::TriangleStrip);
+    asked || strip && !features.contains(Features::RESTART_SWITCH)
+}
+
 /// Whether an indexed draw fetches a vertex past the end of a stream stepped by vertex.
 fn fetches_past_a_stream(
     rec: &Recorder,
@@ -1367,10 +1374,7 @@ pub(crate) fn vertex_list(
                 .ok_or("an indexed draw without indices")?;
             let bytes = &buffer_obj(rec, *index.buffer)?.bytes;
             let size = INDEX_FORMATS[index.format as usize].size as usize;
-            // Without the switch every strip restarts, whatever the call says.
-            let strip = matches!(call.topology, Topology::LineStrip | Topology::TriangleStrip);
-            let restarts =
-                call.restart || strip && !rec.caps.features.contains(Features::RESTART_SWITCH);
+            let restarts = restarts(call.restart, call.topology, rec.caps.features);
             let mut list = Vec::new();
             for k in first..first + count {
                 let at = (index.offset as usize).saturating_add(k as usize * size);
