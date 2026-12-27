@@ -70,7 +70,6 @@ fn each_form_of_value_is_read_by_its_type() {
     }
 }
 
-/// Checks that a GPU's address and a descriptor are each named as their object with the place in it.
 #[test]
 fn an_address_is_named_with_the_place_in_its_object() {
     let interfaces = Interfaces::of_every_api();
@@ -81,7 +80,6 @@ fn an_address_is_named_with_the_place_in_its_object() {
     }
 }
 
-/// Checks that a part holds each value, none, object and list shown within it and no other's, and is empty where nothing is.
 #[test]
 fn a_part_is_what_is_shown_within_it() {
     let interfaces = Interfaces::of_every_api();
@@ -221,7 +219,6 @@ fn two_arguments_of_one_type_differ_in_some_round() {
     assert_eq!(another, [(ANSWER.to_string(), Said::NothingNotShown)]);
 }
 
-/// Checks that two enumerations, one and a plain number, and one and a Boolean are each one type in C.
 #[test]
 fn two_values_c_passes_alike_differ_in_some_round() {
     let place = "IDXGIInfoQueue::AddMessage";
@@ -247,7 +244,6 @@ fn two_values_c_passes_alike_differ_in_some_round() {
     assert_eq!(of(&[["1", "true"], ["0", "false"]]), same("enable and stream_index"));
 }
 
-/// Checks that two values each there in some rounds alone are held to one another in those they share.
 #[test]
 fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
     let round = |values: &[(&str, &str)]| values.iter().map(|(path, text)| Leaf { path: path.to_string(), ty: "32 bits".to_string(), text: text.to_string(), is_truth: false, members: Vec::new() }).collect::<Vec<_>>();
@@ -255,7 +251,6 @@ fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
     assert_eq!([of("3"), of("4")], [vec!["a and b".to_string()], Vec::new()]);
 }
 
-/// Checks that two values after a C union share no byte of it, nor one of them and a member's.
 #[test]
 fn a_value_after_a_union_is_no_member_of_it() {
     let interfaces = Interfaces::read([("a", "\npub struct Pair { pub one: u32, pub two: u32 }\n/// A C union of `x`.\npub struct Either { pub small: Pair, pub large: Pair }\npub struct Whole { pub either: Either, pub next: u32, pub last: u32 }")]);

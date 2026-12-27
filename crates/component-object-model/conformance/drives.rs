@@ -3,7 +3,7 @@
 //! The drives every suite makes of an implementation, and what each holds.
 //!
 //! Each function that holds something returns what it found wrong, and a test asserts that it is nothing. What a run through both glues
-//! holds is one function (`differences_through_both_glues`): a drive of it left out leaves a stand-in accepted (stand_ins.rs).
+//! holds is one function (`differences_through_both_glues`): a drive of it left out leaves a stand-in accepted (stand_ins_tests.rs).
 
 use super::answers::{Answers, Logs};
 use super::said::{Finding, Said, told};

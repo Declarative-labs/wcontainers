@@ -371,7 +371,6 @@ fn stand_ins(said: Said) -> Told {
     }
 }
 
-/// Checks that each check tells what it is to of the stand-in wrong in that, and nothing of the kind of the one made right.
 #[test]
 fn each_check_refuses_its_stand_in() {
     for (name, said) in Said::EVERY {
@@ -382,7 +381,6 @@ fn each_check_refuses_its_stand_in() {
     }
 }
 
-/// Checks that what two checks say is told apart by its text, and that each is made at one place of the checks' own text.
 #[test]
 fn each_check_says_what_no_other_does_at_one_place() {
     for (name, said) in Said::EVERY {

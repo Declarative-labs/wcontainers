@@ -154,7 +154,6 @@ fn a_call_one_past_its_limit_answers_a_refusal_and_reaches_no_implementation() {
     );
 }
 
-/// Checks that each of two calls, of two counts of one method and of two methods, is held by its own lines.
 #[test]
 fn a_call_is_found_by_its_whole_label() {
     let longer = |list: &str| format!("{}{RECEIVED}{list}", limit_label(PLACE, "count CD"));

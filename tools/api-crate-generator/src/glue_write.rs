@@ -1538,16 +1538,16 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
 }
 
 /// What stands before the places of the tables' entries: the form they are written in, and what they are for.
-const ENTRIES_OF_TABLES: &str = "/// Writes down where each entry of each table lies.
+const ENTRIES_OF_TABLES: &str = r#"/// Writes down where each entry of each table lies.
 macro_rules! entries {
-    ($($table:ident of $interface:literal { $($method:literal is $entry:ident,)* })*) => {
-        &[$($(($interface, $method, core::mem::offset_of!($table, $entry)),)*)*]
+    ($($table:ident of $interface:ident { $($of:ident::$method:ident is $entry:ident,)* })*) => {
+        &[$($((stringify!($interface), concat!(stringify!($of), "::", stringify!($method)), core::mem::offset_of!($table, $entry)),)*)*]
     };
 }
 
 /// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.
 /// The C between the glues (tests/documented) says where the header puts each.
-";
+"#;
 
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
@@ -1572,10 +1572,10 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let slots = writer.slots(interface_key);
         let _ = writeln!(abi, "/// `{}`'s table of entry points, in the metadata's order; every entry is a function (none is null).", interface_key.1);
         let _ = writeln!(abi, "#[repr(C)]\npub struct {table} {{\n    pub unknown: UnknownTable,");
-        let _ = writeln!(entries_laid_out, "    {table} of \"{}\" {{", interface_key.1);
+        let _ = writeln!(entries_laid_out, "    {table} of {} {{", interface_key.1);
         for slot in &slots {
             abi.push_str(&table_entry(writer, slot));
-            let _ = writeln!(entries_laid_out, "        \"{}\" is {},", names::path(&slot.interface.1, &slot.method.name), slot.name);
+            let _ = writeln!(entries_laid_out, "        {} is {},", names::path(&slot.interface.1, &slot.method.name), slot.name);
         }
         entries_laid_out.push_str("    }\n");
         let _ = writeln!(abi, "}}\n");

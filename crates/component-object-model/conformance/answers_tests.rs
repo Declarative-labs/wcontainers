@@ -107,7 +107,6 @@ fn a_call_logged_as_another_methods_is_misplaced() {
     );
 }
 
-/// Checks that each of a Boolean's two rounds notes what is compared, and the first alone the implementation's own answer.
 #[test]
 fn a_call_of_two_rounds_notes_its_own_answer_once() {
     let of = |last: bool| {
@@ -166,7 +165,6 @@ fn a_limit_notes_what_was_received_under_its_label() {
     );
 }
 
-/// Checks that an object met before the drive is named by its place among those of its kind met, and another as new.
 #[test]
 fn an_object_is_named_by_those_met() {
     thread_local! {

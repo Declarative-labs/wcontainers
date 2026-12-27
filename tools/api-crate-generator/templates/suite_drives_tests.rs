@@ -97,7 +97,6 @@ fn a_call_logged_as_another_methods_is_told_of_the_reference() {
     assert!(told.len() == 1 && told[0].starts_with(&format!("{DATA} on direct3d_11::Device received ")) && told[0].ends_with("is not its one call in both of the implementation's logs"), "{told:?}");
 }
 
-/// Checks that what is said to differ by design is so, in the drive it is said of.
 #[test]
 fn a_difference_said_and_not_there_is_told_by_each_drive() {
     let refused = &[DATA] as &[&str];
@@ -147,7 +146,6 @@ fn each_limit_is_held_at_it_and_one_past_it() {
     assert_eq!(differences_through_both_glues(&more, || MadeUp::through_glues(Wrong::Nothing), &suite(), MadeUp::default, LOGS, &DESIGN), ["3 and 2 are the numbers of lines through both glues and directly"]);
 }
 
-/// Checks that the objects held are met before each drive whose arguments are compared, so that a line names each by its place.
 #[test]
 fn the_objects_are_met_before_each_drive() {
     let unmet = || Suite { ask_all: |_| {}, ..suite() };
@@ -156,7 +154,6 @@ fn the_objects_are_met_before_each_drive() {
     assert!(told.len() == 3 && told.iter().all(named) && ["ID3D11Resource", "failing: ", "nothing: "].iter().zip(&told).all(|(start, line)| line.starts_with(start)), "{told:?}");
 }
 
-/// Checks that the objects at a limit are those made for it, of each implementation's.
 #[test]
 fn the_lists_at_a_limit_are_driven_on_as_many_objects_as_they_name() {
     thread_local! {
@@ -175,7 +172,6 @@ fn of_these(told: Vec<String>) -> Vec<String> {
     told.into_iter().filter(|line| keys.iter().any(|key| line.split(' ').next() == Some(key))).collect()
 }
 
-/// Checks that the recorder's drives are read by the interfaces' own text: what is called, at which limits, and of how many objects.
 #[test]
 fn a_recorder_s_drives_are_held_to_the_interfaces() {
     let not_whole = |suite: &Suite<MadeUp, MadeUp>| of_these(calls_not_whole(suite, MadeUp::default, LOGS));
@@ -219,7 +215,6 @@ fn told_of_the_held(wrong: Wrong, answers: &[(&str, &str)], logged: &[&str], unm
     told.into_iter().partition(|line| line.starts_with(char::is_uppercase))
 }
 
-/// Checks that each is told of either of the two drives.
 #[test]
 fn an_answer_no_drive_compares_is_the_recorders() {
     let told = |wrong: Wrong, answers: &[(&str, &str)], logged: &[&str], unmade: &[&str]| told_of_the_held(wrong, answers, logged, unmade).0;
@@ -231,7 +226,6 @@ fn an_answer_no_drive_compares_is_the_recorders() {
     assert_eq!(told(Wrong::Nothing, &[], &[], &[PRIORITY, "I::M"]), vec![format!("{PRIORITY} is of a kind the suite makes none of, and is reached"); 2]);
 }
 
-/// Checks the methods made up here: Direct3D 11's own suite compares each, and does not compare `ID3D11Buffer::GetDesc`.
 #[test]
 fn the_answers_held_by_name_are_those_no_drive_compares() {
     let told = |answers: &[(&str, &str)], logged: &[&str], unmade: &[&str]| told_of_the_held(Wrong::Nothing, answers, logged, unmade).1;

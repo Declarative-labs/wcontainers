@@ -3,7 +3,7 @@
 //! Everything a check of the suites says of what it finds wrong, each said at one place of one check.
 //!
 //! A check taken out leaves what it said a variant never made, which does not compile; one that says it no longer where it must fails
-//! the stand-in made for it (stand_ins.rs), an implementation, a suite or a list wrong in that alone.
+//! the stand-in made for it (stand_ins_tests.rs), an implementation, a suite or a list wrong in that alone.
 
 use std::fmt::{Display, Formatter};
 

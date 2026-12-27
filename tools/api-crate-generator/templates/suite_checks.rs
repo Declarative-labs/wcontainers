@@ -18,7 +18,7 @@ mod otherwise;
 mod said;
 pub mod shown;
 #[cfg(test)]
-mod stand_ins;
+mod stand_ins_tests;
 pub mod swept;
 pub mod whole;
 
