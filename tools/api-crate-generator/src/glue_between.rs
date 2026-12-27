@@ -373,6 +373,11 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     Ok(format!("/* {HEADER}\n *\n * What stands between the glues for each method of {}: every argument and every field by its documented name (src/glue_between.rs). */\n#ifndef {guard}\n#define {guard}\n\n{exports}{}{entries}{tables}#define KNOWN_{guard} \\\n{rows}\n#define ENTRIES_{guard} \\\n{places}\n#endif\n", spec.folder, calls.readers))
 }
 
+/// Returns how a declaration says that it gives back `ty`: with nothing where that is nothing.
+fn returning(ty: &str) -> String {
+    if ty == rust_types::UNIT { String::new() } else { format!(" -> {ty}") }
+}
+
 /// Returns `path` with its folder made.
 fn made(path: std::path::PathBuf) -> Result<std::path::PathBuf, String> {
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -409,8 +414,7 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());
         for (at, (name, field, (parameters, returned))) in entries.iter().enumerate() {
             let parameters: Vec<String> = parameters.iter().map(|(name, ty)| format!("{name}: {ty}")).collect();
-            let returns = if returned == rust_types::UNIT { String::new() } else { format!(" -> {returned}") };
-            let _ = writeln!(declared, "    #[link_name = \"between_{name}\"]\n    fn between_{field}({}){returns};", parameters.join(", "));
+            let _ = writeln!(declared, "    #[link_name = \"between_{name}\"]\n    fn between_{field}({}){};", parameters.join(", "), returning(returned));
             let _ = writeln!(exports, "    between_export({at}, library.{field} as *const core::ffi::c_void);");
             fields.push(format!("{field}: between_{field}"));
         }
@@ -732,6 +736,11 @@ mod tests {
     }
 
     /// Checks that the test stands beside those the crate has, under one feature, and names the crates it uses once.
+    #[test]
+    fn a_declaration_says_only_what_it_gives_back() {
+        assert_eq!([returning(rust_types::UNIT), returning(rust_types::U32)], ["", " -> u32"]);
+    }
+
     #[test]
     fn a_manifest_gains_the_test_once() {
         let boundary = "\n# A C boundary: its own table\n";
