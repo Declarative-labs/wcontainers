@@ -9,8 +9,7 @@ use super::*;
 
 const LABEL: &str = "ID3D11Resource::GetEvictionPriority on direct3d_11::Buffer";
 
-/// Returns what is noted of the call `call` labeled `LABEL`, compared or not, by a drive that reads the logs: the compared lines, every
-/// answer, the calls held, and those misplaced.
+/// Returns what a drive that reads the logs notes of `call`: the compared lines, every answer, the calls held, and those misplaced.
 fn noted(
     compared: bool,
     call: impl Fn(&Answers, &str) -> bool,
@@ -108,7 +107,7 @@ fn a_call_logged_as_another_methods_is_misplaced() {
     );
 }
 
-/// A call of a Boolean is made in two rounds: each notes what is compared, and the first alone the implementation's own answer.
+/// Checks that each of a Boolean's two rounds notes what is compared, and the first alone the implementation's own answer.
 #[test]
 fn a_call_of_two_rounds_notes_its_own_answer_once() {
     let of = |last: bool| {
@@ -167,7 +166,7 @@ fn a_limit_notes_what_was_received_under_its_label() {
     );
 }
 
-/// An object met before the drive is named by its place among those of its kind met, and one that is not as new.
+/// Checks that an object met before the drive is named by its place among those of its kind met, and another as new.
 #[test]
 fn an_object_is_named_by_those_met() {
     thread_local! {

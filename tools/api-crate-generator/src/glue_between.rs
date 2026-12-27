@@ -47,7 +47,7 @@ const TEST_FILE: &str = "main.rs";
 const BUILD_FILE: &str = "build.rs";
 const FEATURE: &str = "c-caller";
 
-/// What a value is to C, which says how it is passed and how it is noted.
+/// A value as C has it, which says how it is passed and how it is noted.
 #[derive(Clone, Debug, PartialEq)]
 enum What {
     /// A number, by Rust's name of its type.
@@ -161,8 +161,7 @@ impl Calls<'_, '_, '_> {
         attribute_named(attributes, MEMORY_SIZE).and_then(|size| integer_argument(size, BYTES_PARAMETER)).and_then(of_parameter)
     }
 
-    /// Returns how many elements the memory `param` of `method`, at `place`, points at holds: by the metadata, or by the documentation where a
-    /// line of src/api.rs tells it.
+    /// Returns how many elements what `param` points at holds, by the metadata, or by the documentation a line of src/api.rs tells.
     fn count_of(&self, place: &str, method: &Method, param: &Param) -> Option<String> {
         let by_a_line = |exception: &Exception| match exception {
             Exception::DescriptorOf { method, param: of, list: Some((count, ..)), .. } if (*method, *of) == (place, &param.name) => Some((*count).to_string()),
@@ -473,8 +472,9 @@ mod tests {
         &text[start..end]
     }
 
-    /// Each entry as the header declares it (<https://learn.microsoft.com/windows/win32/api>, the page of each method): its parameters in their
-    /// order, each noted by its name before the call it is given to or after the call that writes it.
+    /// Each entry as the header declares it (<https://learn.microsoft.com/windows/win32/api>, the page of each method).
+    ///
+    /// Its parameters are in their order, each noted by its name before the call it is given to or after the call that writes it.
     const ENTRIES: [(&str, &str, &str); 9] = [
         // A list whose count the documentation gives alone, and a pointer to one structure that may be null.
         ("direct3d-12", "between_ID3D12GraphicsCommandList_OMSetRenderTargets(", r#"static void STDMETHODCALLTYPE between_ID3D12GraphicsCommandList_OMSetRenderTargets(void *This, uint32_t NumRenderTargetDescriptors, void * pRenderTargetDescriptors, int32_t RTsSingleHandleToDescriptorRange, void * pDepthStencilDescriptor) {
@@ -595,8 +595,9 @@ mod tests {
         ("directx-graphics-infrastructure", "between_IDXGIDevice_CreateSurface(", "ADOPT(ppSurface, NumSurfaces, &IID_IDXGISurface);"),
     ];
 
-    /// Each structure as the header declares it: a list its own field counts, a text, an array, a structure in it, parts of one integer, and the
-    /// members of a union the header leaves unnamed, none of whose pointers is followed.
+    /// Each structure as the header declares it, one or more for each form a field takes.
+    ///
+    /// They are a list its own field counts, a text, an array, a structure in it, parts of one integer, and the members of an unnamed union.
     const STRUCTURES: [(&str, &str, &str); 6] = [
         ("direct3d-12", "read_D3D12_STREAM_OUTPUT_DESC(", r#"static void read_D3D12_STREAM_OUTPUT_DESC(const D3D12_STREAM_OUTPUT_DESC *of) {
     EACH("pSODeclaration", of->pSODeclaration, of->NumEntries, read_D3D12_SO_DECLARATION_ENTRY(&((const D3D12_SO_DECLARATION_ENTRY *)of->pSODeclaration)[at]));
@@ -650,8 +651,7 @@ mod tests {
         });
     }
 
-    /// Each table is filled by the names of the interface it extends, then its own, and known by its id; a structure is read by one reader, after
-    /// those of the structures in it.
+    /// Checks that each table is filled by the names of the interface it extends, then its own, and that each structure has one reader.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn each_table_is_filled_by_documented_names() {
@@ -669,7 +669,7 @@ mod tests {
         });
     }
 
-    /// The exports are the library's alone that the set carries: d3d12.dll's one of its slice, and none of an API that is no library's.
+    /// Checks that the exports are the library's alone that the set carries, and none of an API that is no library's.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn the_exports_are_the_librarys_the_set_carries() {
@@ -688,7 +688,7 @@ mod tests {
         Attribute { name: name.to_string(), arguments: arguments.iter().map(|(name, value)| (name.to_string(), value.clone())).collect() }
     }
 
-    /// A list is counted by a field, else by a parameter, else by a number; bytes by a parameter; and any other memory by nothing.
+    /// Checks that a list is counted by a field, else by a parameter, else by a number, bytes by a parameter, and other memory by nothing.
     #[test]
     fn a_list_is_counted_as_its_attributes_say() {
         let parameters = [param("NumViews", Type::U32, Vec::new()), param("pNumModes", Type::PtrMut(Box::new(Type::U32), 1), Vec::new())];
@@ -702,8 +702,7 @@ mod tests {
         assert_eq!([count(ARRAY, &[(COUNT_PARAMETER, Literal::Integer(2))]), count("Const", &[]), Calls::count(&[], &parameters, "")], [None, None, None]);
     }
 
-    /// A value of a type no header has, a structure returned by value, and parts of an integer told otherwise than by name, place and length are
-    /// not written.
+    /// Checks that a type no header has, a structure returned by value and parts of an integer told otherwise are not written.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn what_c_is_not_told_is_not_written() {
@@ -718,13 +717,21 @@ mod tests {
             assert_eq!(calls.entry(&method(Type::F32), "I::Draw", "draw", "callee", false, true).as_deref(), Some("float STDMETHODCALLTYPE draw(uint32_t Count) {\n    giving(\"I::Draw\");\n    VALUE(\"Count\", note_unsigned(Count));\n    float answer = callee(Count);\n    handing_out(\"I::Draw\");\n    VALUE(\"return\", note_float(answer));\n    return answer;\n}\n\n"));
             let none = Method { params: Vec::new(), ..method(Type::Void) };
             assert_eq!(calls.entry(&none, "I::Draw", "draw", "callee", false, true).as_deref(), Some("void STDMETHODCALLTYPE draw(void) {\n    giving(\"I::Draw\");\n    callee();\n    handing_out(\"I::Draw\");\n}\n\n"));
+            // Of a union's member no pointer is followed: another member may be what was written.
+            let numbers = Type::PtrConst(Box::new(Type::U32), 1);
+            let mut read = |in_a_union: bool| {
+                let place = Place { value: "of->Name", name: "Name", in_a_union };
+                [calls.note(&What::Text("note_text"), place), calls.follow(&numbers, place, None)]
+            };
+            assert_eq!(read(false), ["note_text(of->Name)", "ONE(\"Name\", of->Name, note_unsigned(((const uint32_t *)of->Name)[0]));\n"].map(|text| Some(text.to_string())));
+            assert_eq!(read(true), ["note_memory(of->Name)", "VALUE(\"Name\", note_memory(of->Name));\n"].map(|text| Some(text.to_string())));
             let bits = |arguments: &[(&str, Literal)]| Calls::part_of_an_integer(&attribute(BIT_FIELDS, arguments), "of->");
             assert_eq!(bits(&[("", Literal::Text("Usage".to_string())), ("", Literal::Integer(3)), ("", Literal::Integer(1))]).as_deref(), Some("((uint64_t)of->Usage << 3)"));
             assert_eq!(bits(&[("", Literal::Text("Usage".to_string()))]), None);
         });
     }
 
-    /// The test stands beside those the crate has, under the feature they have or one made for it, and names the crates it uses once.
+    /// Checks that the test stands beside those the crate has, under one feature, and names the crates it uses once.
     #[test]
     fn a_manifest_gains_the_test_once() {
         let boundary = "\n# A C boundary: its own table\n";

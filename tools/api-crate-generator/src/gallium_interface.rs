@@ -214,8 +214,7 @@ fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
     function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains(c_types::UNSIGNED))
 }
 
-/// Returns whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`): never of the first
-/// parameter, the object the pointer is called on.
+/// Returns whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`), which the first never is.
 fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
     param.pointers == 0 && param.name.starts_with(COUNT_PREFIX) && at > 1 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.strip_prefix(CONST_PREFIX).is_some_and(|base| base.starts_with(c_types::UNSIGNED))
@@ -1842,8 +1841,7 @@ mod filled_structures {
         assert_eq!(rust, "D { f: values::Format(2147549185), g: values::MesaShaderStage(-65538), h: values::Format(4) }");
     }
 
-    /// The fuzzer draws each field within its own bits, a count from none to one past its list, and a union of colors by its words; a
-    /// structure held by value by its own fields.
+    /// Checks that each field is drawn within its own bits, a union of colors by its words, and a structure held by value by its fields.
     #[test]
     fn a_fuzzed_structure_draws_each_field() {
         let header = read(&["#define PIPE_MOST 8\nunion pipe_color_union { float f[4]; };\nstruct pipe_inner { uint16_t h; };\nstruct s { unsigned a:3; bool b; float c; uint64_t d; struct pipe_inner inner; union pipe_color_union color; unsigned e:PIPE_MOST; };".to_string()]);
@@ -1852,7 +1850,7 @@ mod filled_structures {
         assert_eq!(drawn.lines().collect::<Vec<_>>(), expected);
     }
 
-    /// A count is filled with its array's length, and drawn from none to one past it; no other field of its structure is.
+    /// Checks that a count is filled with its array's length and drawn from none to one past it, and no other field of its structure is.
     #[test]
     fn a_count_is_filled_by_the_array_it_counts() {
         let header = read(&["struct pipe_framebuffer_state { uint16_t width; uint8_t nr_cbufs; unsigned layers[3]; unsigned cbufs[8]; };\nstruct pipe_blit_info { uint8_t nr_cbufs; unsigned cbufs[4]; };".to_string()]);

@@ -1909,7 +1909,7 @@ const FLAGS_ASKED: [&str; 6] = ["fence_finish", "is_format_supported", "end_quer
 const NUMBERS_ASKED: [&str; 2] = ["get_timestamp", "get_device_reset_status"];
 const ROUNDS_ASKED: usize = 3;
 
-/// Every question the implementation answers with a flag or a number is given that question's own answer.
+/// Checks that every question answered with a flag or a number is given that question's own answer.
 ///
 /// Each method answers unlike every other, and unlike itself from one round to the next: an answer kept, exchanged or made up
 /// is seen. A process of its own.

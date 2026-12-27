@@ -64,8 +64,7 @@ fn a_choice_counts_through_its_values() {
     assert_eq!([always(0), always(1), always(2), always(3), always(6)], [vec![1], vec![1], vec![2, 1], vec![1], vec![1, 2, 1]]);
 }
 
-/// Two choices of other values, a choice and a number, and a choice and a Boolean are each told apart in some round where C passes the
-/// same number for both in another.
+/// Checks that a choice is told apart from another, from a number and from a Boolean in some round, though C passes one number in another.
 #[test]
 fn a_choice_differs_from_every_other_draw_in_some_round() {
     // The first of each is 1 in every round but for the second's, whose code is the next.

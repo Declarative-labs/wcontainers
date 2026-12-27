@@ -94,8 +94,7 @@ struct Note<'a> {
     value: &'a str,
 }
 
-/// Returns the key of the path `path`, documented or ours, which both share: each name in letters alone, less a pointer's prefix, and none of a
-/// member the header leaves unnamed.
+/// Returns the key a documented path and ours share: each name in letters alone, less a pointer's prefix and any unnamed member.
 fn path_key(path: &str) -> String {
     let named = |part: &str| {
         let part = part.trim_start_matches(OF_A_UNION);
@@ -168,8 +167,7 @@ fn is_read(note: &str, leaf: &Leaf) -> bool {
 /// What C read for each name the implementation gives an object, a descriptor or an address it received, by what C read.
 type Named = BTreeMap<String, BTreeSet<String>>;
 
-/// Holds the values `shown`, whose paths start with `root`, to the notes `read`, and returns the places of those read that a value shown is; the
-/// part of each that is not is told by `say`.
+/// Holds the values `shown` below `root` to the notes `read`, tells each part not read by `say`, and returns the places of those that are.
 fn hold(
     shown: &Shown<'_>,
     root: &str,
@@ -256,8 +254,9 @@ fn parts_of(ty: &Type) -> usize {
     }
 }
 
-/// Returns whether the note `note`, of a value the implementation was not given, is one of those `arguments` and `given` tell of themselves: how
-/// many elements a list beside it holds or has room for, the bytes lent as they were, or a member of a union that is not the one chosen.
+/// Returns whether `arguments` and `given` tell of themselves the value `note` holds, which the implementation was not given.
+///
+/// It is how many elements a list beside it holds or has room for, bytes lent as they were, or a member of a union not chosen.
 fn is_told(note: &Note<'_>, given: &[Note<'_>], arguments: &Shown<'_>) -> bool {
     let counts = |key: &str, count: &str| owner(key) == owner(&note.key) && count == note.value;
     let lent = || arguments.leaves.iter().filter(|leaf| leaf.ty == HELD_BYTES);
@@ -369,8 +368,7 @@ fn hold_call(
     }
 }
 
-/// Returns each value of the drive `lines` of the API `alias`'s suite that C reads otherwise, but those `READ_BY_C_ALONE` names, and each it names
-/// that C reads as it is.
+/// Returns each value of the drive `lines` of the API `alias`'s suite that C reads otherwise than `READ_BY_C_ALONE` says.
 pub(crate) fn differences(alias: &str, lines: &[String]) -> Vec<String> {
     differences_from(misread(alias, lines), &named_of(READ_BY_C_ALONE, alias))
 }

@@ -775,7 +775,7 @@ const CHECKS_RUN: [(&str, &str, &str); 16] = [
     ("drives.rs", "misread_by_the_header", "implementation/direct/tests/documented/main.rs"),
     ("documented.rs", "entries_misplaced", "implementation/direct/tests/documented/main.rs"),
 ];
-/// (Two calls of the C caller's test stand in one list, whose every member is asserted to be nothing.)
+/// The C caller's test, where two calls stand in one list whose every member is asserted to be nothing.
 const C_CALLER: &str = "implementation/direct/tests/c_caller/main.rs";
 /// The checks `CHECKS_RUN` cannot hold in as many rows: the third of the C caller's, the two readers of a drive's lines, and that of C's notes.
 const CHECKS_ELSE: [(&str, &str); 4] = [("documented.rs", "lines_of"), ("swept.rs", "compared_differing"), ("drives.rs", "answers_of"), ("drives.rs", "every_answer_of")];
@@ -849,8 +849,9 @@ fn each_run_through_both_glues_is_of_the_implementation_served() {
     }
 }
 
-/// Checks the C between the glues of each API with a library, and the test that drives its suite through it: each export of the library is C's
-/// own, which calls the serving glue's of that name, and what C read is asserted to be what was received.
+/// Checks the C between the glues of each API with a library, and the test that drives its suite through it.
+///
+/// Each export of the library is C's own, which calls the serving glue's of that name, and what C read is asserted to be what was received.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn the_c_between_the_glues_stands_for_every_export() {

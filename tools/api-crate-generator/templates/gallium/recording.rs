@@ -11,20 +11,21 @@ use wcontainers_gallium::*;
 /// The bytes of every mapping the recording implementation lends.
 pub const MAPPED_BYTES: usize = 64;
 
-/// A mapping the recording implementation lends: its strides, each a value of the mapping's own number
-/// (`mapped_strides`), and its bytes: the answers' bytes where they say some, else `mapped_bytes` of its number.
+/// Returns the mapping the recording implementation lends for `mapping`.
+///
+/// Its strides are values of the mapping's own number (`mapped_strides`), and its bytes the answers' where they say some, else `mapped_bytes`.
 fn mapped(mapping: Object, log: &Log) -> Mapped<Object> {
     let (stride, layer_stride) = mapped_strides(mapping.number);
     let bytes = log.answers.bytes.clone().unwrap_or_else(|| mapped_bytes(mapping.number));
     Mapped { bytes, stride, layer_stride, mapping }
 }
 
-/// The bytes of the mapping numbered `number`: MAPPED_BYTES of them, each its own value and none zero.
+/// Returns the bytes of the mapping numbered `number`: MAPPED_BYTES of them, each its own value and none zero.
 pub fn mapped_bytes(number: usize) -> Vec<u8> {
     (0..MAPPED_BYTES).map(|at| u8::try_from((number * 67 + at) % 255 + 1).unwrap_or(u8::MAX)).collect()
 }
 
-/// The strides of the mapping numbered `number`: each past 16 bits (the layer's past 32), with its top bit set.
+/// Returns the strides of the mapping numbered `number`: each past 16 bits (the layer's past 32), with its top bit set.
 pub fn mapped_strides(number: usize) -> (u32, u64) {
     let number = u32::try_from(number).unwrap_or(u32::MAX) & 0xffff;
     (0x8001_0000 | number, 0x8000_0001_0000_0000 | u64::from(number))
@@ -51,13 +52,13 @@ pub struct Log {
     panicking_calls: (usize, usize),
     /// How each drop of the screen, a context or an object behaves.
     drops: Drops,
-    /// How many of the screen, the contexts and the objects of this log live.
+    /// Returns how many of the screen, the contexts and the objects of this log live.
     alive: AtomicIsize,
-    /// How many drops of this log's values panicked.
+    /// Returns how many drops of this log's values panicked.
     panicked_drops: AtomicUsize,
-    /// The numbers of its calls that panicked (of the `panicking_calls` numbers), in order.
+    /// Returns the numbers of its calls that panicked (of the `panicking_calls` numbers), in order.
     panicked: Mutex<Vec<usize>>,
-    /// What died, in order: `screen`, `context`, or an object's kind.
+    /// Returns what died, in order: `screen`, `context`, or an object's kind.
     deaths: Mutex<Vec<&'static str>>,
     /// How many contexts it made: each is numbered by those made before it.
     contexts: AtomicUsize,
@@ -72,8 +73,7 @@ pub struct Log {
 /// What the recording's methods answer: by default each its own, so that one read in another's place is seen.
 #[derive(Clone, Debug)]
 pub struct Answers {
-    /// The number of every method answering a number or a declared value, 0 in a type it does not fit; none (the default): each its
-    /// own (`own_number`).
+    /// The number of every method answering one, 0 in a type it does not fit; none, the default, for each its own (`own_number`).
     pub number: Option<u64>,
     /// The flag of every method answering one; none (the default): each its own (`own_flag`).
     pub truth: Option<bool>,
@@ -89,10 +89,9 @@ pub struct Answers {
     ///
     /// As an implementation may, until `Log::let_go_kept`.
     pub keeps: bool,
-    /// A function called as each method lent a copy of memory Mesa's side may change begins (none by default): client
-    /// bytes, or a list whose copy has Mesa's own layout.
+    /// A function called as each method lent a copy of memory Mesa's side may change begins; none by default.
     ///
-    /// It is given the number of calls recorded before that method's. A hostile implementation calling back into its caller: a test changes client memory while a call is served.
+    /// The memory is client bytes, or a list whose copy has Mesa's own layout. It is given the number of calls recorded before that method's. A hostile implementation calling back into its caller: a test changes client memory while a call is served.
     pub during: Option<fn(usize)>,
 }
 
@@ -105,7 +104,7 @@ impl Default for Answers {
 /// How many questions in turn tell every two methods answering a flag apart.
 pub const FLAG_ROUNDS: usize = (FLAG_METHODS.len() + 2).next_power_of_two().ilog2() as usize;
 
-/// The flag `method` answers when it was asked `asked` times before, where the answers give none.
+/// Returns the flag `method` answers when it was asked `asked` times before, where the answers give none.
 ///
 /// It is a binary digit of the method's place among FLAG_METHODS, counted from 1, the lowest first: of any FLAG_ROUNDS questions
 /// in turn no two methods answer all alike, and each answers both true and false.
@@ -114,7 +113,7 @@ pub fn own_flag(method: &str, asked: usize) -> bool {
     (place >> (asked % FLAG_ROUNDS)) & 1 == 1
 }
 
-/// The number `method` answers when it was asked `asked` times before, where the answers give none.
+/// Returns the number `method` answers when it was asked `asked` times before, where the answers give none.
 ///
 /// No two methods of NUMBER_METHODS and no two questions are answered alike, and none 0.
 pub fn own_number(method: &str, asked: usize) -> u64 {
@@ -148,7 +147,7 @@ impl Log {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// A new object of a kind.
+    /// Makes an object of a kind.
     pub fn made(self: &Arc<Self>, kind: &'static str) -> Object {
         self.born();
         Object { kind, number: self.made.fetch_add(1, Ordering::Relaxed), log: Some(Arc::clone(self)) }
@@ -167,7 +166,7 @@ impl Log {
         drop(kept);
     }
 
-    /// A new object of a kind asked for, or None where the answers refuse objects, or objects of that kind.
+    /// Makes an object of a kind asked for, or None where the answers refuse objects, or objects of that kind.
     pub fn object(self: &Arc<Self>, kind: &'static str) -> Option<Object> {
         (self.answers.objects && !self.answers.refused.contains(&kind)).then(|| self.made(kind))
     }
@@ -180,32 +179,32 @@ impl Log {
         }
     }
 
-    /// Whether the answers refuse a turn of `method` (it hands its object back).
+    /// Returns whether the answers refuse a turn of `method` (it hands its object back).
     pub fn refuses(&self, method: &str) -> bool {
         self.answers.refused.contains(&method)
     }
 
-    /// How many of the screen, the contexts and the objects of this log live.
+    /// Returns how many of the screen, the contexts and the objects of this log live.
     pub fn alive(&self) -> isize {
         self.alive.load(Ordering::SeqCst)
     }
 
-    /// How many drops of this log's values panicked.
+    /// Returns how many drops of this log's values panicked.
     pub fn panicked_drops(&self) -> usize {
         self.panicked_drops.load(Ordering::SeqCst)
     }
 
-    /// How many of its calls panicked.
+    /// Returns how many of its calls panicked.
     pub fn panicked_calls(&self) -> usize {
         self.panicked.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
-    /// The numbers of its calls that panicked (from 0, in the order received), in the order they panicked.
+    /// Returns the numbers of its calls that panicked (from 0, in the order received), in the order they panicked.
     pub fn panicked(&self) -> Vec<usize> {
         self.panicked.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// How many times `method` was asked before, this time counted from now on.
+    /// Returns how many times `method` was asked before, and counts this time from now on.
     fn asked(&self, method: &'static str) -> usize {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let before = asked.iter().filter(|earlier| **earlier == method).count();
@@ -213,27 +212,27 @@ impl Log {
         before
     }
 
-    /// The number or declared value `method` answers, in its type (0 where it does not fit).
+    /// Returns the number or declared value `method` answers, in its type (0 where it does not fit).
     pub fn number<T: TryFrom<u64> + Default>(&self, method: &'static str) -> T {
         T::try_from(self.answers.number.unwrap_or_else(|| own_number(method, self.asked(method)))).unwrap_or_default()
     }
 
-    /// The flag `method` answers.
+    /// Returns the flag `method` answers.
     pub fn truth(&self, method: &'static str) -> bool {
         self.answers.truth.unwrap_or_else(|| own_flag(method, self.asked(method)))
     }
 
-    /// The bytes `method` answers: the answers' bytes, or the method's own name.
+    /// Returns the bytes `method` answers: the answers' bytes, or the method's own name.
     pub fn bytes(&self, method: &str) -> Vec<u8> {
         self.answers.bytes.clone().unwrap_or_else(|| method.as_bytes().to_vec())
     }
 
-    /// What died, in order: `screen`, `context`, or an object's kind.
+    /// Returns what died, in order: `screen`, `context`, or an object's kind.
     pub fn deaths(&self) -> Vec<&'static str> {
         self.deaths.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// One more value of this log lives.
+    /// Counts one more value of this log as living.
     fn born(&self) {
         self.alive.fetch_add(1, Ordering::SeqCst);
     }
@@ -262,7 +261,7 @@ pub struct Object {
 }
 
 impl Object {
-    /// An object of a kind and number, of no log.
+    /// Makes an object of a kind and number, of no log.
     pub fn new(kind: &'static str, number: usize) -> Object {
         Object { kind, number, log: None }
     }
@@ -314,34 +313,34 @@ impl Drop for Recording {
 }
 
 impl Recording {
-    /// A screen recording into `log`, which counts it alive.
+    /// Makes a screen recording into `log`, which counts it alive.
     fn with(log: Log, caps_seed: Option<usize>, refuses_contexts: bool) -> Recording {
         let log = Arc::new(log);
         log.born();
         Recording { log, caps_seed, refuses_contexts }
     }
 
-    /// A screen recording into a new log, keeping Mesa's default capabilities.
+    /// Makes a screen recording into a new log, keeping Mesa's default capabilities.
     pub fn new() -> Recording {
         Recording::default()
     }
 
-    /// A screen recording into a new log, setting every field of every capability to the seed's own value.
+    /// Makes a screen recording into a new log, setting every field of every capability to the seed's own value.
     pub fn filling_caps(seed: usize) -> Recording {
         Recording::with(Log::default(), Some(seed), false)
     }
 
-    /// A screen recording into a new log whose methods answer as `answers` say.
+    /// Makes a screen recording into a new log whose methods answer as `answers` say.
     pub fn answering(answers: Answers) -> Recording {
         Recording::with(Log { answers, ..Log::default() }, None, false)
     }
 
-    /// A screen recording into a new log that refuses every context asked of it.
+    /// Makes a screen recording into a new log that refuses every context asked of it.
     pub fn refusing_contexts() -> Recording {
         Recording::with(Log::default(), None, true)
     }
 
-    /// A hostile screen (`Log::panicking`).
+    /// Makes a hostile screen (`Log::panicking`).
     ///
     /// Its calls numbered from `first` to before `past` panic once recorded, and its values' drops behave as `drops`
     /// says.
@@ -360,7 +359,7 @@ pub struct RecordingContext {
 }
 
 impl RecordingContext {
-    /// A context recording into `log`, which counts it alive.
+    /// Makes a context recording into `log`, which counts it alive.
     pub fn new(log: &Arc<Log>) -> RecordingContext {
         log.born();
         RecordingContext { log: Arc::clone(log), number: log.contexts.fetch_add(1, Ordering::SeqCst) }

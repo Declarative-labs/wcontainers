@@ -124,9 +124,9 @@ pub(crate) struct Shown<'a> {
     named: bool,
     /// Whether the lists and the objects alone are noted, as of a line at a limit, which may hold millions of values.
     counting: bool,
-    /// Each part that is short of a value, with what is said of it; and the path of each that holds nothing (`Said::is_of_nothing`).
+    /// Each part that is short of a value, with what is said of it; and the same with the path of each.
     pub(crate) short: Vec<(String, Said)>,
-    empty: Vec<(String, String, Said)>,
+    short_at: Vec<(String, String, Said)>,
     /// Each part that holds more than nothing: a number, true, a text, or an optional value given.
     pub(crate) given: Vec<String>,
     /// Each object, as it is named, with the part it is; and the kinds each object only said to be one may be of.
@@ -147,7 +147,7 @@ pub(crate) struct Shown<'a> {
 
 impl<'a> Shown<'a> {
     pub(crate) fn new(interfaces: &'a Interfaces, rest: &'a str) -> Shown<'a> {
-        Shown { interfaces, rest, named: false, counting: false, short: Vec::new(), empty: Vec::new(), given: Vec::new(), objects: Vec::new(), unnamed: Vec::new(), lists: Vec::new(), counted: Vec::new(), leaves: Vec::new(), nones: Vec::new(), named_at: Vec::new(), places: Vec::new(), members: Vec::new() }
+        Shown { interfaces, rest, named: false, counting: false, short: Vec::new(), short_at: Vec::new(), given: Vec::new(), objects: Vec::new(), unnamed: Vec::new(), lists: Vec::new(), counted: Vec::new(), leaves: Vec::new(), nones: Vec::new(), named_at: Vec::new(), places: Vec::new(), members: Vec::new() }
     }
 
     /// Returns `new`'s, whose lists and objects alone are noted.
@@ -194,7 +194,7 @@ impl<'a> Shown<'a> {
         if self.counting {
             return;
         }
-        self.empty.push((self.path_of(part), part.to_string(), said));
+        self.short_at.push((self.path_of(part), part.to_string(), said));
         self.short.push((part.to_string(), said));
     }
 
@@ -562,21 +562,17 @@ fn short_lists(rounds: &[Shown<'_>], together: impl Fn(&str, &str) -> bool) -> V
 
 /// Says in `found` what the values `rounds` tell of a call of `place`, one a round, leave out: `asked` of the arguments, not of the answer.
 fn hold_values(place: &str, rounds: &[Shown<'_>], arguments: bool, found: &mut Found) {
-    for shown in rounds {
-        for (part, said) in shown.short.iter().filter(|(_, said)| !said.is_of_nothing()) {
-            found.say(place, part, *said);
-        }
+    // What holds nothing is a shortage where it does in every round, and anything else in the round it is of.
+    let is_told = |short: &&(String, String, Said)| !short.2.is_of_nothing() || rounds.iter().all(|shown| shown.short_at.contains(*short));
+    for (_, part, said) in rounds.iter().flat_map(|shown| &shown.short_at).filter(is_told) {
+        found.say(place, part, *said);
     }
     for (part, said) in short_lists(rounds, |one, other| counted_together(place, one, other)) {
         found.say(place, &part, said);
     }
-    let Some((first, others)) = rounds.split_first() else { return };
-    for nothing in first.empty.iter().filter(|nothing| others.iter().all(|shown| shown.empty.contains(nothing))) {
-        found.say(place, &nothing.1, nothing.2);
-    }
     let leaves: Vec<Vec<Leaf>> = rounds.iter().map(|shown| shown.leaves.clone()).collect();
     twins(&leaves).iter().for_each(|both| found.say(place, both, Said::OneValue));
-    for leaf in leaves[0].iter().filter(|leaf| arguments && leaf.is_truth && leaf.text == TRUTHS[1]) {
+    for leaf in leaves.iter().flatten().filter(|leaf| arguments && leaf.is_truth && leaf.text == TRUTHS[1]) {
         if !leaves.iter().flatten().any(|other| other.path == leaf.path && other.text == TRUTHS[0]) {
             found.say(place, &leaf.path, Said::NeverFalse);
         }

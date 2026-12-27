@@ -38,8 +38,7 @@ const NUMBER_RETURN: (&str, &str) = ("self.log.number(\"", "\")");
 const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "(!self.refuses_contexts).then(|| RecordingContext::new(&self.log))");
 /// The start of a plain data module's type.
 const VALUES_START: &str = "values::";
-/// The start of a mapping's return type, and the recording's mapping: its own bytes and strides, each from its number, or none where the
-/// answers refuse it.
+/// The start of a mapping's return type, and what makes the recording's: of its own number, or none where the answers refuse it.
 const MAPPED_RETURN: (&str, &str) = (MAPPED_START, "self.log.object(\"Mapping\").map(|mapping| mapped(mapping, &self.log))");
 /// The text before and after the kind in the recording's new object, or none where the answers refuse it.
 const MADE_RETURN: (&str, &str) = ("self.log.object(\"", "\")");
@@ -49,8 +48,7 @@ const CONTEXT_GIVEN: &str = "Option<&Self::Context>";
 const BYTES_TO_WRITE: &str = "&mut [u8]";
 /// The line a method lent a copy begins with.
 const DURING: &str = "        self.log.during();\n";
-/// How the type of a lent copy a method is given begins: bytes or a list, or a structure given or not that holds client
-/// memory (set_constant_buffer's buffer).
+/// How the type of a lent copy begins: bytes or a list, or a structure given or not that holds client memory.
 const LENT_FORMS: &[&str] = &["&[", "Option<&"];
 
 /// Splits parameter texts at their top-level commas, each into its name and its type: `program: P, state: &S` is two.
@@ -102,10 +100,9 @@ fn kept(param: &str, ty: &str) -> Option<String> {
     forms.into_iter().find(|(form, _)| ty.starts_with(form)).map(|(_, kept)| kept)
 }
 
-/// Returns one recording method's text, calling the log's `during` first where the serving glue lends it a copy of memory Mesa's
-/// side may change (`lent`: client bytes, or a list).
+/// Returns one recording method's text, which calls the log's `during` first where the serving glue lends it a copy (`lent`).
 ///
-/// A method lent a copy but given no bytes and no list is refused.
+/// The copy is of memory Mesa's side may change: client bytes, or a list. A method lent a copy but given no bytes and no list is refused.
 fn method(name: &str, params: &[String], ret: &str, lent: bool) -> Result<String, String> {
     let split = split_params(params);
     let value = returned(name, ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
@@ -208,7 +205,7 @@ mod tests {
         assert_eq!(given, "    fn m(&self, boxes: Option<&[PipeBox]>) {\n        self.log.during();\n        self.log.record(format!(\"m boxes {boxes:?}\"));\n    }\n\n");
     }
 
-    /// A context given is shown by its number, and bytes to write are the log's for the method, from the first.
+    /// Checks that a context given is shown by its number, and that bytes to write are the log's for the method, from the first.
     #[test]
     fn a_context_is_shown_by_its_number_and_bytes_are_written() {
         let written = method("m", &["ctx: Option<&Self::Context>".to_string(), "into: &mut [u8]".to_string()], "", false).expect("written");

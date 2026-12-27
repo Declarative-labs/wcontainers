@@ -4,7 +4,7 @@
 
 mod clang_layouts;
 
-/// Said, not silent: without Mesa's build the glue's C is not built, nor what compares it here, nor the hostile caller of tests/served.rs.
+/// Says that it is not run: without Mesa's build the glue's C is not built, nor what compares it here, nor the hostile caller of tests/served.rs.
 #[cfg(not(mesa))]
 #[test]
 #[ignore = "WCONTAINERS_MESA names no Mesa build: the glue's C, its layouts here and tests/served.rs are not built"]

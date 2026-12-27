@@ -128,7 +128,7 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
     );
 }
 
-/// A method both glues refuse has no list at a limit, nor has one whose list is as long as a description says.
+/// Checks that a method both glues refuse has no list at a limit, nor one whose list is as long as a description says.
 #[test]
 fn a_method_left_out_has_no_row() {
     let told = differences("directx_graphics_infrastructure", &[]);

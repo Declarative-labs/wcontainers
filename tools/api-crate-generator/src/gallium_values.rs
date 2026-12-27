@@ -554,7 +554,7 @@ mod operators_and_limits {
         assert_eq!(evaluate("1 < 2", &none), None);
     }
 
-    /// A define naming a define is followed however long the chain, and one naming itself, through another too, has no value.
+    /// Checks that a define naming a define is followed however long the chain, and that one naming itself has no value.
     #[test]
     fn defines_followed_and_cycles_ended() {
         let chain = |length: usize| (0..length).map(|at| if at + 1 == length { format!("#define D{at} 5\n") } else { format!("#define D{at} (D{})\n", at + 1) }).collect::<String>();

@@ -42,7 +42,7 @@ impl VolatileBytes for SuiteBytes {
         bytes
     }
 
-    /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
+    /// Reads the bytes inside alone, though the owner's requirement rules a read past the end out.
     fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = usize::try_from(offset)
@@ -96,7 +96,7 @@ impl VolatileBytesMut for SuiteBytes {
     }
 }
 
-/// An answer the interface promises nothing more of than its type.
+/// Accepts an answer the interface promises nothing more of than its type.
 pub fn answered<T>(_answer: T) -> bool {
     true
 }
@@ -107,32 +107,32 @@ pub const AN_OBJECT: &str = "an object";
 /// What an answer's summary writes for no value.
 pub const NONE: &str = "None";
 
-/// The summary of a success holding `value`'s summary.
+/// Returns the summary of a success holding `value`'s summary.
 pub fn ok(value: String) -> String {
     format!("Ok({value})")
 }
 
-/// The summary of a failure: its code in hexadecimal.
+/// Returns the summary of a failure: its code in hexadecimal.
 pub fn err(code: impl LowerHex) -> String {
     format!("Err({code:#x})")
 }
 
-/// The summary of a value given.
+/// Returns the summary of a value given.
 pub fn some(value: String) -> String {
     format!("Some({value})")
 }
 
-/// The summary of a list, each element's summary in order.
+/// Returns the summary of a list, each element's summary in order.
 pub fn list(each: Vec<String>) -> String {
     format!("[{}]", each.join(", "))
 }
 
-/// The summary of a tuple, each part's summary in order.
+/// Returns the summary of a tuple, each part's summary in order.
 pub fn tuple(parts: Vec<String>) -> String {
     format!("({})", parts.join(", "))
 }
 
-/// The summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
+/// Returns the summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).
 pub fn mapped(row_pitch: impl Display, depth_pitch: impl Display) -> String {
     format!("MappedSubresource {{ row_pitch: {row_pitch}, depth_pitch: {depth_pitch} }}")
 }
@@ -154,8 +154,7 @@ pub struct Logs {
 /// The same drive made on an implementation directly and through both glues must note the same.
 #[derive(Debug, Default)]
 pub struct Answers {
-    /// Of each method the suite compares: the place and the answer's every field, an object in it named only as one; the caller's bytes
-    /// after a method that writes them; and what the implementation received, where its logs are read.
+    /// The lines of the methods the suite compares: each answer, the caller's bytes written, and what the implementation received.
     lines: RefCell<Vec<String>>,
     /// The implementation's logs, none where the drive reads none.
     logs: Option<Logs>,
@@ -164,7 +163,7 @@ pub struct Answers {
     calls: Cell<usize>,
     /// The objects the drive holds and met (`Met`).
     met: RefCell<Met>,
-    /// Every call's answer, compared or not, under its place and kind.
+    /// The answer of each call, compared or not, under its place and kind.
     every: RefCell<Vec<String>>,
     /// Each call the implementation logged arguments during, and those of them it logged as another method's, with what it logged.
     held: RefCell<Vec<String>>,
@@ -188,8 +187,7 @@ impl Answers {
         }
     }
 
-    /// Notes the call labeled `label` as held where the implementation logged arguments during it, and as misplaced where it logged it as
-    /// another method's (`placement`).
+    /// Notes the call labeled `label` as held where the implementation logged its arguments, or as another method's (`placement`).
     fn place(&self, label: &str) {
         let Some(Logs { since, calls, .. }) = self.logs else {
             return;
@@ -233,7 +231,7 @@ impl Answers {
         self.push(format!("{place}{WROTE}{held:?}"));
     }
 
-    /// Whether the drive reads the implementation's logs, so that each object answered is asked which it is.
+    /// Returns whether the drive reads the implementation's logs, so that each object answered is asked which it is.
     pub fn asks(&self) -> bool {
         self.logs.is_some()
     }
@@ -276,10 +274,9 @@ impl Answers {
     }
 }
 
-/// Makes the call labeled `label` in each round its values need (`in_rounds`), and notes what each answered and what the
-/// implementation received, where the suite compares the method's answer (`compared`).
+/// Makes the call labeled `label` in each round its values need (`in_rounds`), and notes what each answered.
 ///
-/// A call skipped or panicked is noted too, so that the lines of two drives stand side by side.
+/// What the implementation received is noted too where the suite compares the method's answer (`compared`). A call skipped or panicked is noted too, so that the lines of two drives stand side by side.
 pub fn one_call(
     driven: &mut Driven,
     answers: &Answers,

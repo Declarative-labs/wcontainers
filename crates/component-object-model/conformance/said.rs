@@ -8,7 +8,7 @@
 use std::fmt::{Display, Formatter};
 
 macro_rules! said {
-    ($($name:ident: $text:literal,)*) => {
+    ($(#[error($text:literal)] $name:ident,)*) => {
         /// What a check says of one thing it finds wrong.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
         pub(crate) enum Said {
@@ -31,117 +31,215 @@ macro_rules! said {
 
 said! {
     // A value, as a line shows it.
-    IsZero: "is zero",
-    IsFalse: "is false",
-    IsNone: "is none",
-    IsAnEmptyText: "is an empty text",
-    IsAnEmptyList: "is an empty list",
-    IsAFailure: "is a failure",
-    IsOfAnotherKind: "is an object of another kind",
-    FieldNotShown: "is a field not shown",
-    NothingNotShown: "is nothing, and not shown so",
-    AnswerNotShown: "is not shown whole",
-    ArgumentNotShown: "is not logged whole",
-    ArgumentsNotEnded: "are not all that is logged",
-    ReceiverNotShown: "is not logged after the arguments",
+    #[error("is zero")]
+    IsZero,
+    #[error("is false")]
+    IsFalse,
+    #[error("is none")]
+    IsNone,
+    #[error("is an empty text")]
+    IsAnEmptyText,
+    #[error("is an empty list")]
+    IsAnEmptyList,
+    #[error("is a failure")]
+    IsAFailure,
+    #[error("is an object of another kind")]
+    IsOfAnotherKind,
+    #[error("is a field not shown")]
+    FieldNotShown,
+    #[error("is nothing, and not shown so")]
+    NothingNotShown,
+    #[error("is not shown whole")]
+    AnswerNotShown,
+    #[error("is not logged whole")]
+    ArgumentNotShown,
+    #[error("are not all that is logged")]
+    ArgumentsNotEnded,
+    #[error("is not logged after the arguments")]
+    ReceiverNotShown,
     // A call, in all its rounds.
-    AnswerNotCompared: "is not compared in each round",
-    NotLogged: "is not logged",
-    BytesNotWritten: "is not written with known bytes",
-    BytesOfAnotherLength: "is not logged by the number of bytes lent",
-    NotAsked: "holds an object not asked which it is",
-    OneObjectAnswered: "holds one object twice",
-    OneObjectPassed: "is the object of another part",
-    NotHeld: "is an object the drive does not hold",
-    OneValue: "hold one value in every round",
-    NeverFalse: "is never false",
-    OneElement: "holds fewer than two elements",
-    OneLength: "are lists of one length",
-    NeverNone: "is never none",
-    NeverNoneBefore: "is never none before an object",
+    #[error("is not compared in each round")]
+    AnswerNotCompared,
+    #[error("is not logged")]
+    NotLogged,
+    #[error("is not written with known bytes")]
+    BytesNotWritten,
+    #[error("is not logged by the number of bytes lent")]
+    BytesOfAnotherLength,
+    #[error("holds an object not asked which it is")]
+    NotAsked,
+    #[error("holds one object twice")]
+    OneObjectAnswered,
+    #[error("is the object of another part")]
+    OneObjectPassed,
+    #[error("is an object the drive does not hold")]
+    NotHeld,
+    #[error("hold one value in every round")]
+    OneValue,
+    #[error("is never false")]
+    NeverFalse,
+    #[error("holds fewer than two elements")]
+    OneElement,
+    #[error("are lists of one length")]
+    OneLength,
+    #[error("is never none")]
+    NeverNone,
+    #[error("is never none before an object")]
+    NeverNoneBefore,
     // A drive of every method.
-    CallsNoMethod: "is called, and is no method",
-    NotCompared: "is not compared",
-    NotNulled: "is not called with each list none",
-    NeverLong: "is never as long as a limit",
-    OneObjectAtALimit: "holds one object twice at a limit",
-    NeverMade: "is never made",
-    MadeOnce: "is made once",
-    MadeById: "is made again only by its interface id, though a method creates one",
+    #[error("is called, and is no method")]
+    CallsNoMethod,
+    #[error("is not compared")]
+    NotCompared,
+    #[error("is not called with each list none")]
+    NotNulled,
+    #[error("is never as long as a limit")]
+    NeverLong,
+    #[error("holds one object twice at a limit")]
+    OneObjectAtALimit,
+    #[error("is never made")]
+    NeverMade,
+    #[error("is made once")]
+    MadeOnce,
+    #[error("is made again only by its interface id, though a method creates one")]
+    MadeById,
     // An answer otherwise than known values.
-    LeftOutOfADrive: "is not compared in a drive",
-    DoesNotFail: "does not fail",
-    FailsAsAnother: "fails with another method's code",
-    IsSomething: "is not nothing",
-    DoesNotEndInNone: "does not end in none",
+    #[error("is not compared in a drive")]
+    LeftOutOfADrive,
+    #[error("does not fail")]
+    DoesNotFail,
+    #[error("fails with another method's code")]
+    FailsAsAnother,
+    #[error("is not nothing")]
+    IsSomething,
+    #[error("does not end in none")]
+    DoesNotEndInNone,
     // What a list names with its reason.
-    Unexplained: ", and nothing says why",
-    NotSo: ", as is said with a reason, and it is not so",
+    #[error(", and nothing says why")]
+    Unexplained,
+    #[error(", as is said with a reason, and it is not so")]
+    NotSo,
     // The methods and choices a hostile implementation lists.
-    NotListed: "is not listed",
-    ListedAndLeftOut: "is listed, and left out",
-    OfNoForm: "is of no form known here",
-    ChoiceNotListed: "is a choice not listed",
-    ChoiceNotAllowed: "is listed, and may not be",
-    ListedAsNoMethod: "is listed, and is no method",
-    NeverCrossesInOneList: "is said never to cross in one list alone",
-    NotedAsAnother: "are what an arm notes and what it matches",
-    NotesNoArm: "hold no arm",
+    #[error("is not listed")]
+    NotListed,
+    #[error("is listed, and left out")]
+    ListedAndLeftOut,
+    #[error("is of no form known here")]
+    OfNoForm,
+    #[error("is a choice not listed")]
+    ChoiceNotListed,
+    #[error("is listed, and may not be")]
+    ChoiceNotAllowed,
+    #[error("is listed, and is no method")]
+    ListedAsNoMethod,
+    #[error("is said never to cross in one list alone")]
+    NeverCrossesInOneList,
+    #[error("are what an arm notes and what it matches")]
+    NotedAsAnother,
+    #[error("hold no arm")]
+    NotesNoArm,
     // The limits a suite drives.
-    CountsAtALimit: "are the counts at a limit, and not as many as its lists have on each kind",
-    FieldsAtALimit: "are the fields at a limit, and not those that point at a list",
-    RefusedOtherwise: "is not how a refusal of its type is shown",
-    AskedOtherwise: "is not whether it is asked how many first",
-    LimitOfNoMethod: "is at a limit, and is no method a call reaches",
+    #[error("are the counts at a limit, and not as many as its lists have on each kind")]
+    CountsAtALimit,
+    #[error("are the fields at a limit, and not those that point at a list")]
+    FieldsAtALimit,
+    #[error("is not how a refusal of its type is shown")]
+    RefusedOtherwise,
+    #[error("is not whether it is asked how many first")]
+    AskedOtherwise,
+    #[error("is at a limit, and is no method a call reaches")]
+    LimitOfNoMethod,
     // What an implementation writes down of its arguments.
-    NotWritten: "is not written",
-    ReceiverNotLogged: "is not logged with the object it is called on",
-    LoggedOtherwise: "is what is logged for it",
-    LoggedByAnotherField: "is what a field of it is logged by",
-    LoggedAtAnotherPlace: "is what an address or a descriptor of it is logged by",
-    NotInTheLogOfCalls: "is not in the log of calls",
-    NotUsed: "is not used",
+    #[error("is not written")]
+    NotWritten,
+    #[error("is not logged with the object it is called on")]
+    ReceiverNotLogged,
+    #[error("is what is logged for it")]
+    LoggedOtherwise,
+    #[error("is what a field of it is logged by")]
+    LoggedByAnotherField,
+    #[error("is what an address or a descriptor of it is logged by")]
+    LoggedAtAnotherPlace,
+    #[error("is not in the log of calls")]
+    NotInTheLogOfCalls,
+    #[error("is not used")]
+    NotUsed,
     // How a suite shows an answer.
-    ShownOfNoMethod: "is shown, and is no method's",
-    ShownOtherwise: "is how its answer is shown",
-    ShowsNoAnswer: "shows no answer",
+    #[error("is shown, and is no method's")]
+    ShownOfNoMethod,
+    #[error("is how its answer is shown")]
+    ShownOtherwise,
+    #[error("shows no answer")]
+    ShowsNoAnswer,
     // What a hostile caller in C sweeps.
-    LimitsDrawnOtherwise: "are the limits drawn, not those its types have",
-    IdOtherwise: "is passed an interface's id, or none, and its answer says otherwise",
-    OutsOtherwise: "has its outs compared, or not, and its answer says otherwise",
+    #[error("are the limits drawn, not those its types have")]
+    LimitsDrawnOtherwise,
+    #[error("is passed an interface's id, or none, and its answer says otherwise")]
+    IdOtherwise,
+    #[error("has its outs compared, or not, and its answer says otherwise")]
+    OutsOtherwise,
     // Two drives, line by line.
-    NotAsManyLines: "are the numbers of lines through both glues and directly",
-    Differs: "is not what the call made directly gives",
-    DoesNotDiffer: "is said to differ by design, and does not",
-    ReceivedWithout: "is received without the call said to be the calling glue's own",
-    DiffersAtALimit: "is not what the call made directly gives at a limit",
-    UnreachedAtALimit: "does not reach the implementation at a limit",
-    NotDrivenPast: "is not driven one past a limit",
-    ReceivedPast: "reaches the implementation one past a limit",
-    AnsweredPast: "is not how a glue refuses it one past a limit",
-    LoggedAsAnother: "is not its one call in both of the implementation's logs",
+    #[error("are the numbers of lines through both glues and directly")]
+    NotAsManyLines,
+    #[error("is not what the call made directly gives")]
+    Differs,
+    #[error("is said to differ by design, and does not")]
+    DoesNotDiffer,
+    #[error("is received without the call said to be the calling glue's own")]
+    ReceivedWithout,
+    #[error("is not what the call made directly gives at a limit")]
+    DiffersAtALimit,
+    #[error("does not reach the implementation at a limit")]
+    UnreachedAtALimit,
+    #[error("is not driven one past a limit")]
+    NotDrivenPast,
+    #[error("reaches the implementation one past a limit")]
+    ReceivedPast,
+    #[error("is not how a glue refuses it one past a limit")]
+    AnsweredPast,
+    #[error("is not its one call in both of the implementation's logs")]
+    LoggedAsAnother,
     // What C reads between the two glues.
-    NotReadByC: "is no call C is asked for by its documented name",
-    NotWhatCReads: "is not what C reads by its documented name",
-    ReadByCAlone: "is read by C, and is no part of what is received",
-    NotHandedOut: "is no value C reads of those handed out, in their order",
-    OneAddressForTwo: "are two objects at one address",
-    LiesElsewhere: "is not where the header puts it in the table",
-    InNoTable: "is an entry of the header's, and of no table here",
+    #[error("is no call C is asked for by its documented name")]
+    NotReadByC,
+    #[error("is not what C reads by its documented name")]
+    NotWhatCReads,
+    #[error("is read by C, and is no part of what is received")]
+    ReadByCAlone,
+    #[error("is no value C reads of those handed out, in their order")]
+    NotHandedOut,
+    #[error("are two objects at one address")]
+    OneAddressForTwo,
+    #[error("is not where the header puts it in the table")]
+    LiesElsewhere,
+    #[error("is an entry of the header's, and of no table here")]
+    InNoTable,
     // A drive as a whole.
-    Panicked: "calls panicked",
-    CalledNothing: "called no method",
+    #[error("calls panicked")]
+    Panicked,
+    #[error("called no method")]
+    CalledNothing,
     // A recorder's own answers.
-    HoldsAZero: "holds a zero",
-    NotTheFirstValue: "is one number, and not the first known value",
-    NotTheKnownBytes: "is not the known bytes of the number drawn",
-    AnswersNothing: "answers no call",
-    Unreached: "is answered by no call",
-    AnsweredOtherwise: "is not the text of the recorder's answer",
-    LoggedAsNoCall: "is a call not logged as its own",
-    ReachedOfNoKind: "is of a kind the suite makes none of, and is reached",
-    NotHeldHere: "is compared by no drive, and its answer is held by none",
-    HeldThoughCompared: "is compared by a drive, and held as if by none",
+    #[error("holds a zero")]
+    HoldsAZero,
+    #[error("is one number, and not the first known value")]
+    NotTheFirstValue,
+    #[error("is not the known bytes of the number drawn")]
+    NotTheKnownBytes,
+    #[error("answers no call")]
+    AnswersNothing,
+    #[error("is answered by no call")]
+    Unreached,
+    #[error("is not the text of the recorder's answer")]
+    AnsweredOtherwise,
+    #[error("is a call not logged as its own")]
+    LoggedAsNoCall,
+    #[error("is of a kind the suite makes none of, and is reached")]
+    ReachedOfNoKind,
+    #[error("is compared by no drive, and its answer is held by none")]
+    NotHeldHere,
+    #[error("is compared by a drive, and held as if by none")]
+    HeldThoughCompared,
 }
 
 impl Said {

@@ -1,6 +1,7 @@
-//! Builds the direct crate's C tests, only under the `c-caller` feature (the suite's job turns it on; every other build
-//! compiles no C). Each archive is linked into the test programs only. With STAND_INS_ASAN set, the C is built with
-//! AddressSanitizer too (clang), to link with the Rust toolchain's AddressSanitizer runtime.
+//! Builds the direct crate's C tests, only under the `c-caller` feature.
+//!
+//! The suite's job turns it on, and every other build compiles no C. Each archive is linked into the test programs only. With
+//! STAND_INS_ASAN set, the C is built with AddressSanitizer too (clang), to link with the Rust toolchain's runtime.
 //!
 //! - The C callers and stand-in systems the crate has (`CALLERS`), as one archive.
 //! - The C between the two glues (tests/documented), against the Windows headers MinGW-w64 has, as zig carries them: under

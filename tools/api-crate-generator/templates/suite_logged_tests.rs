@@ -96,7 +96,7 @@ fn a_list_is_split_only_outside_brackets_and_texts() {
     assert_eq!(arguments("a,f(b,c),"), ["a", "f(b,c)"], "a last comma ends the last argument");
 }
 
-/// The caller's bytes are lent whole or are none: no list and no answer holds them.
+/// Checks that the caller's bytes are lent whole or are none: no list and no answer holds them.
 #[test]
 fn bytes_lent_are_told_by_their_type() {
     let bytes = || Type::Named(HELD_BYTES.to_string(), Vec::new());

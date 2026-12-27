@@ -119,7 +119,7 @@ fn each_form_of_value_is_read_by_its_type() {
     }
 }
 
-/// A GPU's address and a descriptor are each named as their object with the place in it.
+/// Checks that a GPU's address and a descriptor are each named as their object with the place in it.
 #[test]
 fn an_address_is_named_with_the_place_in_its_object() {
     let interfaces = Interfaces::of_every_api();
@@ -139,7 +139,7 @@ fn an_address_is_named_with_the_place_in_its_object() {
     }
 }
 
-/// A part holds each value, each none, each object and each list shown within it and no other's, and is empty where nothing is.
+/// Checks that a part holds each value, none, object and list shown within it and no other's, and is empty where nothing is.
 #[test]
 fn a_part_is_what_is_shown_within_it() {
     let interfaces = Interfaces::of_every_api();
@@ -341,6 +341,37 @@ fn a_call_says_what_it_leaves_out() {
         ),
         [("fence".to_string(), Said::IsOfAnotherKind)]
     );
+    // One of several rounds that fails, or logs another object, is told: the others do not make up for it.
+    let rounds = |answers: [&str; 2], fences: [&str; 2]| {
+        let of = |at: usize| {
+            lines(
+                &[&format!("ID3D12CommandQueue::Signal -> {}", answers[at])],
+                SIGNAL_ON,
+                &received(&format!(
+                    "fence=\"#direct3d_12::{}@0\", value={}",
+                    fences[at],
+                    at + 2
+                )),
+            )
+        };
+        held(SIGNAL, &[of(0), of(1)].concat())
+    };
+    let (succeeds, fails) = ("Ok(())", "Err(HResult(-1))");
+    assert_eq!(rounds([succeeds; 2], ["Fence"; 2]), []);
+    assert_eq!(
+        [
+            rounds([fails, succeeds], ["Fence"; 2]),
+            rounds([succeeds, fails], ["Fence"; 2])
+        ],
+        [
+            [(ANSWER.to_string(), Said::IsAFailure)],
+            [(ANSWER.to_string(), Said::IsAFailure)]
+        ]
+    );
+    assert_eq!(
+        rounds([succeeds; 2], ["Fence", "Resource"]),
+        [("fence".to_string(), Said::IsOfAnotherKind)]
+    );
     // Before the method's own line stand the calls the glue makes of its own.
     let among = format!("[\"Other::Call(a=1)\", {}", &whole[1..]);
     assert_eq!(held(SIGNAL, &lines(&[SIGNALED], SIGNAL_ON, &among)), []);
@@ -480,7 +511,7 @@ fn two_arguments_of_one_type_differ_in_some_round() {
     assert_eq!(another, [(ANSWER.to_string(), Said::NothingNotShown)]);
 }
 
-/// Two enumerations, an enumeration and a plain number, and an enumeration and a Boolean are each one type in C.
+/// Checks that two enumerations, one and a plain number, and one and a Boolean are each one type in C.
 #[test]
 fn two_values_c_passes_alike_differ_in_some_round() {
     let place = "IDXGIInfoQueue::AddMessage";
@@ -539,7 +570,7 @@ fn two_values_c_passes_alike_differ_in_some_round() {
     );
 }
 
-/// Two values of which each is there in some rounds alone are held to one another in those they share.
+/// Checks that two values each there in some rounds alone are held to one another in those they share.
 #[test]
 fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
     let round = |values: &[(&str, &str)]| {
@@ -567,7 +598,7 @@ fn two_values_there_in_some_rounds_are_told_where_they_are_one() {
     );
 }
 
-/// Two values after a C union share no byte of it, nor one of them and a member's.
+/// Checks that two values after a C union share no byte of it, nor one of them and a member's.
 #[test]
 fn a_value_after_a_union_is_no_member_of_it() {
     let interfaces = Interfaces::read([(

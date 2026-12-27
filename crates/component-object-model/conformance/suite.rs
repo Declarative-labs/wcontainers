@@ -701,10 +701,9 @@ fn not_known_bytes(lines: &[String]) -> Vec<Finding> {
     other
 }
 
-/// Returns what of a recorder's `answers`, those both glues carry, is not its known values: no number in one is zero (`holds_a_zero`), one
-/// of one number is its method's first known value, and the bytes written are the known ones.
+/// Returns what of a recorder's `answers`, those both glues carry, is not its known values.
 ///
-/// A glue that zeroes a value, or a recorder that draws another first, is seen by these alone.
+/// No number in one is zero (`holds_a_zero`), one of one number is its method's first known value, and the bytes written are known. A glue that zeroes a value, or a recorder that draws another first, is seen by these alone.
 pub(crate) fn answers_unknown(answers: &[String]) -> Vec<Finding> {
     let mut found: Vec<Finding> = answers
         .iter()
@@ -732,11 +731,9 @@ fn unreached<'p>(lines: &[String], places: &[&'p str]) -> Vec<&'p str> {
         .collect()
 }
 
-/// Returns each answer of a method of `places`, of every call's answers, that is not the text it is listed with, each method of those and
-/// of `logged` that no line answers, and each of `unmade` that one does.
+/// Returns each answer of a method of `places` that is not the text listed, and each method answered, or not, against its list.
 ///
-/// The text is the recorder's answer (recorder.rs), the same at every call; `logged` have none, and `unmade` are of a kind the suite
-/// makes no object of.
+/// The text is the recorder's answer (recorder.rs). The methods of `logged` have none, and those of `unmade` no object to call.
 pub(crate) fn answers_held(
     lines: &[String],
     places: &[(&str, &str)],

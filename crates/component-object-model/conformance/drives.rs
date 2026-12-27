@@ -74,8 +74,7 @@ pub fn answers_of<A, O>(suite: &Suite<A, O>, api: A) -> Vec<String> {
     driven(suite, api, None).1.into_lines()
 }
 
-/// Returns every call's answer, compared or not, under its method and the kind of object it was called on, in the order called; a call that
-/// panicked, or was skipped for want of an object, is noted as such.
+/// Returns every call's answer, compared or not, under its method and kind, in the order called, and each call that made none.
 pub fn every_answer_of<A, O>(suite: &Suite<A, O>, api: A) -> Vec<String> {
     driven(suite, api, None).1.into_every().0
 }
@@ -92,8 +91,9 @@ fn received_while<A, O>(suite: &Suite<A, O>, api: A, set: fn(bool), logs: Logs) 
     })
 }
 
-/// Returns the limit drive's lines on `objects`, each list at its limit or one past it, less the calls the calling glue makes of its own
-/// (`extra`), and what is wrong of the drive. (A suite of no limit drives none.)
+/// Returns the limit drive's lines on `objects`, less the calling glue's own calls (`extra`), and what is wrong of the drive.
+///
+/// Each list is at its limit, or one `past` it. A suite of no limit drives none.
 fn limits_received<A, O>(
     suite: &Suite<A, O>,
     objects: &O,
@@ -147,7 +147,7 @@ fn limits_wrong<A, O, R, P>(
     found
 }
 
-/// Returns what is wrong of a run of `suite` on `api`, an implementation served and called through both glues, beside `reference`, the same called directly.
+/// Returns what is wrong of a run of `suite` on `api`, served and called through both glues, beside `reference`, called directly.
 ///
 /// - Every method answers.
 /// - Every answer, field by field, and every argument the implementation receives is what the same call made directly gives: nothing passed is
@@ -214,8 +214,9 @@ pub fn calls_not_whole<A, O>(suite: &Suite<A, O>, api: impl Fn() -> A, logs: Log
     whole::differences(suite.alias, &lines, &limits, &made)
 }
 
-/// Returns each value of the drive of `api`, an implementation served and called through both glues, that C between them reads otherwise by the
-/// header's own names (`logs`: the implementation's, each call's followed by C's notes of it).
+/// Returns each value of the drive of `api` that C between its two glues reads otherwise by the header's own names.
+///
+/// `logs` are the implementation's, each call's followed by C's notes of it.
 pub fn misread_by_the_header<A, O>(suite: &Suite<A, O>, api: A, logs: Logs) -> Vec<String> {
     documented::differences(suite.alias, &driven(suite, api, Some(logs)).1.into_lines())
 }

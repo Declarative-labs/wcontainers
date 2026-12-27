@@ -55,7 +55,7 @@ fn a_method_has_a_row_for_each_count_of_its_lists() {
     assert_eq!(said("direct3d_12", closed, &[("count None", Some("Err(HResult(-2147024809))"), true)]), ["1, of 0 on each of 1 kinds, are the counts at a limit, and not as many as its lists have on each kind"]);
 }
 
-/// A method both glues refuse has no list at a limit, nor has one whose list is as long as a description says.
+/// Checks that a method both glues refuse has no list at a limit, nor one whose list is as long as a description says.
 #[test]
 fn a_method_left_out_has_no_row() {
     let told = differences("directx_graphics_infrastructure", &[]);

@@ -95,7 +95,7 @@ fn both(parts: &[&str], alone: &[&str]) -> Vec<(String, Said)> {
     told
 }
 
-/// The header's names and ours share a key: `pp`, `p` and the names of unnamed members are the header's or ours alone.
+/// Checks that the header's names and ours share a key: `pp`, `p` and the names of unnamed members are the header's or ours alone.
 #[test]
 fn a_documented_path_and_ours_share_their_key() {
     let keys = [
@@ -130,7 +130,7 @@ fn a_documented_path_and_ours_share_their_key() {
     );
 }
 
-/// 0x40200000 is 2.5 and 0x80000000 minus zero, as IEEE 754 has them.
+/// Checks each form of note, a float's by its bits as IEEE 754 has them: 0x40200000 is two and a half, and 0x80000000 minus zero.
 #[test]
 fn a_value_is_read_as_c_notes_it() {
     let leaf = |ty: &str, text: &str| {
@@ -213,7 +213,7 @@ fn each_argument_is_the_one_c_reads_by_its_name() {
     );
 }
 
-/// A structure's fields are read by the header's names, a union's by the member each is of, whichever was written.
+/// Checks that a structure's fields are read by the header's names, and a union's by the member each is of.
 #[test]
 fn each_field_is_the_one_c_reads_by_its_name() {
     let of = |notes: &[&str]| {
@@ -246,7 +246,7 @@ fn each_field_is_the_one_c_reads_by_its_name() {
     assert_eq!(of(&whole[..3]), not_read(&["desc.anonymous.narrow"]));
 }
 
-/// What a pointer leads to is a list of as many as the header counts, memory it counts no elements of, or nothing.
+/// Checks that a pointer leads to a list of as many as the header counts, to memory it counts none of, or to nothing.
 #[test]
 fn each_list_is_as_long_as_c_reads_it() {
     let of = |values: &str, notes: &[&str]| {
@@ -350,7 +350,7 @@ fn what_is_none_is_a_pointer_to_nothing() {
     );
 }
 
-/// An id is one value, whose list of bytes C is asked for no more.
+/// Checks that an id is one value, whose list of bytes C is asked for no more.
 #[test]
 fn an_id_is_read_whole() {
     let of = |notes: &[&str]| {
@@ -370,7 +370,7 @@ fn an_id_is_read_whole() {
     );
 }
 
-/// The last object of a method's call is the one it is called on, and of an export's its last argument.
+/// Checks that the last object of a method's call is the one it is called on, and of an export's its last argument.
 #[test]
 fn an_export_is_called_on_nothing_c_reads() {
     let of = |notes: [&str; 1]| {
@@ -421,7 +421,7 @@ fn bytes_lent_are_as_many_as_c_reads() {
     );
 }
 
-/// An object, and a descriptor in a heap, is one address all drive long, and an address one of them.
+/// Checks that an object, and a descriptor in a heap, is one address all drive long, and an address one of them.
 #[test]
 fn an_object_is_read_as_one_address() {
     let declared =
@@ -494,7 +494,7 @@ fn an_object_is_read_as_one_address() {
     );
 }
 
-/// The notes of a call are its own: not those of a call the calling glue makes first, nor of how many a list holds, nor of another after it.
+/// Checks that a call's notes are its own, not those of the calls the calling glue makes before it or of another after it.
 #[test]
 fn a_call_s_notes_are_its_own() {
     let note = |place: &str, note: &str| format!("C {place} {note}");
@@ -579,7 +579,7 @@ fn a_call_c_is_not_asked_for_is_told() {
     );
 }
 
-/// Each part of an answer is one of the values handed out, in the documented order of the parameters they are handed out through.
+/// Checks that each part of an answer is a value handed out, in the documented order of the parameters.
 #[test]
 fn each_part_of_an_answer_is_a_value_handed_out() {
     let of = |answer: &str, notes: &[&str]| {
@@ -672,7 +672,7 @@ fn each_part_of_an_answer_is_a_value_handed_out() {
     );
 }
 
-/// Every table is held, an entry a table has of the interface it extends too; one the header is not asked for lies nowhere.
+/// Checks that every table is held, with the entries of the interface it extends, and that one the header is not asked for lies nowhere.
 #[test]
 fn an_entry_lies_where_the_header_puts_its_method() {
     let noted = [
@@ -708,7 +708,7 @@ fn an_entry_lies_where_the_header_puts_its_method() {
     );
 }
 
-/// What C reads that the trait has no part for is named with its reason, and what is named is so.
+/// Checks that what C reads and the trait has no part for is named with its reason, and that what is named is so.
 #[test]
 fn what_is_named_is_told_where_it_is_not_so() {
     let told = differences("direct3d_12", &[]);
