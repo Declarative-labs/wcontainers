@@ -2,7 +2,9 @@
 //! and the device and every other context go on.
 
 use super::contexts::beside;
+use super::seen::into;
 use super::settings::{filled, over, square};
+use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 use values::MesaPrim as P;
 
@@ -10,11 +12,37 @@ on_each_device! {
     each_call_that_cannot_be_made_is_refused_alone;
 }
 
+/// Draws a square of what a program reads through `view`, a sampler of the kind `kind`.
+fn draw_reading<B: HostWindows>(
+    gl: &Gl<B>,
+    view: &Arc<<Driver<B> as Gallium>::SamplerView>,
+    kind: &str,
+) {
+    let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+    over(
+        gl,
+        "0.0",
+        &format!(
+            "#version 330
+uniform {kind} one;
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4(texelFetch(one, ivec2(0), 0)); }}"
+        ),
+    );
+    let sampler = gl.context.create_sampler_state(&plain_sampler());
+    let sampler = sampler.expect("a sampler");
+    gl.context
+        .bind_sampler_states(fragment, 0, &[Some(&sampler)]);
+    gl.context
+        .set_sampler_views(fragment, 0, 1, 0, Some(&[Some(view)]));
+    square(gl);
+}
+
 /// Each of these calls, one a context, leaves its target as it was and its context at fault; a draw by another context of the
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 22] = [
+    let calls: [(&str, Call<B>); 33] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -177,6 +205,111 @@ fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
                 .render_condition_end_only_query(&stamp, true, wait);
             gl.context.destroy_query_end_only_query(stamp);
         }),
+        ("texels written into samples", |gl, _, _| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let many = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+            gl.write(&many, 0, [0, 0, 0, 4, 4, 1], &[1; 64], 16);
+        }),
+        ("more attributes than there are", |gl, _, _| {
+            let one = VertexElement {
+                src_offset: 0,
+                vertex_buffer_index: 0,
+                dual_slot: false,
+                src_format: PIPE_FORMAT_R32_FLOAT as u8,
+                src_stride: 4,
+                instance_divisor: 0,
+            };
+            let made = gl.context.create_vertex_elements_state(&[one; 33]);
+            assert!(made.is_none());
+        }),
+        ("a stippled polygon", |gl, _, _| {
+            gl.raster_of_none(|state| state.poly_stipple_enable = 1);
+        }),
+        ("a stream of the program's memory", |gl, _, buffer| {
+            gl.context.set_vertex_buffers(&[VertexBuffer {
+                is_user_buffer: true,
+                buffer_offset: 0,
+                buffer: VertexBufferBuffer {
+                    resource: Some(buffer),
+                },
+            }]);
+        }),
+        ("constants of another length than given", |gl, _, _| {
+            let short = ConstantBuffer {
+                buffer: None,
+                buffer_offset: 0,
+                buffer_size: 32,
+                user_buffer: Some(&[1; 16]),
+            };
+            let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+            gl.context.set_constant_buffer(fragment, 0, Some(&short));
+        }),
+        ("workgroup memory sized at the dispatch", |gl, _, _| {
+            gl.program(&Sources {
+                compute: Some("#version 430\nlayout(local_size_x = 1) in; void main() {}"),
+                ..Sources::default()
+            });
+            gl.context.launch_grid(&GridInfo {
+                variable_shared_mem: 64,
+                work_dim: 1,
+                block: [1; 3],
+                last_block: [0; 3],
+                grid: [1; 3],
+                grid_base: [0; 3],
+                indirect: None,
+                indirect_offset: 0,
+                indirect_stride: 0,
+                draw_count: 0,
+                indirect_draw_count_offset: 0,
+                indirect_draw_count: None,
+            });
+        }),
+        ("a draw reading samples in another format", |gl, _, _| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let many = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+            let seen = (PIPE_TEXTURE_2D, PIPE_FORMAT_R32_UINT);
+            draw_reading(
+                gl,
+                &view_of(gl, &many, seen, [0, 0], [0, 0], PLAIN),
+                "usampler2DMS",
+            );
+        }),
+        ("a draw reading texels of another size", |gl, _, _| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let one = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+            let seen = (PIPE_TEXTURE_2D, PIPE_FORMAT_R16_UINT);
+            draw_reading(
+                gl,
+                &view_of(gl, &one, seen, [0, 0], [0, 0], PLAIN),
+                "usampler2D",
+            );
+        }),
+        ("a target of samples seen in another format", |gl, _, _| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let many = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+            into(gl, &many, PIPE_FORMAT_R32_UINT);
+        }),
+        ("a target seen as texels of another size", |gl, _, _| {
+            let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+            let one = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+            into(gl, &one, PIPE_FORMAT_R16_UINT);
+        }),
+        (
+            "a clear of a rectangle seen in another format",
+            |gl, target, _| {
+                let surface = Surface {
+                    reference: Reference { count: 0 },
+                    format: values::Format(PIPE_FORMAT_R32_UINT),
+                    nr_samples: 0,
+                    first_layer: 0,
+                    last_layer: 0,
+                    level: 0,
+                    texture: Some(target),
+                };
+                gl.context
+                    .clear_render_target(&surface, &[1; 4], 0, 0, 1, 1, false);
+            },
+        ),
         ("indices of three bytes", |gl, _, buffer| {
             let info = DrawInfo {
                 index_size: 3,

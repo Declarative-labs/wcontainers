@@ -4,7 +4,7 @@
 use super::contexts::beside;
 use super::primitives::layers_of;
 use super::seen::{image, into, run};
-use super::settings::over;
+use super::settings::{filled, over};
 use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 use values::MesaPrim as P;
@@ -189,6 +189,45 @@ where
             let stencils = gl.aspect(turned, 0, 0, 1, true);
             assert_eq!(stencils, [0xa5, 0x5a, 0x01, 0x80]);
             [colours, depths, stencils].concat()
+        },
+    )
+}
+
+/// A copy of texels between textures of two formats, and an upload of a part of a level of depth.
+fn copies<B: StandaloneGpu>(device: Traced<B>) -> u32
+where
+    Traced<B>: HostWindows,
+{
+    each_refused(
+        device,
+        0,
+        |gl| {
+            let from = gl.target();
+            filled(gl, &from, [1, 2, 3, 4]);
+            let made = |format| {
+                let made = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+                filled(gl, &made, [0; 4]);
+                made
+            };
+            [
+                from,
+                made(PIPE_FORMAT_R32_UINT),
+                made(PIPE_FORMAT_Z32_FLOAT),
+            ]
+        },
+        |gl, [from, to, depth]| {
+            let whole = pipe_box([0, 0, 0, SIDE, SIDE, 1]);
+            gl.context
+                .resource_copy_region(to, 0, 0, 0, 0, from, 0, &whole);
+            gl.write(depth, 0, [1, 1, 0, 2, 2, 1], &floats(&[0.5; 4]), 8);
+        },
+        |gl, [_, to, depth]| {
+            let words = gl.texels(to, 0, 0, 4);
+            assert_eq!(words, [1, 2, 3, 4].repeat(16));
+            let depths = gl.texels(depth, 0, 0, 4);
+            let row = [0.0f32, 0.5, 0.5, 0.0];
+            assert_eq!(depths, floats(&[[0.0; 4], row, row, [0.0; 4]].concat()));
+            [words, depths].concat()
         },
     )
 }
@@ -386,6 +425,7 @@ fn a_refused_draw_blit_or_clear_leaves_nothing_on_the_recorder() {
     assert!(blits(recorder()) > 20);
     assert!(clears(recorder()) > 4);
     assert!(a_frame() > 5);
+    assert!(copies(recorder()) >= 2);
 }
 
 #[test]
@@ -393,6 +433,7 @@ fn a_refused_draw_blit_or_clear_leaves_nothing_on_webgpu() {
     assert!(a_draw(webgpu()) > 8);
     assert!(blits(webgpu()) > 20);
     assert!(clears(webgpu()) > 4);
+    assert!(copies(webgpu()) >= 2);
 }
 
 #[test]

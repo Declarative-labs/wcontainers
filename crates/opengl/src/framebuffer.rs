@@ -397,7 +397,8 @@ fn target<B: Gpu>(
         texture: texture.clone(),
         format,
         mip: surface.level,
-        layer: if three_d { 0 } else { layer },
+        // A volume texture's says nothing: its slice is `depth_slice`.
+        layer,
         depth_slice: if three_d { layer } else { 0 },
         width: size(desc.width),
         height: size(desc.height),

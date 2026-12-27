@@ -320,19 +320,19 @@ mod tests {
         (0..texels).flat_map(|n| texel(level, layer, n)).collect()
     }
 
-    /// A picture of 4 by 2 texels, two levels and three layers.
+    /// A picture of 4 by 2 texels, three levels and three layers.
     fn picture(driver: &Driver<Recorder>, context: &DriverContext<Recorder>) -> Held {
         let mut template = template_of(
             PIPE_TEXTURE_2D_ARRAY,
             [4, 2, 3],
-            2,
+            3,
             PIPE_FORMAT_R8G8B8A8_UNORM,
         );
         template.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
         let made = Arc::new(driver.resource_create(&template).expect("a texture"));
         let usage = values::MapFlags(PIPE_MAP_WRITE);
-        for level in 0..2 {
-            let [w, h] = [4 >> level, 2 >> level];
+        for level in 0..3 {
+            let [w, h] = [4 >> level, (2 >> level).max(1)];
             for layer in 0..3 {
                 let texels = part(level, layer, w * h);
                 let area = pipe_box([0, 0, layer, w, h, 1]);
@@ -365,9 +365,10 @@ mod tests {
             (1, 2, 7, 0),
             (1, 2, 7, 0),
             (0, 1, 9, 1),
+            (2, 1, 9, 1),
         ] {
             driver.flush_frontbuffer(Some(&context), &held, level, layer, handle, None);
-            let size = [4 >> level, 2 >> level];
+            let size = [4 >> level, (2 >> level).max(1)];
             let texels = part(level, layer, size[0] * size[1]);
             want.push((window, own, size, texels));
         }

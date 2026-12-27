@@ -13,6 +13,7 @@ on_each_device! {
     a_part_of_any_width_is_written_at_any_pitch
     a_map_that_discards_keeps_each_part_flushed
     samples_are_copied_layer_by_layer
+    cubes_and_empty_buffers_are_made
     draws_in_a_row_each_read_a_copy_of_their_own
     a_buffer_texture_longer_than_a_row_gives_every_element
     the_pass_goes_on_across_what_needs_no_other
@@ -54,6 +55,8 @@ fn a_part_of_any_width_is_written_at_any_pitch<B: HostWindows>(gl: &Gl<B>) {
         for ([x, y, z, w, h, d], more) in [
             ([1, 1, 1, 3, 1, 1], 0),
             ([0, 2, 1, 3, 2, 2], 0),
+            ([0, 1, 0, 4, 2, 1], 0),
+            ([1, 0, 2, 2, 4, 1], 0),
             ([0, 0, 3, 4, 4, 1], PIPE_MAP_DISCARD_WHOLE_RESOURCE),
         ] {
             if more != 0 && format == PIPE_FORMAT_R8G8B8A8_UNORM {
@@ -147,9 +150,27 @@ fn a_map_that_discards_keeps_each_part_flushed<B: HostWindows>(gl: &Gl<B>) {
 
 /// Layers of samples are copied between arrays and single textures of samples, each to its own; none of them is mapped.
 fn samples_are_copied_layer_by_layer<B: HostWindows>(gl: &Gl<B>) {
+    let format = values::Format(PIPE_FORMAT_R8G8B8A8_UNORM);
+    let array = values::TextureTarget(PIPE_TEXTURE_2D_ARRAY);
+    let mut held = 0;
+    for samples in [2, 4] {
+        let bind = PIPE_BIND_RENDER_TARGET;
+        if gl
+            .driver
+            .is_format_supported(format, array, samples, samples, bind)
+        {
+            held += 1;
+            of_samples_are_copied(gl, samples as u8);
+        }
+    }
+    assert!(held > 0);
+    gl.ok();
+}
+
+fn of_samples_are_copied<B: HostWindows>(gl: &Gl<B>, samples: u8) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
-    let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, 4);
-    let single = [(); 2].map(|()| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4));
+    let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 3], 1, samples);
+    let single = [(); 2].map(|()| gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, samples));
     let shade = |n: u8| [51 * n, 0, 0, 255];
     let clear = |texture: &Held<B>, layer: u32, n: u8| {
         let surface = Surface {
@@ -199,6 +220,20 @@ fn samples_are_copied_layer_by_layer<B: HostWindows>(gl: &Gl<B>) {
     let read = values::MapFlags(PIPE_MAP_READ);
     let mapped = gl.context.helper_transfer_map(&array, 0, read, &whole(0));
     assert!(mapped.is_none(), "samples mapped");
+}
+
+/// A texture made as a cube, or as several, is seen as one; and a buffer of no byte is one a program may be given.
+fn cubes_and_empty_buffers_are_made<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    for (target, layers) in [(PIPE_TEXTURE_CUBE, 6), (PIPE_TEXTURE_CUBE_ARRAY, 12)] {
+        let mut template = template_of(target, [4, 4, layers], 1, format);
+        template.bind = PIPE_BIND_SAMPLER_VIEW;
+        let made = Arc::new(gl.driver.resource_create(&template).expect("a cube"));
+        let view = view_of(gl, &made, (target, format), [0, 0], [0, layers - 1], PLAIN);
+        assert!(view.view().is_ok(), "{layers} faces");
+    }
+    let empty = template_of(PIPE_BUFFER, [0, 1, 1], 1, PIPE_FORMAT_R8_UNORM);
+    assert!(gl.driver.resource_create(&empty).is_some());
     gl.ok();
 }
 

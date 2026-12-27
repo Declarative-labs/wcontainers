@@ -262,6 +262,16 @@ impl<B: HostWindows> Gl<B> {
 
     /// Binds a rasterizer state that fills every triangle, changed by `change`.
     fn raster_of(&self, change: impl FnOnce(&mut RasterizerState)) {
+        let made = self.raster_made(change).expect("a rasterizer state");
+        self.context.bind_rasterizer_state(Some(&made));
+    }
+
+    /// Asks for such a state, which there is none of.
+    fn raster_of_none(&self, change: impl FnOnce(&mut RasterizerState)) {
+        assert!(self.raster_made(change).is_none());
+    }
+
+    fn raster_made(&self, change: impl FnOnce(&mut RasterizerState)) -> Option<Arc<Raster<B>>> {
         let mut state = RasterizerState {
             flatshade: 0,
             light_twoside: 0,
@@ -319,9 +329,7 @@ impl<B: HostWindows> Gl<B> {
             conservative_raster_dilate: 0.0,
         };
         change(&mut state);
-        let made = self.context.create_rasterizer_state(&state);
-        self.context
-            .bind_rasterizer_state(Some(&made.expect("a rasterizer state")));
+        self.context.create_rasterizer_state(&state)
     }
 
     /// Binds the programs of `sources`, compiled and linked as one by Mesa.

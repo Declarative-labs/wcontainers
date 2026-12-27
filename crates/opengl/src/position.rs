@@ -24,9 +24,6 @@ struct Place {
 /// Applies `t` (but the point size, which the program's NIR drops) to the position the entry point
 /// returns.
 pub fn transform(module: &mut Module, t: PositionTransform) -> Result<(), String> {
-    if !(t.flip_y || t.half_z || t.reverse_z) {
-        return Ok(());
-    }
     let entry = module
         .entry_points
         .first_mut()
