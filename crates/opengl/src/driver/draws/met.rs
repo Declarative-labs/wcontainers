@@ -20,6 +20,7 @@ on_each_device! {
     what_was_made_of_a_deleted_program_goes_after_others
     all_made_of_a_deleted_program_goes_from_those_that_live
     a_deleted_dispatch_leaves_the_others
+    programs_that_share_their_squares_keep_them
     a_programs_pass_throughs_live_as_long_as_one_that_has_them
 }
 
@@ -611,6 +612,79 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
             deleted(gl, shader);
         }
         others();
+    }
+    gl.ok();
+}
+
+/// Programs whose wide points are drawn by one program that makes squares share it until the last of them goes, and it goes with
+/// that one: of points that pass on more values and of points that pass on fewer.
+fn programs_that_share_their_squares_keep_them<B: Counted>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.raster_of(|state| state.point_size_per_vertex = 1);
+    // Wide points that pass on `values` numbers; `n` makes the program one of its own.
+    let drawn_wide = |values: usize, n: u32| {
+        let each = |line: &dyn Fn(usize) -> String| (0..values).map(line).collect::<String>();
+        let vertex = format!(
+            "#version 410
+{}void main() {{
+    gl_Position = vec4(0.1, 0.1, 0.0{n}, 1.0);
+    gl_PointSize = 3.0;
+{}}}",
+            each(&|k| format!("layout(location = {k}) out vec4 v{k};\n")),
+            each(&|k| format!("    v{k} = vec4(gl_VertexID + {k});\n")),
+        );
+        let fragment = format!(
+            "#version 410
+{}layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4({n}){}; }}",
+            each(&|k| format!("layout(location = {k}) in vec4 v{k};\n")),
+            each(&|k| format!(" + v{k}")),
+        );
+        gl.program(&Sources {
+            vertex: Some(&vertex),
+            fragment: Some(&fragment),
+            ..Sources::default()
+        });
+        gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+        let c = &gl.context;
+        let made = c.set.borrow().shaders.clone();
+        c.bind_vs_state(None);
+        c.bind_fs_state(None);
+        made
+    };
+    let mut contents = 1u64 << 40;
+    let mut gone = |shaders: &mut dyn Iterator<Item = Rc<Shader>>| {
+        shaders.for_each(|shader| deleted(gl, shader));
+        let others = (0..crate::draw::KEPT_DELETED).map(|_| {
+            contents += 1;
+            let mut id = crate::shaders::ShaderId::default();
+            id[..8].copy_from_slice(&contents.to_le_bytes());
+            id
+        });
+        let mut backend = gl.driver.shared.backend();
+        let live = gl.driver.shared.live.lock().expect("the live programs");
+        let programs = &mut gl.context.set.borrow_mut().programs;
+        programs.deleted(&mut *backend, &live, others.collect());
+    };
+    let held = || gl.driver.shared.backend().held_objects();
+    // What lasts is made at the first.
+    let first = drawn_wide(1, 1);
+    gone(&mut first.into_iter().flatten());
+    let lasting = held();
+    for shapes in [[1, 2], [3, 4]] {
+        let living = shapes.map(|values| drawn_wide(values, 1));
+        let theirs = held();
+        for n in 2..5 {
+            for values in shapes {
+                let own = drawn_wide(values, n);
+                gone(&mut own.into_iter().flatten());
+                assert_eq!(held(), theirs, "of {values} values, {n}");
+            }
+        }
+        gone(&mut living.into_iter().flatten().flatten());
+        assert_eq!(held(), lasting, "of {shapes:?} values, all gone");
     }
     gl.ok();
 }
