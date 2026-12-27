@@ -471,14 +471,14 @@ fn a_count_keeps_to_the_level_and_layer_drawn_into<B: HostWindows>(gl: &Gl<B>) {
 }
 
 /// An answer the device has not come to yet is told to be none, at once, whichever kind it is, and comes later.
-fn an_answer_not_yet_there_holds_up_nothing<B: HostWindows>(gl: &Gl<B>) {
+fn an_answer_not_yet_there_holds_up_nothing<B: Counted>(gl: &Gl<B>) {
     let _target = dotted(gl);
-    // Longer than a call that waits for nothing takes by far.
+    // Long enough to be told from no time.
     let long = "#version 330
 layout(location = 0) out vec4 colour;
 void main() {
     float held = gl_FragCoord.x;
-    for (int i = 0; i < 5000000 + int(gl_FragCoord.y); i++) held = fract(held * 1.7 + 0.3);
+    for (int i = 0; i < 1000000 + int(gl_FragCoord.y); i++) held = fract(held * 1.7 + 0.3);
     colour = vec4(held);
 }";
     for kind in [
@@ -500,16 +500,19 @@ void main() {
             let c = &gl.context;
             c.get_query_result_end_only_query(&stamp, wait, &mut [0; 8])
         };
+        let withhold = |withheld| gl.driver.shared.backend().withhold_reads(withheld);
+        withhold(true);
         assert!(!ask(false), "a time known at once");
         let known = gl.context.get_query_result(&query, false, &mut bytes);
         assert!(!known, "{kind:?} known at once");
         let known = gl.context.get_query_result(&query, false, &mut bytes);
         assert!(!known, "{kind:?} known when asked again");
+        withhold(false);
         let answer = gl.result(&query);
         let right = match kind {
             Q::PIPE_QUERY_OCCLUSION_COUNTER => answer == 16,
             Q::PIPE_QUERY_OCCLUSION_PREDICATE => answer == 1,
-            _ => answer > 1_000_000,
+            _ => answer > 10_000,
         };
         assert!(right, "{kind:?}: {answer}");
         assert!(ask(true));

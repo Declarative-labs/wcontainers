@@ -79,14 +79,20 @@ where
     StandaloneGpu::new(TracedConfig { inner, file: None }).expect("a device")
 }
 
-/// A device that tells how many objects made on it are not yet given back.
+/// A device that tells how many objects made on it are not yet given back, and may be slow to read back.
 trait Counted: HostWindows {
     fn held_objects(&self) -> usize;
+    /// Tells of each read back as pending from now on, or as it is.
+    fn withhold_reads(&mut self, withheld: bool);
 }
 
 impl<B: Gpu> Counted for Traced<B> {
     fn held_objects(&self) -> usize {
         self.held()
+    }
+
+    fn withhold_reads(&mut self, withheld: bool) {
+        Traced::withhold_reads(self, withheld);
     }
 }
 

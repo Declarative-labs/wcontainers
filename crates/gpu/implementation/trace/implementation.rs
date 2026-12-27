@@ -51,6 +51,7 @@ fn traced<B: Gpu>(inner: B, file: Option<std::fs::File>) -> Traced<B> {
         held: 0,
         workgroups: 0,
         allowed: None,
+        withheld: false,
         scratch: Vec::new(),
         helpers: Helpers::default(),
     }
@@ -67,6 +68,8 @@ pub struct Traced<B: Gpu> {
     workgroups: u64,
     /// The fallible calls still let through, where the later ones are refused.
     allowed: Option<u32>,
+    /// Whether every read back is told of as pending.
+    withheld: bool,
     scratch: Vec<u8>,
     helpers: Helpers<Traced<B>>,
 }
@@ -87,6 +90,12 @@ impl<B: Gpu> Traced<B> {
     /// is then seen. Gives how many the call before still let through.
     pub fn refuse_after(&mut self, calls: Option<u32>) -> Option<u32> {
         core::mem::replace(&mut self.allowed, calls)
+    }
+
+    /// Tells of every read back as pending while `withheld`, as a device that has not come to it yet would, whether or not it is
+    /// there: what a caller does that may not wait is then seen. One waited for is read as it is.
+    pub fn withhold_reads(&mut self, withheld: bool) {
+        self.withheld = withheld;
     }
 
     /// The workgroups every direct dispatch so far has run, together.
@@ -568,6 +577,7 @@ impl<B: Gpu> Gpu for Traced<B> {
 
     fn read_state(&mut self, readback: &H) -> ReadState {
         match run(self, Call::ReadState(*readback)) {
+            Ok(Answer::State(_)) if self.withheld => ReadState::Pending,
             Ok(Answer::State(s)) => s,
             _ => ReadState::Ready,
         }

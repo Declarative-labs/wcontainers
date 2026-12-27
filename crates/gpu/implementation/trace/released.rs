@@ -10,7 +10,8 @@ use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter, PooledTexture};
 use wcontainers_gpu::passes::{ColorTarget, PassTargets, PassTracker, Target};
 use wcontainers_gpu::resource::{
     BufferDesc, BufferUsage, CompareFn, Extent, MapIntent, Origin, QueryKind, ReadSource,
-    TextureDesc, TextureDimension, TextureRegion, TextureUsage, TextureViewDesc, ViewDimension,
+    ReadState, TextureDesc, TextureDimension, TextureRegion, TextureUsage, TextureViewDesc,
+    ViewDimension, WriteMode,
 };
 use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage};
 use wcontainers_gpu::state::{
@@ -65,6 +66,47 @@ fn each_call_refused<S>(
         let kept = b.held().saturating_sub(before) as u32;
         calls = (calls + 1).saturating_sub(2 * kept);
     }
+}
+
+/// Each of two reads back withheld is pending however often it is asked for, and waited for or let go is what it is.
+#[test]
+fn a_read_withheld_is_pending_until_it_is_let_go() {
+    let mut b = device(|_| ());
+    let words = [[1u8, 2, 3, 4], [5, 6, 7, 8]];
+    let reads = words.map(|word| {
+        let desc = BufferDesc {
+            size: 4,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK,
+            intent: MapIntent::Rarely,
+        };
+        let buffer = b.create_buffer(&desc).expect("a buffer");
+        b.write_buffer(&buffer, 0, &word, WriteMode::Ordered);
+        let source = ReadSource::Buffer {
+            buffer: &buffer,
+            offset: 0,
+            size: 4,
+        };
+        b.read_back(&source).expect("a read back")
+    });
+    // Both are there by then.
+    b.submit();
+    b.withhold_reads(true);
+    for _ in 0..3 {
+        assert_eq!(
+            reads.each_ref().map(|read| b.read_state(read)),
+            [ReadState::Pending; 2]
+        );
+    }
+    let [first, second] = reads;
+    let mut got = [[0; 4]; 2];
+    b.wait_read(&first);
+    b.finish_read(first, &mut got[0]);
+    b.withhold_reads(false);
+    b.wait_read(&second);
+    assert_eq!(b.read_state(&second), ReadState::Ready);
+    b.finish_read(second, &mut got[1]);
+    assert_eq!(got, words);
+    healthy(b);
 }
 
 /// Filling mip levels by draws leaves nothing but the built-in blocks and programs the device keeps, whichever call is
