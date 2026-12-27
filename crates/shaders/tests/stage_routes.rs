@@ -102,7 +102,7 @@ const REPLAYED_GROUPS: u32 = 512;
 /// [`REPLAYED_GROUPS`] groups, which it is made to refuse, its bindings checked first; nor a
 /// vertex fetched past the vertex buffer's end, which the interface lets a back end answer as its API
 /// does and the program takes as zero. Nor are this file's own read backs of the helper's buffers,
-/// which the helper makes without `COPY_SRC` as nothing of a front's reads them back. The calls it
+/// which the helper makes without `READ_BACK` as nothing of a front's reads them back. The calls it
 /// then refuses for the device being lost are left out with them.
 fn rules_kept(b: Device, stream: std::path::PathBuf) {
     let mut caps = b.caps().clone();
@@ -137,7 +137,7 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
                 || past_vertices(v)
                 || v.ends_with(" is not drawn by the recording back end yet")
                 || (v.starts_with("a read back of buffer ")
-                    && v.ends_with(" made without BufferUsage(COPY_SRC)")))
+                    && v.ends_with(" made without BufferUsage(READ_BACK)")))
         })
         .collect();
     assert_eq!(broken, Vec::<&String>::new());
