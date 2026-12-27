@@ -136,7 +136,15 @@ pub fn frames(
         }
         refused("a frame presented twice", b.present(&surface))?;
     }
+    let unshown = b.current_texture(&surface).map_err(|e| format!("{e}"))?;
     b.destroy(Object::Surface(surface.clone()));
+    let seen = BindingEntry {
+        binding: 32,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(&unshown),
+    };
+    let set = b.create_binding_set(&[seen]).map(|_| ());
+    refused("a frame of a destroyed surface", set)?;
     let gone = b.current_texture(&surface).map(|_| ());
     refused("a texture of a destroyed surface", gone)?;
     if b.status() != DeviceStatus::Ok {
