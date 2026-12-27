@@ -69,3 +69,46 @@ pub(crate) fn without_depth(module: &Module) -> Option<Module> {
     module.entry_points.push(entry);
     Some(module)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::without_depth;
+
+    /// A program that writes a depth has a form without it, which writes the rest; one that writes none has no other form.
+    #[test]
+    fn only_a_program_that_writes_a_depth_has_another_form() {
+        let program = |result: &str, value: &str| {
+            let source = format!(
+                "struct O {{ {result} }}
+@fragment fn fs() -> O {{ return O({value}); }}"
+            );
+            naga::front::wgsl::parse_str(&source).unwrap()
+        };
+        let colour = "@location(0) a: vec4<f32>";
+        let depth = "@builtin(frag_depth) d: f32";
+        assert!(without_depth(&program(colour, "vec4<f32>(1.0)")).is_none());
+        let both = program(&format!("{colour}, {depth}"), "vec4<f32>(1.0), 0.5");
+        let made = without_depth(&both).unwrap();
+        let result = made.entry_points[0].function.result.as_ref().unwrap();
+        let naga::TypeInner::Struct { members, .. } = &made.types[result.ty].inner else {
+            panic!("{result:?}");
+        };
+        let bindings: Vec<_> = members.iter().map(|m| m.binding.clone()).collect();
+        assert!(
+            matches!(
+                bindings[..],
+                [Some(naga::Binding::Location { location: 0, .. })]
+            ),
+            "{bindings:?}"
+        );
+        let alone = without_depth(&program(depth, "0.5")).unwrap();
+        assert!(alone.entry_points[0].function.result.is_none());
+        for module in [made, alone] {
+            let mut validator = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            );
+            validator.validate(&module).unwrap();
+        }
+    }
+}
