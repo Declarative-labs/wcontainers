@@ -467,6 +467,19 @@ void main() { colour = vec4(colour.r > 0.3 ? 1.0 : 0.0, colour.r, 0.0, 1.0); }",
     gl.ok();
 }
 
+/// Deletes `shader` as its stage's programs are.
+fn deleted<B: HostWindows>(gl: &Gl<B>, shader: Rc<Shader>) {
+    let c = &gl.context;
+    match shader.stage {
+        Stage::Vertex => c.delete_vs_state(shader),
+        Stage::Fragment => c.delete_fs_state(shader),
+        Stage::Compute => c.delete_compute_state(shader),
+        Stage::Geometry => c.delete_gs_state(shader),
+        Stage::TessControl => c.delete_tcs_state(shader),
+        Stage::TessEvaluation => c.delete_tes_state(shader),
+    }
+}
+
 /// All that was made of a program with two others goes when it does, the others living on with their own: of each stage that a draw
 /// joins with another.
 fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B>) {
@@ -559,9 +572,8 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
             _ => vertex,
         };
         let living = [1, 2, 3].map(|n| programs(n, more));
-        let mut held = Vec::new();
-        for n in 4..7 {
-            let mut own = programs(n, more);
+        // Of `own` with each of those that live.
+        let with_each = |own: &[Option<Rc<Shader>>]| {
             for partner in &living {
                 let mut bound = living[0].clone();
                 bound[gone].clone_from(&own[gone]);
@@ -570,15 +582,25 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
                 gl.draw(&drawn(mode), &[(0, 3, 0)]);
             }
             none();
+        };
+        let held = || gl.driver.shared.backend().held_objects();
+        with_each(&living[0]);
+        let theirs = held();
+        for n in 4..7 {
+            let mut own = programs(n, more);
+            with_each(&own);
             for shader in own.iter_mut().filter_map(Option::take) {
-                gl.context.delete_vs_state(shader);
+                deleted(gl, shader);
             }
             others();
-            held.push(gl.driver.shared.backend().held_objects());
+            let what = format!("stage {gone} of {mode:?} with {kept}, {n}");
+            assert_eq!(held(), theirs, "{what}");
+            // What the living drew by is there still.
+            with_each(&living[0]);
+            assert_eq!(held(), theirs, "{what}, the living drawn again");
         }
-        assert_eq!(held, [held[0]; 3], "stage {gone} of {mode:?} with {kept}");
         for shader in living.into_iter().flatten().flatten() {
-            gl.context.delete_vs_state(shader);
+            deleted(gl, shader);
         }
         others();
     }
@@ -776,7 +798,7 @@ void main() {{ c = more + vec4(gl_PointCoord, 0.0, 0.{n}); }}"
         c.bind_tes_state(None);
         c.bind_compute_state(None);
         for shader in bound.into_iter().flatten().chain(others) {
-            c.delete_vs_state(shader);
+            deleted(gl, shader);
         }
     };
     let held = || gl.driver.shared.backend().held_objects();

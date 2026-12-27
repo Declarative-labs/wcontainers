@@ -68,7 +68,7 @@ pub struct Traced<B: Gpu> {
     workgroups: u64,
     /// The fallible calls still let through, where the later ones are refused.
     allowed: Option<u32>,
-    /// Whether every read back is told of as pending.
+    /// Whether every read back and every fence is told of as pending.
     withheld: bool,
     scratch: Vec<u8>,
     helpers: Helpers<Traced<B>>,
@@ -92,9 +92,9 @@ impl<B: Gpu> Traced<B> {
         core::mem::replace(&mut self.allowed, calls)
     }
 
-    /// Tells of every read back as pending while `withheld`, as a device that has not come to it yet would, whether or not it is
-    /// there: what a caller does that may not wait is then seen. One waited for is read as it is.
-    pub fn withhold_reads(&mut self, withheld: bool) {
+    /// Tells of every read back and every fence as pending while `withheld`, as a device that has not come to it yet would, whether
+    /// or not it is done: what a caller does that may not wait is then seen. One waited for is as it is.
+    pub fn withhold(&mut self, withheld: bool) {
         self.withheld = withheld;
     }
 
@@ -559,7 +559,7 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn fence_done(&mut self, fence: &H) -> bool {
-        matches!(run(self, Call::FenceDone(*fence)), Ok(Answer::Bool(true)))
+        matches!(run(self, Call::FenceDone(*fence)), Ok(Answer::Bool(true))) && !self.withheld
     }
 
     fn wait_fence(&mut self, fence: &H) {

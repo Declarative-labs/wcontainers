@@ -35,7 +35,9 @@ on_each_device! {
     a_stage_after_is_given_what_every_attribute_holds
     a_target_seen_in_another_format_keeps_what_is_written_between_draws
     two_textures_of_each_way_are_each_seen_their_own
-    layered_targets_of_unlike_depth_are_drawn_where_both_go
+    layered_targets_of_unlike_depth_are_drawn_where_both_go;
+    a_target_a_pixel_wide_is_fetched
+    two_textures_of_each_way_are_each_seen_their_own
 }
 
 fn bound_view<B: HostWindows>(
@@ -1269,9 +1271,12 @@ fn two_textures_of_each_way_are_each_seen_their_own<B: HostWindows>(gl: &Gl<B>) 
     let bound = samplers.iter().map(Some).chain([None; 2]);
     let bound: Vec<_> = bound.chain(cubes.iter().map(Some)).collect();
     gl.context.bind_sampler_states(fragment, 0, &bound);
-    let bound: Vec<_> = views.iter().map(Some).collect();
-    gl.context
-        .set_sampler_views(fragment, 0, 16, 0, Some(&bound));
+    let seen: Vec<_> = views.iter().map(Some).collect();
+    let compute = S::MESA_SHADER_COMPUTE;
+    for stage in [fragment, compute] {
+        gl.context.bind_sampler_states(stage, 0, &bound);
+        gl.context.set_sampler_views(stage, 0, 16, 0, Some(&seen));
+    }
     let read = |n: usize| match n {
         14 => "vec4(textureLod(t14, vec3(-1.0, 0.1, 0.1), 0.0)) / 255.0".into(),
         15 => "vec4(textureLod(t15, vec3(0.1, 0.1, -1.0), 0.0)) / 255.0".into(),
@@ -1330,9 +1335,47 @@ void main() {{
         14 => [141, 1, 1, 2],
         _ => [155, 5, 1, 2],
     });
-    let want = want.concat().into_iter().flat_map(u32::to_le_bytes);
-    let got = gl.texels(&target, 0, 0, 16);
-    assert_eq!(got, want.collect::<Vec<_>>());
+    let want: Vec<u8> = want
+        .concat()
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    assert_eq!(gl.texels(&target, 0, 0, 16), want);
+    // And by a program that draws nothing.
+    let told = gl.texture(PIPE_TEXTURE_2D, words, [SIDE, SIDE, 1], 1, 0);
+    gl.program(&Sources {
+        compute: Some(&format!(
+            "#version 430
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(rgba32ui, binding = 0) writeonly uniform uimage2D told;
+{declared}void main() {{
+    int n = int(gl_LocalInvocationIndex);
+    vec4 read = vec4(0.0);
+{reads}    imageStore(told, ivec2(gl_GlobalInvocationID.xy), uvec4(round(read * 255.0)));
+}}"
+        )),
+        ..Sources::default()
+    });
+    let image = super::seen::image(&told, words, (0, 0), [0, 0]);
+    gl.context
+        .set_shader_images(compute, 0, 1, 0, Some(&[image]));
+    gl.context.launch_grid(&GridInfo {
+        variable_shared_mem: 0,
+        work_dim: 2,
+        block: [4, 4, 1],
+        last_block: [0; 3],
+        grid: [1; 3],
+        grid_base: [0; 3],
+        indirect: None,
+        indirect_offset: 0,
+        indirect_stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        indirect_draw_count: None,
+    });
+    assert_eq!(gl.texels(&told, 0, 0, 16), want, "dispatched");
+    gl.context.set_shader_images(compute, 0, 0, 1, None);
+    gl.context.set_sampler_views(compute, 0, 0, 16, None);
     gl.ok();
 }
 

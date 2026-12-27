@@ -284,6 +284,8 @@ fn programs_before_the_rasterizer_write_images<B: HostWindows>(gl: &Gl<B>) {
 layout(r32ui, binding = 0) writeonly uniform uimage2D told;
 void main() {{
     {}
+    // Nothing to the triangles it is drawn as.
+    gl_PointSize = 5.0;
     gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0, 0.0, 1.0);
 }}",
             if writes {
@@ -296,9 +298,12 @@ void main() {{
     let geometry = "#version 430
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 3) out;
+layout(r32ui, binding = 0) writeonly uniform uimage2D made;
 void main() {
+    imageStore(made, ivec2(1, 0), uvec4(77u));
     // The left half of each.
     for (int i = 0; i < 3; i++) {
+        gl_PointSize = 5.0;
         gl_Position = gl_in[i].gl_Position * vec4(0.5, 1.0, 1.0, 1.0) - vec4(0.5, 0.0, 0.0, 0.0);
         EmitVertex();
     }
@@ -353,6 +358,14 @@ void main() {
             };
             let view = image(&told, word, (0, 0), [0, 0]);
             gl.context.set_shader_images(stage, 0, 1, 0, Some(&[view]));
+            let mut template = template_of(PIPE_TEXTURE_2D, [2, 1, 1], 1, held);
+            template.bind = PIPE_BIND_SHADER_IMAGE;
+            let made = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+            gl.write(&made, 0, [0, 0, 0, 2, 1, 1], &[0; 8], 8);
+            let view = image(&made, word, (0, 0), [0, 0]);
+            let geometric = values::MesaShaderStage::MESA_SHADER_GEOMETRY;
+            gl.context
+                .set_shader_images(geometric, 0, 1, 0, Some(&[view]));
             gl.program(&Sources {
                 vertex: Some(&vertex(!tessellated)),
                 geometry: halved.then_some(geometry),
@@ -370,6 +383,8 @@ void main() {
             let row = if halved { "##.." } else { "####" };
             let got = gl.texels(&target, 0, 0, 4);
             assert_eq!(got, picture([row; 4], [255; 4]), "{what}");
+            let stored = [0, 0, 0, 0, if halved { 77 } else { 0 }, 0, 0, 0];
+            assert_eq!(gl.texels(&made, 0, 0, 4), stored, "{what}");
             let want: Vec<u8> = (0..8u32)
                 .flat_map(|n| {
                     if rows.contains(&(n / 4)) {

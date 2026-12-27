@@ -520,7 +520,7 @@ void main() {
             let c = &gl.context;
             c.get_query_result_end_only_query(&stamp, wait, &mut [0; 8])
         };
-        let withhold = |withheld| gl.driver.shared.backend().withhold_reads(withheld);
+        let withhold = |withheld| gl.driver.shared.backend().withhold(withheld);
         withhold(true);
         assert!(!ask(false), "a time known at once");
         let known = gl.context.get_query_result(&query, false, &mut bytes);

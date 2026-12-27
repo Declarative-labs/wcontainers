@@ -8,6 +8,7 @@ use super::*;
 use crate::stream::declaration;
 use values::MesaPrim as P;
 use values::QueryType as Q;
+use wcontainers_gpu::slow::SlowPath;
 use wcontainers_nir::mesa::StreamedOutput;
 
 on_each_device! {
@@ -17,6 +18,8 @@ on_each_device! {
     a_target_beside_an_unbound_one_is_filled
     what_does_not_fit_is_not_written_and_not_counted
     later_stages_stream_what_they_make
+    a_streamed_position_is_the_one_written
+    four_targets_take_a_value_each
     targets_that_cannot_be_bound_are_refused
 }
 
@@ -280,7 +283,7 @@ fn targets_go_on_from_where_they_were_filled<B: HostWindows>(gl: &Gl<B>) {
 
 /// Of a program that streams into two buffers the one bound takes its own, whichever it is, also as the first a context has.
 fn a_target_beside_an_unbound_one_is_filled<B: HostWindows>(gl: &Gl<B>) {
-    for bound in [[true, false], [false, true], [true, true]] {
+    for bound in [[true, false], [false, true], [true, true], [false, false]] {
         let own = super::contexts::beside(gl);
         let shown = own.target();
         own.framebuffer(&[&shown], None);
@@ -304,7 +307,11 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec2(gl_VertexID, g
         let targets = [0, 1].map(|n: usize| target(&own, &buffers[n], 0, 16));
         let given = [0, 1].map(|n: usize| bound[n].then_some(&targets[n]));
         bind(&own, &given, Some(0));
+        let paths = || own.driver.shared.backend().slow_paths().counts;
+        let before = paths()[SlowPath::StreamOutAsCompute as usize];
         own.draw(&drawn(P::MESA_PRIM_POINTS), &[(3, 2, 0)]);
+        let ran = paths()[SlowPath::StreamOutAsCompute as usize] > before;
+        assert_eq!(ran, bound != [false; 2], "{bound:?}");
         for (n, first) in [3.0f32, 53.0].into_iter().enumerate() {
             let want = match bound[n] {
                 true => [first, first + 1.0, -9.0, -9.0],
@@ -430,6 +437,106 @@ void main() {
             assert_eq!(seen.len(), 3, "{triangle:?}");
         }
         assert_eq!(gl.texels(&picture, 0, 0, 4), [255; 64], "drawn as well");
+    }
+    gl.ok();
+}
+
+/// Each of the four buffers a program may stream into takes the value that is its own.
+fn four_targets_take_a_value_each<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    let vertex = "#version 410
+layout(location = 0) out vec4 told;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec4(gl_VertexID) + vec4(0.0, 10.0, 20.0, 30.0); }";
+    streaming(
+        gl,
+        &Sources {
+            vertex: Some(vertex),
+            fragment: Some(&white(4)),
+            ..Sources::default()
+        },
+        Streams::Vertex,
+        &[0u8, 1, 2, 3].map(|n| value(n.into(), 0, Some(0), n, 1)),
+        [4; 4],
+    );
+    let buffers = [(); 4].map(|()| gl.buffer(&floats(&[-9.0; 4])));
+    let targets = buffers.each_ref().map(|buffer| target(gl, buffer, 0, 16));
+    bind(gl, &targets.each_ref().map(Some), Some(0));
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(2, 3, 0)]);
+    bind(gl, &[], None);
+    for (n, buffer) in buffers.iter().enumerate() {
+        let first = 2.0 + 10.0 * n as f32;
+        let want = [first, first + 1.0, first + 2.0, -9.0];
+        assert_eq!(numbers(gl, buffer), want, "buffer {n}");
+    }
+    gl.ok();
+}
+
+/// The position a stage streams is the one its program writes, whichever way up the picture is drawn.
+fn a_streamed_position_is_the_one_written<B: HostWindows>(gl: &Gl<B>) {
+    let picture = gl.target();
+    gl.framebuffer(&[&picture], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    let vertex = "#version 410
+void main() { gl_Position = vec4(-0.5, 0.25, 0.125, 1.0); }";
+    let geometry = "#version 410
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() { gl_Position = gl_in[0].gl_Position; EmitVertex(); }";
+    let control = "#version 410
+layout(vertices = 1) out;
+void main() {
+    gl_out[gl_InvocationID].gl_Position = gl_in[0].gl_Position;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let evaluation = "#version 410
+layout(quads, equal_spacing, ccw, point_mode) in;
+void main() { gl_Position = gl_in[0].gl_Position; }";
+    let half = SIDE as f32 / 2.0;
+    for (stage, mode, points) in [
+        (Streams::Vertex, P::MESA_PRIM_POINTS, 1),
+        (Streams::Geometry, P::MESA_PRIM_POINTS, 1),
+        (Streams::Evaluation, P::MESA_PRIM_PATCHES, 4),
+    ] {
+        let tessellated = stage == Streams::Evaluation;
+        streaming(
+            gl,
+            &Sources {
+                vertex: Some(vertex),
+                geometry: (stage == Streams::Geometry).then_some(geometry),
+                control: tessellated.then_some(control),
+                evaluation: tessellated.then_some(evaluation),
+                fragment: Some(WHITE),
+                ..Sources::default()
+            },
+            stage,
+            &[value(0, 0, None, 0, 4)],
+            [16, 0, 0, 0],
+        );
+        for up in [1.0f32, -1.0] {
+            gl.context.set_viewport_states(
+                0,
+                &[ViewportState {
+                    scale: [half, half * up, 0.5],
+                    translate: [half, half, 0.5],
+                    swizzle_x: values::ViewportSwizzle(0),
+                    swizzle_y: values::ViewportSwizzle(2),
+                    swizzle_z: values::ViewportSwizzle(4),
+                    swizzle_w: values::ViewportSwizzle(6),
+                }],
+            );
+            let buffer = gl.buffer(&floats(&[-9.0; 32]));
+            let whole = target(gl, &buffer, 0, 128);
+            bind(gl, &[Some(&whole)], Some(0));
+            gl.draw(&drawn(mode), &[(0, 1, 0)]);
+            bind(gl, &[], None);
+            let mut want = [-0.5f32, 0.25, 0.125, 1.0].repeat(points);
+            want.resize(32, -9.0);
+            assert_eq!(numbers(gl, &buffer), want, "up {up}");
+        }
     }
     gl.ok();
 }

@@ -276,6 +276,97 @@ void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2
     });
 }
 
+/// A device that blends each of its targets alike is given a block of one rule wherever the targets there are have one.
+#[test]
+fn targets_of_one_rule_are_one_block() {
+    on(
+        |caps| caps.features -= Features::INDEPENDENT_BLEND,
+        |gl| {
+            let two = [gl.target(), gl.target()];
+            over(
+                gl,
+                "0.0",
+                "#version 330
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec4 second;
+void main() { first = vec4(0.4); second = vec4(0.2); }",
+            );
+            for adds in [false, true] {
+                gl.framebuffer(&[&two[0], &two[1]], None);
+                two.iter().for_each(|t| filled(gl, t, [51; 4]));
+                gl.blend(0xf, adds);
+                // Every target there may be has the rule, as `glBlendFunc` sets it.
+                gl.blend_of(|state| {
+                    let first = state.rt[0];
+                    state.rt = [first; 8];
+                    (state.rt[0].blend_enable, state.rt[1].blend_enable) = (0, 0);
+                });
+                square(gl);
+                for (target, value) in two.iter().zip([102u8, 51]) {
+                    near(&gl.texels(target, 0, 0, 4), &[value; 64], "one rule");
+                }
+            }
+            gl.ok();
+        },
+    );
+}
+
+/// A state's flat values are taken from the vertex it names where the device can, and from the other where it cannot.
+#[test]
+fn flat_values_are_the_named_vertexs_where_the_device_can() {
+    use wcontainers_gpu::state::ProvokingVertex as V;
+    let (first, last) = (
+        Features::PROVOKING_VERTEX_FIRST,
+        Features::PROVOKING_VERTEX_LAST,
+    );
+    for has in [first | last, first, last] {
+        on(
+            move |caps| caps.features = (caps.features - first - last) | has,
+            |gl| {
+                let has = gl.driver.shared.caps.features;
+                for (named, can, wanted, other) in [
+                    (1, Features::PROVOKING_VERTEX_FIRST, V::First, V::Last),
+                    (0, Features::PROVOKING_VERTEX_LAST, V::Last, V::First),
+                ] {
+                    let made = gl.raster_made(|state| state.flatshade_first = named);
+                    let made = made.expect("a rasterizer state");
+                    let host = if has.contains(can) { wanted } else { other };
+                    assert_eq!((made.provoking, made.host_provoking), (wanted, host));
+                    assert_eq!(made.desc.provoking, host, "{has:?}");
+                }
+                gl.ok();
+            },
+        );
+    }
+}
+
+/// A state that keeps one face is filled as that face is, whatever the other would be.
+#[test]
+fn a_state_is_filled_as_the_face_it_keeps() {
+    on(
+        |_| (),
+        |gl| {
+            let (line, fill) = (PIPE_POLYGON_MODE_LINE, PIPE_POLYGON_MODE_FILL);
+            for (culled, front, back) in [
+                (PIPE_FACE_FRONT, line, fill),
+                (PIPE_FACE_BACK, fill, line),
+                (PIPE_FACE_NONE, fill, fill),
+            ] {
+                let made = gl.raster_made(|state| {
+                    (state.cull_face, state.fill_front, state.fill_back) = (culled, front, back);
+                });
+                let fill = made.map(|made| made.desc.fill);
+                assert_eq!(
+                    fill,
+                    Some(wcontainers_gpu::state::FillMode::Solid),
+                    "{culled}"
+                );
+            }
+            gl.ok();
+        },
+    );
+}
+
 /// A device that draws wide lines is told how wide each is.
 #[test]
 fn a_device_of_wide_lines_is_told_their_width() {

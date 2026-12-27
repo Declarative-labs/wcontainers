@@ -12,6 +12,7 @@ use wcontainers_gpu::slow::SlowPath;
 on_each_device! {
     a_part_of_any_width_is_written_at_any_pitch
     a_map_that_discards_keeps_each_part_flushed
+    a_part_of_a_map_is_flushed_alone
     samples_are_copied_layer_by_layer
     cubes_and_empty_buffers_are_made
     blocks_of_texels_are_written_read_and_copied
@@ -129,6 +130,92 @@ fn a_part_of_any_width_is_written_at_any_pitch<B: HostWindows>(gl: &Gl<B>) {
             }
         }
     }
+    gl.ok();
+}
+
+/// Of a map of a part of a texture, of texels and of blocks, the part flushed is written alone, where it lies in the map, and what
+/// else the caller wrote there is not.
+fn a_part_of_a_map_is_flushed_alone<B: HostWindows>(gl: &Gl<B>) {
+    let flags = write_flag(PIPE_MAP_FLUSH_EXPLICIT);
+    // A format, the bytes and the side of its blocks, and the map's box and the part's in it, in blocks.
+    for (format, bytes, side, map, part) in [
+        (
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+            4usize,
+            1u32,
+            [2u32, 1, 1, 5, 6, 3],
+            [1u32, 2, 1, 3, 2, 2],
+        ),
+        (
+            PIPE_FORMAT_DXT1_RGBA,
+            8,
+            4,
+            [0, 1, 0, 3, 2, 3],
+            [1, 1, 1, 2, 1, 1],
+        ),
+    ] {
+        let of = values::TextureTarget(PIPE_TEXTURE_2D_ARRAY);
+        let bind = PIPE_BIND_SAMPLER_VIEW;
+        if !gl
+            .driver
+            .is_format_supported(values::Format(format), of, 0, 0, bind)
+        {
+            continue;
+        }
+        let (across, layers) = (8u32, 4u32);
+        let size = [across * side, across * side, layers];
+        let mut template = template_of(PIPE_TEXTURE_2D_ARRAY, size, 1, format);
+        template.bind = bind;
+        let texture = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+        let blocks =
+            |[x, y, z, w, h, d]: [u32; 6]| pipe_box([x * side, y * side, z, w * side, h * side, d]);
+        let whole = blocks([0, 0, 0, across, across, layers]);
+        let size = bytes * (across * across * layers) as usize;
+        let held: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        let (row, layer) = (
+            bytes as u32 * across,
+            bytes as u64 * u64::from(across * across),
+        );
+        gl.context
+            .texture_subdata(&texture, 0, write_flag(0), &whole, &held, row, layer);
+        let mapped = gl
+            .context
+            .helper_transfer_map(&texture, 0, flags, &blocks(map));
+        let mut mapped = mapped.expect("a map");
+        assert_eq!(mapped.stride, bytes as u32 * map[3]);
+        assert_eq!(mapped.layer_stride, u64::from(mapped.stride * map[4]));
+        for (n, byte) in mapped.bytes.iter_mut().enumerate() {
+            *byte = (n % 239) as u8 ^ 0xff;
+        }
+        gl.context
+            .helper_transfer_flush_region(&mapped.mapping, &mapped.bytes, &blocks(part));
+        let mut want = held;
+        for (z, y) in (0..part[5]).flat_map(|z| (0..part[4]).map(move |y| (z, y))) {
+            let from = ((part[2] + z) * map[4] + part[1] + y) * map[3] + part[0];
+            let into = ((map[2] + part[2] + z) * across + map[1] + part[1] + y) * across
+                + map[0]
+                + part[0];
+            let length = bytes * part[3] as usize;
+            let (from, into) = (bytes * from as usize, bytes * into as usize);
+            want[into..][..length].copy_from_slice(&mapped.bytes[from..][..length]);
+        }
+        gl.context.helper_transfer_unmap(mapped.mapping, &[]);
+        let read = values::MapFlags(PIPE_MAP_READ);
+        let seen = gl.context.helper_transfer_map(&texture, 0, read, &whole);
+        let seen = seen.expect("a map");
+        assert!(seen.bytes[..size] == want[..], "{format}");
+        gl.context.helper_transfer_unmap(seen.mapping, &[]);
+    }
+    // An array said to be of one sample is one of none.
+    let array = gl.texture(
+        PIPE_TEXTURE_2D_ARRAY,
+        PIPE_FORMAT_R8G8B8A8_UNORM,
+        [SIDE, SIDE, 2],
+        1,
+        1,
+    );
+    gl.write(&array, 0, [0, 0, 1, SIDE, SIDE, 1], &[7; 64], 16);
+    assert_eq!(gl.texels(&array, 0, 1, 4), [7; 64]);
     gl.ok();
 }
 

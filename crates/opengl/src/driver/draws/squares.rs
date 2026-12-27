@@ -253,7 +253,11 @@ fn a_wide_point_is_filled_and_faces_front_whatever_the_state_says<B: HostWindows
             "#version 330
 void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0; }",
         ),
-        fragment: Some(WHITE),
+        fragment: Some(
+            "#version 330
+layout(location = 0) out vec4 colour;
+void main() { colour = gl_FrontFacing ? vec4(1.0) : vec4(0.4); }",
+        ),
         ..Sources::default()
     });
     let culls = [
@@ -262,12 +266,28 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0; }",
         PIPE_FACE_BACK,
         PIPE_FACE_FRONT_AND_BACK,
     ];
-    for (cull, turned) in culls.into_iter().flat_map(|c| [(c, 0), (c, 1)]) {
+    let half = SIDE as f32 / 2.0;
+    for (cull, turned, up) in culls
+        .into_iter()
+        .flat_map(|c| [(c, 0, 1.0f32), (c, 1, 1.0), (c, 1, -1.0)])
+    {
+        gl.context.set_viewport_states(
+            0,
+            &[ViewportState {
+                scale: [half, half * up, 0.5],
+                translate: [half, half, 0.5],
+                swizzle_x: values::ViewportSwizzle(0),
+                swizzle_y: values::ViewportSwizzle(2),
+                swizzle_z: values::ViewportSwizzle(4),
+                swizzle_w: values::ViewportSwizzle(6),
+            }],
+        );
         filled(gl, &target, [0; 4]);
         let all = PIPE_CLEAR_DEPTH | PIPE_CLEAR_STENCIL;
         gl.context.clear(all, 0, 0, None, &[0; 4], 1.0, 0);
         gl.raster_of(|state| {
             (state.cull_face, state.front_ccw) = (cull, turned);
+            (state.fill_front, state.fill_back) = (PIPE_POLYGON_MODE_LINE, PIPE_POLYGON_MODE_LINE);
             (state.offset_tri, state.offset_units, state.offset_scale) = (1, 1e6, 3.0);
         });
         gl.depth_stencil_of(Some(PIPE_FUNC_ALWAYS), Some(PIPE_FUNC_ALWAYS), |state| {
@@ -277,7 +297,7 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0; }",
             ref_value: [0xc5, 0x3a],
         });
         gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
-        let what = format!("culling {cull}, turned {turned}");
+        let what = format!("culling {cull}, turned {turned}, up {up}");
         assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "{what}");
         assert_eq!(gl.texels(&deep, 0, 0, 4), floats(&[0.5; 16]), "{what}");
         assert_eq!(gl.aspect(&deep, 0, 0, 1, true), [0x05; 16], "{what}");

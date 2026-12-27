@@ -1550,6 +1550,17 @@ pub(crate) mod tests {
         }
     }
 
+    /// The screen on the GPU found has that GPU's name, and a context of it is whole.
+    #[test]
+    fn the_screen_is_made_on_the_gpu_that_is_found() {
+        let driver = super::driver().expect("a GPU");
+        assert_eq!(driver.get_name(), DRIVER_NAME.to_bytes());
+        let caps = driver.shared.backend().caps().clone();
+        assert_eq!(driver.get_device_vendor(), caps.adapter.name.as_bytes());
+        let context = driver.context_create(0, 0).expect("a context");
+        context.destroy();
+    }
+
     /// Draws into level and layer nought of `texture` from now on, and clears it to `colour`.
     pub(crate) fn cleared(
         context: &DriverContext<Recorder>,

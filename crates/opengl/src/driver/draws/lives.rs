@@ -419,8 +419,8 @@ fn a_clear_reaches_every_layer_attached<B: HostWindows>(gl: &Gl<B>) {
     gl.ok();
 }
 
-/// A flush's fence is done once its work is, waited for without limit or as long as asked, and stays done.
-fn a_fence_is_done_when_its_work_is<B: HostWindows>(gl: &Gl<B>) {
+/// A flush's fence is done once its work is, waited for without limit or as long as asked and no longer, and stays done.
+fn a_fence_is_done_when_its_work_is<B: Counted>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     over(gl, "0.0", WHITE);
@@ -430,6 +430,15 @@ fn a_fence_is_done_when_its_work_is<B: HostWindows>(gl: &Gl<B>) {
     let second = gl.context.flush(values::FlushFlags(0)).expect("a fence");
     let [first, second] = [first, second].map(Arc::new);
     let minute = 60_000_000_000;
+    // Work a device has not come to is waited for as long as asked.
+    let withhold = |withheld| gl.driver.shared.backend().withhold(withheld);
+    withhold(true);
+    for timeout in [0, 1, 3_000_000] {
+        let from = std::time::Instant::now();
+        assert!(!gl.driver.fence_finish(None, &second, timeout), "{timeout}");
+        assert!(from.elapsed().as_nanos() >= timeout.into(), "{timeout}");
+    }
+    withhold(false);
     assert!(gl.driver.fence_finish(None, &second, minute));
     for timeout in [0, 1, u64::MAX] {
         assert!(

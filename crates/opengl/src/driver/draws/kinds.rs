@@ -7,9 +7,13 @@ use super::stages::{PLAIN, plain_sampler, view_of};
 use super::*;
 
 on_each_device! {
-    a_block_longer_than_its_range_reads_zeros_past_it;
+    a_block_longer_than_its_range_reads_zeros_past_it
+    a_range_of_constants_that_ends_in_a_word_is_read_to_the_last_whole_one;
     a_texture_of_another_kind_reads_as_none
     a_vertex_programs_block_stands_beside_the_streams_it_fetches
+    each_layer_of_samples_is_read_by_its_number
+    an_image_changed_at_once_keeps_every_change;
+    a_texture_of_another_kind_reads_as_none
     each_layer_of_samples_is_read_by_its_number
     an_image_changed_at_once_keeps_every_change
 }
@@ -377,6 +381,49 @@ void main() {{ uint n = gl_GlobalInvocationID.x; {}; }}",
     gl.ok();
 }
 
+/// Constants whose range ends within a word are read to the last whole one, and as nought past it.
+fn a_range_of_constants_that_ends_in_a_word_is_read_to_the_last_whole_one<B: HostWindows>(
+    gl: &Gl<B>,
+) {
+    let format = PIPE_FORMAT_R32G32B32A32_FLOAT;
+    let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    over(
+        gl,
+        "0.0",
+        "#version 400
+layout(std140) uniform Given { vec4 given[2]; };
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(given[0].x, given[1].y, given[1].z, given[1].w); }",
+    );
+    let numbers: Vec<f32> = (1..9).map(|n| n as f32).collect();
+    let bytes = floats(&numbers);
+    for (length, want) in [
+        (32, [1.0f32, 6.0, 7.0, 8.0]),
+        (30, [1.0, 6.0, 7.0, 0.0]),
+        (27, [1.0, 6.0, 0.0, 0.0]),
+    ] {
+        let held = gl.buffer(&bytes[..length]);
+        for slot in [0, 1] {
+            let given = ConstantBuffer {
+                buffer: Some(&held),
+                buffer_offset: 0,
+                buffer_size: length as u32,
+                user_buffer: None,
+            };
+            let fragment = values::MesaShaderStage::MESA_SHADER_FRAGMENT;
+            gl.context.set_constant_buffer(fragment, slot, Some(&given));
+        }
+        square(gl);
+        assert_eq!(
+            gl.texels(&target, 0, 0, 16),
+            floats(&want).repeat(16),
+            "{length} bytes"
+        );
+    }
+    gl.ok();
+}
+
 /// A block of constants longer than the bytes or the range bound to it reads those, and zeros past the end of what holds them;
 /// so does one nothing is bound to, or a range that starts at its buffer's end or past it. Of more bytes than it holds it reads
 /// its own. Draws of such blocks go one after another in the same pass.
@@ -435,6 +482,25 @@ void main() {
         };
         (0..4).map(of).collect::<Vec<_>>().concat()
     };
+    let grown = || {
+        let counts = gl.driver.shared.backend().slow_paths().counts;
+        counts[wcontainers_gpu::slow::SlowPath::ConstantBufferGrown as usize]
+    };
+    // Exactly as long as the block.
+    let exact = gl.buffer(&floats_from(100, 4));
+    let exact = ConstantBuffer {
+        buffer: Some(&exact),
+        buffer_offset: 0,
+        buffer_size: 64,
+        user_buffer: None,
+    };
+    for slot in 0..3 {
+        gl.context.set_constant_buffer(fragment, slot, Some(&exact));
+    }
+    let before = grown();
+    square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), row(100, 4).repeat(4));
+    assert_eq!(grown(), before, "a block as long as its buffer");
     // One of seventeen, the last where the next may start.
     let tail = gl.buffer(&floats_from(200, 17));
     let last = ConstantBuffer {

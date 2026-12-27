@@ -196,7 +196,7 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 67] = [
+    let calls: [(&str, Call<B>); 68] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -471,7 +471,9 @@ void main() { colour = colour.gbra; }",
             let info = drawn(P::MESA_PRIM_TRIANGLE_STRIP);
             gl.context.draw_vbo(&info, 0, Some(&none), &[]);
         }),
-        ("a draw counted by a buffer", |gl, _, buffer| {
+        ("a draw counted by a buffer", |gl, _, _| {
+            // What a draw of the same arguments would be made by.
+            let buffer = &gl.buffer(&[4u32, 1, 0, 0].map(u32::to_le_bytes).concat());
             let counted = DrawIndirectInfo {
                 offset: 0,
                 stride: 0,
@@ -484,7 +486,8 @@ void main() { colour = colour.gbra; }",
             let info = drawn(P::MESA_PRIM_TRIANGLE_STRIP);
             gl.context.draw_vbo(&info, 0, Some(&counted), &[]);
         }),
-        ("a draw counted by what was streamed", |gl, _, buffer| {
+        ("a draw counted by what was streamed", |gl, _, _| {
+            let buffer = &gl.buffer(&[4u32, 1, 0, 0].map(u32::to_le_bytes).concat().repeat(4));
             let made = gl.context.create_stream_output_target(buffer, 0, 64);
             let streamed = Arc::new(made.expect("a target"));
             let counted = DrawIndirectInfo {
@@ -613,6 +616,9 @@ void main() { colour = colour.gbra; }",
             };
             let made = gl.context.create_vertex_elements_state(&[one; 33]);
             assert!(made.is_none());
+        }),
+        ("faces filled apart, both kept", |gl, _, _| {
+            gl.raster_of_none(|state| state.fill_back = PIPE_POLYGON_MODE_LINE);
         }),
         ("a stippled polygon", |gl, _, _| {
             gl.raster_of_none(|state| state.poly_stipple_enable = 1);

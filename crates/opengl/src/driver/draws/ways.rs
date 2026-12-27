@@ -13,6 +13,7 @@ on_each_device! {
     ;
     points_as_squares_are_counted_and_streamed_of_vertex_programs_alone
     every_way_draws_the_same_cells
+    a_staged_draw_converts_only_what_it_must;
     a_staged_draw_converts_only_what_it_must
 }
 
@@ -449,6 +450,8 @@ void main() {
         R::RestartRewrite,
         R::IndexWidened,
         R::ReadBackWait,
+        // Nothing counts or streams.
+        R::StreamOutAsCompute,
     ];
     let (list, strip, fan) = (
         P::MESA_PRIM_TRIANGLES,

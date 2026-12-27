@@ -682,11 +682,17 @@ void main() {{
     // be cut there.
     let many = |count: usize| {
         let corners = halves(4);
-        let mut bytes = corners.repeat(count / 4);
+        let mut bytes = corners.repeat(count.div_ceil(4));
         bytes.truncate(4 * count);
         bytes[4 * (count - 1)..].copy_from_slice(&corners[8..12]);
         attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, bytes, "given.xy");
     };
+    check(
+        "one vertex fewer than the largest index names",
+        &|| many(65535),
+        &|| by(P::MESA_PRIM_TRIANGLE_STRIP, 2, &green, None),
+        none.clone(),
+    );
     check(
         "the largest index of as many vertices",
         &|| many(65536),

@@ -11,6 +11,7 @@ on_each_device! {
     an_image_of_a_buffer_is_the_range_it_names
     the_least_and_the_largest_of_signed_numbers_are_kept
     the_least_and_the_largest_of_a_blocks_signed_words_are_kept
+    a_block_longer_than_its_range_of_storage_keeps_to_it;
     a_block_longer_than_its_range_of_storage_keeps_to_it
 }
 

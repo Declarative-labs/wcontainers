@@ -8,6 +8,7 @@ use wcontainers_gpu::slow::SlowPath;
 
 on_each_device! {
     a_blit_that_copies_bits_draws_nothing
+    a_blit_writes_the_channels_it_names
     a_copy_between_two_formats_keeps_the_bits
     a_blit_between_volumes_takes_the_slices_under_it
     a_blit_leaves_the_framebuffer_as_it_was
@@ -201,6 +202,31 @@ fn a_blit_that_copies_bits_draws_nothing<B: HostWindows>(gl: &Gl<B>) {
         gl.context
             .blit(&blit((&from, 1, none), (&to, 0, none), PIPE_MASK_RGBA));
         assert_eq!(gl.texels(&to, 0, 0, 4), bytes(100, 64));
+    }
+    gl.ok();
+}
+
+/// A blit that names channels writes each from the one named, or nought or one.
+fn a_blit_writes_the_channels_it_names<B: HostWindows>(gl: &Gl<B>) {
+    let from = gl.target();
+    gl.write(
+        &from,
+        0,
+        [0, 0, 0, 4, 4, 1],
+        &[10, 20, 30, 40].repeat(16),
+        16,
+    );
+    let whole = area(0, 0, 0, 4, 4, 1);
+    for (swizzle, want) in [
+        ([2u8, 4, 5, 0], [30u8, 0, 255, 10]),
+        ([4, 3, 1, 5], [0, 40, 20, 255]),
+        ([5, 5, 4, 4], [255, 255, 0, 0]),
+    ] {
+        let to = gl.target();
+        let mut info = blit((&from, 0, whole), (&to, 0, whole), PIPE_MASK_RGBA);
+        (info.swizzle_enable, info.swizzle) = (true, swizzle);
+        gl.context.blit(&info);
+        assert_eq!(gl.texels(&to, 0, 0, 4), want.repeat(16), "{swizzle:?}");
     }
     gl.ok();
 }

@@ -68,9 +68,10 @@ fn each_call_refused<S>(
     }
 }
 
-/// Each of two reads back withheld is pending however often it is asked for, and waited for or let go is what it is.
+/// Each of two reads back withheld, and the fence of their work, is pending however often it is asked for, and waited for or let
+/// go is what it is.
 #[test]
-fn a_read_withheld_is_pending_until_it_is_let_go() {
+fn what_is_withheld_is_pending_until_it_is_let_go() {
     let mut b = device(|_| ());
     let words = [[1u8, 2, 3, 4], [5, 6, 7, 8]];
     let reads = words.map(|word| {
@@ -89,9 +90,10 @@ fn a_read_withheld_is_pending_until_it_is_let_go() {
         b.read_back(&source).expect("a read back")
     });
     // Both are there by then.
-    b.submit();
-    b.withhold_reads(true);
+    let fence = b.submit();
+    b.withhold(true);
     for _ in 0..3 {
+        assert!(!b.fence_done(&fence));
         assert_eq!(
             reads.each_ref().map(|read| b.read_state(read)),
             [ReadState::Pending; 2]
@@ -101,7 +103,9 @@ fn a_read_withheld_is_pending_until_it_is_let_go() {
     let mut got = [[0; 4]; 2];
     b.wait_read(&first);
     b.finish_read(first, &mut got[0]);
-    b.withhold_reads(false);
+    b.withhold(false);
+    b.wait_fence(&fence);
+    assert!(b.fence_done(&fence));
     b.wait_read(&second);
     assert_eq!(b.read_state(&second), ReadState::Ready);
     b.finish_read(second, &mut got[1]);

@@ -11,7 +11,7 @@ use wcontainers_gallium::{
 use wcontainers_gpu::StandaloneGpu;
 use wcontainers_gpu::resource::{Extent, ReadSource, TextureRegion};
 use wcontainers_gpu_recording::{Recorder, RecorderConfig};
-use wcontainers_gpu_trace::{Traced, TracedConfig};
+use wcontainers_gpu_trace::{Replay, Traced, TracedConfig};
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 
 type Held<B> = Arc<Resource<B>>;
@@ -27,9 +27,10 @@ struct Gl<B: HostWindows> {
 
 /// Runs each test of the first list on the recording device and on WebGPU, which needs a GPU, or
 /// lavapipe where the Vulkan loader names it alone; and of the second on WebGPU: the recorder has no
-/// storage textures and runs none of the stage helper's programs.
+/// storage textures and runs none of the stage helper's programs. Each of a third list is a test of those whose uses of what it
+/// makes are checked too ([`used_as_made`]).
 macro_rules! on_each_device {
-    ($($name:ident)*; $($alone:ident)*) => {
+    ($($name:ident)*; $($alone:ident)* $(; $($used:ident)*)?) => {
         mod recorder {
             $(#[test] fn $name() { super::given_back(super::recorder(), super::$name); })*
         }
@@ -37,6 +38,9 @@ macro_rules! on_each_device {
             $(#[test] fn $name() { super::given_back(super::webgpu(), super::$name); })*
             $(#[test] fn $alone() { super::given_back(super::webgpu(), super::$alone); })*
         }
+        $(mod uses {
+            $(#[test] fn $used() { super::used_as_made(stringify!($used), super::$used); })*
+        })?
     };
 }
 
@@ -57,19 +61,50 @@ where
     gl.driver.destroy();
 }
 
+/// Runs `test` on WebGPU, which does not check what a buffer or a texture was made for, and its calls again on the recorder, which
+/// does: each is used as it was made to be. What else the recorder says of them is not asked.
+fn used_as_made(name: &str, test: fn(&Gl<Traced<WebGpu>>)) {
+    let file = format!("wcontainers-opengl-{}-{name}", std::process::id());
+    let file = std::env::temp_dir().join(file);
+    let config = TracedConfig {
+        inner: WEBGPU,
+        file: Some(file.clone()),
+    };
+    let device: Traced<WebGpu> = StandaloneGpu::new(config).expect("a device");
+    let mut caps = device.caps().clone();
+    given_back(device, test);
+    let calls = std::fs::read(&file).expect("the calls");
+    std::fs::remove_file(&file).expect("the calls' file");
+    // The programs' own work is another test's.
+    caps.limits.max_dispatch = 0;
+    let config = RecorderConfig { caps: Some(caps) };
+    let mut recorder: Recorder = StandaloneGpu::new(config).expect("a recorder");
+    let mut replay = Replay::new(calls);
+    while let Some(frame) = replay.frame(&mut recorder, None, &mut |_, _| {}) {
+        frame.expect("the calls are read back");
+    }
+    let of = |what: &&String| {
+        what.contains(" made without ") || what.contains("does not fit its texture")
+    };
+    let misused: Vec<_> = recorder.violations().iter().filter(of).collect();
+    assert_eq!(misused, [""; 0], "of {} said", recorder.violations().len());
+}
+
 /// The recording device, counting its objects.
 fn recorder() -> Traced<Recorder> {
     traced(RecorderConfig { caps: None })
 }
 
+const WEBGPU: WebGpuConfig = WebGpuConfig {
+    backends: wgpu::Backends::VULKAN,
+    lavapipe: true,
+    software: false,
+    required: wgpu::Features::empty(),
+    without: wgpu::Features::empty(),
+};
+
 fn webgpu() -> Traced<WebGpu> {
-    traced(WebGpuConfig {
-        backends: wgpu::Backends::VULKAN,
-        lavapipe: true,
-        software: false,
-        required: wgpu::Features::empty(),
-        without: wgpu::Features::empty(),
-    })
+    traced(WEBGPU)
 }
 
 fn traced<B: StandaloneGpu>(inner: B::Config) -> Traced<B>
@@ -82,8 +117,8 @@ where
 /// A device that tells how many objects made on it are not yet given back, and may be slow to read back.
 trait Counted: HostWindows {
     fn held_objects(&self) -> usize;
-    /// Tells of each read back as pending from now on, or as it is.
-    fn withhold_reads(&mut self, withheld: bool);
+    /// Tells of each read back and each fence as pending from now on, or as it is.
+    fn withhold(&mut self, withheld: bool);
 }
 
 impl<B: Gpu> Counted for Traced<B> {
@@ -91,8 +126,8 @@ impl<B: Gpu> Counted for Traced<B> {
         self.held()
     }
 
-    fn withhold_reads(&mut self, withheld: bool) {
-        Traced::withhold_reads(self, withheld);
+    fn withhold(&mut self, withheld: bool) {
+        Traced::withhold(self, withheld);
     }
 }
 

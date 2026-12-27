@@ -1194,7 +1194,6 @@ fn convert_evaluation<B: Gpu>(
     let rewrites = VariantKey {
         border_in_shader: slots_of(&bindings, SlotKind::Sampler, variant.border)?,
         lod_bias: slots_of(&bindings, SlotKind::Sampler, variant.lod_bias)?,
-        output_interpolation: output_interpolation(&variant.interpolation),
         texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
         ..VariantKey::default()
     };
@@ -2109,11 +2108,7 @@ fn stand_ins<B: Gpu>(
     made: &mut Images<B>,
 ) -> Result<Vec<(u32, usize)>, String> {
     let mut stand_ins = Vec::new();
-    for b in built
-        .bindings
-        .iter()
-        .filter(|b| b.added.is_none() && b.kind == SlotKind::Texture && b.register != FETCHED_UNIT)
-    {
+    for b in built.bindings.iter().filter(|b| b.added.is_none()) {
         let Some(&(_, kind)) = built.sampled_kinds.iter().find(|&&(at, _)| at == b.binding) else {
             continue;
         };
@@ -2160,9 +2155,7 @@ fn makes_copies<B: Gpu>(
         .iter()
         .filter(|b| b.added.is_none())
         .any(|b| match b.kind {
-            SlotKind::Texture if b.register != FETCHED_UNIT => {
-                bound.view(b.register).is_some_and(|view| view.copies())
-            }
+            SlotKind::Texture => bound.view(b.register).is_some_and(|view| view.copies()),
             SlotKind::Uniform => match bound.constant(b.register) {
                 Constant::Range(resource, start, _) => {
                     let held = u64::from(resource.template.width0).saturating_sub(start.into());
@@ -2171,14 +2164,12 @@ fn makes_copies<B: Gpu>(
                 }
                 Constant::Bytes(_) => false,
             },
-            SlotKind::Storage if b.register < PIPE_MAX_SHADER_IMAGES => {
-                bound_image(bound, b.register).is_ok_and(|image| {
-                    !views_buffer::<B>(image)
-                        && (read_as_texels(built, b)
-                            || crate::images::image_copied::<B>(image)
-                            || beside(image))
-                })
-            }
+            SlotKind::Storage => bound_image(bound, b.register).is_ok_and(|image| {
+                !views_buffer::<B>(image)
+                    && (read_as_texels(built, b)
+                        || crate::images::image_copied::<B>(image)
+                        || beside(image))
+            }),
             _ => false,
         })
 }
@@ -4023,7 +4014,6 @@ fn streamed_variant<B: Gpu>(
             .iter()
             .filter_map(|&l| Some((l, elements.format(l)?)))
             .collect(),
-        interpolation: Vec::new(),
         streamed: true,
         transform: if last {
             recorded_transform(vertex.transform)
@@ -4179,11 +4169,11 @@ fn masked_blocks<B: Gpu>(
     };
     if squared {
         // Points drawn as squares: filled, never culled, unbiased and facing front, as OpenGL
-        // draws points (`Nir::point_square` turns them counter-clockwise).
+        // draws points (`Nir::point_square` turns them so that they are clockwise in the rows).
         let desc = RasterDesc {
             fill: FillMode::Solid,
             cull: CullMode::None,
-            front: FrontFace::CounterClockwise,
+            front: FrontFace::Clockwise,
             depth_bias: 0,
             depth_bias_slope: 0,
             depth_bias_clamp: 0,
