@@ -153,6 +153,12 @@ mod tests {
         for (vertex, tuple, draws) in [('a', 5, 3), ('a', 7, 2), ('b', 7, 2)] {
             t.record(&vertex, &tuple, draws);
         }
+        let totals: Vec<_> = t
+            .totals()
+            .into_iter()
+            .map(|((&v, &of), n)| (v, of, n))
+            .collect();
+        assert_eq!(totals, [('a', 5, 3), ('a', 7, 2), ('b', 7, 2)]);
         assert_eq!(t.pick(&'c', &'c', |_| true), [7]);
     }
 

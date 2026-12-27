@@ -2969,4 +2969,306 @@ mod tests {
             assert_eq!(machine.global("n"), &u(after));
         }
     }
+
+    /// Every place's loads, stores and atomic operations of several images are of its own images: of two read through buffers,
+    /// of two viewed as another kind, of one as it is declared, and of a counter.
+    #[test]
+    fn every_places_images_are_its_own() {
+        use super::{CAST_LOAD_FUNCTION, Declared, finish, texel_atomics};
+        use crate::dxil::several::{PLACES, program, run};
+        use crate::evaluator::{Texture, Value, f, i, parts, u};
+        use naga::AtomicFunction as A;
+        use wcontainers_gpu::reflect::{
+            HelperValue, Reflection, SourceStage, StageExtras, VariantKey,
+        };
+        use wcontainers_gpu::{format::Format, shader::ShaderStage};
+        let counters = crate::dxil::COUNTER;
+        let mut m = program(
+            &alloc::format!(
+                "@group(0) @binding(160) var a: texture_storage_2d<r32uint, read_write>;
+                 @group(0) @binding(161) var b: texture_storage_2d<r32sint, read_write>;
+                 @group(0) @binding(162) var c: texture_storage_2d<r32uint, read_write>;
+                 @group(0) @binding(163) var e: texture_storage_2d<r32uint, read_write>;
+                 @group(0) @binding(164) var g: texture_storage_2d<r32uint, read_write>;
+                 @group(0) @binding(165) var h: texture_storage_2d<r32uint, read_write>;
+                 @group({counters}) @binding(224) var counted: texture_storage_1d<r32uint, read_write>;
+                 fn add_a(at: vec2<u32>, by: u32) -> u32 {{ return 0u; }}
+                 fn most_b(at: vec2<u32>, by: i32) -> i32 {{ return 0; }}
+                 fn count(at: u32, by: u32) -> u32 {{ return 0u; }}"
+            ),
+            |n| {
+                alloc::format!(
+                    "let x = textureLoad(a, vec2<i32>(i32(i), {n})).x;
+                     textureStore(b, vec2<i32>({n}, i32(i)), vec4<i32>(i32(x) + 1));
+                     let y = textureLoad(c, vec2<i32>(i32(i), {n})).x + textureLoad(c, vec2<i32>({n}, 3)).x;
+                     let z = textureLoad(e, vec2<i32>({n}, 4)).x + textureLoad(g, vec2<i32>({n}, 5)).x
+                         + textureLoad(h, vec2<i32>({n}, 2)).x;
+                     textureStore(c, vec2<i32>({n}, 6), vec4<u32>(y));
+                     textureStore(g, vec2<i32>({n}, 7), vec4<u32>(z));
+                     let w = add_a(vec2<u32>(i, {n}u), 5u);
+                     let v = most_b(vec2<u32>({n}u, i), 1000);
+                     let k = count(0u, {n}u + 1u);
+                     o[{n}] = vec4<f32>(f32(x) + 0.5 * f32(k), f32(y), f32(z), f32(w) + 1000.0 * f32(v));"
+                )
+            },
+        );
+        // As the reader leaves them: an atomic operation is on the image indexed by its place, and a store is of as many
+        // components as the program gives.
+        let all: Vec<_> = m
+            .global_variables
+            .iter()
+            .filter(|(_, v)| v.binding.is_some())
+            .map(|(g, v)| (g, v.binding.expect("filtered")))
+            .collect();
+        let marks: Vec<_> = m
+            .functions
+            .iter()
+            .zip([(all[0].0, A::Add), (all[1].0, A::Max), (all[6].0, A::Add)])
+            .map(|((h, mark), of)| (h, mark.result.as_ref().expect("a result").ty, of))
+            .collect();
+        let left_by_reader = |f: &mut Function| {
+            for s in f.body.iter_mut() {
+                match *s {
+                    Statement::Call {
+                        function,
+                        ref arguments,
+                        result: Some(result),
+                    } => {
+                        let Some(&(_, ty, (image, fun))) = marks.iter().find(|m| m.0 == function)
+                        else {
+                            continue;
+                        };
+                        let (index, value) = (arguments[0], arguments[1]);
+                        let mut put = |e| f.expressions.append(e, Span::UNDEFINED);
+                        let base = put(Expression::GlobalVariable(image));
+                        let pointer = put(Expression::Access { base, index });
+                        f.expressions[result] = Expression::AtomicResult {
+                            ty,
+                            comparison: false,
+                        };
+                        *s = Statement::Atomic {
+                            pointer,
+                            fun,
+                            value,
+                            result: Some(result),
+                        };
+                    }
+                    Statement::ImageStore {
+                        image,
+                        ref mut value,
+                        ..
+                    } if f.expressions[image] == Expression::GlobalVariable(all[1].0) => {
+                        let Expression::Splat { value: one, .. } = f.expressions[*value] else {
+                            panic!("{:?}", f.expressions[*value]);
+                        };
+                        *value = one;
+                    }
+                    _ => {}
+                }
+            }
+        };
+        for (_, f) in m.functions.iter_mut() {
+            left_by_reader(f);
+        }
+        for ep in m.entry_points.iter_mut() {
+            left_by_reader(&mut ep.function);
+        }
+        let mut atomics = texel_atomics(&mut m).expect("found");
+        assert_eq!(atomics.len(), 3, "a function an image and operation");
+        let globals: Vec<_> = all
+            .iter()
+            .map(|&(g, binding)| {
+                let image = Declared::storage_image(binding);
+                let buffer = binding.group == counters;
+                (g, Declared { buffer, ..image })
+            })
+            .collect();
+        let variant = VariantKey {
+            texels_through_buffer: 0b10_0011,
+            storage_formats: (0..)
+                .zip([
+                    Format::R32Uint,
+                    Format::R32Sint,
+                    Format::R32Sint,
+                    Format::R32Uint,
+                    Format::R32Float,
+                    Format::R32Uint,
+                ])
+                .collect(),
+            ..VariantKey::default()
+        };
+        let mut reflection = Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        finish(
+            &mut m,
+            &variant,
+            &globals,
+            &mut atomics,
+            ShaderStage::Compute,
+            &mut reflection,
+        )
+        .expect("finished");
+        let casts = m.functions.iter().filter(|(_, f)| {
+            let name = f.name.as_deref();
+            name.is_some_and(|name| name.starts_with(CAST_LOAD_FUNCTION))
+        });
+        assert_eq!(
+            casts.count(),
+            2,
+            "a function an image viewed as another kind"
+        );
+        let mut slots: Vec<_> = reflection.helpers.iter().map(|h| h.value).collect();
+        slots.sort_by_key(|v| alloc::format!("{v:?}"));
+        let layouts = [0, 1, 5].map(|slot| HelperValue::TexelLayout { slot });
+        assert_eq!(slots, layouts);
+        // The words no operation is on, and nothing is stored in, are plain and only read.
+        let words = |g: Handle<GlobalVariable>| {
+            let v = &m.global_variables[g];
+            let TypeInner::Array { base, .. } = m.types[v.ty].inner else {
+                panic!("no words")
+            };
+            (matches!(m.types[base].inner, TypeInner::Atomic(_)), v.space)
+        };
+        let space = |access| AddressSpace::Storage { access };
+        let (read, both) = (naga::StorageAccess::LOAD, crate::lower::READ_WRITE);
+        assert_eq!(words(all[0].0), (true, space(both)));
+        assert_eq!(words(all[1].0), (true, space(both)));
+        assert_eq!(words(all[5].0), (false, space(read)));
+        // Each image holds a hundred of its own and more a texel, eight to a row.
+        let held = |from: u32| core::array::from_fn::<u32, 64, _>(|k| from + k as u32);
+        let texel = |t: &Texture| match t {
+            Texture::Load { coordinate, .. } | Texture::Store { coordinate, .. } => {
+                let [x, y] = coordinate.words()[..] else {
+                    panic!("{coordinate:?}")
+                };
+                8 * y + x
+            }
+            other => panic!("{other:?}"),
+        };
+        let float = |bits: u32| f(f32::from_bits(bits));
+        let name = |image: Handle<GlobalVariable>| m.global_variables[image].name.clone();
+        let x = |n: usize| 101 + 8 * n as u32;
+        let y = |n: usize| 625 + 9 * n as u32;
+        let z = |n: usize| 1588 + 3 * n as u32;
+        run(
+            &m,
+            |machine| {
+                machine.set("a", parts(u, &held(100)));
+                machine.set("b", parts(i, &held(200).map(u32::cast_signed)));
+                machine.set("h", parts(u, &held(600)));
+                machine.set("counted", u(7));
+                let layout = Value::Parts(alloc::vec![
+                    parts(u, &[8, 8, 8, 8]),
+                    parts(u, &[1, 77, 77, 77]),
+                ]);
+                machine.set(crate::build::HELPERS, Value::Parts(alloc::vec![layout; 3]));
+            },
+            |_, t| {
+                let Texture::Load { image, .. } = t else {
+                    return Value::Parts(Vec::new());
+                };
+                let at = texel(t);
+                match name(*image).as_deref() {
+                    Some("c") => parts(i, &[300 + at.cast_signed(), 0, 0, 1]),
+                    Some("e") => parts(u, &[400 + at, 0, 0, 1]),
+                    Some("g") => parts(float, &[500 + at, 0, 0, 1]),
+                    other => panic!("{other:?}"),
+                }
+            },
+            |n| {
+                // What the places before it in its run counted.
+                let counted = [7, 8, 7, 10, 10][n];
+                let x = x(n) as f32;
+                let both = x + 1000.0 * (x + 1.0);
+                [x + 0.5 * counted as f32, y(n) as f32, z(n) as f32, both]
+            },
+            |places, machine| {
+                let stored = machine.textures.iter().filter_map(|t| match t {
+                    Texture::Store { image, value, .. } => {
+                        Some((name(*image), texel(t), value.clone()))
+                    }
+                    _ => None,
+                });
+                let want = places.iter().flat_map(|&n| {
+                    let place = n as u32;
+                    [
+                        (
+                            Some("c".into()),
+                            48 + place,
+                            parts(i, &[y(n).cast_signed(); 4]),
+                        ),
+                        (Some("g".into()), 56 + place, parts(float, &[z(n); 4])),
+                    ]
+                });
+                assert_eq!(stored.collect::<Vec<_>>(), want.collect::<Vec<_>>());
+                let (mut a, mut b) = (held(100), held(200));
+                for &n in places {
+                    a[8 * n + 1] += 5;
+                    b[8 + n] = 1000;
+                }
+                assert_eq!(machine.global("a").words(), a, "of {PLACES}");
+                assert_eq!(machine.global("b").words(), b, "of {PLACES}");
+            },
+        );
+    }
+
+    /// An image counts as used wherever among a call's arguments it is passed, and whichever of the images an atomic
+    /// operation is on.
+    #[test]
+    fn any_image_and_any_argument_counts_as_used() {
+        use super::{Declared, uses};
+        let used = |body: &str| {
+            let (m, _) = parsed(&alloc::format!(
+                "@group(0) @binding(0) var first: texture_2d<f32>;
+                 @group(0) @binding(1) var second: texture_2d<f32>;
+                 @group(0) @binding(2) var third: texture_storage_2d<r32uint, atomic>;
+                 fn take(a: u32, t: texture_2d<f32>, b: u32) {{}}
+                 fn take_two(t: texture_2d<f32>, a: u32, w: texture_2d<f32>) {{}}
+                 @compute @workgroup_size(1) fn main() {{ {body} }}"
+            ));
+            let globals: Vec<_> = m
+                .global_variables
+                .iter()
+                .map(|(h, v)| (h, Declared::storage_image(v.binding.expect("bound"))))
+                .collect();
+            let other = uses(&m, &globals, &[])
+                .iter()
+                .map(|u| u.other)
+                .collect::<Vec<_>>();
+            [other[0], other[1], other[2]]
+        };
+        assert_eq!(used("take(1u, second, 2u);"), [false, true, false]);
+        assert_eq!(used("take_two(first, 1u, second);"), [true, true, false]);
+        assert_eq!(
+            used("textureAtomicAdd(third, vec2i(), 1u);"),
+            [false, false, true]
+        );
+    }
+
+    /// Each of several predeclared results is spelled by the declared name.
+    #[test]
+    fn each_predeclared_result_is_spelled_by_the_declared_name() {
+        use super::{COMPARE_EXCHANGE_RESULT, spelled};
+        let mut m = Module::default();
+        let results = [Scalar::U32, Scalar::I32].map(|scalar| {
+            m.generate_predeclared_type(naga::PredeclaredType::AtomicCompareExchangeWeakResult(
+                scalar,
+            ))
+        });
+        for result in results {
+            let named = spelled(&mut m, result);
+            let name = m.types[named].name.as_deref();
+            assert_eq!(name, Some(COMPARE_EXCHANGE_RESULT));
+            assert_eq!(m.types[named].inner, m.types[result].inner);
+        }
+    }
 }

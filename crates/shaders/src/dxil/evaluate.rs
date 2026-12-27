@@ -1802,4 +1802,145 @@ mod tests {
             assert_eq!(made(samples, ""), refused, "{samples}");
         }
     }
+
+    /// Each evaluation gives its own input at its own place, in whichever function the program makes it and beside
+    /// evaluations of every other kind.
+    #[test]
+    fn every_functions_evaluations_are_of_their_own_input_and_place() {
+        use crate::evaluator::{End, Machine, Value, f as float, slope, u};
+        let text = format!(
+            "{STAND_INS}
+             var<private> v: vec4f; var<private> u: vec4f; var<private> t: vec4f; var<private> r: vec4f;
+             fn one() -> f32 {{ return interpolate_at_centroid(v).x; }}
+             fn two() -> f32 {{ return interpolate_at_sample(u, 1).y; }}
+             fn three() -> f32 {{ return interpolate_at_offset(t, vec2f(0.25, -0.5)).z; }}
+             fn shader() {{ r = vec4f(one(), two(), three(), interpolate_at_sample(v, 2).w); }}
+             @fragment fn main(
+                 @location(0) @interpolate(linear) a: vec4f,
+                 @location(1) @interpolate(linear) b: vec4f,
+                 @location(2) @interpolate(linear) c: vec4f,
+             ) -> @location(0) vec4f {{ v = a; u = b; t = c; shader(); return r; }}"
+        );
+        let (m, _) = run(&text, 4).expect("evaluated");
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        // Component k of input n over the screen, from the pixel's centre.
+        let plane = |n: u32, k: u32, [x, y]: [f32; 2]| {
+            (10 * n + k) as f32 + x * (n + 1) as f32 - y * (k + 1) as f32
+        };
+        let arguments = m.entry_points[0].function.arguments.iter().map(|a| {
+            match a.binding.as_ref().expect("a binding") {
+                Binding::Location { location, .. } => Value::Parts(
+                    (0..4)
+                        .map(|k| {
+                            slope(
+                                [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]
+                                    .map(|at| plane(*location, k, at)),
+                            )
+                        })
+                        .collect(),
+                ),
+                Binding::BuiltIn(BuiltIn::SampleMask) => u(0b1111),
+                Binding::BuiltIn(BuiltIn::Position { .. }) => Value::Parts(alloc::vec![
+                    slope([10.5, 11.5, 10.5]),
+                    slope([20.5, 20.5, 21.5]),
+                    float(0.0),
+                    float(1.0),
+                ]),
+                other => panic!("{other:?}"),
+            }
+        });
+        let arguments = arguments.collect();
+        let End::Returned(Some(got)) = Machine::new(&m).enter(arguments) else {
+            panic!("no value")
+        };
+        let want = [
+            plane(0, 0, [0.0, 0.0]),
+            plane(1, 1, [0.375, -0.125]),
+            plane(2, 2, [0.25, -0.5]),
+            plane(0, 3, [-0.375, 0.125]),
+        ];
+        assert_eq!(got.floats(), want);
+    }
+
+    /// The samples' places are there for an evaluation at one, whichever kinds of evaluation are declared before and after.
+    #[test]
+    fn an_evaluation_at_a_sample_has_its_places_beside_any_other() {
+        let [sample, offset] = [
+            "fn interpolate_at_sample(x: vec4f, i: i32) -> vec4f { return x; }",
+            "fn interpolate_at_offset(x: vec4f, o: vec2f) -> vec4f { return x; }",
+        ];
+        for declared in [[sample, offset], [offset, sample]] {
+            let text = format!(
+                "{} {}
+                 var<private> v: vec4f; var<private> r: vec4f;
+                 fn shader() {{
+                     r = interpolate_at_sample(v, 1) + interpolate_at_offset(v, vec2f(0.25, 0.0));
+                 }}
+                 @fragment fn main(@location(0) a: vec4f) -> @location(0) vec4f {{
+                     v = a; shader(); return r;
+                 }}",
+                declared[0], declared[1]
+            );
+            let (m, _) = run(&text, 4).expect("evaluated");
+            assert_eq!(sample_table(&m).len(), 4, "{declared:?}");
+        }
+    }
+
+    /// Run once a sample, every input evaluated at samples alone is interpolated at the sample, and one evaluated elsewhere
+    /// too is not, though another input is evaluated between.
+    #[test]
+    fn each_input_evaluated_at_samples_alone_is_interpolated_there() {
+        let sampling = |body: &str| -> Vec<bool> {
+            let text = program(
+                "@builtin(sample_index) si: u32, @location(0) a: vec4f, @location(4) b: vec4f",
+                "v = a; u = b;",
+                body,
+            );
+            let (m, _) = run(&text, 4).expect("evaluated");
+            let arguments = m.entry_points[0].function.arguments.iter();
+            arguments
+                .filter_map(|a| match a.binding {
+                    Some(Binding::Location { sampling, .. }) => {
+                        Some(sampling == Some(Sampling::Sample))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let both = "r = interpolate_at_sample(v, 1) + interpolate_at_sample(u, 1);";
+        assert_eq!(sampling(both), [true, true]);
+        let between = "let read = v;
+                       r = interpolate_at_sample(read, 1) + interpolate_at_sample(u, 1)
+                           + interpolate_at_centroid(read);";
+        assert_eq!(sampling(between), [false, true]);
+    }
+
+    /// The position is taken where it is declared, at the centroid or at each sample, among other declarations.
+    #[test]
+    fn a_position_is_sampled_as_it_is_declared() {
+        use rspirv::dr::Operand;
+        use spirv::{BuiltIn as Told, Decoration};
+        let declared = |how: Option<Decoration>, other: Decoration| {
+            let mut b = rspirv::dr::Builder::new();
+            let (position, value) = (b.id(), b.id());
+            b.decorate(value, other, []);
+            b.decorate(value, Decoration::Location, [Operand::LiteralBit32(0)]);
+            b.decorate(
+                position,
+                Decoration::BuiltIn,
+                [Operand::BuiltIn(Told::FragCoord)],
+            );
+            if let Some(how) = how {
+                b.decorate(position, how, []);
+            }
+            position_sampling(&b.module())
+        };
+        for other in [Decoration::Centroid, Decoration::Sample, Decoration::Flat] {
+            assert_eq!(declared(None, other), None, "{other:?}");
+            let centroid = declared(Some(Decoration::Centroid), other);
+            assert_eq!(centroid, Some(Sampling::Centroid), "{other:?}");
+            let sample = declared(Some(Decoration::Sample), other);
+            assert_eq!(sample, Some(Sampling::Sample), "{other:?}");
+        }
+    }
 }

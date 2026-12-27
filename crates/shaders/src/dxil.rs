@@ -14,6 +14,8 @@ mod nonfinite;
 mod one_d;
 mod registers;
 mod selected;
+#[cfg(test)]
+mod several;
 pub(crate) mod staged;
 mod tessellation;
 mod widths;
@@ -1871,7 +1873,8 @@ mod tests {
     /// A constant buffer's bytes are those of the last declared at or before its register in its space, not of the largest.
     #[test]
     fn a_constant_buffer_has_the_size_of_the_last_declared_before_it() {
-        let sizes = [0, 0, 640, 0, 4, 16, 0, 9, 320, 1, 5, 48];
+        // In no order of theirs.
+        let sizes = [0, 9, 320, 0, 0, 640, 0, 4, 16, 1, 5, 48];
         for (space, register, want) in [
             (0, 0, Some(640)),
             (0, 3, Some(640)),

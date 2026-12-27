@@ -17,6 +17,8 @@ fn each_stand_in_becomes_its_own_function() {
          fn write(index: u32, value: vec4<u32>) {{}}
          fn long() -> u32 {{ return 0u; }}
          fn least(index: u32, value: u32) -> u32 {{ return 0u; }}
+         fn more(index: u32, value: u32) -> u32 {{ return 0u; }}
+         fn most(index: u32, value: u32) -> u32 {{ return 0u; }}
          @compute @workgroup_size(1) fn {ENTRY_POINT}() {{
              _ = read(0u); write(0u, vec4<u32>()); _ = long(); _ = least(0u, 0u);
          }}",
@@ -100,18 +102,23 @@ fn each_stand_in_becomes_its_own_function() {
     let past = longer
         .functions
         .append(Function::default(), Span::UNDEFINED);
-    let of = |place: usize| TypedBuffer {
-        global: given.global_variables.iter().next().expect("the buffer").0,
-        kind: ScalarKind::Uint,
-        load: (place == 0).then_some(past),
-        store: (place == 1).then_some(past),
-        length: (place == 2).then_some(past),
-        atomics: (place == 3)
-            .then_some((TypedAtomic::Add, past))
-            .into_iter()
-            .collect(),
+    // Each of the others is one the module has.
+    let of = |place: usize| {
+        let at = |n: usize, name: &str| if n == place { past } else { function(name) };
+        TypedBuffer {
+            global: given.global_variables.iter().next().expect("the buffer").0,
+            kind: ScalarKind::Uint,
+            load: Some(at(0, "read")),
+            store: Some(at(1, "write")),
+            length: Some(at(2, "long")),
+            atomics: vec![
+                (TypedAtomic::Min, at(3, "least")),
+                (TypedAtomic::Add, at(4, "more")),
+                (TypedAtomic::Max, at(5, "most")),
+            ],
+        }
     };
-    for place in 0..4 {
+    for place in 0..6 {
         let (mut m, mut reflection) = (given.clone(), bare.clone());
         let made = buffers(&mut m, &mut reflection, &variant, &[of(place)]);
         assert_eq!(
@@ -119,5 +126,63 @@ fn each_stand_in_becomes_its_own_function() {
             Err(ConvertError::Malformed(MALFORMED.into())),
             "{place}"
         );
+    }
+}
+
+/// A stand-in takes what the function written for it takes: one with any argument of another type is malformed.
+#[test]
+fn a_stand_in_of_another_signature_is_malformed() {
+    let first = SLOT_KINDS[SlotKind::Storage as usize].first_binding;
+    let made = |takes: &str| {
+        let text = format!(
+            "@group(0) @binding({first}) var<storage, read_write> counts: array<u32>;
+             fn write({takes}) {{}}
+             @compute @workgroup_size(1) fn {ENTRY_POINT}() {{}}"
+        );
+        let mut m = naga::front::wgsl::parse_str(&text).expect("parses");
+        let store = m.functions.iter().next().expect("a function").0;
+        let typed = TypedBuffer {
+            global: m.global_variables.iter().next().expect("the buffer").0,
+            kind: ScalarKind::Uint,
+            load: None,
+            store: Some(store),
+            length: None,
+            atomics: Vec::new(),
+        };
+        let variant = VariantKey {
+            texel_buffers: TexelBufferRoute::Storage,
+            storage_formats: vec![(0, Format::R32Uint)],
+            ..Default::default()
+        };
+        let mut reflection = Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: vec![ReflectedBinding {
+                kind: SlotKind::Storage,
+                space: 0,
+                register: 0,
+                count: 1,
+                set: 0,
+                binding: first,
+                added: None,
+                stride: 0,
+            }],
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        buffers(&mut m, &mut reflection, &variant, &[typed])
+    };
+    assert_eq!(made("index: u32, value: vec4<u32>"), Ok(()));
+    let malformed = Err(ConvertError::Malformed(MALFORMED.into()));
+    for takes in [
+        "index: i32, value: vec4<u32>",
+        "index: u32, value: vec4<i32>",
+        "index: u32",
+    ] {
+        assert_eq!(made(takes), malformed, "{takes}");
     }
 }

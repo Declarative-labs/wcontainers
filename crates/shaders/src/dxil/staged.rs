@@ -511,4 +511,77 @@ mod tests {
         Ids::of(&headless).store(&mut headless);
         assert!(headless.header.is_none());
     }
+
+    /// Each of several stage values made private takes its new name alone, and in every function the instructions named become
+    /// calls of the stand-in.
+    #[test]
+    fn every_value_and_every_functions_calls_are_made_private() -> Result<(), dr::Error> {
+        let mut b = dr::Builder::new();
+        b.capability(Capability::Geometry);
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let function = b.type_function(void, []);
+        let float = b.type_float(32, None);
+        let pointer = b.type_pointer(None, StorageClass::Output, float);
+        let mut given = [0; 3];
+        for (n, value) in given.iter_mut().enumerate() {
+            *value = b.variable(pointer, None, StorageClass::Output, None);
+            b.name(*value, format!("own{n}"));
+            b.decorate(
+                *value,
+                Decoration::Location,
+                [Operand::LiteralBit32(n as u32)],
+            );
+        }
+        let mut main = 0;
+        for n in 0..3 {
+            let f = b.begin_function(void, None, FunctionControl::NONE, function)?;
+            if n == 1 {
+                main = f;
+            }
+            b.begin_block(None)?;
+            b.emit_vertex()?;
+            b.ret()?;
+            b.end_function()?;
+        }
+        b.entry_point(ExecutionModel::Geometry, main, crate::ENTRY_POINT, given);
+        let mut spirv = b.module();
+        let entry = entry(&spirv, ExecutionModel::Geometry).expect("the entry point");
+        let values: Vec<&Interface> = entry.values.iter().collect();
+        assert_eq!(values.len(), 3);
+        let mut ids = Ids::of(&spirv);
+        let stand_in = ids.next();
+        privatise(
+            &mut spirv,
+            ids,
+            &Privatise {
+                entry: &entry,
+                values: &values,
+                prefix: "value",
+                model: ExecutionModel::GLCompute,
+                classes: &[StorageClass::Output],
+                stand_ins: &[(stand_in, String::from("emit"))],
+                calls: &|i| Ok((i.class.opcode == Op::EmitVertex).then_some(stand_in)),
+            },
+        )
+        .expect("privatised");
+        for (n, value) in given.into_iter().enumerate() {
+            let names: Vec<_> = spirv
+                .debug_names
+                .iter()
+                .filter(|i| id(i, 0) == Some(value))
+                .map(|i| i.operands[1].clone())
+                .collect();
+            assert_eq!(names, [Operand::LiteralString(value_name("value", n))]);
+            let decorated = spirv.annotations.iter().any(|i| id(i, 0) == Some(value));
+            assert!(!decorated, "{n}");
+        }
+        let all = spirv.functions.iter().flat_map(|f| f.all_inst_iter());
+        let calls =
+            all.filter(|i| i.class.opcode == Op::FunctionCall && id(i, 0) == Some(stand_in));
+        assert_eq!(calls.count(), 3);
+        let mut all = spirv.functions.iter().flat_map(|f| f.all_inst_iter());
+        assert!(!all.any(|i| i.class.opcode == Op::EmitVertex));
+        Ok(())
+    }
 }

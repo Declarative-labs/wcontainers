@@ -252,7 +252,7 @@ mod tests {
              @group(0) @binding(1) var c: texture_2d<f32>;
              @group(0) @binding(2) var s: sampler_comparison;
              @fragment fn main() -> @location(0) vec4<f32> {
-                 let plain = textureLoad(d, vec2<i32>(1, 2), 0);
+                 let plain = textureLoad(d, vec2<i32>(1, 2), 0) + textureLoad(d, vec2<i32>(3, 4), 0);
                  let compared = textureSampleCompareLevel(d, s, vec2<f32>(0.5), 0.5);
                  return textureLoad(c, vec2<i32>(1, 2), 0) + plain + compared;
              }",
@@ -280,7 +280,7 @@ mod tests {
             assert_eq!(&typed.expressions[h], want, "{h:?}");
             widened += u32::from(plain);
         }
-        assert_eq!(widened, 1);
+        assert_eq!(widened, 2);
     }
 
     /// The comparing gathers of a program all name one of a texture's four channels: two of them, or a fifth, are refused by
@@ -291,7 +291,7 @@ mod tests {
         for one in [&[][..], &[0], &[3, 3, 3]] {
             assert_eq!(of(one), Ok(()), "{one:?}");
         }
-        for wrong in [&[4][..], &[0, 1], &[1, 0], &[2, 2, 0]] {
+        for wrong in [&[4][..], &[0, 1], &[1, 0], &[2, 2, 0], &[1, 0, 1]] {
             let refused = crate::refusal::DEPTH_GATHER_COMPONENT;
             assert_eq!(
                 of(wrong),

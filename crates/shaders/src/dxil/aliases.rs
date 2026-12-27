@@ -310,4 +310,44 @@ mod tests {
             Err(ConvertError::Unsupported(crate::refusal::ALIASED_VIEW))
         );
     }
+
+    /// Of three views of one buffer the first may be used, however often and beside what else; any other used is refused.
+    #[test]
+    fn any_view_but_the_first_is_refused_where_it_is_used() -> Result<(), dr::Error> {
+        use spirv::{AddressingModel, Capability, FunctionControl, MemoryModel, StorageClass};
+        for used in 0..3 {
+            for place in 0..3 {
+                let mut b = dr::Builder::new();
+                b.capability(Capability::Shader);
+                b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+                let void = b.type_void();
+                let function = b.type_function(void, []);
+                let word = b.type_int(32, 0);
+                let array = b.type_runtime_array(word);
+                let block = b.type_struct([array]);
+                let pointer = b.type_pointer(None, StorageClass::StorageBuffer, block);
+                let mut views = [0; 3];
+                for view in &mut views {
+                    *view = b.variable(pointer, None, StorageClass::StorageBuffer, None);
+                    b.decorate(*view, Decoration::DescriptorSet, [Operand::LiteralBit32(0)]);
+                    b.decorate(*view, Decoration::Binding, [Operand::LiteralBit32(4)]);
+                }
+                b.begin_function(void, None, FunctionControl::NONE, function)?;
+                b.begin_block(None)?;
+                for n in 0..3 {
+                    let view = if n == place { views[used] } else { views[0] };
+                    b.array_length(word, None, view, 0)?;
+                }
+                b.ret()?;
+                b.end_function()?;
+                let mut spirv = b.module();
+                let want = match used {
+                    0 => Ok(()),
+                    _ => Err(ConvertError::Unsupported(crate::refusal::ALIASED_VIEW)),
+                };
+                assert_eq!(merge(&mut spirv), want, "view {used} at {place}");
+            }
+        }
+        Ok(())
+    }
 }

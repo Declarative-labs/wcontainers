@@ -786,21 +786,25 @@ fn a_domain_programs_inputs_are_its_points_and_its_patchs() {
 #[test]
 fn a_domain_programs_outputs_are_its_entry_points() {
     let m = naga::front::wgsl::parse_str(DOMAIN).expect("parses");
-    let values = Values(&m, Vec::new()).at(true, false, &[("c_in", 3, 2)]).1;
-    let program = DomainProgram {
-        domain: TessellationDomain::Triangle,
-        input_points: 2,
-        values,
+    let value = |output| {
+        Values(&m, Vec::new())
+            .at(output, false, &[("c_in", 3, 2)])
+            .1
+            .remove(0)
     };
-    let made = domain(
-        m,
-        &program,
-        bare(SourceStage::Domain),
-        &VariantKey::default(),
-        &[1; 32],
-    );
-    let refused = ConvertError::Unsupported(crate::refusal::DOMAIN_INPUT);
-    assert_eq!(made.map(|_| ()), Err(refused));
+    let made = |outputs: &[bool]| {
+        let program = DomainProgram {
+            domain: TessellationDomain::Triangle,
+            input_points: 2,
+            values: outputs.iter().map(|&output| value(output)).collect(),
+        };
+        let (variant, bare) = (VariantKey::default(), bare(SourceStage::Domain));
+        domain(m.clone(), &program, bare, &variant, &[1; 32]).map(|_| ())
+    };
+    let refused = Err(ConvertError::Unsupported(crate::refusal::DOMAIN_INPUT));
+    for outputs in [&[true][..], &[true, false], &[false, true]] {
+        assert_eq!(made(outputs), refused, "{outputs:?}");
+    }
 }
 
 /// A program of each stage made as `variant` asks: its module, or why not. It samples one of two pictures.
@@ -994,6 +998,7 @@ fn a_value_its_stage_does_not_have_is_refused_by_name() {
          var<private> flags: array<bool, 3>;
          var<private> grids: array<array<array<f32, 2>, 2>, 3>;
          var<private> number: u32;
+         var<private> spot: vec4<f32>;
          fn main() {}
          fn emit() {}
          fn cut() {}
@@ -1007,7 +1012,7 @@ fn a_value_its_stage_does_not_have_is_refused_by_name() {
                 output,
                 place,
                 stream: 0,
-                patch: name == "number",
+                patch: ["number", "spot"].contains(&name),
             };
             values.insert(usize::from(last), value);
         }
@@ -1062,6 +1067,7 @@ fn a_value_its_stage_does_not_have_is_refused_by_name() {
         Place::BuiltIn(BuiltIn::Layer),
         Place::BuiltIn(BuiltIn::TessellationCoordinate),
     );
+    let position = Place::BuiltIn(BuiltIn::Position);
     for stage in [Geometry, Hull, Domain] {
         assert_eq!(made(stage, None, true), Ok(()), "{stage:?}");
     }
@@ -1070,6 +1076,8 @@ fn a_value_its_stage_does_not_have_is_refused_by_name() {
         (Geometry, "flags", false, at, GEOMETRY_INPUT_SHAPE),
         (Geometry, "number", false, corner, GEOMETRY_INPUT),
         (Hull, "squares", false, at, HULL_INPUT_SHAPE),
+        (Hull, "spot", false, at, HULL_INPUT_SHAPE),
+        (Hull, "spot", false, position, HULL_INPUT_SHAPE),
         (Hull, "number", false, layer, HULL_INPUT),
         (Hull, "number", true, layer, HULL_OUTPUT),
         (Domain, "squares", false, at, DOMAIN_INPUT_SHAPE),

@@ -399,4 +399,47 @@ mod tests {
         let refused = Err(malformed(IMAGE));
         assert_eq!(query("texture_1d<f32>", "f32", "k"), refused);
     }
+
+    /// Every function's queries and clamped samples become calls of the library's functions, which take what those take.
+    #[test]
+    fn every_functions_queries_are_the_librarys() {
+        let mut m = naga::front::wgsl::parse_str(&alloc::format!(
+            "@group(0) @binding(0) var picture: texture_2d<f32>;
+             @group(0) @binding(1) var filtering: sampler;
+             fn {IMAGE_QUERY_LOD}(t: texture_2d<f32>, s: sampler, at: vec2f) -> vec2f {{ return vec2f(); }}
+             fn {IMAGE_SAMPLE_CLAMP}(t: texture_2d<f32>, s: sampler, at: vec2f, k: f32) -> vec4f {{
+                 return vec4f();
+             }}
+             fn one(at: vec2f) -> vec2f {{ return {IMAGE_QUERY_LOD}(picture, filtering, at); }}
+             fn two(at: vec2f) -> vec2f {{ return {IMAGE_QUERY_LOD}(picture, filtering, at * 2.0); }}
+             fn three(at: vec2f) -> vec2f {{ return {IMAGE_QUERY_LOD}(picture, filtering, at * 3.0); }}
+             @fragment fn main(@location(0) at: vec2f) -> @location(0) vec4f {{
+                 return vec4f(one(at), two(at) + three(at));
+             }}"
+        ))
+        .expect("parses");
+        let globals: Vec<_> = m.global_variables.iter().map(|(h, _)| (h, 0)).collect();
+        let mut reflection = Reflection {
+            stage: SourceStage::Pixel,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        let variant = VariantKey::default();
+        let done = queries(
+            &mut m,
+            ShaderStage::Fragment,
+            &variant,
+            &globals,
+            &mut reflection,
+        );
+        assert_eq!(done, Ok(()));
+        // A call left as it was would give the library's function what the reader's stand-in takes.
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+    }
 }

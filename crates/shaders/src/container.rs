@@ -883,6 +883,16 @@ mod tests {
             .flat_map(|w: &u32| w.to_le_bytes())
             .collect();
         assert_eq!(dxbc_input_control_points(&container(SHDR, &bytes)), Some(3));
+        // After another declaration.
+        let global_flags = 0x6a | 1 << token::LENGTH_SHIFT;
+        let words = [
+            0x0005_0050,
+            4,
+            global_flags,
+            control_point_declaration(5, 1),
+        ];
+        let bytes: Vec<u8> = words.iter().flat_map(|w: &u32| w.to_le_bytes()).collect();
+        assert_eq!(dxbc_input_control_points(&container(SHEX, &bytes)), Some(5));
         let one = program(control_point_declaration(3, 2));
         let code = chunks(&one, SHEX).next().unwrap();
         let walked: Vec<_> = instructions(code).map(|i| i.map(|_| ())).collect();

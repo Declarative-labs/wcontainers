@@ -445,9 +445,11 @@ mod tests {
         // A call's function, taking a pointer to the array and doing nothing with it.
         let callee = match body {
             Body::Call => {
-                let taking = b.type_function(void, [pointer]);
+                let taking = b.type_function(void, [uint, pointer, uint]);
                 let callee = b.begin_function(void, None, FunctionControl::NONE, taking)?;
-                b.function_parameter(pointer)?;
+                for ty in [uint, pointer, uint] {
+                    b.function_parameter(ty)?;
+                }
                 b.begin_block(None)?;
                 b.ret()?;
                 b.end_function()?;
@@ -491,7 +493,7 @@ mod tests {
                 b.copy_memory(variable, copy, None, None, [])?;
             }
             Body::Call => {
-                b.function_call(void, None, callee, [variable])?;
+                b.function_call(void, None, callee, [zero, variable, zero])?;
             }
         }
         b.ret()?;

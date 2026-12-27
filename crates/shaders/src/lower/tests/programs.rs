@@ -12,6 +12,7 @@ use wcontainers_gpu::format::Format;
 mod geometry;
 mod hull;
 mod refused;
+mod several;
 mod views;
 
 const VOID: Ty = Ty {
@@ -2200,6 +2201,9 @@ fn a_level_count_is_asked_only_where_its_value_is_read() {
     assert_eq!(count(&asks), (0, [b(true), u(0)]));
     let mut both = asks.to_vec();
     both.push(store("o", "", "n"));
+    assert_eq!(count(&both), (1, [b(true), u(6)]));
+    // Read before it is only asked about.
+    both.rotate_right(1);
     assert_eq!(count(&both), (1, [b(true), u(6)]));
 }
 

@@ -1134,4 +1134,59 @@ mod tests {
         assert_eq!(of("two"), Err(refused.clone()));
         assert_eq!(of("square"), Err(refused));
     }
+
+    /// A register shared by values of which one is of another scalar is unsigned words, whichever of them that is.
+    #[test]
+    fn a_register_with_any_other_scalar_is_words() {
+        for other in 0..3 {
+            let inputs_of: Vec<String> = (0..3)
+                .map(|n| match n == other {
+                    true => alloc::format!("@location({n}) @interpolate(flat) v{n}: u32"),
+                    false => alloc::format!("@location({n}) @interpolate(flat) v{n}: f32"),
+                })
+                .collect();
+            let m = laid_out(&alloc::format!(
+                "@fragment fn ENTRY({}) -> @location(0) vec4f {{
+                     return vec4f(f32(v0), f32(v1), f32(v2), 1.0);
+                 }}",
+                inputs_of.join(", ")
+            ))
+            .expect("laid out");
+            assert_eq!(
+                inputs(&m),
+                [(0, vec(VectorSize::Quad, Scalar::U32))],
+                "{other}"
+            );
+        }
+    }
+
+    /// A value of two or three of its register's components is read from its own, wherever in the register it starts.
+    #[test]
+    fn a_part_of_a_register_is_its_own_components() {
+        use crate::evaluator::{End, Machine, f, parts};
+        for (first, size, other) in [
+            (0u32, 3u32, 3u32),
+            (1, 3, 0),
+            (0, 2, 2),
+            (1, 2, 0),
+            (2, 2, 0),
+            (1, 2, 3),
+        ] {
+            let m = laid_out(&alloc::format!(
+                "@fragment fn ENTRY(@location({first}) a: vec{size}f, @location({other}) b: f32)
+                     -> @location(0) vec4f {{
+                     return vec4f(a.x, a.y, a[{}], b);
+                 }}",
+                size - 1
+            ))
+            .expect("laid out");
+            let end = Machine::new(&m).enter(alloc::vec![parts(f, &[10.0, 11.0, 12.0, 13.0])]);
+            let held = |component: u32| 10.0 + component as f32;
+            let want = [first, first + 1, first + size - 1, other].map(held);
+            let End::Returned(Some(got)) = end else {
+                panic!("no value")
+            };
+            assert_eq!(got.floats()[..4], want, "{size} from {first}");
+        }
+    }
 }

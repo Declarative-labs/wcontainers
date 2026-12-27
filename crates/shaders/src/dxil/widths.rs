@@ -423,6 +423,7 @@ mod tests {
         let mut b = dr::Builder::new();
         b.capability(Capability::Shader);
         b.capability(Capability::Int16);
+        b.ext_inst_import("NonSemantic.Before");
         let glsl = b.ext_inst_import(GLSL_STD_450);
         let other = b.ext_inst_import("NonSemantic.Other");
         b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
@@ -446,12 +447,20 @@ mod tests {
             (Decoration::Offset, true),
         ] {
             let mut m = narrow_module(|b, short, _, _| {
-                let held = b.type_struct([short]);
+                // Beside structs of words laid out before it and after it, the 16-bit member among words.
+                let word = b.type_int(32, 0);
+                let laid_out = |b: &mut dr::Builder, members: usize| {
+                    let words = b.type_struct(alloc::vec![word; members]);
+                    b.member_decorate(words, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
+                };
+                laid_out(b, 1);
+                let held = b.type_struct([word, short, word]);
                 let operands: Vec<Operand> = match decoration {
                     Decoration::Offset => alloc::vec![Operand::LiteralBit32(0)],
                     _ => Vec::new(),
                 };
-                b.member_decorate(held, 0, decoration, operands);
+                b.member_decorate(held, 1, decoration, operands);
+                laid_out(b, 2);
                 let pointer = b.type_pointer(None, StorageClass::Private, held);
                 b.variable(pointer, None, StorageClass::Private, None);
                 Ok(())
@@ -512,6 +521,7 @@ mod tests {
                     true => b.type_float(64, None),
                     false => b.type_int(64, 1),
                 };
+                b.type_float(32, None);
                 Ok(())
             })?;
             assert_eq!(double_width(&m), Some(want));
@@ -824,6 +834,59 @@ mod tests {
                     "narrow result: {narrow_result}"
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// Every function's sums are masked, not those of one alone, and an instruction that gives nothing and takes nothing is
+    /// left.
+    #[test]
+    fn every_functions_sums_are_masked() -> Result<(), dr::Error> {
+        let mut m = narrow_module(|b, short, _, _| {
+            let void = b.type_void();
+            let function = b.type_function(void, []);
+            let one = b.constant_bit32(short, 1);
+            for _ in 0..2 {
+                b.i_add(short, None, one, one)?;
+                b.nop()?;
+                b.ret()?;
+                b.end_function()?;
+                b.begin_function(void, None, FunctionControl::NONE, function)?;
+                b.begin_block(None)?;
+            }
+            b.i_add(short, None, one, one)?;
+            Ok(())
+        })?;
+        assert_eq!(widen(&mut m), Ok(()));
+        assert_eq!(m.functions.len(), 3);
+        for f in &m.functions {
+            let made: Vec<Op> = f.blocks[0]
+                .instructions
+                .iter()
+                .map(|i| i.class.opcode)
+                .filter(|op| *op != Op::Nop)
+                .collect();
+            assert_eq!(made, [Op::IAdd, Op::BitwiseAnd, Op::Return]);
+        }
+        Ok(())
+    }
+
+    /// An instruction this module does not widen is refused where any one of its operands is a 16-bit integer.
+    #[test]
+    fn an_unlisted_instruction_is_refused_for_any_operand() -> Result<(), dr::Error> {
+        for narrow in [Some(0), Some(1), None] {
+            let mut m = narrow_module(|b, short, _, _| {
+                let word = b.type_int(32, 0);
+                let of = |b: &mut dr::Builder, n| {
+                    let ty = if narrow == Some(n) { short } else { word };
+                    b.constant_bit32(ty, 3)
+                };
+                let (left, right) = (of(b, 0), of(b, 1));
+                b.u_mul_extended(word, None, left, right)?;
+                Ok(())
+            })?;
+            let refused = ConvertError::Reader("UMulExtended on 16-bit integers".into());
+            assert_eq!(widen(&mut m).err(), narrow.map(|_| refused), "{narrow:?}");
         }
         Ok(())
     }
