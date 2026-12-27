@@ -64,7 +64,7 @@ pub fn frames(
     let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
     let raster = b.create_raster(&draw::solid()).unwrap();
     let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
-    let mut formats = Vec::new();
+    let (mut formats, mut last) = (Vec::new(), None);
     for format in [Format::Rgba8Unorm, Format::Bgra8Unorm, Format::Rgba16Float] {
         if !b.caps().formats.uses[format as usize].contains(FormatUse::PRESENT) {
             continue;
@@ -120,7 +120,7 @@ pub fn frames(
                         "{format:?} {size:?} frame {frame}: shows {got:?}, not {want:?}"
                     ));
                 }
-                b.destroy(Object::TextureView(view));
+                last = Some(view);
             }
         }
         refused("a frame presented twice", b.present(&surface))?;
@@ -130,6 +130,25 @@ pub fn frames(
     refused("a texture of a destroyed surface", gone)?;
     if b.status() != DeviceStatus::Ok {
         return Err(format!("device lost: {:?}", b.status()));
+    }
+    // The surface took each frame's view back as it was shown: drawing into one is a use of what is gone.
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = last.as_ref().map(|view| ColorAttachment {
+        view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Load,
+        store: StoreOp::Store,
+    });
+    b.begin_pass(&pass);
+    b.end_pass();
+    if b.status() == DeviceStatus::Ok {
+        return Err("a frame shown is drawn into again".into());
     }
     Ok(format!(
         "presented: {FRAMES} frames in {formats:?} at {SIZES:?}, each pixel shown as drawn"
