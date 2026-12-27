@@ -4194,8 +4194,8 @@ pub fn a_target_of_stencil_alone_takes_a_block_that_writes_depth<B: Gpu>(mut b: 
 pub fn a_programs_depth_goes_nowhere_without_a_depth_target<B: Gpu>(mut b: B) {
     const BETWEEN: &str = "
 struct O { @location(0) a: vec4<f32>, @builtin(frag_depth) d: f32, @location(1) b: vec4<f32> }
-@fragment fn fs(@builtin(position) p: vec4<f32>) -> O {
-    if p.x < 1.0 { return O(vec4<f32>(1.0, 0.0, 0.0, 1.0), 0.25, vec4<f32>(0.0, 0.0, 1.0, 1.0)); }
+@fragment fn fs(@builtin(position) p: vec4<f32>, @builtin(front_facing) f: bool) -> O {
+    if p.x < 1.0 && (f || !f) { return O(vec4<f32>(1.0, 0.0, 0.0, 1.0), 0.25, vec4<f32>(0.0, 0.0, 1.0, 1.0)); }
     return O(vec4<f32>(0.0, 1.0, 0.0, 1.0), 0.75, vec4<f32>(1.0));
 }";
     const BESIDE: &str = "
