@@ -645,6 +645,17 @@ fn each_part_of_an_answer_is_a_value_handed_out() {
         ),
         missing(&["the answer"])
     );
+    // What an optional pair holds is handed out as one value, and a success's as each of its own.
+    assert_eq!(
+        [
+            "Option<(u32, u32)>",
+            "Result<(u32, u32), HResult>",
+            "(u32, u32)",
+            "u32"
+        ]
+        .map(|ty| parts_of(&super::super::interfaces::interfaces_tests::typed(ty))),
+        [1, 2, 2, 1]
+    );
     assert_eq!(
         misread_of(
             "start: u32) -> structures::Desc",

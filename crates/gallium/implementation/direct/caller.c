@@ -353,13 +353,13 @@ static void filled_vertex_elements(struct pipe_vertex_element elements[2])
     elements[0].src_offset = 33221u;
     elements[0].vertex_buffer_index = 72;
     elements[0].dual_slot = 1;
-    elements[0].src_format = 1;
+    elements[0].src_format = 74;
     elements[0].src_stride = 2147549385u;
     elements[0].instance_divisor = 2147549386u;
     elements[1].src_offset = 33227u;
     elements[1].vertex_buffer_index = 78;
     elements[1].dual_slot = 0;
-    elements[1].src_format = 7;
+    elements[1].src_format = 80;
     elements[1].src_stride = 2147549391u;
     elements[1].instance_divisor = 2147549392u;
 }
@@ -376,8 +376,8 @@ static void filled_blend_color(struct pipe_blend_color *color)
 static void filled_stencil_ref(struct pipe_stencil_ref *stencil)
 {
     memset(stencil, 0, sizeof *stencil);
-    stencil->ref_value[0] = 14;
-    stencil->ref_value[1] = 15;
+    stencil->ref_value[0] = 87;
+    stencil->ref_value[1] = 88;
 }
 
 static void filled_clip_state(struct pipe_clip_state *clip)
@@ -503,10 +503,10 @@ static void filled_resource(struct pipe_resource *templat)
     templat->array_size = 38028u;
     templat->format = 5261;
     templat->target = 162;
-    templat->last_level = 8;
-    templat->nr_samples = 9;
-    templat->nr_storage_samples = 10;
-    templat->nr_sparse_levels = 11;
+    templat->last_level = 55;
+    templat->nr_samples = 56;
+    templat->nr_storage_samples = 57;
+    templat->nr_sparse_levels = 58;
     templat->compression_rate = 2;
     templat->usage = 3;
     templat->bind = 2147554197u;
@@ -530,13 +530,13 @@ static int resource_as_templated(const struct pipe_resource *made)
         status = 5;
     if (status == 0 && made->target != 162)
         status = 6;
-    if (status == 0 && made->last_level != 8)
+    if (status == 0 && made->last_level != 55)
         status = 7;
-    if (status == 0 && made->nr_samples != 9)
+    if (status == 0 && made->nr_samples != 56)
         status = 8;
-    if (status == 0 && made->nr_storage_samples != 10)
+    if (status == 0 && made->nr_storage_samples != 57)
         status = 9;
-    if (status == 0 && made->nr_sparse_levels != 11)
+    if (status == 0 && made->nr_sparse_levels != 58)
         status = 10;
     if (status == 0 && made->compression_rate != 2)
         status = 11;
@@ -23151,10 +23151,10 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
         in.array_size = 42028u;
         in.format = 9261;
         in.target = 82;
-        in.last_level = 8;
-        in.nr_samples = 9;
-        in.nr_storage_samples = 10;
-        in.nr_sparse_levels = 11;
+        in.last_level = 118;
+        in.nr_samples = 119;
+        in.nr_storage_samples = 120;
+        in.nr_sparse_levels = 121;
         in.compression_rate = 12;
         in.usage = 13;
         in.bind = 2147558197u;
@@ -31805,8 +31805,8 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
         struct pipe_stencil_ref in;
         struct wc_flat_pipe_stencil_ref out;
         memset(&in, 0, sizeof in);
-        in.ref_value[0] = 2;
-        in.ref_value[1] = 3;
+        in.ref_value[0] = 112;
+        in.ref_value[1] = 113;
         if (room < sizeof out)
             return 1;
         wc_flat_pipe_stencil_ref_from(&in, &out);
@@ -31958,7 +31958,7 @@ int wc_caller_flat_filled(unsigned which, unsigned seed, uint8_t *flat, size_t r
         in.src_offset = 42025u;
         in.vertex_buffer_index = 113;
         in.dual_slot = 1;
-        in.src_format = 5;
+        in.src_format = 115;
         in.src_stride = 2147558189u;
         in.instance_divisor = 2147558190u;
         if (room < sizeof out)

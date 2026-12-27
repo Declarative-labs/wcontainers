@@ -235,6 +235,8 @@ fn each_part_of_an_answer_is_a_value_handed_out() {
     assert_eq!(misread_of("start: u32) -> Result<u32, HResult>", &lines("start=2", "Ok(0)", &["in Start=2", "out return=0"])), missing(&["the answer"]));
     assert_eq!(misread_of("start: u32) -> u32", &lines("start=2", "7", &["in Start=2", "out return=7"])), []);
     assert_eq!(misread_of("start: u32) -> u32", &lines("start=2", "7", &["in Start=2", "out return=8"])), missing(&["the answer"]));
+    // What an optional pair holds is handed out as one value, and a success's as each of its own.
+    assert_eq!(["Option<(u32, u32)>", "Result<(u32, u32), HResult>", "(u32, u32)", "u32"].map(|ty| parts_of(&super::super::interfaces::interfaces_tests::typed(ty))), [1, 2, 2, 1]);
     assert_eq!(misread_of("start: u32) -> structures::Desc", &lines("start=2", "Desc { format: Format(5), first_2d: 2.5, anonymous: DescAnonymous { wide: 8, narrow: 8 } }", &["in Start=2", "out pDesc.Format=5", "out pDesc.First2D=float 1075838976", "out pDesc.|Wide=8", "out pDesc.|Narrow=8"])), []);
 }
 

@@ -619,10 +619,6 @@ impl Structures<'_> {
             // apart, take one each).
             "bool" if *counter % 4 < 2 => ("0".to_string(), "false".to_string(), "false".to_string()),
             "bool" => ("1".to_string(), "true".to_string(), "true".to_string()),
-            "u8" | "i8" if width.is_none() && length.is_none() => {
-                let small = (1 + *counter % 100).to_string();
-                (small.clone(), small.clone(), small)
-            }
             "u8" | "i8" => (value.to_string(), value.to_string(), value.to_string()),
             // (A declared value that is not a bit-field takes its carrier's sign bit as a whole number does.)
             values if values.starts_with("values::") => {
@@ -665,10 +661,10 @@ pub(crate) const HELD_IN_FILLED: &[&str] = &["pipe_mesh_caps"];
 /// Mesa's defaults of pipe_caps (u_init_pipe_screen_caps), one field a line.
 const CAPS_DEFAULTS: &str = include_str!("../inputs/gallium/caps-defaults.txt");
 
-/// The bits of a whole number of a Rust type the filling gives a value past a byte: a declared value's are its number's
-/// (every one of values.rs is 32 bits); None for any other type (a byte, which takes small values of its own).
+/// Returns the bits of a whole number of a Rust type, a declared value's its number's (every one of values.rs is 32 bits).
 fn number_bits(ty: &str) -> Option<u32> {
     match ty {
+        "u8" | "i8" => Some(u8::BITS),
         "u16" | "i16" => Some(u16::BITS),
         "u32" | "i32" => Some(u32::BITS),
         "u64" | "i64" => Some(u64::BITS),
@@ -1869,5 +1865,8 @@ mod filled_structures {
         let mut counter = (1 << 31) - (1 << 16) + 4;
         let (assignments, _, _) = filled(&header, "t", "x->", &mut counter).expect("filled");
         assert_eq!(assignments, "    x->a = 2147483653;\n    x->j = -65542;\n    x->i = 9223372043297161223ull;\n");
+        // A whole byte stays within its seven bits, however far the counter is.
+        let bytes = read(&["struct b { uint8_t a; int8_t c; };".to_string()]);
+        assert_eq!(filled(&bytes, "b", "x->", &mut 200).expect("filled").0, "    x->a = 75;\n    x->c = 76;\n");
     }
 }
