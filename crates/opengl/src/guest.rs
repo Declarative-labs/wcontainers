@@ -90,12 +90,16 @@ pub fn guest_call<T>(context: usize, dropped: T, call: impl FnOnce() -> T) -> T 
 /// by its own fault, and every other one by an unknown cause once the device is lost (st/mesa then
 /// loses a context made to be told).
 pub fn reset_status(context: usize) -> u32 {
-    if guilty().contains(&context) {
-        PIPE_GUILTY_CONTEXT_RESET
-    } else if DEVICE_LOST.load(Ordering::Relaxed) {
-        PIPE_UNKNOWN_CONTEXT_RESET
-    } else {
-        PIPE_NO_RESET
+    let guilty = guilty().contains(&context);
+    reset_of(guilty, DEVICE_LOST.load(Ordering::Relaxed))
+}
+
+/// The status of a context, `guilty` or not, of a device `lost` or not.
+fn reset_of(guilty: bool, lost: bool) -> u32 {
+    match (guilty, lost) {
+        (true, _) => PIPE_GUILTY_CONTEXT_RESET,
+        (false, true) => PIPE_UNKNOWN_CONTEXT_RESET,
+        (false, false) => PIPE_NO_RESET,
     }
 }
 
@@ -138,6 +142,21 @@ mod tests {
         assert_eq!(screen_call(7, || -> u32 { panic!("a test's failure") }), 7);
         assert_eq!(screen_call(7, || 8), 8);
         assert!(guilty().len() <= guilty_ones, "a call of no context's");
+    }
+
+    /// A context at fault is told so whether the device is lost or not; any other is told of the loss alone.
+    #[test]
+    fn a_context_is_told_of_its_own_fault_before_the_devices_loss() {
+        let told = [(false, false), (false, true), (true, false), (true, true)];
+        assert_eq!(
+            told.map(|(guilty, lost)| reset_of(guilty, lost)),
+            [
+                PIPE_NO_RESET,
+                PIPE_UNKNOWN_CONTEXT_RESET,
+                PIPE_GUILTY_CONTEXT_RESET,
+                PIPE_GUILTY_CONTEXT_RESET
+            ]
+        );
     }
 
     #[test]
