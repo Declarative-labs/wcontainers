@@ -404,9 +404,8 @@ fn reached<'a>(
 
 /// Returns each parameter of a method of the API `alias` that the recorder `text` writes leaves out of a log.
 ///
-/// The log of arguments shows every one: a value whole, the caller's bytes by their length, an object by its identity, a structure
-/// that holds one field by field, each by its own; and then the object the method is called on. The log of calls shows each that is
-/// one number.
+/// The log of arguments shows every one, a structure field by field, and then the object the method is called on. The log of calls shows each
+/// that is one number.
 pub fn unlogged(alias: &str, text: &str) -> Vec<String> {
     told(unlogged_in(alias, text))
 }

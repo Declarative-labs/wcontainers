@@ -2,12 +2,8 @@
 //!
 //! What C reads of each call by the header's own names, held to what the implementation received and answered.
 //!
-//! C stands between the two glues, compiled against the headers themselves, and notes each argument and each field by its documented name
-//! (tests/documented of each direct crate). A note is `C`, the method, `in` or `out`, the documented path, `=`, and what C read there.
-//!
-//! Each value the implementation received is one C read by the same name, less what a Rust name leaves out of a header's; each value C read
-//! and the implementation did not is how many a list holds, or of a member of a union that is not the one chosen; and each part of an answer
-//! is one of the values C read of what the call handed out, in their documented order.
+//! C stands between the two glues (tests/documented of each direct crate) and notes each argument and each field. A note is `C`, the method,
+//! `in` or `out`, the documented path, `=`, and what C read there.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,10 +49,10 @@ const UNNAMED: &str = "anonymous";
 const ENTRY: &str = "C entry ";
 const AT: &str = " at ";
 
-/// Returns each entry of a table that lies elsewhere than where the header puts the method of its name, and each of the header's that no table has.
+/// Returns each entry of a table that lies elsewhere than where the header puts the method of its name, and each of the header's in no table.
 ///
-/// `laid_out` are the tables' entries as each API's glues lay them out: the table's interface, the method's documented path, and how many bytes
-/// into the table it is. `noted` is what C notes of the header's own (between.h's `HEADER_TABLES`).
+/// `laid_out` are the tables' entries as the glues lay them out: interface, documented path, and bytes into the table. `noted` is what C notes
+/// of the header's own (between.h's `HEADER_TABLES`).
 pub fn entries_misplaced(laid_out: &[&[(&str, &str, usize)]], noted: &[String]) -> Vec<String> {
     let places = noted
         .iter()

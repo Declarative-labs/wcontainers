@@ -2,9 +2,8 @@
 //!
 //! The known values a suite passes and an implementation for tests answers, no two of one call alike.
 //!
-//! A type of many values gives each draw its own. One of few (a Boolean, an enumeration) cannot, so a call is made in rounds
-//! (`in_rounds`), and any two draws differ in one of them as C passes them, a number, a Boolean and a value of each enumeration
-//! alike: a glue passing one for the other is seen.
+//! A type of many values gives each draw its own. One of few cannot, so a call is made in rounds (`in_rounds`), and any two draws differ in
+//! one of them as C passes them.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};

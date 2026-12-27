@@ -1082,7 +1082,7 @@ mod tests {
         assert_eq!(object_read(&[("x", "a")]), None);
     }
 
-    /// Only an object that a condition of its own structure's union reads is left to the union's copy.
+    /// Checks that only an object that a condition of its own structure's union reads is left to the union's copy.
     #[test]
     fn an_object_no_union_reads_is_copied_by_its_structure() {
         let with_union = read(&["struct pipe_resource; struct pipe_image_view { struct pipe_resource *resource; struct pipe_resource *other; union { struct { unsigned a; } tex; struct { unsigned b; } tex2d_from_buf; struct { unsigned c; } buf; } u; };".to_string()]);
@@ -1100,7 +1100,7 @@ mod tests {
         assert_eq!(c_types, ["uint8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "float", "double", "uintptr_t"]);
     }
 
-    /// A structure of whole numbers alone has Mesa's own layout, and one names objects where it, or one it holds, has an object.
+    /// Checks that whole numbers alone have Mesa's own layout, and that an object is found in a structure held too.
     #[test]
     fn structures_told_by_their_fields() {
         let header = read(&["struct pipe_resource;\nstruct whole { unsigned a; uint8_t b; };\nstruct narrow { unsigned a:3; };\nstruct flagged { bool a; };\nstruct named { struct pipe_resource *r; };\nstruct holds { struct whole a; };\nstruct around { struct named a; };".to_string()]);
@@ -1110,7 +1110,7 @@ mod tests {
         assert_eq!(["pipe_caps", "pipe_mesh_caps", "pipe_resource"].map(filled_or_held), [true, true, false]);
     }
 
-    /// A declared value goes back to Mesa as its number, and a structure held by value as its own flat copy.
+    /// Checks that a declared value goes back to Mesa as its number, and a structure held as its flat copy.
     #[test]
     fn a_value_and_a_structure_go_back_flat() {
         let declared = Kind::Number { rust: "u32", bits: None, value: Some("values::Format".to_string()) };

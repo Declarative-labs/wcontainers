@@ -511,7 +511,7 @@ impl Structures<'_> {
         Ok((format!("{} {{ {} }}", type_name(name), parts.join(", ")), format!("{} {{ {} }}", type_name(name), rust_parts.join(", "))))
     }
 
-    /// How many elements the array holds that the field `field` of `structure` counts (COUNTS); none for a field that counts none.
+    /// Returns how many elements the array holds that `field` of `structure` counts (COUNTS), if it counts one.
     fn counted_length(&self, structure: &str, field: &str) -> Option<usize> {
         let (_, _, array) = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field)?;
         let array = self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?;

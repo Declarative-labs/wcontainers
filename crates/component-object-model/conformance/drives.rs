@@ -149,12 +149,8 @@ fn limits_wrong<A, O, R, P>(
 
 /// Returns what is wrong of a run of `suite` on `api`, served and called through both glues, beside `reference`, called directly.
 ///
-/// - Every method answers.
-/// - Every answer, field by field, and every argument the implementation receives is what the same call made directly gives: nothing passed is
-///   dropped, zeroed or mixed up on the way. What differs by design is named (`design`), and is so. Made directly, each call is logged as its
-///   own in both of the implementation's logs.
-/// - The same while the implementation answers otherwise than known values, in each way `design` names.
-/// - Each list at a glue's limit reaches the implementation, and one past it is refused.
+/// Every answer and every argument received is what the same call made directly gives, but for what `design` names, which is so. The same
+/// holds while the implementation answers otherwise, and of each list at a glue's limit.
 pub fn differences_through_both_glues<A, O, R, P>(
     suite: &Suite<A, O>,
     api: impl Fn() -> A,
@@ -251,8 +247,8 @@ pub struct NotCompared<'a> {
 
 /// Returns what is wrong of the recorder `api`'s answers to the methods the suite compares no answer of, which `held` lists.
 ///
-/// No comparison through both glues sees these, so that the recorder answering another value, or not taking a call, is seen only here. The logs
-/// are the whole process's: a second drive's calls are each logged as one more, as the first's are.
+/// No comparison through both glues sees these. The logs are the whole process's: a second drive's calls are each logged as one more, as the
+/// first's are.
 pub fn answers_not_compared<A, O>(
     suite: &Suite<A, O>,
     api: impl Fn() -> A,

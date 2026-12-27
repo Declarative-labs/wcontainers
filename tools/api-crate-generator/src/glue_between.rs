@@ -1,12 +1,7 @@
 //! C between the two glues: what crosses, read by the header's own names.
 //!
-//! Both glues are written from one table, so that two entries of a method table in each other's place, or two fields of a structure, are
-//! right between them and wrong to Windows. Here C stands between them (harness/documented/between.h), compiled against the headers a C
-//! compiler has: every object handed out gets a table of the header's own type, filled by the documented name of each method, and each entry
-//! notes every argument and every field by its documented name before and after it calls the serving glue's entry of the same name. The suite's
-//! drive is made through it, and what C read is held to what the implementation received and answered (templates/suite_documented.rs).
-//!
-//! The names alone are written here, from the metadata: no offset and no slot number.
+//! Both glues are written from one table, so a fault they share is right between them and wrong to Windows. C compiled against the headers
+//! stands between them and notes each argument and field by its documented name. The names alone are written here: no offset, no slot number.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -434,8 +429,9 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
     Ok(report)
 }
 
-/// Returns the manifest of the direct crate of the API in `folder` with the test between the glues, and the feature and the compiler it needs,
-/// and the direct crate of each API of `within`, whose tables the test holds to the header.
+/// Returns the `manifest` of the direct crate in `folder` with the test between the glues, and what that needs.
+///
+/// It needs a feature, a C compiler, and the direct crate of each API of `within`, whose tables it holds to the header.
 fn with_the_test(manifest: &str, folder: &str, within: &[&str]) -> String {
     let mut section = String::new();
     if !manifest.contains(&format!("\n{FEATURE} = ")) {

@@ -500,9 +500,8 @@ pub(crate) fn own_line(received: &str, place: &str) -> Option<(String, Vec<Strin
 
 /// Returns each two of the values `rounds` tell, one list a round, that are of one type in C and the same in every round, by their paths.
 ///
-/// (Two enumerations are two types in Rust and one in C: a glue that passes one for the other compiles.)
-///
-/// Two members of one C union are read from the same bytes, and may be. Two values that share no round are told of none.
+/// Two enumerations are one type in C: a glue that passes one for the other compiles. Two members of one C union may be the same, and two
+/// values that share no round are not told.
 fn twins(rounds: &[Vec<Leaf>]) -> Vec<String> {
     let mut values: BTreeMap<&str, Vec<Option<&Leaf>>> = BTreeMap::new();
     for (round, leaves) in rounds.iter().enumerate() {
@@ -764,8 +763,8 @@ pub(crate) fn held_otherwise(alias: &str, held: &[&str]) -> Vec<Finding> {
 
 /// Returns how the drive of the API `alias`'s suite differs from one whose every call is whole but for what `SHORT` names.
 ///
-/// `lines` is what the drive noted of a recorder called directly, `limits` what the limit drive noted, and `made` how many
-/// objects of each kind the suite made, with the method that made the second. A shortage `SHORT` does not name is told, and one it names that is not found.
+/// `lines` is what the drive noted of a recorder called directly, `limits` what the limit drive noted, and `made` how many objects of each
+/// kind the suite made, with the method that made the second.
 pub(crate) fn differences(alias: &str, lines: &[String], limits: &[String], made: &[(&str, usize, &str)]) -> Vec<String> {
     differences_from(shortages(alias, lines, limits, made), &named_of(SHORT, alias))
 }

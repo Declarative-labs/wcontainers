@@ -37,7 +37,7 @@ fn a_number_of_a_small_type_that_comes_again_differs_in_another_round() {
     assert_eq!(drawn(|values| (0..70_000).map(|_| values.draw::<i32>()).last()), [Some(70_001)]);
 }
 
-/// A byte holds no 128: a choice that is one, in every round or in the first two, moves no byte on and asks no round more.
+/// Checks that a choice of 128, which no byte holds, moves no byte on and asks for no round more.
 #[test]
 fn a_value_no_small_type_holds_is_none_of_its_numbers() {
     let last = |count: usize, choices: [i32; 3]| {

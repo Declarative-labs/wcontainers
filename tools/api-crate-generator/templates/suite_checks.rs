@@ -95,11 +95,8 @@ pub(crate) fn place_of(label: &str) -> &str {
 
 /// Returns what is wrong of the limit drive's lines, each call of `limits` in the drive's order.
 ///
-/// `wanted` are made directly at each limit, `got` through both glues at it, and `past` through both glues one past it.
-/// At the limit, every line must be the same and every call must reach the implementation (its received list starts with
-/// a line of its own method). One past it, every call must be driven, the implementation must receive nothing unless it
-/// is asked how many first, and a call with a refused answer must answer it (the caller's bytes the call wrote are noted
-/// between its answer and what the implementation received).
+/// `wanted` are made directly at each limit, `got` through both glues at it, and `past` one past it. At it, each reaches the implementation
+/// as made directly. One past it, each is refused, and reaches nothing unless it is asked how many first.
 pub(crate) fn compare_limits(wanted: &[String], got: &[String], past: &[String], limits: &[Limit<'_>]) -> Vec<Finding> {
     let mut found: Vec<Finding> = got.iter().zip(wanted).filter(|(got, wanted)| got != wanted).map(|(got, wanted)| Said::DiffersAtALimit.of(shortened(got), format!("for {}", shortened(wanted)))).collect();
     for &(place, what, answer, asked_first) in limits {
@@ -342,10 +339,8 @@ fn objects(text: &str) -> impl Iterator<Item = Object<'_>> {
 
 /// Returns the lines the implementation logged during one call with each object named by its kind and a number in place of its identity.
 ///
-/// Identities are the whole program's, and the same drive holds and passes the same objects, directly and through both glues: one
-/// held is named by its place among those held (`Met`), and one the drive does not hold by the order those first met in the call were
-/// made in (`NEW`), so that a list reversed, or one object passed for another in every call alike, is seen. An object of a kind that
-/// cannot be asked is numbered on from call to call, those first met in one by the order they were made in.
+/// One held is named by its place among those held (`Met`), any other by the order those met in the call were made in (`NEW`): a list
+/// reversed, or one object in place of another, is seen.
 pub(crate) fn numbered(met: &mut Met, lines: &[String]) -> Vec<String> {
     let mut first_met: BTreeMap<&str, std::collections::BTreeSet<u64>> = BTreeMap::new();
     for Object { kind, identity, .. } in lines.iter().flat_map(|line| objects(line)) {

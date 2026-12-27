@@ -2,8 +2,7 @@
 //!
 //! A stand-in for each thing a check says, wrong in that alone, which the check must refuse; and the same made right, which it must not.
 //!
-//! The checks are listed by the type of what they say (said.rs): one more has no arm here, which does not compile, one fewer is a variant no
-//! check makes, which does not compile either, and one that says it no longer fails its arm.
+//! The checks are listed by the type of what they say (said.rs): one with no arm here, or a variant no check makes, does not compile.
 #![cfg(test)]
 
 use super::drives::{

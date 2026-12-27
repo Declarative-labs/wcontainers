@@ -2,10 +2,8 @@
 //!
 //! What crosses both glues of direct3d-12, held to the header's own names.
 //!
-//! C stands between the calling glue and the serving glue (documented.c, against the Windows headers): it finds each entry of each table, and
-//! each field of each structure, by its documented name, and notes what it reads there. The suite's drive of the recorder is made through both
-//! glues and it, and each value C read is the one the implementation received or answered: two entries of a table, or two fields of a
-//! structure, in each other's place in both glues are right between the glues, and wrong here.
+//! C stands between the glues (documented.c, against the Windows headers) and notes each argument and each field by its documented name. Two
+//! entries of a table, or two fields of a structure, in each other's place in both glues are right between the glues, and wrong here.
 
 use wcontainers_component_object_model_conformance::answers::Logs;
 use wcontainers_component_object_model_conformance::documented::{entries_misplaced, lines_of};

@@ -47,9 +47,8 @@ fn answers(lines: &[String]) -> impl Iterator<Item = (&str, &str)> {
 
 /// Returns how the answers of the API `alias`'s drive differ from those asked for, where the implementation answers otherwise.
 ///
-/// `drives` is what the drive noted while each method that may fail fails, with a code no other answers; while each answer is
-/// nothing: none, zero or false in each of its parts but an object it must hold; and while each list of objects that may be
-/// none ends in one, and holds no other. What is otherwise and `STEADFAST` does not name is told, and what it names that is not so.
+/// `drives` is what the drive noted while each method that may fail fails, while each answer is nothing, and while each list of objects that
+/// may be none ends in one. What `STEADFAST` names is not told, unless it is not so.
 pub(crate) fn differences(alias: &str, drives: &[Vec<String>; DRIVES]) -> Vec<String> {
     differences_from(answered_otherwise(alias, drives), &named_of(STEADFAST, alias))
 }
