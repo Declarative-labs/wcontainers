@@ -80,14 +80,22 @@ fn used_as_made(name: &str, test: fn(&Gl<Traced<WebGpu>>)) {
     let config = RecorderConfig { caps: Some(caps) };
     let mut recorder: Recorder = StandaloneGpu::new(config).expect("a recorder");
     let mut replay = Replay::new(calls);
+    let mut said = Vec::new();
     while let Some(frame) = replay.frame(&mut recorder, None, &mut |_, _| {}) {
-        frame.expect("the calls are read back");
+        said.extend(frame.expect("the calls are read back").failures);
     }
+    said.extend_from_slice(recorder.violations());
     let of = |what: &&String| {
-        what.contains(" made without ") || what.contains("does not fit its texture")
+        let misuses = [
+            " made without ",
+            " of a buffer without ",
+            " of a texture without ",
+            " does not fit its texture",
+        ];
+        misuses.iter().any(|misuse| what.contains(misuse))
     };
-    let misused: Vec<_> = recorder.violations().iter().filter(of).collect();
-    assert_eq!(misused, [""; 0], "of {} said", recorder.violations().len());
+    let misused: Vec<_> = said.iter().filter(of).collect();
+    assert_eq!(misused, [""; 0], "of {} said", said.len());
 }
 
 /// The recording device, counting its objects.

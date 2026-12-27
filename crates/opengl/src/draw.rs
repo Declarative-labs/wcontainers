@@ -488,16 +488,24 @@ impl<B: Gpu> Programs<B> {
         }
     }
 
+    /// Whether some program's points are drawn as squares by a program of content `id`.
+    fn makes_squares(&self, id: ShaderId) -> bool {
+        let squares = self.squares.values().flatten();
+        let made = squares.flat_map(|s| [&s.geometry, &s.before]);
+        made.flatten().any(|made| made.id == id)
+    }
+
     /// Drops everything made from shader states of one content.
     fn forget(&mut self, backend: &mut B, id: ShaderId) {
         let squares: Vec<_> = self.squares.keys().filter(|k| k.0 == id).copied().collect();
         for key in squares {
-            if let Some(made) = self.squares.remove(&key).flatten() {
-                if let Some(geometry) = &made.geometry {
-                    self.forget(backend, Drawn::Made(Rc::clone(geometry)).id());
-                }
-                if let Some(before) = &made.before {
-                    self.forget(backend, Drawn::Made(Rc::clone(before)).id());
+            let Some(squares) = self.squares.remove(&key).flatten() else {
+                continue;
+            };
+            for made in [squares.geometry, squares.before].into_iter().flatten() {
+                // Another program's points may be drawn by one of the same content.
+                if !self.makes_squares(made.id) {
+                    self.forget(backend, made.id);
                 }
             }
         }

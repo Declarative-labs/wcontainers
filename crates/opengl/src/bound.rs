@@ -176,10 +176,9 @@ impl<B: Gpu> Bound<B> {
             .checked_add(trailing)
             .ok_or("images past 32 bits of slots")?;
         let slots = taken(&mut self.images[stage as usize], start, all, "images")?;
+        // As many are given as `count` says.
         for (at, slot) in slots.iter_mut().enumerate() {
-            let given = images
-                .filter(|_| at < count as usize)
-                .and_then(|i| i.get(at));
+            let given = images.and_then(|i| i.get(at));
             *slot = given.and_then(|i| {
                 Some(Image {
                     resource: Arc::clone(i.resource?),

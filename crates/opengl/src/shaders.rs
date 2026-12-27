@@ -43,7 +43,8 @@ pub struct Shader {
 /// squares.
 pub struct MadeShader {
     pub stage: Stage,
-    id: ShaderId,
+    /// Its content's key.
+    pub id: ShaderId,
     made: Made<Bridge>,
     named_layer: Option<u32>,
     streamed: Streamed,

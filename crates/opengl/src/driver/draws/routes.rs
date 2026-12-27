@@ -407,6 +407,24 @@ void main() {
         &plain,
         vec![R::VertexPulledInShader, R::InstanceRateInShader],
     );
+    // From past the first places a device binds storage at, and between two of them.
+    check(
+        "a stream from far in its buffer, between places",
+        &|| {
+            attribute(PIPE_FORMAT_R16G16_SNORM, 4, 0, halves(4), "given.xy");
+            let lead = [&[0x55u8; 1030][..], &halves(4)].concat();
+            let (held, one) = (gl.buffer(&lead), gl.buffer(&[0; 32]));
+            gl.vertices(
+                &[(&held, 1030, 4), (&one, 0, 8)],
+                &[
+                    (0, 0, PIPE_FORMAT_R16G16_SNORM, 0),
+                    (1, 0, PIPE_FORMAT_R32G32_FLOAT, 1),
+                ],
+            );
+        },
+        &plain,
+        vec![R::VertexPulledInShader],
+    );
     // Two streams of every second instance, one of them from no place a device fetches at: each is fetched for its step alone.
     check(
         "two attributes of every second instance",

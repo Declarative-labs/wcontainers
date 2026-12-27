@@ -19,6 +19,7 @@ on_each_device! {
     a_target_of_samples_is_read_sample_by_sample
     what_was_made_of_a_deleted_program_goes_after_others
     all_made_of_a_deleted_program_goes_from_those_that_live
+    a_deleted_dispatch_leaves_the_others
     a_programs_pass_throughs_live_as_long_as_one_that_has_them
 }
 
@@ -491,10 +492,11 @@ fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B
     let (geometry, evaluation) = (Stage::Geometry as usize, Stage::TessEvaluation as usize);
     let shaders = |gl: &Gl<B>| gl.context.set.borrow().shaders.clone();
     // The programs of number `n`, every stage's text its own.
-    let programs = |n: u32, more: usize| {
+    gl.raster_of(|state| state.point_size_per_vertex = 1);
+    let programs = |n: u32, more: usize, size: &str| {
         let at = format!("vec4(0.1, 0.1, 0.0{n}, 1.0)");
         let own = [
-            format!("#version 400\nvoid main() {{ gl_Position = {at}; }}"),
+            format!("#version 400\nvoid main() {{ gl_Position = {at}; {size} }}"),
             format!(
                 "#version 400\nlayout(location = 0) out vec4 c; void main() {{ c = vec4(0.{n}); }}"
             ),
@@ -502,7 +504,7 @@ fn all_made_of_a_deleted_program_goes_from_those_that_live<B: Counted>(gl: &Gl<B
                 "#version 400
 layout(points) in;
 layout(points, max_vertices = 1) out;
-void main() {{ gl_Position = {at}; EmitVertex(); }}"
+void main() {{ gl_Position = {at}; {size} EmitVertex(); }}"
             ),
             format!(
                 "#version 400
@@ -556,22 +558,28 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
         P::MESA_PRIM_POINTS,
         P::MESA_PRIM_PATCHES,
     );
-    for (mode, gone, kept) in [
-        (triangles, vertex, fragment),
-        (triangles, fragment, vertex),
-        (points, vertex, geometry),
-        (points, geometry, vertex),
-        (points, geometry, fragment),
-        (patches, vertex, evaluation),
-        (patches, evaluation, vertex),
-        (patches, evaluation, fragment),
+    // A size of points makes squares of them.
+    let wide = "gl_PointSize = 3.0;";
+    for (mode, size, gone, kept) in [
+        (points, wide, vertex, fragment),
+        (points, wide, fragment, vertex),
+        (points, wide, geometry, vertex),
+        (triangles, "", vertex, fragment),
+        (triangles, "", fragment, vertex),
+        (points, "", vertex, geometry),
+        (points, "", geometry, vertex),
+        (points, "", geometry, fragment),
+        (patches, "", vertex, evaluation),
+        (patches, "", evaluation, vertex),
+        (patches, "", evaluation, fragment),
     ] {
         let more = match mode {
-            P::MESA_PRIM_POINTS => geometry,
+            P::MESA_PRIM_POINTS if [gone, kept].contains(&geometry) => geometry,
             P::MESA_PRIM_PATCHES => evaluation,
             _ => vertex,
         };
-        let living = [1, 2, 3].map(|n| programs(n, more));
+        let programs = |n| programs(n, more, size);
+        let living = [1, 2, 3].map(programs);
         // Of `own` with each of those that live.
         let with_each = |own: &[Option<Rc<Shader>>]| {
             for partner in &living {
@@ -587,13 +595,13 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
         with_each(&living[0]);
         let theirs = held();
         for n in 4..7 {
-            let mut own = programs(n, more);
+            let mut own = programs(n);
             with_each(&own);
             for shader in own.iter_mut().filter_map(Option::take) {
                 deleted(gl, shader);
             }
             others();
-            let what = format!("stage {gone} of {mode:?} with {kept}, {n}");
+            let what = format!("stage {gone} of {mode:?} with {kept}, {n}, {size}");
             assert_eq!(held(), theirs, "{what}");
             // What the living drew by is there still.
             with_each(&living[0]);
@@ -604,6 +612,79 @@ void main() {{ gl_Position = vec4(gl_TessCoord.xy, 0.0{n}, 1.0); }}"
         }
         others();
     }
+    gl.ok();
+}
+
+/// A dispatched program's things go with it, and those of one that lives on stay.
+fn a_deleted_dispatch_leaves_the_others<B: Counted>(gl: &Gl<B>) {
+    let word = PIPE_FORMAT_R32_UINT;
+    let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, word);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    let compute = values::MesaShaderStage::MESA_SHADER_COMPUTE;
+    let image = super::seen::image(&told, word, (0, 0), [0, 0]);
+    gl.context
+        .set_shader_images(compute, 0, 1, 0, Some(&[image]));
+    let program = |n: u32| {
+        gl.program(&Sources {
+            compute: Some(&format!(
+                "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) writeonly uniform uimage2D told;
+void main() {{ imageStore(told, ivec2(0), uvec4({n}u)); }}"
+            )),
+            ..Sources::default()
+        });
+        let shaders = &gl.context.set.borrow().shaders;
+        shaders[Stage::Compute as usize].clone().expect("a program")
+    };
+    let run = |shader: &Rc<Shader>| {
+        gl.context.bind_compute_state(Some(shader));
+        gl.context.launch_grid(&GridInfo {
+            variable_shared_mem: 0,
+            work_dim: 1,
+            block: [1; 3],
+            last_block: [0; 3],
+            grid: [1; 3],
+            grid_base: [0; 3],
+            indirect: None,
+            indirect_offset: 0,
+            indirect_stride: 0,
+            draw_count: 0,
+            indirect_draw_count_offset: 0,
+            indirect_draw_count: None,
+        });
+        gl.context.bind_compute_state(None);
+    };
+    let held = || gl.driver.shared.backend().held_objects();
+    let lives = program(1);
+    run(&lives);
+    let its = held();
+    for n in 2..5 {
+        let own = program(n);
+        run(&own);
+        assert!(held() > its, "{n}");
+        let id = own.ids().next().expect("a content");
+        gl.context.bind_compute_state(None);
+        deleted(gl, own);
+        let live = gl.driver.shared.live.lock().expect("the live programs");
+        assert!(!live.has(&id), "{n}");
+        let others = (0..crate::draw::KEPT_DELETED as u64).map(|k| {
+            let mut id = crate::shaders::ShaderId::default();
+            id[..8].copy_from_slice(&(1000 * u64::from(n) + k).to_le_bytes());
+            id
+        });
+        {
+            let mut backend = gl.driver.shared.backend();
+            let programs = &mut gl.context.set.borrow_mut().programs;
+            programs.deleted(&mut *backend, &live, others.collect());
+        }
+        drop(live);
+        assert_eq!(held(), its, "{n}");
+        run(&lives);
+        assert_eq!(held(), its, "{n}, the other again");
+    }
+    gl.context.set_shader_images(compute, 0, 0, 1, None);
     gl.ok();
 }
 
@@ -798,7 +879,10 @@ void main() {{ c = more + vec4(gl_PointCoord, 0.0, 0.{n}); }}"
         c.bind_tes_state(None);
         c.bind_compute_state(None);
         for shader in bound.into_iter().flatten().chain(others) {
+            let ids: Vec<_> = shader.ids().collect();
             deleted(gl, shader);
+            let live = gl.driver.shared.live.lock().expect("the live programs");
+            assert!(ids.iter().all(|id| !live.has(id)), "kind {kind}");
         }
     };
     let held = || gl.driver.shared.backend().held_objects();

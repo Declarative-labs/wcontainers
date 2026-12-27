@@ -24,14 +24,16 @@ enum Way {
     Samples,
     Border,
     Bias,
+    Whole,
 }
 
-const WAYS: [Way; 5] = [
+const WAYS: [Way; 6] = [
     Way::Plain,
     Way::Turned,
     Way::Samples,
     Way::Border,
     Way::Bias,
+    Way::Whole,
 ];
 
 /// The stages, each reading textures of its own.
@@ -53,12 +55,13 @@ impl Way {
             Way::Samples => [90 + k, 102, 0, 255],
             Way::Border => [150 + k, 102, 153, 204],
             Way::Bias => [50 + k, 60, 70, 80],
+            Way::Whole => [200 + k, 7, 8, 9],
         }
     }
 }
 
-/// The words the stages read, five a stage, four a vector; each is passed on from stage to stage.
-const VECTORS: usize = 7;
+/// The words the stages read, one a way of each stage, four a vector; each is passed on from stage to stage.
+const VECTORS: usize = 8;
 
 /// A program of the stages `present`, each reading its textures in the ways `reads` gives it, as whole numbers of bytes, and
 /// passing on what the ones before it read; the fragment program writes vector `x` of them into column `x`, four a target.
@@ -76,19 +79,21 @@ fn reading(present: [bool; 5], reads: &[Vec<Way>; 5]) -> [String; 5] {
             .enumerate()
             .map(|(n, way)| match way {
                 Way::Samples => format!("uniform sampler2DMSArray s{at}_{n};\n"),
+                Way::Whole => format!("uniform usampler2D s{at}_{n};\n"),
                 _ => format!("uniform sampler2D s{at}_{n};\n"),
             })
             .collect();
-        // Component `way` of the stage's five is what it reads that way.
+        // Component `way` of the stage's own is what it reads that way.
         let read: String = reads[at]
             .iter()
             .enumerate()
             .map(|(n, way)| {
-                let word = 5 * at + *way as usize;
+                let word = WAYS.len() * at + *way as usize;
                 let (vector, component) = (word / 4, word % 4);
                 let texel = match way {
                     Way::Samples => format!("texelFetch(s{at}_{n}, ivec3(1, 2, {at}), 1)"),
                     Way::Border => format!("textureLod(s{at}_{n}, vec2(-1.0), 0.0)"),
+                    Way::Whole => format!("vec4(textureLod(s{at}_{n}, vec2(-1.0), 0.0)) / 255.0"),
                     _ => format!("textureLod(s{at}_{n}, vec2(0.25), 0.0)"),
                 };
                 format!("    told[{vector}][{component}] = word({texel});\n")
@@ -181,7 +186,7 @@ layout(location = 1) out uvec4 second;
 void main() {{
 {told}{}{read}    int x = int(gl_FragCoord.x);
     first = told[x];
-    second = x < 3 ? told[4 + min(x, 2)] : uvec4(0u);
+    second = told[4 + x];
 }}",
                 flat("in"),
                 given(""),
@@ -213,11 +218,15 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
             8,
         );
         gl.write(&flat, 1, [0, 0, 0, 1, 1, 1], &Way::Bias.texel(at), 4);
+        let whole = gl.texture(PIPE_TEXTURE_2D, PIPE_FORMAT_R8G8B8A8_UINT, [2, 2, 1], 1, 0);
+        gl.write(&whole, 0, [0, 0, 0, 2, 2, 1], &[1; 16], 8);
         let made = WAYS.map(|way| {
             let (texture, of, levels, last) = match way {
                 Way::Samples => (&samples, PIPE_TEXTURE_2D_ARRAY, [0, 0], 4),
+                Way::Whole => (&whole, PIPE_TEXTURE_2D, [0, 0], 0),
                 _ => (&flat, PIPE_TEXTURE_2D, [0, 1], 0),
             };
+            let format = texture.template.format.0;
             let channels = if way == Way::Turned {
                 [2, 1, 0, PIPE_SWIZZLE_1]
             } else {
@@ -230,6 +239,12 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
                     state.border_color = way.texel(at).map(|v| (f32::from(v) / 255.0).to_bits());
                 }
                 Way::Bias => state.lod_bias = 1.0,
+                // Past the edge of a texture of integers, its border.
+                Way::Whole => {
+                    state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+                    let border = way.texel(at).map(u32::from);
+                    (state.border_color, state.border_color_is_integer) = (border, 1);
+                }
                 _ => {}
             }
             let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
@@ -270,7 +285,7 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
             let count = views.len() as u32;
             gl.context.bind_sampler_states(stage, 0, &samplers);
             gl.context
-                .set_sampler_views(stage, 0, count, 5 - count, Some(&views));
+                .set_sampler_views(stage, 0, count, WAYS.len() as u32 - count, Some(&views));
         }
         for target in &targets {
             gl.write(target, 0, [0, 0, 0, SIDE, SIDE, 1], &[7; 256], 64);
@@ -290,14 +305,14 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
         let refuses = |at: usize| at == 1 || at == 3 || at != 0 && tessellated && !geometric;
         let reads = std::array::from_fn(|at| {
             let ways = WAYS.iter().copied();
-            ways.filter(|way| present[at] && (*way as usize) < if refuses(at) { 3 } else { 5 })
-                .collect()
+            let refused = |way: &Way| refuses(at) && matches!(way, Way::Border | Way::Bias);
+            ways.filter(|way| present[at] && !refused(way)).collect()
         });
         let [first, second] = drawn_with(tessellated, geometric, &reads);
         let mut words = vec![0; 4 * 2 * SIDE as usize];
         for (at, ways) in reads.iter().enumerate() {
             for way in ways {
-                words[5 * at + *way as usize] = u32::from_le_bytes(way.texel(at));
+                words[WAYS.len() * at + *way as usize] = u32::from_le_bytes(way.texel(at));
             }
         }
         let row = |half: &[u32]| {

@@ -34,6 +34,7 @@ on_each_device! {
     a_vertex_programs_texture_is_copied_after_the_draws_before
     a_stage_after_is_given_what_every_attribute_holds
     a_target_seen_in_another_format_keeps_what_is_written_between_draws
+    a_cube_of_integers_tells_its_size
     two_textures_of_each_way_are_each_seen_their_own
     layered_targets_of_unlike_depth_are_drawn_where_both_go;
     a_target_a_pixel_wide_is_fetched
@@ -1139,6 +1140,36 @@ void main() {
     let texel = [255u8, 128, 0, 255];
     near(&gl.texels(&first, 0, 0, 4), &texel.repeat(2), "of bytes");
     assert_eq!(gl.texels(&second, 0, 0, 4), floats(&[0.25, 0.25]));
+    // And by a fragment program.
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    let drawn_into = [made(bytes), made(single)];
+    let fragment = S::MESA_SHADER_FRAGMENT;
+    let images = [(&drawn_into[0], bytes), (&drawn_into[1], single)];
+    let images = images.map(|(of, format)| super::seen::image(of, format, (0, 0), [0, 0]));
+    gl.context
+        .set_shader_images(fragment, 0, 2, 0, Some(&images));
+    over(
+        gl,
+        "0.0",
+        "#version 430
+in vec2 pixel;
+layout(binding = 0) writeonly uniform image2D first;
+layout(binding = 1) writeonly uniform image2D second;
+layout(location = 0) out vec4 colour;
+void main() {
+    ivec2 at = ivec2(int(pixel.x) % 2, 0);
+    imageStore(first, at, vec4(1.0, 0.5, 0.0, 1.0));
+    imageStore(second, at, vec4(0.25, 0.5, 0.75, 1.0));
+    colour = vec4(1.0);
+}",
+    );
+    square(gl);
+    gl.context.set_shader_images(fragment, 0, 0, 2, None);
+    let drawn = gl.texels(&drawn_into[0], 0, 0, 4);
+    near(&drawn, &texel.repeat(2), "of bytes, drawn");
+    let drawn = gl.texels(&drawn_into[1], 0, 0, 4);
+    assert_eq!(drawn, floats(&[0.25, 0.25]), "drawn");
     // The second element on of one buffer, and of another.
     let buffers = [16, 24].map(|size| gl.buffer(&vec![9; size]));
     let part = |of, format| super::seen::image(of, format, (0, 0), [4, 8]);
@@ -1155,6 +1186,36 @@ void main() {
     near(&held(&buffers[0]), &want, "a buffer of bytes");
     let want = [vec![9; 4], floats(&[0.25, 0.25]), vec![9; 12]].concat();
     assert_eq!(held(&buffers[1]), want);
+    gl.ok();
+}
+
+/// A program that asks a cube of integers for its size alone is told it.
+fn a_cube_of_integers_tells_its_size<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UINT;
+    let target = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 0);
+    gl.framebuffer(&[&target], None);
+    let cube = gl.texture(PIPE_TEXTURE_CUBE, format, [8, 8, 6], 3, 0);
+    let view = view_of(
+        gl,
+        &cube,
+        (PIPE_TEXTURE_CUBE, format),
+        [0, 2],
+        [0, 5],
+        PLAIN,
+    );
+    bound_view(gl, &view, |_| {});
+    over(
+        gl,
+        "0.0",
+        "#version 330
+in vec2 pixel;
+uniform usamplerCube one;
+layout(location = 0) out uvec4 colour;
+void main() { colour = uvec4(uvec2(textureSize(one, int(pixel.x) % 3)), 3u, 4u); }",
+    );
+    square(gl);
+    let row = [8u8, 4, 2, 8].map(|side| [side, side, 3, 4]).concat();
+    assert_eq!(gl.texels(&target, 0, 0, 4), row.repeat(4));
     gl.ok();
 }
 

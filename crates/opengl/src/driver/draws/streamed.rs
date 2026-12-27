@@ -20,6 +20,7 @@ on_each_device! {
     later_stages_stream_what_they_make
     a_streamed_position_is_the_one_written
     four_targets_take_a_value_each
+    what_no_target_takes_is_not_streamed
     targets_that_cannot_be_bound_are_refused
 }
 
@@ -438,6 +439,47 @@ void main() {
         }
         assert_eq!(gl.texels(&picture, 0, 0, 4), [255; 64], "drawn as well");
     }
+    gl.ok();
+}
+
+/// A program of each stage that says what it streams streams nothing where no buffer was ever bound for it, and is drawn.
+fn what_no_target_takes_is_not_streamed<B: HostWindows>(gl: &Gl<B>) {
+    let vertex = "#version 410
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
+    let geometry = "#version 410
+layout(points) in;
+layout(triangle_strip, max_vertices = 4) out;
+void main() {
+    for (int i = 0; i < 4; i++) {
+        gl_Position = vec4(2.0 * float(i & 1) - 1.0, 2.0 * float(i >> 1) - 1.0, 0.0, 1.0);
+        EmitVertex();
+    }
+}";
+    let own = super::contexts::beside(gl);
+    let shown = own.target();
+    own.framebuffer(&[&shown], None);
+    own.vertices(&[], &[]);
+    streaming(
+        &own,
+        &Sources {
+            vertex: Some(vertex),
+            geometry: Some(geometry),
+            fragment: Some(WHITE),
+            ..Sources::default()
+        },
+        Streams::Geometry,
+        &[value(0, 0, None, 0, 4)],
+        [16, 0, 0, 0],
+    );
+    let ran = || {
+        let counts = own.driver.shared.backend().slow_paths().counts;
+        counts[SlowPath::StreamOutAsCompute as usize]
+    };
+    let before = ran();
+    own.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+    assert_eq!(own.texels(&shown, 0, 0, 4), [255; 64]);
+    assert_eq!(ran(), before);
+    own.context.destroy();
     gl.ok();
 }
 

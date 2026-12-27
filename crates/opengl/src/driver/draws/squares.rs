@@ -15,6 +15,7 @@ on_each_device! {
     wide_points_of_a_geometry_program_go_to_their_layers
     a_coordinate_goes_after_every_value_either_program_names
     a_wide_point_is_filled_and_faces_front_whatever_the_state_says
+    a_wide_point_keeps_to_the_sample_mask
     a_size_an_evaluation_programs_triangles_have_is_nothing_to_them
     layers_drawn_apart_read_a_buffers_image_from_where_it_starts
 }
@@ -301,6 +302,36 @@ void main() { colour = gl_FrontFacing ? vec4(1.0) : vec4(0.4); }",
         assert_eq!(gl.texels(&target, 0, 0, 4), [255; 64], "{what}");
         assert_eq!(gl.texels(&deep, 0, 0, 4), floats(&[0.5; 16]), "{what}");
         assert_eq!(gl.aspect(&deep, 0, 0, 1, true), [0x05; 16], "{what}");
+    }
+    gl.ok();
+}
+
+/// A wide point is drawn in the samples the mask names alone.
+fn a_wide_point_keeps_to_the_sample_mask<B: HostWindows>(gl: &Gl<B>) {
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let many = gl.texture(PIPE_TEXTURE_2D, format, [SIDE, SIDE, 1], 1, 4);
+    gl.framebuffer(&[&many], None);
+    gl.vertices(&[], &[]);
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 4.0; }",
+        ),
+        fragment: Some(WHITE),
+        ..Sources::default()
+    });
+    gl.raster_of(|state| (state.multisample, state.point_size_per_vertex) = (1, 1));
+    for (mask, share) in [(0b0101u32, 128u8), (0b1000, 64), (0b1111, 255)] {
+        gl.context
+            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &[0; 4], 0.0, 0);
+        gl.context.set_sample_mask(mask);
+        gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 1, 0)]);
+        gl.context.set_sample_mask(u32::MAX);
+        let to = gl.target();
+        let whole = area(0, 0, 0, 4, 4, 1);
+        gl.context
+            .blit(&blit((&many, 0, whole), (&to, 0, whole), PIPE_MASK_RGBA));
+        near(&gl.texels(&to, 0, 0, 4), &[share; 64], &format!("{mask:b}"));
     }
     gl.ok();
 }
