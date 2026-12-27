@@ -34,6 +34,9 @@ struct Plain { @builtin(position) p: vec4<f32>, @location(0) v: f32 }
 @fragment fn flat_value(@location(0) @interpolate(flat) v: f32) -> @location(0) vec4<f32> {
     return vec4<f32>(v, 0.0, 0.0, 1.0);
 }
+@fragment fn facing(@builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return vec4<f32>(select(0.25, 1.0, front));
+}
 @vertex fn direct(@location(0) p: vec4<f32>) -> @builtin(position) vec4<f32> {
     return p;
 }
@@ -1012,6 +1015,49 @@ fn points_are_squares_of_their_size() {
                 let depth = f32::from_le_bytes(depths[4 * n..][..4].try_into().unwrap());
                 assert_eq!(depth, want.1, "{what}");
             }
+        }
+    }
+}
+
+/// A point faces front, whichever way round a triangle has to be for it.
+#[test]
+fn a_point_faces_front_whichever_way_a_triangle_does() {
+    let middle = [[0.25f32, -0.25, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0]; 1];
+    for front in [FrontFace::CounterClockwise, FrontFace::Clockwise] {
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, None, &middle);
+        s.with_raster(RasterDesc { front, ..raster() });
+        let p = s.program("direct", "facing");
+        let points = With {
+            points: true,
+            ..With::default()
+        };
+        s.draw_with(&p, None, points);
+        s.healthy();
+        assert_eq!(s.texel(2, 2), [1.0; 4], "{front:?}");
+    }
+}
+
+/// Of a triangle that reaches through the nearest and the farthest depth only what lies between them is drawn.
+#[test]
+fn a_triangle_is_cut_at_the_nearest_and_the_farthest_depth() {
+    // Depth rises by a half from one side of the target to its middle, from `first` at its left.
+    for (first, drawn) in [
+        (0.25f32, [true, true, true, false]),
+        (-0.5, [false, false, true, true]),
+        (0.0, [true; 4]),
+    ] {
+        let corner = |x: f32, y: f32| {
+            let depth = first + 0.5 * (x + 1.0);
+            [x, y, depth, 1.0, 0.0, 0.0, 0.0, 0.0]
+        };
+        let vertices = [corner(-1.0, -1.0), corner(3.0, -1.0), corner(-1.0, 3.0)];
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, None, &vertices);
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        for (x, y) in (0..4).flat_map(|y| (0..4).map(move |x| (x, y))) {
+            let want = if drawn[x as usize] { 1.0 } else { 0.0 };
+            assert_eq!(s.texel(x, y), [want; 4], "from {first}, ({x}, {y})");
         }
     }
 }

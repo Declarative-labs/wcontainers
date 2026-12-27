@@ -584,6 +584,68 @@ fn surface_calls_keep_their_own_calls_out_of_the_stream() {
     );
 }
 
+/// The frames presented are told in their order, each with its window, format, size and texels as they were drawn.
+#[test]
+fn each_frame_presented_is_told_as_it_was_drawn() {
+    let mut r = full();
+    assert_eq!(r.shown().count(), 0);
+    let surfaces = [3, 5].map(|window| r.create_surface(window).unwrap());
+    let frames = [
+        (
+            0,
+            Format::Rgba8Unorm,
+            [2, 1],
+            [1.0f32, 0.0, 0.0, 1.0],
+            [255, 0, 0, 255],
+        ),
+        (
+            1,
+            Format::Bgra8Unorm,
+            [1, 3],
+            [1.0, 0.0, 0.2, 1.0],
+            [51, 0, 255, 255],
+        ),
+        (
+            0,
+            Format::Rgba8Unorm,
+            [1, 1],
+            [0.0, 1.0, 0.0, 0.0],
+            [0, 255, 0, 0],
+        ),
+    ];
+    for (of, format, [width, height], colour, _) in frames {
+        r.configure_surface(&surfaces[of], format, width, height, false)
+            .unwrap();
+        let view = r.current_texture(&surfaces[of]).unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass.colors[0] = Some(ColorAttachment {
+            view: &view,
+            depth_slice: 0,
+            resolve: None,
+            load: LoadOp::Clear(colour.map(f32::to_bits)),
+            store: StoreOp::Store,
+        });
+        r.begin_pass(&pass);
+        r.end_pass();
+        r.present(&surfaces[of]).unwrap();
+    }
+    let told: Vec<_> = r
+        .shown()
+        .map(|(w, f, s, t)| (w, f, s, t.to_vec()))
+        .collect();
+    let want = frames.map(|(of, format, size, _, texel)| {
+        let texels = texel.repeat((size[0] * size[1]) as usize);
+        ([3u32, 5][of], format, size, texels)
+    });
+    assert_eq!(told, want);
+    assert_eq!(r.violations, Vec::<String>::new());
+}
+
 /// Resource tables are absent on the recording back end: writing one is refused as absent too.
 #[test]
 fn writing_a_resource_table_is_absent() {
