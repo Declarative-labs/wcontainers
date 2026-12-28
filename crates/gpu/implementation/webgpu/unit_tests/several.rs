@@ -747,15 +747,14 @@ fn a_page_of_spare_slots_gives_each_once() {
     let most = wgpu::QUERY_SET_MAX_QUERIES;
     let set = b.create_query_set(QueryKind::OcclusionAny, most).unwrap();
     let set = b.objects.query_sets[&set.0].0.clone();
+    let pages = set.pages.borrow().len();
     let page = set.page_with_room(&b.device);
+    assert_eq!(page, pages);
     let mut taken: Vec<u32> = std::iter::from_fn(|| set.take(page)).collect();
     taken.sort_unstable();
     assert_eq!(taken, (0..most).collect::<Vec<_>>());
-    assert_ne!(
-        set.page_with_room(&b.device),
-        page,
-        "a page without a free slot"
-    );
+    // The next slot is of a page made after it.
+    assert_eq!(set.page_with_room(&b.device), page + 1);
 }
 
 /// A stream converted for the device is refused where it holds no element the draw is sure to read, by how that stream

@@ -209,7 +209,7 @@ fn a_destroyed_context_leaves_what_it_drew_and_takes_its_fault_with_it<B: HostWi
                 .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &red, 0.0, 0);
         }
         other.context.destroy();
-        assert_ne!(other.context.get_device_reset_status(), fault);
+        other.ok();
         dot(gl, x, 0);
         let mut row = [[0; 4]; 16];
         row[4 + x as usize] = [255; 4];
