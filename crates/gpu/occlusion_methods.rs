@@ -350,7 +350,6 @@ impl<B: Gpu> OcclusionCounter<B> {
         self.flush(b, passes)
     }
 
-    /// What the running query summed on the GPU, read back now; zero where it summed nothing there.
     /// Gives everything it made back, at the end of a front's context: the counter is as new after it.
     pub fn release(&mut self, b: &mut B) {
         let old = core::mem::take(self);
@@ -366,6 +365,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         }
     }
 
+    /// What the running query summed on the GPU, read back now; zero where it summed nothing there.
     fn read_sum_buffer(&mut self, b: &mut B) -> Result<u64, GpuError> {
         let Some(sum) = self.sum_buffer.as_ref().filter(|_| self.on_gpu) else {
             return Ok(0);
