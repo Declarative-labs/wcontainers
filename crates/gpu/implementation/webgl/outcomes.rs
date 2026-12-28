@@ -4910,8 +4910,9 @@ fn a_copy_within_a_texture_gl_cannot_read_back_is_named_unbuilt() {
 
 /// The stencil of a depth-stencil texture is read with WEBGL_stencil_texturing (GL ES 3.1's
 /// `DEPTH_STENCIL_TEXTURE_MODE`, which the system's EGL library has), the texture switched to its
-/// stencil: a 2D texture and layer 1 of a 2D array, depth cleared to 0.5 and stencil to 0x5a,
+/// stencil: a 2D texture and layer 1 of a 2D array, depth cleared to 1 and stencil to 0x5a,
 /// read back 0x5a, by fetches of the stencil (no draws counting its bits). A cube's is counted, as Chrome fetches 0 from one.
+/// The depth read after it is the depth, and the stencil after that the stencil.
 #[test]
 fn with_stencil_texturing_the_stencil_is_read_from_the_texture_itself() {
     use wcontainers_gpu::slow::SlowPath;
@@ -4957,7 +4958,7 @@ fn with_stencil_texturing_the_stencil_is_read_from_the_texture_itself() {
             depth: Some(DepthAttachment {
                 view: &dv,
                 depth: Some(AspectOps {
-                    load: LoadOp::Clear(0.5f32.to_bits()),
+                    load: LoadOp::Clear(1f32.to_bits()),
                     store: StoreOp::Store,
                     read_only: false,
                 }),
@@ -4974,16 +4975,29 @@ fn with_stencil_texturing_the_stencil_is_read_from_the_texture_itself() {
         b.end_pass();
         let counted = SlowPath::StencilCopiedByDraw as usize;
         let before = b.slow_paths().counts[counted];
-        let mut region = region_at(&ds, 0, layer);
-        region.stencil = true;
         let one = Extent {
             width: 1,
             height: 1,
             depth_or_layers: 1,
         };
-        assert_eq!(read_now(&mut b, region, one, 1), [0x5a], "{layers} layers");
+        let stencil = || TextureRegion {
+            stencil: true,
+            ..region_at(&ds, 0, layer)
+        };
+        assert_eq!(
+            read_now(&mut b, stencil(), one, 1),
+            [0x5a],
+            "{layers} layers"
+        );
         let after = b.slow_paths().counts[counted];
         assert_eq!(after - before, counts, "{layers} layers");
+        let depth = read_now(&mut b, region_at(&ds, 0, layer), one, 4);
+        assert_eq!(depth[..3], [0xff; 3], "the depth of {layers} layers");
+        assert_eq!(
+            read_now(&mut b, stencil(), one, 1),
+            [0x5a],
+            "{layers} again"
+        );
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
