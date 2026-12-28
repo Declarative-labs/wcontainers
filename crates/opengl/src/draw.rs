@@ -5101,6 +5101,102 @@ pub(crate) mod tests {
         assert_eq!(deleted.note(content(next + 2), none_live), [content(3)]);
     }
 
+    /// What a fragment program asks of each input has the interface's name for it; perspective at the pixel's centre has none.
+    #[test]
+    fn each_way_of_interpolating_has_its_name() {
+        use naga::{Interpolation as I, Sampling as S};
+        use wcontainers_gpu::reflect::Interpolation as N;
+        let ways = [
+            (I::Flat, None, Some(N::Flat)),
+            (I::Linear, None, Some(N::Linear)),
+            (I::Linear, Some(S::Center), Some(N::Linear)),
+            (I::Linear, Some(S::Centroid), Some(N::LinearCentroid)),
+            (I::Linear, Some(S::Sample), Some(N::LinearSample)),
+            (I::Perspective, None, None),
+            (I::Perspective, Some(S::Center), None),
+            (
+                I::Perspective,
+                Some(S::Centroid),
+                Some(N::PerspectiveCentroid),
+            ),
+            (I::Perspective, Some(S::Sample), Some(N::PerspectiveSample)),
+        ];
+        let placed = || (3u32..).zip(ways);
+        let inputs: Vec<_> = placed()
+            .map(|(at, (way, sampling, _))| (at, Some(way), sampling))
+            .collect();
+        let want: Vec<_> = placed()
+            .filter_map(|(at, (_, _, name))| Some((at, name?)))
+            .collect();
+        assert_eq!(super::output_interpolation(&inputs), want);
+    }
+
+    /// A program reads whole numbers of the formats named so and floats of every other.
+    #[test]
+    fn each_vertex_format_holds_the_kind_its_name_says() {
+        let mut kinds = [0; 3];
+        for (_, format) in crate::format::VERTEX_FORMATS {
+            let name = format!("{format:?}");
+            let (k, want) = match (name.starts_with("Uint"), name.starts_with("Sint")) {
+                (true, _) => (0, naga::ScalarKind::Uint),
+                (_, true) => (1, naga::ScalarKind::Sint),
+                _ => (2, naga::ScalarKind::Float),
+            };
+            kinds[k] += 1;
+            assert_eq!(super::vertex_kind(*format), want, "{name}");
+        }
+        assert!(kinds.iter().all(|&n| n > 1), "{kinds:?}");
+    }
+
+    /// A geometry program takes each mode as the primitive it is made of (OpenGL 4.6, 11.3.1), and the stage helper, which
+    /// makes a fan's and a loop's primitives of a list, takes a list and a strip apart.
+    #[test]
+    fn each_mode_is_taken_as_its_primitives() {
+        use super::{Assembled as A, InputTopology as T};
+        use crate::pipe::*;
+        for (mode, assembled, topology) in [
+            (MESA_PRIM_POINTS, A::Points, Some(T::PointList)),
+            (MESA_PRIM_LINES, A::Lines, Some(T::LineList)),
+            (MESA_PRIM_LINE_STRIP, A::Lines, Some(T::LineStrip)),
+            (MESA_PRIM_LINE_LOOP, A::Lines, None),
+            (MESA_PRIM_TRIANGLES, A::Triangles, Some(T::TriangleList)),
+            (
+                MESA_PRIM_TRIANGLE_STRIP,
+                A::Triangles,
+                Some(T::TriangleStrip),
+            ),
+            (MESA_PRIM_TRIANGLE_FAN, A::Triangles, None),
+            (
+                MESA_PRIM_LINES_ADJACENCY,
+                A::LinesAdjacency,
+                Some(T::LineListAdjacency),
+            ),
+            (
+                MESA_PRIM_LINE_STRIP_ADJACENCY,
+                A::LinesAdjacency,
+                Some(T::LineStripAdjacency),
+            ),
+            (
+                MESA_PRIM_TRIANGLES_ADJACENCY,
+                A::TrianglesAdjacency,
+                Some(T::TriangleListAdjacency),
+            ),
+            (
+                MESA_PRIM_TRIANGLE_STRIP_ADJACENCY,
+                A::TrianglesAdjacency,
+                Some(T::TriangleStripAdjacency),
+            ),
+        ] {
+            assert_eq!(super::assembled(mode), Some(assembled), "{mode}");
+            assert_eq!(super::stage_topology(mode), topology, "{mode}");
+        }
+        let patches = MESA_PRIM_PATCHES;
+        assert_eq!(
+            (super::assembled(patches), super::stage_topology(patches)),
+            (None, None)
+        );
+    }
+
     #[test]
     fn forced_early_tests_matter_only_for_a_dependent_program_tested_on_an_attached_target() {
         assert!(early_tests_matter(Some(true), true, true));

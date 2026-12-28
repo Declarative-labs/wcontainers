@@ -648,7 +648,6 @@ pub fn sampler<B: Gpu>(
                 AddressMode::Border => AddressMode::Clamp,
                 other => other,
             }),
-            border: BorderColor::TransparentBlack,
             ..asked
         },
         None => desc,
@@ -805,6 +804,72 @@ mod tests {
                 let want = because.filter(|b| !*rates || *b != SlowPath::InstanceRateInShader);
                 assert_eq!(pulled_because(device, &element), want, "{what}");
             }
+        }
+    }
+
+    /// Each of Gallium's blend factors is the interface's of its name.
+    #[test]
+    fn each_blend_factor_is_the_one_of_its_name() {
+        use BlendFactor::*;
+        for (number, want) in [
+            (PIPE_BLENDFACTOR_ZERO, Zero),
+            (PIPE_BLENDFACTOR_ONE, One),
+            (PIPE_BLENDFACTOR_SRC_COLOR, Src),
+            (PIPE_BLENDFACTOR_SRC_ALPHA, SrcAlpha),
+            (PIPE_BLENDFACTOR_DST_ALPHA, DstAlpha),
+            (PIPE_BLENDFACTOR_DST_COLOR, Dst),
+            (PIPE_BLENDFACTOR_SRC_ALPHA_SATURATE, SrcAlphaSaturated),
+            (PIPE_BLENDFACTOR_CONST_COLOR, Constant),
+            (PIPE_BLENDFACTOR_CONST_ALPHA, ConstantAlpha),
+            (PIPE_BLENDFACTOR_SRC1_COLOR, Src1),
+            (PIPE_BLENDFACTOR_SRC1_ALPHA, Src1Alpha),
+            (PIPE_BLENDFACTOR_INV_SRC_COLOR, OneMinusSrc),
+            (PIPE_BLENDFACTOR_INV_SRC_ALPHA, OneMinusSrcAlpha),
+            (PIPE_BLENDFACTOR_INV_DST_ALPHA, OneMinusDstAlpha),
+            (PIPE_BLENDFACTOR_INV_DST_COLOR, OneMinusDst),
+            (PIPE_BLENDFACTOR_INV_CONST_COLOR, OneMinusConstant),
+            (PIPE_BLENDFACTOR_INV_CONST_ALPHA, OneMinusConstantAlpha),
+            (PIPE_BLENDFACTOR_INV_SRC1_COLOR, OneMinusSrc1),
+            (PIPE_BLENDFACTOR_INV_SRC1_ALPHA, OneMinusSrc1Alpha),
+        ] {
+            assert_eq!(factor(number), want);
+        }
+    }
+
+    /// Triangles are filled, outlined or dotted as the mode of that name says, and a coordinate past a texture is wrapped so.
+    #[test]
+    fn each_fill_mode_and_wrap_is_the_one_of_its_name() {
+        for (mode, want) in [
+            (PIPE_POLYGON_MODE_FILL, FillMode::Solid),
+            (PIPE_POLYGON_MODE_LINE, FillMode::Line),
+            (PIPE_POLYGON_MODE_POINT, FillMode::Point),
+        ] {
+            assert_eq!(fill_mode(mode), want);
+        }
+        for (wrap, want) in [
+            (PIPE_TEX_WRAP_REPEAT, AddressMode::Repeat),
+            (PIPE_TEX_WRAP_CLAMP_TO_EDGE, AddressMode::Clamp),
+            (PIPE_TEX_WRAP_CLAMP_TO_BORDER, AddressMode::Border),
+            (PIPE_TEX_WRAP_MIRROR_REPEAT, AddressMode::Mirror),
+            (PIPE_TEX_WRAP_MIRROR_CLAMP_TO_EDGE, AddressMode::MirrorOnce),
+        ] {
+            assert_eq!(address(wrap), want);
+        }
+    }
+
+    /// The three colours every device has for a border are named, and any other is told by its bits, those between them too.
+    #[test]
+    fn a_border_is_named_only_where_it_is_one_of_three() {
+        for (colour, want) in [
+            ([0.0; 4], Some(BorderColor::TransparentBlack)),
+            ([0.0, 0.0, 0.0, 1.0], Some(BorderColor::OpaqueBlack)),
+            ([1.0; 4], Some(BorderColor::OpaqueWhite)),
+            ([1.0, 1.0, 1.0, 0.0], None),
+            ([0.0, 0.0, 1.0, 1.0], None),
+            ([0.25, 0.5, 0.75, 1.0], None),
+        ] {
+            let custom = BorderColor::Custom(colour.map(f32::to_bits));
+            assert_eq!(border(colour), want.unwrap_or(custom));
         }
     }
 

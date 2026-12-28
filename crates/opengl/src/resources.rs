@@ -772,6 +772,31 @@ pub(crate) mod tests {
 
     use super::*;
 
+    /// A word of 24 bits of depth has its stencil above them, a float of depth its stencil in the byte after it (Mesa's
+    /// `PIPE_FORMAT_Z24_UNORM_S8_UINT` and `PIPE_FORMAT_Z32_FLOAT_S8X24_UINT`): two texels are told apart and put together so,
+    /// whatever lies above a depth of 24 bits.
+    #[test]
+    fn depth_and_stencil_lie_where_gallium_puts_them() {
+        let packed = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        let depth = [0x11, 0x22, 0x33, 0, 0x55, 0x66, 0x77, 0];
+        let format = Format::Depth24PlusStencil8;
+        let split = split_depth_stencil(format, &packed);
+        assert_eq!(split, (depth.to_vec(), vec![0x44, 0x88]));
+        let mut joined = [0xaa; 8];
+        let above = [0x11, 0x22, 0x33, 0xee, 0x55, 0x66, 0x77, 0xdd];
+        join_depth_stencil(format, &above, &[0x44, 0x88], &mut joined);
+        assert_eq!(joined, packed);
+
+        let packed = [1, 2, 3, 4, 5, 0, 0, 0, 6, 7, 8, 9, 10, 0, 0, 0];
+        let depth = [1, 2, 3, 4, 6, 7, 8, 9];
+        let format = Format::Depth32FloatStencil8;
+        let split = split_depth_stencil(format, &packed);
+        assert_eq!(split, (depth.to_vec(), vec![5, 10]));
+        let mut joined = [0xaa; 16];
+        join_depth_stencil(format, &depth, &[5, 10], &mut joined);
+        assert_eq!(joined, packed);
+    }
+
     /// The bytes of a texel of test texture `mark`: its mark and level, layer (or depth), x and y.
     pub(crate) fn texel(mark: u32, level: u32, layer: u32, x: u32, y: u32) -> [u8; 4] {
         [mark * 16 + level, layer, x, y].map(|v| v as u8 + 1)

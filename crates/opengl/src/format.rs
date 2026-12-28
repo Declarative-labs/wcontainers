@@ -130,7 +130,7 @@ pub fn format(format: pipe_format) -> Option<Format> {
 }
 
 /// Every Gallium format a vertex attribute may be stored in that the interface reads.
-const VERTEX_FORMATS: &[(pipe_format, VertexFormat)] = &[
+pub(crate) const VERTEX_FORMATS: &[(pipe_format, VertexFormat)] = &[
     (PIPE_FORMAT_R8_UINT, VertexFormat::Uint8x1),
     (PIPE_FORMAT_R8G8_UINT, VertexFormat::Uint8x2),
     (PIPE_FORMAT_R8G8B8_UINT, VertexFormat::Uint8x3),

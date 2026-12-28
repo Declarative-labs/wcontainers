@@ -1353,12 +1353,10 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
                     PIPE_MAX_SHADER_SAMPLER_VIEWS
                 ));
             };
-            // The views given (none for each where none are), then the trailing slots emptied.
+            // The views given, one for each of the count, then the trailing slots emptied.
             for (at, slot) in slots.iter_mut().enumerate() {
-                *slot = match views {
-                    Some(views) if at < count => views.get(at).copied().flatten().cloned(),
-                    _ => None,
-                };
+                let given = views.and_then(|views| views.get(at));
+                *slot = given.copied().flatten().cloned();
             }
         });
     }
@@ -1554,7 +1552,8 @@ pub(crate) mod tests {
     #[test]
     fn the_screen_is_made_on_the_gpu_that_is_found() {
         let driver = super::driver().expect("a GPU");
-        assert_eq!(driver.get_name(), DRIVER_NAME.to_bytes());
+        assert_eq!(driver.get_name(), b"wcontainers");
+        assert_eq!(driver.get_vendor(), b"wcontainers");
         let caps = driver.shared.backend().caps().clone();
         assert_eq!(driver.get_device_vendor(), caps.adapter.name.as_bytes());
         let context = driver.context_create(0, 0).expect("a context");
