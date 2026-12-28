@@ -1596,6 +1596,47 @@ fn eight_bit_indices_are_read_a_byte_each() {
     assert_eq!(s.texel(0, 0), [1.0; 4]);
 }
 
+/// A recorded draw tells the indices it reads: one of indices its buffer's, one without them none, though a buffer is bound
+/// beside it.
+#[test]
+fn a_recorded_draw_tells_the_indices_it_reads() {
+    let mut s = Scene::new((1, 1), Format::Rgba32Float, 1, None, &OVER_ALL);
+    let indices = buffer(&mut s.r, 4, BufferUsage::INDEX | BufferUsage::COPY_DST);
+    s.r.write_buffer(&indices, 0, &[0, 1, 2, 0], WriteMode::Discard);
+    let p = s.program("direct", "white");
+    let read = DrawRange::Indexed {
+        first: 0,
+        count: 3,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    for (range, told) in [
+        (Some(read), Some((indices, 0, IndexFormat::U8))),
+        (None, None),
+    ] {
+        s.draw_with(
+            &p,
+            None,
+            With {
+                index: Some(IndexBinding {
+                    buffer: &indices,
+                    offset: 0,
+                    format: IndexFormat::U8,
+                }),
+                range,
+                ..With::default()
+            },
+        );
+        let last = s.r.calls.iter().rev().find_map(|call| match call {
+            crate::Call::Draw(drawn) => Some(drawn.index),
+            _ => None,
+        });
+        assert_eq!(last, Some(told));
+        s.healthy();
+    }
+}
+
 /// A draw recorded after a submit belongs to the next submit: waiting for the earlier one does not
 /// finish it, so a no-overwrite write over the vertices it read is still refused.
 #[test]
