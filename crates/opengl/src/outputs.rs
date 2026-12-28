@@ -62,7 +62,7 @@ pub fn fit(module: &mut Module, targets: &Targets) {
     let target_at = |binding: &Option<naga::Binding>| match binding {
         Some(naga::Binding::Location {
             location,
-            blend_src: None | Some(0),
+            blend_src: None | Some(0 | SECOND_SOURCE),
             ..
         }) => targets.iter().find(|(l, _)| l == location).map(|&(_, k)| k),
         _ => None,

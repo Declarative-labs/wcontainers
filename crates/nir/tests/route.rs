@@ -1030,6 +1030,60 @@ fn an_array_of_integer_textures_indexed_at_run_time_is_loaded_alike_through_ever
     assert!(wcontainers_nir::direct::route(unlike.flat).is_err());
 }
 
+/// The two colours a fragment program gives a blend are each four numbers wide, of however many it writes, as the host takes two of
+/// one type, the first too where it writes the second alone; a colour without another keeps the width it has.
+#[test]
+fn the_two_sources_of_a_blend_are_as_wide_as_a_texel() {
+    let kinds = ["float", "vec2", "vec3", "vec4"];
+    let colours = |text: &str| {
+        let flat = drawn(&prepared(Stage::Fragment, text)).flat;
+        let module = wcontainers_nir::direct::module(flat).unwrap();
+        wcontainers_nir::spirv::validate(&module).unwrap();
+        let result = module.entry_points[0].function.result.as_ref().unwrap();
+        let naga::TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
+            panic!("route B returns a struct");
+        };
+        let mut colours = Vec::new();
+        for member in members {
+            let Some(naga::Binding::Location { blend_src, .. }) = member.binding else {
+                panic!("{:?}", member.binding);
+            };
+            let inner = &module.types[member.ty].inner;
+            assert_eq!(inner.scalar(), Some(naga::Scalar::F32));
+            let width = inner.vector_size_and_scalar().unwrap().0;
+            colours.push((blend_src, width.map_or(1, |size| size as u32)));
+        }
+        colours.sort_unstable();
+        colours
+    };
+    for (n, first) in kinds.into_iter().enumerate() {
+        for second in kinds {
+            let both = colours(&format!(
+                "#version 330
+uniform vec4 given;
+layout(location = 0, index = 0) out {first} first;
+layout(location = 0, index = 1) out {second} second;
+void main() {{ first = {first}(given); second = {second}(given * 0.5); }}"
+            ));
+            assert_eq!(both, [(Some(0), 4), (Some(1), 4)], "{first} and {second}");
+        }
+        let second = colours(&format!(
+            "#version 330
+uniform vec4 given;
+layout(location = 0, index = 1) out {first} second;
+void main() {{ second = {first}(given); }}"
+        ));
+        assert_eq!(second, [(Some(0), 4), (Some(1), 4)], "{first} second alone");
+        let alone = colours(&format!(
+            "#version 330
+uniform vec4 given;
+layout(location = 0) out {first} first;
+void main() {{ first = {first}(given); }}"
+        ));
+        assert_eq!(alone, [(None, n as u32 + 1)], "{first}");
+    }
+}
+
 #[test]
 fn an_array_of_arrays_of_textures_is_one_array_of_its_elements() {
     rewritten(Stage::Fragment, ARRAYS_OF_ARRAYS, |_| {});

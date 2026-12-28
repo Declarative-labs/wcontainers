@@ -12,6 +12,8 @@ on_each_device! {
     a_constants_colour_and_alpha_weigh_one_blend
     a_target_of_integers_takes_no_blend;
     attributes_of_another_kind_keep_their_bits
+    an_attribute_of_an_odd_place_is_read_beside_one_of_another_kind
+    a_second_source_of_any_width_weighs_a_blend
     attributes_by_instance_start_at_the_first_instance
     tests_a_program_asks_for_early_are_refused_where_they_matter
     a_point_of_one_pixel_reads_its_centre
@@ -228,6 +230,117 @@ void main() { colour = told; }",
             let want = [first, n + 30, x, y].map(u32::to_le_bytes).concat();
             assert_eq!(got[16 * n as usize..][..16], want, "vertex {n} from {lead}");
         }
+    }
+    gl.ok();
+}
+
+/// Of two attributes one lies at a place no device reads from and is of the program's own kind, and the other lies well and is of
+/// another: each is read.
+fn an_attribute_of_an_odd_place_is_read_beside_one_of_another_kind<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R32G32B32A32_UINT,
+        [SIDE, SIDE, 1],
+        1,
+        0,
+    );
+    gl.framebuffer(&[&target], None);
+    gl.program(&Sources {
+        vertex: Some(&format!(
+            "#version 330
+layout(location = 0) in uint own;
+layout(location = 1) in uint other;
+flat out uvec4 told;
+void main() {{ {FOUR_POINTS} told = uvec4(own, other, 3u, 4u); }}"
+        )),
+        fragment: Some(
+            "#version 330
+flat in uvec4 told;
+layout(location = 0) out uvec4 colour;
+void main() { colour = told; }",
+        ),
+        ..Sources::default()
+    });
+    let mut bytes = vec![0u8; 3];
+    bytes.extend((0..6u32).flat_map(|n| (100 + n).to_le_bytes()));
+    bytes.resize(32, 0);
+    let odd = gl.buffer(&bytes);
+    let even = gl.buffer(&floats(&[0.5, 1.5, 2.5, 3.5, 4.5, 5.5]));
+    gl.vertices(
+        &[(&odd, 3, 4), (&even, 0, 4)],
+        &[
+            (0, 0, PIPE_FORMAT_R32_UINT, 0),
+            (1, 0, PIPE_FORMAT_R32_FLOAT, 0),
+        ],
+    );
+    gl.draw(&drawn(P::MESA_PRIM_POINTS), &[(0, 4, 0)]);
+    let got = gl.texels(&target, 0, 0, 16);
+    for n in 0..4u32 {
+        let own = [100 + n, (n as f32 + 0.5).to_bits(), 3, 4];
+        let want = own.map(u32::to_le_bytes).concat();
+        assert_eq!(got[16 * n as usize..][..16], want, "vertex {n}");
+    }
+    gl.ok();
+}
+
+/// A program that gives a blend two colours has the one weighed by the other (OpenGL 4.6, 17.3.6.2), of however many numbers each
+/// is: the ones a colour has not are those of an attribute that has them not, noughts and an alpha of one.
+fn a_second_source_of_any_width_weighs_a_blend<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    let [second, rest] = [PIPE_BLENDFACTOR_SRC1_COLOR, PIPE_BLENDFACTOR_INV_SRC1_COLOR];
+    let [alpha, none] = [PIPE_BLENDFACTOR_SRC1_ALPHA, PIPE_BLENDFACTOR_ZERO];
+    gl.blend_of(|state| {
+        for rt in &mut state.rt {
+            rt.blend_enable = 1;
+            rt.rgb_src_factor = values::Blendfactor(second);
+            rt.rgb_dst_factor = values::Blendfactor(rest);
+            rt.alpha_src_factor = values::Blendfactor(alpha);
+            rt.alpha_dst_factor = values::Blendfactor(none);
+        }
+    });
+    let (colour, weight) = ([1.0f32, 0.8, 0.6, 0.5], [0.2f32, 0.5, 1.0, 0.4]);
+    let held = 100.0f32 / 255.0;
+    // With no first the program leaves it open, which the driver gives as noughts.
+    for (first, second) in (0..=4usize).flat_map(|a| (1..=4usize).map(move |b| (a, b))) {
+        filled(gl, &target, [100, 100, 100, 0]);
+        let kind = |width: usize| ["float", "vec2", "vec3", "vec4"][width - 1];
+        let of = |value: [f32; 4], width: usize| {
+            let numbers: Vec<_> = value[..width].iter().map(|v| format!("{v:?}")).collect();
+            format!("{}({})", kind(width), numbers.join(", "))
+        };
+        let (declared, given) = match first {
+            0 => Default::default(),
+            _ => (
+                format!("layout(location = 0, index = 0) out {} first;", kind(first)),
+                format!("first = {};", of(colour, first)),
+            ),
+        };
+        over(
+            gl,
+            "0.0",
+            &format!(
+                "#version 330
+{declared}
+layout(location = 0, index = 1) out {} second;
+void main() {{ {given} second = {}; }}",
+                kind(second),
+                of(weight, second)
+            ),
+        );
+        square(gl);
+        let whole = |value: [f32; 4], width: usize| {
+            let none = [0.0, 0.0, 0.0, if width == 0 { 0.0 } else { 1.0 }];
+            std::array::from_fn::<f32, 4, _>(|c| if c < width { value[c] } else { none[c] })
+        };
+        let (a, b) = (whole(colour, first), whole(weight, second));
+        let want: [f32; 4] = std::array::from_fn(|c| match c {
+            3 => a[3] * b[3],
+            _ => a[c] * b[c] + held * (1.0 - b[c]),
+        });
+        let want = want.map(|v| (v * 255.0).round() as u8).repeat(16);
+        let what = format!("{first} and {second}");
+        near(&gl.texels(&target, 0, 0, 4), &want, &what);
     }
     gl.ok();
 }

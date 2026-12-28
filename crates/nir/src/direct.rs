@@ -3226,6 +3226,13 @@ impl Builder<'_> {
                         right: kept_value,
                     });
                 }
+                // The host blends by two sources of one type, each as wide as the texel it goes into.
+                let (part, ty) = match binding {
+                    Binding::Location {
+                        blend_src: Some(_), ..
+                    } => self.four_wide(part, ty),
+                    _ => (part, ty),
+                };
                 parts.push(part);
                 let layout = self.layout(ty).expect("a stage value lays out");
                 let offset = layout.alignment.round_up(end);
@@ -3236,6 +3243,9 @@ impl Builder<'_> {
                     binding: Some(binding),
                     offset,
                 });
+            }
+            if let Some(first) = self.first_source(&mut members, &mut end) {
+                parts.push(first);
             }
             let ty = self.add_type(TypeInner::Struct {
                 members,
@@ -3248,6 +3258,58 @@ impl Builder<'_> {
             }))
         };
         self.statement(Statement::Return { value });
+    }
+
+    /// The first source of a blend whose second alone the program writes, which leaves the first open: noughts, as the last of
+    /// `members`, which end at `end`.
+    fn first_source(
+        &mut self,
+        members: &mut Vec<naga::StructMember>,
+        end: &mut u32,
+    ) -> Option<Handle<Expression>> {
+        let of = |source: u32| {
+            let named = |m: &&naga::StructMember| matches!(m.binding, Some(Binding::Location { blend_src: Some(s), .. }) if s == source);
+            members.iter().find(named).cloned()
+        };
+        let second = of(1).filter(|_| of(0).is_none())?;
+        let layout = self.layout(second.ty).expect("a stage value lays out");
+        let mut first = second;
+        if let Some(Binding::Location { blend_src, .. }) = &mut first.binding {
+            *blend_src = Some(0);
+        }
+        first.offset = layout.alignment.round_up(*end);
+        *end = first.offset + layout.size;
+        let ty = first.ty;
+        members.push(first);
+        Some(self.add(Expression::ZeroValue(ty)))
+    }
+
+    /// `value`, of a type `ty` of one to four numbers, as four: those it has not are an attribute's, (0, 0, 0, 1).
+    fn four_wide(
+        &mut self,
+        value: Handle<Expression>,
+        ty: Handle<Type>,
+    ) -> (Handle<Expression>, Handle<Type>) {
+        let (count, scalar) = match self.module.types[ty].inner {
+            TypeInner::Scalar(scalar) => (1, scalar),
+            TypeInner::Vector { size, scalar } => (size as u32, scalar),
+            _ => return (value, ty),
+        };
+        let size = VectorSize::Quad;
+        if count == size as u32 {
+            return (value, ty);
+        }
+        let one = match scalar.kind {
+            ScalarKind::Float => 1.0f32.to_bits(),
+            _ => 1,
+        };
+        let mut components = vec![value];
+        for component in count..size as u32 {
+            let bits = if component + 1 == size as u32 { one } else { 0 };
+            components.push(self.scalar_constant(scalar.kind, bits));
+        }
+        let ty = self.add_type(TypeInner::Vector { size, scalar });
+        (self.add(Expression::Compose { ty, components }), ty)
     }
 
     /// The common form's clip space has y upwards (WGSL's), Vulkan's downwards: the position's y
