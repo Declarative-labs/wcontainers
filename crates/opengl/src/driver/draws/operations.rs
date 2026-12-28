@@ -16,8 +16,14 @@ fn words<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<u32> {
     numbers.into_iter().map(f32::to_bits).collect()
 }
 
-/// Runs `source` once, a compute program whose block of storage is `buffer`.
-fn computed<B: HostWindows>(gl: &Gl<B>, source: &str, buffer: &Held<B>) {
+/// Runs `groups` groups, each of `local` invocations in a row, of `source`, a compute program whose block of storage is `buffer`.
+pub(super) fn computed<B: HostWindows>(
+    gl: &Gl<B>,
+    source: &str,
+    buffer: &Held<B>,
+    local: u32,
+    groups: u32,
+) {
     let own = super::contexts::beside(gl);
     own.program(&Sources {
         compute: Some(source),
@@ -26,9 +32,9 @@ fn computed<B: HostWindows>(gl: &Gl<B>, source: &str, buffer: &Held<B>) {
     let group = GridInfo {
         variable_shared_mem: 0,
         work_dim: 1,
-        block: [1; 3],
+        block: [local, 1, 1],
         last_block: [0; 3],
-        grid: [1; 3],
+        grid: [groups, 1, 1],
         grid_base: [0; 3],
         indirect: None,
         indirect_offset: 0,
@@ -363,7 +369,7 @@ void main() {{
             .flat_map(|w| w.to_le_bytes())
             .collect::<Vec<_>>(),
     );
-    computed(gl, &source, &block);
+    computed(gl, &source, &block, 1, 1);
     let got = words(gl, &block).split_off(GIVEN_ROWS * 4);
     let mut wrong = Vec::new();
     for ((text, want), got) in all.iter().zip(got.as_chunks::<4>().0) {
@@ -419,7 +425,7 @@ void main() {
         ]
         .concat(),
     ));
-    computed(gl, source, &block);
+    computed(gl, source, &block, 1, 1);
     let want = [
         [1.0, 2.0, 3.0, -1.0, 4.0, 5.0, 6.0, -2.0],
         [2.0, 4.0, 6.0, -3.0, 8.0, 10.0, 12.0, -3.0],
