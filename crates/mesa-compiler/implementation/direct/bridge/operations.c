@@ -758,8 +758,8 @@ invariance_facts(struct facts *facts)
 }
 
 /* What the second stream of `wc_streaming` captures: the position; the layer, which the route places neither at a
- * location nor as the position; the point size, with generic locations left and with none. */
-enum { WC_STREAMS_POSITION, WC_STREAMS_LAYER, WC_STREAMS_POINT_SIZE, WC_STREAMS_POINT_SIZE_NO_LOCATION_LEFT };
+ * location nor as the position; the point size, with generic locations left, with none, and as the first of the two. */
+enum { WC_STREAMS_POSITION, WC_STREAMS_LAYER, WC_STREAMS_POINT_SIZE, WC_STREAMS_POINT_SIZE_NO_LOCATION_LEFT, WC_STREAMS_POINT_SIZE_FIRST };
 
 /* A vertex program handed over for a driver to own, NULL when memory ran out: its position an exact sum, and what
  * OpenGL's captured variables (OpenGL 4.6 11.1.2.1) stream: the second and third components of the generic output 1
@@ -787,8 +787,9 @@ wc_streaming(uint32_t what)
       return NULL;
    }
    xfb->output_count = 2;
-   xfb->outputs[0] = (nir_xfb_output_info){.buffer = 1, .offset = 8, .location = VARYING_SLOT_VAR1, .component_mask = 0x6, .component_offset = 1};
-   xfb->outputs[1] = (nir_xfb_output_info){.buffer = 0, .offset = 4, .location = slot, .component_mask = what == WC_STREAMS_POSITION ? 0xf : 0x1};
+   const unsigned captured = what == WC_STREAMS_POINT_SIZE_FIRST ? 0 : 1;
+   xfb->outputs[1 - captured] = (nir_xfb_output_info){.buffer = 1, .offset = 8, .location = VARYING_SLOT_VAR1, .component_mask = 0x6, .component_offset = 1};
+   xfb->outputs[captured] = (nir_xfb_output_info){.buffer = 0, .offset = 4, .location = slot, .component_mask = what == WC_STREAMS_POSITION ? 0xf : 0x1};
    xfb->buffers_written = 0x3;
    xfb->streams_written = 0x1;
    b.shader->xfb_info = xfb;

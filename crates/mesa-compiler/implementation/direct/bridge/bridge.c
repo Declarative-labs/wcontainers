@@ -2200,8 +2200,6 @@ point_size_also_at(nir_builder *b, nir_intrinsic_instr *intr, void *location)
    nir_intrinsic_set_io_semantics(copy, semantics);
    b->cursor = nir_after_instr(&intr->instr);
    nir_builder_instr_insert(b, &copy->instr);
-   /* The stream's entry is the copy's. */
-   nir_intrinsic_set_io_xfb(intr, (nir_io_xfb){0});
    return true;
 }
 
@@ -2887,7 +2885,7 @@ transforms_alike(struct wc_position_transform a, struct wc_position_transform b)
 
 static const struct wc_position_transform no_transform = {0};
 
-/* The driver's steps at a draw (draw.rs:779 to 818) on a copy of `from`. */
+/* The driver's steps at a draw on a copy of `from`. */
 static void
 variant_of(const nir_shader *from, struct wc_variant_settings settings, const struct wc_texture_swizzle *swizzles,
            size_t swizzle_count, const struct wc_nearest_sampler *samplers, size_t sampler_count,
@@ -2973,7 +2971,7 @@ wc_variant_form_free(struct wc_variant_form *form)
    wc_bindings_free(&form->bindings);
 }
 
-/* Points every one of which is a pixel are the back end's own (the driver's ONE_PIXEL, draw.rs:99). */
+/* Points every one of which is a pixel are the back end's own (the driver's ONE_PIXEL). */
 #define WC_ONE_PIXEL 1.0f
 
 void

@@ -1407,7 +1407,6 @@ pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
 ];
 
-/// Which sets write glue, as each set's line in `SETS` says.
 #[cfg(test)]
 mod shape_tests {
     use super::Shape;

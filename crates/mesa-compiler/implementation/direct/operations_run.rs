@@ -967,11 +967,12 @@ fn what_a_program_handed_over_streams_here() {
     let position = StreamOutput { buffer: 0, offset: 4, location: 0, position: true, first_component: 0, components: 4 };
     let point_size = StreamOutput { buffer: 0, offset: 4, location: 2, position: false, first_component: 0, components: 1 };
     let written = |generics: u32| (0..generics).map(|location| (constants::BUILTIN_NONE, location, 0)).collect::<Vec<_>>();
-    let stated: [(u32, &str, Option<Vec<StreamOutput>>, Vec<(u32, u32, u32)>); 4] = [
+    let stated: [(u32, &str, Option<Vec<StreamOutput>>, Vec<(u32, u32, u32)>); 5] = [
         (0, "the position", Some(vec![generic.clone(), position]), written(2)),
         (1, "the layer", None, written(2)),
-        (2, "the point size", Some(vec![generic, point_size]), written(3)),
+        (2, "the point size", Some(vec![generic.clone(), point_size.clone()]), written(3)),
         (3, "the point size with no location left", None, written(32)),
+        (4, "the point size before the other output", Some(vec![point_size, generic]), written(3)),
     ];
     for (what, name, streamed, generics) in stated {
         #[expect(unsafe_code, reason = "operations.c: wc_streaming gives a vertex nir_shader of its own making up to its caller, or null")]
