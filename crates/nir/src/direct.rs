@@ -109,7 +109,6 @@ struct FlatType {
     columns: u32,
     length: u32,
     element: u32,
-    stride: u32,
     row_major: u32,
     dim: Dim,
     arrayed: u32,
@@ -634,7 +633,6 @@ impl Flat {
                     columns: t.columns,
                     length: t.length,
                     element: t.element,
-                    stride: t.stride,
                     row_major: t.row_major,
                     dim: checked(t.dim, DIM)?,
                     arrayed: t.arrayed,
@@ -758,8 +756,6 @@ enum Value {
     Pointer(Handle<Expression>, u32),
     /// A register (a local variable of u32 or bool components).
     Register(Handle<LocalVariable>, bool),
-    /// A buffer resource by its set and binding, with its index in an array of them.
-    Resource(u32, u32, u32),
 }
 
 /// An open `if` or loop.
@@ -1299,7 +1295,7 @@ impl Builder<'_> {
                     }
                 } else {
                     let base = self.ty(t.element)?;
-                    let stride = self.element_stride(base, t.stride)?;
+                    let stride = self.element_stride(base)?;
                     TypeInner::Array {
                         base,
                         size: std::num::NonZeroU32::new(t.length)
@@ -1382,18 +1378,10 @@ impl Builder<'_> {
         })
     }
 
-    /// An array's stride: the type's explicit one, or its element's size rounded to its alignment.
-    fn element_stride(
-        &mut self,
-        element: Handle<Type>,
-        explicit: u32,
-    ) -> Result<u32, ConvertError> {
-        Ok(if explicit == 0 {
-            let l = self.layout(element)?;
-            l.alignment.round_up(l.size)
-        } else {
-            explicit
-        })
+    /// An array's stride, its element's size rounded to its alignment: a block, which alone has another in OpenGL, is words by then.
+    fn element_stride(&mut self, element: Handle<Type>) -> Result<u32, ConvertError> {
+        let layout = self.layout(element)?;
+        Ok(layout.alignment.round_up(layout.size))
     }
 
     /// The atomic form of a flat scalar type, or of an array of them; of a word, `signed` makes it
@@ -1410,7 +1398,7 @@ impl Builder<'_> {
             }
             TypeKind::Array => {
                 let base = self.atomic_ty(t.element, signed)?;
-                let stride = self.element_stride(base, t.stride)?;
+                let stride = self.element_stride(base)?;
                 Ok(self.add_type(TypeInner::Array {
                     base,
                     size: std::num::NonZeroU32::new(t.length)
@@ -1641,24 +1629,24 @@ impl Builder<'_> {
             _ => None,
         };
         let typed = &self.typed.buffers[at];
+        let four = VectorSize::Quad as u32;
+        // The stand-in made before, what it takes, and what it gives: the type, its numbers and their kind.
         let (made, arguments, result) = match (op, atomic) {
-            (_, Some(TypedAtomic::CompareExchange)) => (
-                typed
-                    .atomics
-                    .iter()
-                    .find(|t| t.0 == TypedAtomic::CompareExchange)
-                    .map(|t| t.1),
-                vec![index_ty, value_ty, value_ty],
-                Some(value_ty),
-            ),
-            (_, Some(a)) => (
-                typed.atomics.iter().find(|t| t.0 == a).map(|t| t.1),
-                vec![index_ty, value_ty],
-                Some(value_ty),
-            ),
-            (Intrinsic::ImageDerefLoad, None) => (typed.load, vec![index_ty], Some(element_ty)),
+            (_, Some(a)) => {
+                let mut arguments = vec![index_ty, value_ty];
+                // The value compared, after the new one.
+                arguments.extend((a == TypedAtomic::CompareExchange).then_some(value_ty));
+                let made = typed.atomics.iter().find(|t| t.0 == a).map(|t| t.1);
+                (made, arguments, Some((value_ty, 1, kind)))
+            }
+            (Intrinsic::ImageDerefLoad, None) => {
+                (typed.load, vec![index_ty], Some((element_ty, four, kind)))
+            }
             (Intrinsic::ImageDerefStore, None) => (typed.store, vec![index_ty, element_ty], None),
-            _ => (typed.length, Vec::new(), Some(index_ty)),
+            _ => {
+                let length = Some((index_ty, 1, ScalarKind::Uint));
+                (typed.length, Vec::new(), length)
+            }
         };
         let function = match made {
             Some(function) => function,
@@ -1672,7 +1660,7 @@ impl Builder<'_> {
                             binding: None,
                         })
                         .collect(),
-                    result: result.map(|ty| naga::FunctionResult { ty, binding: None }),
+                    result: result.map(|(ty, ..)| naga::FunctionResult { ty, binding: None }),
                     ..Function::default()
                 };
                 let function = self.module.functions.append(stand_in, Span::UNDEFINED);
@@ -1716,20 +1704,15 @@ impl Builder<'_> {
             }
             _ => {}
         }
-        let result = result.map(|_| self.add_unemitted(Expression::CallResult(function)));
+        let given = result.map(|_| self.add_unemitted(Expression::CallResult(function)));
         self.statement(Statement::Call {
             function,
             arguments: values,
-            result,
+            result: given,
         });
-        match (op, result) {
-            (Intrinsic::ImageDerefLoad, Some(e)) => {
-                let e = self.first(e, VectorSize::Quad as u32, i.components)?;
-                self.set(i, Value::Expr(e, kind));
-            }
-            (Intrinsic::ImageDerefSize, Some(e)) => self.set(i, Value::Expr(e, ScalarKind::Uint)),
-            (_, Some(e)) => self.set(i, Value::Expr(e, kind)),
-            _ => {}
+        if let (Some(e), Some((_, components, kind))) = (given, result) {
+            let e = self.first(e, components, i.components)?;
+            self.set(i, Value::Expr(e, kind));
         }
         Ok(())
     }
@@ -2066,20 +2049,7 @@ impl Builder<'_> {
                         } else {
                             self.ty(var.ty)?
                         };
-                        let t = self.types[var.ty as usize];
-                        if t.kind == TypeKind::Array
-                            && matches!(space, AddressSpace::Uniform | AddressSpace::Storage { .. })
-                        {
-                            let element = self.ty(t.element)?;
-                            let array = self.add_type(TypeInner::BindingArray {
-                                base: element,
-                                size: std::num::NonZeroU32::new(t.length)
-                                    .map_or(naga::ArraySize::Dynamic, naga::ArraySize::Constant),
-                            });
-                            (space, array)
-                        } else {
-                            (space, block)
-                        }
+                        (space, block)
                     };
                     let binding = matches!(
                         space,
@@ -2197,11 +2167,6 @@ impl Builder<'_> {
                 self.convert(e, k, kind)
             }
             Value::Pointer(e, _) => e,
-            Value::Resource(..) => {
-                return Err(unsupported(format_args!(
-                    "a resource index used as a value"
-                )));
-            }
         };
         Ok((e, components))
     }
@@ -3043,118 +3008,77 @@ impl Builder<'_> {
                     index: i.value[0],
                 })
             }
-            Deref::Cast => {
-                let Value::Resource(set, binding, index) = self.value(i.src[0].def)? else {
-                    return Err(unsupported(format_args!(
-                        "a cast of something other than a buffer"
-                    )));
-                };
-                let global = self
-                    .module
-                    .global_variables
-                    .iter()
-                    .find(|(_, g)| {
-                        g.binding
-                            == Some(naga::ResourceBinding {
-                                group: set,
-                                binding,
-                            })
-                    })
-                    .map(|(h, g)| (h, g.ty))
-                    .ok_or_else(|| {
-                        unsupported(format_args!("a buffer the module does not declare"))
-                    })?;
-                let base = self.add(Expression::GlobalVariable(global.0));
-                if matches!(
-                    self.module.types[global.1].inner,
-                    TypeInner::BindingArray { .. }
-                ) {
-                    let index = match self.value(index)? {
-                        Value::Const(v, _, _) => self.add(Expression::Literal(Literal::U32(v[0]))),
-                        _ => self.whole(index, ScalarKind::Uint)?.0,
-                    };
-                    self.add(Expression::Access { base, index })
-                } else {
-                    base
-                }
-            }
+            // Vulkan's programs alone reach their buffers so.
+            Deref::Cast => return Err(unsupported(format_args!("a pointer cast"))),
         };
         self.set(i, Value::Pointer(e, i.ty));
         Ok(())
     }
 
     fn ret(&mut self) {
-        let value = if self.outputs.is_empty() || self.stage == ShaderStage::Compute {
-            None
-        } else {
-            let outputs = self.outputs.clone();
-            let mut members = Vec::new();
-            let mut parts = Vec::new();
-            let mut end = 0;
-            for (local, ty, binding) in outputs {
-                let pointer = self.add(Expression::LocalVariable(local));
-                if self.stage == ShaderStage::Vertex
-                    && matches!(binding, Binding::BuiltIn(BuiltIn::Position { .. }))
-                {
-                    self.flip_y(pointer);
-                }
-                let part = self.add(Expression::Load { pointer });
-                // The host blends by two sources of one type, each as wide as the texel it goes into.
-                let (part, ty) = match binding {
-                    Binding::Location {
-                        blend_src: Some(_), ..
-                    } => self.four_wide(part, ty),
-                    _ => (part, ty),
-                };
-                parts.push(part);
-                let layout = self.layout(ty).expect("a stage value lays out");
-                let offset = layout.alignment.round_up(end);
-                end = offset + layout.size;
-                members.push(naga::StructMember {
-                    name: None,
-                    ty,
-                    binding: Some(binding),
-                    offset,
-                });
+        let outputs = self.outputs.clone();
+        let mut given = Vec::new();
+        for (local, ty, binding) in outputs {
+            let pointer = self.add(Expression::LocalVariable(local));
+            if matches!(binding, Binding::BuiltIn(BuiltIn::Position { .. })) {
+                self.flip_y(pointer);
             }
-            if let Some(first) = self.first_source(&mut members, &mut end) {
-                parts.push(first);
-            }
-            let ty = self.add_type(TypeInner::Struct {
-                members,
-                span: naga::proc::Alignment::SIXTEEN.round_up(end),
-            });
-            self.function.result = Some(naga::FunctionResult { ty, binding: None });
-            Some(self.add(Expression::Compose {
-                ty,
-                components: parts,
-            }))
-        };
+            let part = self.add(Expression::Load { pointer });
+            // The host blends by two sources of one type, each as wide as the texel it goes into.
+            let (part, ty) = match binding {
+                Binding::Location {
+                    blend_src: Some(_), ..
+                } => self.four_wide(part, ty),
+                _ => (part, ty),
+            };
+            given.push((part, ty, binding));
+        }
+        given.extend(self.first_source(&given));
+        let value = (!given.is_empty()).then(|| self.together(given));
         self.statement(Statement::Return { value });
     }
 
-    /// The first source of a blend whose second alone the program writes, which leaves the first open: noughts, as the last of
-    /// `members`, which end at `end`.
+    /// The structure of `given`, each a value, its type and where the stage gives it.
+    fn together(
+        &mut self,
+        given: Vec<(Handle<Expression>, Handle<Type>, Binding)>,
+    ) -> Handle<Expression> {
+        let (mut members, mut components, mut end) = (Vec::new(), Vec::new(), 0);
+        for (value, ty, binding) in given {
+            let layout = self.layout(ty).expect("a stage value lays out");
+            let offset = layout.alignment.round_up(end);
+            end = offset + layout.size;
+            components.push(value);
+            members.push(naga::StructMember {
+                name: None,
+                ty,
+                binding: Some(binding),
+                offset,
+            });
+        }
+        let ty = self.add_type(TypeInner::Struct {
+            members,
+            span: naga::proc::Alignment::SIXTEEN.round_up(end),
+        });
+        self.function.result = Some(naga::FunctionResult { ty, binding: None });
+        self.add(Expression::Compose { ty, components })
+    }
+
+    /// The first source of a blend whose second alone is among what is `given`, which leaves the first open: noughts.
     fn first_source(
         &mut self,
-        members: &mut Vec<naga::StructMember>,
-        end: &mut u32,
-    ) -> Option<Handle<Expression>> {
+        given: &[(Handle<Expression>, Handle<Type>, Binding)],
+    ) -> Option<(Handle<Expression>, Handle<Type>, Binding)> {
         let of = |source: u32| {
-            let named = |m: &&naga::StructMember| matches!(m.binding, Some(Binding::Location { blend_src: Some(s), .. }) if s == source);
-            members.iter().find(named).cloned()
+            given.iter().find(|(_, _, binding)| {
+                matches!(binding, Binding::Location { blend_src: Some(s), .. } if *s == source)
+            })
         };
-        let second = of(1).filter(|_| of(0).is_none())?;
-        let layout = self.layout(second.ty).expect("a stage value lays out");
-        let mut first = second;
-        if let Some(Binding::Location { blend_src, .. }) = &mut first.binding {
+        let (_, ty, mut first) = of(1).filter(|_| of(0).is_none())?.clone();
+        if let Binding::Location { blend_src, .. } = &mut first {
             *blend_src = Some(0);
         }
-        first.offset = layout.alignment.round_up(*end);
-        *end = first.offset + layout.size;
-        let ty = first.ty;
-        members.push(first);
-        Some(self.add(Expression::ZeroValue(ty)))
+        Some((self.add(Expression::ZeroValue(ty)), ty, first))
     }
 
     /// `value`, of a type `ty` of one to four numbers, as four: those it has not are an attribute's, (0, 0, 0, 1).
@@ -3293,8 +3217,7 @@ impl Builder<'_> {
         }
     }
 
-    /// `count` components of `whole` (a value of the flat type `ty`) from `first` on: a vector's
-    /// swizzle, or an array's elements gathered into a vector.
+    /// `count` numbers of `whole` (a value of the flat type `ty`, a vector or a list of them) from `first` on.
     fn part(
         &mut self,
         whole: Handle<Expression>,
@@ -3306,28 +3229,10 @@ impl Builder<'_> {
         if t.kind == TypeKind::Scalar {
             return Ok(whole);
         }
-        if count == 1 {
-            return Ok(self.add(Expression::AccessIndex {
-                base: whole,
-                index: first,
-            }));
-        }
-        if t.kind == TypeKind::Array {
-            let components = (first..first + count)
-                .map(|index| self.add(Expression::AccessIndex { base: whole, index }))
-                .collect();
-            let ty = self.scalar_type(self.kind_of(ty), count)?;
-            return Ok(self.add(Expression::Compose { ty, components }));
-        }
-        let mut pattern = [naga::SwizzleComponent::X; VectorSize::MAX];
-        for (p, c) in pattern.iter_mut().zip(first..first + count) {
-            *p = naga::SwizzleComponent::XYZW[c as usize];
-        }
-        Ok(self.add(Expression::Swizzle {
-            size: vector_size(count)?,
-            vector: whole,
-            pattern,
-        }))
+        let parts = (first..first + count)
+            .map(|index| self.add(Expression::AccessIndex { base: whole, index }))
+            .collect();
+        self.composed(self.kind_of(ty), parts)
     }
 
     /// Stores `value` (of `components`) through `pointer` where `mask` says, the whole value at once
@@ -3404,13 +3309,6 @@ impl Builder<'_> {
                 let (value, components) = self.whole(i.src[0].def, kind)?;
                 let pointer = self.add(Expression::LocalVariable(local));
                 self.store(pointer, value, components, i.value[2]);
-            }
-            Intrinsic::VulkanResourceIndex => {
-                self.set(i, Value::Resource(i.value[0], i.value[1], i.src[0].def));
-            }
-            Intrinsic::LoadVulkanDescriptor => {
-                let v = self.value(i.src[0].def)?;
-                self.set(i, v);
             }
             Intrinsic::LoadVertexId => self.system_value(i, BuiltIn::VertexIndex, Uint)?,
             Intrinsic::LoadInstanceId => self.system_value(i, BuiltIn::InstanceIndex, Uint)?,
@@ -3673,7 +3571,11 @@ impl Builder<'_> {
                     result: None,
                 });
             }
-            Intrinsic::DemoteSamples | Intrinsic::Unsupported => return Err(unsupported(name(i))),
+            // Of these the first three are of Vulkan's programs alone.
+            Intrinsic::VulkanResourceIndex
+            | Intrinsic::LoadVulkanDescriptor
+            | Intrinsic::DemoteSamples
+            | Intrinsic::Unsupported => return Err(unsupported(name(i))),
         }
         Ok(())
     }
@@ -4468,8 +4370,8 @@ impl Builder<'_> {
                 match self.helper_block {
                     Some(b) => self.module.global_variables[b].ty = block,
                     None => {
+                        // A vertex program's is where a dispatch's is: no draw has both.
                         let stage = match self.stage {
-                            ShaderStage::Vertex => GpuStage::Vertex,
                             ShaderStage::Fragment => GpuStage::Fragment,
                             _ => GpuStage::Compute,
                         };
@@ -4510,10 +4412,12 @@ impl Builder<'_> {
     fn make_depth(&mut self, image: Handle<Expression>) {
         let global = match self.function.expressions[image] {
             Expression::GlobalVariable(g) => Some(g),
-            Expression::Access { base, .. } => match self.function.expressions[base] {
-                Expression::GlobalVariable(g) => Some(g),
-                _ => None,
-            },
+            Expression::Access { base, .. } | Expression::AccessIndex { base, .. } => {
+                match self.function.expressions[base] {
+                    Expression::GlobalVariable(g) => Some(g),
+                    _ => None,
+                }
+            }
             _ => None,
         };
         let Some(global) = global else { return };
@@ -4577,17 +4481,9 @@ impl Builder<'_> {
             .collect();
         let n = u32::try_from(values.len()).expect("a few components");
         let ty = self.scalar_type(kind, n)?;
-        let init = if n == 1 {
-            parts[0]
-        } else {
-            self.module.global_expressions.append(
-                Expression::Compose {
-                    ty,
-                    components: parts,
-                },
-                Span::UNDEFINED,
-            )
-        };
+        let components = parts;
+        let whole = Expression::Compose { ty, components };
+        let init = (self.module.global_expressions).append(whole, Span::UNDEFINED);
         let constant = self.module.constants.append(
             naga::Constant {
                 name: None,

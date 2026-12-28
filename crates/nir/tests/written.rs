@@ -117,7 +117,7 @@ impl Written {
     /// A list of `length` of type `element`, of any length where it is nought.
     fn list(&mut self, element: u32, length: u32) -> u32 {
         self.ty(c::SCALAR_OTHER, 1, |t| {
-            (t.kind, t.element, t.length, t.stride) = (c::TYPE_ARRAY, element, length, 4);
+            (t.kind, t.element, t.length) = (c::TYPE_ARRAY, element, length);
         })
     }
 
@@ -312,72 +312,478 @@ fn refusal(flat: Flat) -> String {
     }
 }
 
-/// A sum, a difference, a mean and the rest of a division, of numbers whole and not, and a truth as a word each way: what each operation
-/// is by NIR's own definition of it, on numbers of one and of two parts.
+/// What one operation gives of what it is given, by NIR's own definition of it (`nir_opcodes.py`).
+struct Told {
+    name: &'static str,
+    /// Each source's numbers, as words.
+    of: Vec<Vec<u32>>,
+    gives: Vec<u32>,
+    /// Whether it takes truths, each a word that is not nought; and whether it gives them, each every bit of a word or none.
+    takes_truths: bool,
+    gives_truths: bool,
+    /// Whether what it gives is a float known to within a part in some thousands.
+    near: bool,
+    /// Whether each part of what it gives is made of that part of each source alone, so that one part may be asked by itself.
+    by_part: bool,
+}
+
+/// What an operation gives of each part by itself.
+fn told(name: &'static str, of: &[&[u32]], gives: &[u32]) -> Told {
+    Told {
+        name,
+        of: of.iter().map(|source| source.to_vec()).collect(),
+        gives: gives.to_vec(),
+        takes_truths: false,
+        gives_truths: false,
+        near: false,
+        by_part: true,
+    }
+}
+
+/// What an operation gives of all parts together.
+fn told_of_all(name: &'static str, of: &[&[u32]], gives: &[u32]) -> Told {
+    let by_part = false;
+    Told {
+        by_part,
+        ..told(name, of, gives)
+    }
+}
+
+/// `told`, whose float is known nearly.
+fn near(told: Told) -> Told {
+    Told { near: true, ..told }
+}
+
+/// `told`, which gives truths.
+fn truths(told: Told) -> Told {
+    let gives_truths = true;
+    Told {
+        gives_truths,
+        ..told
+    }
+}
+
+/// `told`, which takes truths.
+fn of_truths(told: Told) -> Told {
+    let takes_truths = true;
+    Told {
+        takes_truths,
+        ..told
+    }
+}
+
+/// Every bit of a word.
+const ALL: u32 = u32::MAX;
+
+/// The operations on floats.
+fn told_of_floats() -> Vec<Told> {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, PI};
+    let f = f32::to_bits;
+    let [a, b] = [f(5.5), f(-1.25)];
+    let nan = f(f32::NAN);
+    vec![
+        told("fadd", &[&[a, b], &[f(2.0), f(-3.0)]], &[f(7.5), f(-4.25)]),
+        told("fsub", &[&[a, b], &[f(2.0), f(-3.0)]], &[f(3.5), f(1.75)]),
+        told("fmul", &[&[a, b], &[f(2.0), f(-3.0)]], &[f(11.0), f(3.75)]),
+        told("fdiv", &[&[a, b], &[f(2.0), f(-5.0)]], &[f(2.75), f(0.25)]),
+        told(
+            "ffma",
+            &[&[a, b], &[f(2.0), f(4.0)], &[f(0.5), f(1.0)]],
+            &[f(11.5), f(-4.0)],
+        ),
+        told(
+            "ffma_weak",
+            &[&[a, b], &[f(2.0), f(4.0)], &[f(0.5), f(1.0)]],
+            &[f(11.5), f(-4.0)],
+        ),
+        told(
+            "flrp",
+            &[&[f(2.0), f(8.0)], &[f(6.0), f(0.0)], &[f(0.25), f(0.5)]],
+            &[f(3.0), f(4.0)],
+        ),
+        told("fneg", &[&[a, b]], &[f(-5.5), f(1.25)]),
+        told("fabs", &[&[a, b]], &[f(5.5), f(1.25)]),
+        told("fsign", &[&[a, b]], &[f(1.0), f(-1.0)]),
+        told("fmin", &[&[a, b], &[f(2.0), f(-1.0)]], &[f(2.0), f(-1.25)]),
+        told("fmax", &[&[a, b], &[f(2.0), f(-1.0)]], &[f(5.5), f(-1.0)]),
+        told("ffloor", &[&[a, b]], &[f(5.0), f(-2.0)]),
+        told("fceil", &[&[a, b]], &[f(6.0), f(-1.0)]),
+        told("ffract", &[&[a, b]], &[f(0.5), f(0.75)]),
+        told("ftrunc", &[&[f(5.75), b]], &[f(5.0), f(-1.0)]),
+        told("fround_even", &[&[f(4.5), f(-1.75)]], &[f(4.0), f(-2.0)]),
+        near(told("fsqrt", &[&[f(9.0), f(0.25)]], &[f(3.0), f(0.5)])),
+        near(told("frsq", &[&[f(4.0), f(0.25)]], &[f(0.5), f(2.0)])),
+        told("frcp", &[&[f(4.0), f(-0.5)]], &[f(0.25), f(-2.0)]),
+        near(told("fexp2", &[&[f(3.0), f(-1.0)]], &[f(8.0), f(0.5)])),
+        near(told("flog2", &[&[f(8.0), f(0.5)]], &[f(3.0), f(-1.0)])),
+        near(told(
+            "fpow",
+            &[&[f(3.0), f(2.0)], &[f(2.0), f(-2.0)]],
+            &[f(9.0), f(0.25)],
+        )),
+        near(told(
+            "fsin",
+            &[&[f(FRAC_PI_6), f(-FRAC_PI_2)]],
+            &[f(0.5), f(-1.0)],
+        )),
+        near(told("fcos", &[&[f(FRAC_PI_3), f(PI)]], &[f(0.5), f(-1.0)])),
+        told(
+            "fmod",
+            &[&[f(-7.5), f(7.5)], &[f(2.0), f(-2.0)]],
+            &[f(0.5), f(-0.5)],
+        ),
+        told(
+            "frem",
+            &[&[f(-7.5), f(7.5)], &[f(2.0), f(-2.0)]],
+            &[f(-1.5), f(1.5)],
+        ),
+        told("frexp_sig", &[&[f(5.0), f(-0.25)]], &[f(0.625), f(-0.5)]),
+        told("frexp_exp", &[&[f(5.0), f(-0.25)]], &[3, word(-1)]),
+        // A number, its like, and what is no number: the last is as great as none, and equal to none.
+        truths(told("flt", &[&[a, a, nan], &[f(6.0), a, a]], &[ALL, 0, 0])),
+        truths(told("fge", &[&[a, b, nan], &[a, a, a]], &[ALL, 0, 0])),
+        truths(told("feq", &[&[a, b, nan], &[a, a, nan]], &[ALL, 0, 0])),
+        truths(told("fneu", &[&[a, b, nan], &[a, a, nan]], &[0, ALL, ALL])),
+        told_of_all("fdot2", &[&[a, b], &[f(2.0), f(4.0)]], &[f(6.0)]),
+        told_of_all(
+            "fdot3",
+            &[&[a, b, f(3.0)], &[f(2.0), f(4.0), f(-1.0)]],
+            &[f(3.0)],
+        ),
+        told_of_all(
+            "fdot4",
+            &[&[a, b, f(3.0), f(0.5)], &[f(2.0), f(4.0), f(-1.0), f(8.0)]],
+            &[f(7.0)],
+        ),
+        told_of_all("pack_half_2x16", &[&[f(1.5), f(-2.0)]], &[0xc000_3e00]),
+        told_of_all(
+            "pack_unorm_2x16",
+            &[&[f(0.2), f(1.5)]],
+            &[0xffff_0000 | 13107],
+        ),
+        told_of_all(
+            "pack_unorm_4x8",
+            &[&[f(0.2), f(1.5), f(-1.0), f(0.6)]],
+            &[u32::from_le_bytes([51, 255, 0, 153])],
+        ),
+        told_of_all(
+            "pack_snorm_4x8",
+            &[&[f(-0.2), f(1.5), f(-1.5), f(0.6)]],
+            &[u32::from_le_bytes([0xe7, 127, 0x81, 76])],
+        ),
+    ]
+}
+
+/// The word of a whole number.
+fn word(v: i32) -> u32 {
+    v.cast_unsigned()
+}
+
+/// The operations on whole numbers, bits and truths.
+fn told_of_words() -> Vec<Told> {
+    let f = f32::to_bits;
+    let [m1, m2, m3, m7, m8] = [-1, -2, -3, -7, -8].map(word);
+    vec![
+        told("iadd", &[&[5, 1], &[7, m3]], &[12, m2]),
+        told("isub", &[&[5, 1], &[7, m3]], &[m2, 4]),
+        told("imul", &[&[5, 1], &[7, m3]], &[35, m3]),
+        told("ineg", &[&[3, m7]], &[m3, 7]),
+        told("iabs", &[&[3, m7]], &[3, 7]),
+        told("isign", &[&[3, m7, 0]], &[1, m1, 0]),
+        told("imin", &[&[5, 1], &[7, m3]], &[5, m3]),
+        told("imax", &[&[5, 1], &[7, m3]], &[7, 1]),
+        told("umin", &[&[5, 1], &[7, m3]], &[5, 1]),
+        told("umax", &[&[5, 1], &[7, m3]], &[7, m3]),
+        told("idiv", &[&[m7, 7], &[3, 2]], &[m2, 3]),
+        told("udiv", &[&[m7, 7], &[2, 2]], &[0x7fff_fffc, 3]),
+        told("irem", &[&[m7, 7, 6], &[3, m3, m3]], &[m1, 1, 0]),
+        told("imod", &[&[m7, 7, 6], &[3, m3, m3]], &[2, m2, 0]),
+        told("umod", &[&[7, m1], &[4, 10]], &[3, 5]),
+        told("ishl", &[&[3, m1], &[4, 1]], &[48, m2]),
+        told("ishr", &[&[m8, 8], &[1, 2]], &[word(-4), 2]),
+        told("ushr", &[&[m8, 8], &[1, 2]], &[0x7fff_fffc, 2]),
+        told("iand", &[&[0b1100, m1], &[0b1010, 9]], &[0b1000, 9]),
+        told("ior", &[&[0b1100, 1], &[0b1010, 8]], &[0b1110, 9]),
+        told("ixor", &[&[0b1100, m1], &[0b1010, 1]], &[0b0110, m2]),
+        told("inot", &[&[0, 1]], &[m1, m2]),
+        truths(of_truths(told("iand", &[&[1, 2], &[4, 0]], &[ALL, 0]))),
+        truths(of_truths(told("ior", &[&[1, 0], &[0, 0]], &[ALL, 0]))),
+        truths(of_truths(told(
+            "ixor",
+            &[&[1, 0, 4], &[0, 0, 2]],
+            &[ALL, 0, 0],
+        ))),
+        truths(of_truths(told("inot", &[&[0, 1]], &[ALL, 0]))),
+        truths(of_truths(told("ieq", &[&[1, 0], &[2, 1]], &[ALL, 0]))),
+        truths(of_truths(told("ine", &[&[1, 0], &[2, 1]], &[0, ALL]))),
+        truths(told("ilt", &[&[m1, 5, 5], &[1, 5, m1]], &[ALL, 0, 0])),
+        truths(told("ige", &[&[m1, 5, 5], &[1, 5, m1]], &[0, ALL, ALL])),
+        truths(told("ult", &[&[m1, 5, 5], &[1, 5, m1]], &[0, 0, ALL])),
+        truths(told("uge", &[&[m1, 5, 5], &[1, 5, m1]], &[ALL, ALL, 0])),
+        truths(told("ieq", &[&[m1, 5], &[1, 5]], &[0, ALL])),
+        truths(told("ine", &[&[m1, 5], &[1, 5]], &[ALL, 0])),
+        told("i2f32", &[&[3, m7]], &[f(3.0), f(-7.0)]),
+        told("u2f32", &[&[3, 1 << 31]], &[f(3.0), f(2_147_483_648.0)]),
+        told("f2i32", &[&[f(3.75), f(-7.75)]], &[3, m7]),
+        told("f2u32", &[&[f(3.75), f(3e9)]], &[3, 3_000_000_000]),
+        of_truths(told("b2f32", &[&[2, 0]], &[f(1.0), f(0.0)])),
+        of_truths(told("b2i32", &[&[2, 0]], &[1, 0])),
+        of_truths(told("b2b32", &[&[2, 0]], &[ALL, 0])),
+        truths(told("b2b1", &[&[2, 0]], &[ALL, 0])),
+        told("bit_count", &[&[0b1011, m1]], &[3, 32]),
+        // The highest bit set, of a number below nought the highest that is not; and no bit, which is told by -1.
+        told("ufind_msb", &[&[0b1011, 0, m2]], &[3, m1, 31]),
+        told("ifind_msb", &[&[0b1011, m1, m8]], &[3, m1, 2]),
+        told("find_lsb", &[&[0b1000, 0]], &[3, m1]),
+        told("bitfield_reverse", &[&[0b1011, 1]], &[0xd000_0000, 1 << 31]),
+        told(
+            "ubitfield_extract",
+            &[&[0xabcd, 0xf0], &[4, 5], &[8, 3]],
+            &[0xbc, 7],
+        ),
+        told(
+            "ibitfield_extract",
+            &[&[0xabcd, 0x70], &[4, 4], &[8, 4]],
+            &[word(0xbc - 0x100), 7],
+        ),
+        told(
+            "bitfield_insert",
+            &[&[0xffff, 0], &[0x12, 0xff], &[4, 1], &[8, 2]],
+            &[0xf12f, 6],
+        ),
+        near(told_of_all(
+            "unpack_half_2x16",
+            &[&[0xc000_3e00]],
+            &[f(1.5), f(-2.0)],
+        )),
+        near(told_of_all(
+            "unpack_unorm_2x16",
+            &[&[0xffff_0000 | 13107]],
+            &[f(0.2), f(1.0)],
+        )),
+        near(told_of_all(
+            "unpack_unorm_4x8",
+            &[&[u32::from_le_bytes([51, 255, 0, 153])]],
+            &[f(0.2), f(1.0), f(0.0), f(0.6)],
+        )),
+        near(told_of_all(
+            "unpack_snorm_4x8",
+            &[&[u32::from_le_bytes([0x81, 127, 0, 0xc1])]],
+            &[f(-1.0), f(1.0), f(0.0), f(-63.0 / 127.0)],
+        )),
+        told("mov", &[&[7, m3]], &[7, m3]),
+        told_of_all("vec2", &[&[7], &[8]], &[7, 8]),
+        told_of_all("vec3", &[&[7], &[8], &[9]], &[7, 8, 9]),
+        told_of_all("vec4", &[&[7], &[8], &[9], &[10]], &[7, 8, 9, 10]),
+    ]
+}
+
+/// Whether all parts of two values are the same, or any is not: `same`, of values that differ in `apart` or nowhere.
+fn told_of_likeness() -> Vec<Told> {
+    let f = f32::to_bits;
+    let mut told = Vec::new();
+    for (names, all, floats) in [
+        (["ball_fequal2", "ball_fequal3", "ball_fequal4"], true, true),
+        (
+            ["bany_fnequal2", "bany_fnequal3", "bany_fnequal4"],
+            false,
+            true,
+        ),
+        (
+            ["ball_iequal2", "ball_iequal3", "ball_iequal4"],
+            true,
+            false,
+        ),
+        (
+            ["bany_inequal2", "bany_inequal3", "bany_inequal4"],
+            false,
+            false,
+        ),
+    ] {
+        for (parts, name) in (2..).zip(names) {
+            // Minus nought and nought are one float and two words; what is no number is not like itself.
+            let [one, like, apart] = match floats {
+                true => [f(0.0), f(-0.0), f(f32::NAN)],
+                false => [1 << 31, 1 << 31, 0],
+            };
+            for at in 0..=parts {
+                let first = vec![one; parts];
+                let mut second = vec![like; parts];
+                if let Some(part) = second.get_mut(at) {
+                    *part = apart;
+                }
+                let same = at == parts;
+                let gives = if same == all { ALL } else { 0 };
+                told.push(truths(told_of_all(name, &[&first, &second], &[gives])));
+            }
+        }
+    }
+    told
+}
+
+/// Every operation the bridge names gives what NIR defines: of numbers with signs and without, whole and not, of what is no number, and
+/// of truths; on values of several parts, on their parts the other way round, and on each part by itself.
 #[test]
 fn each_operation_gives_what_nir_defines() {
-    let f = |v: f32| v.to_bits();
-    let i = |v: i32| v.cast_unsigned();
-    // The operation, each source's two numbers, and the two it gives.
-    let cases: [(&str, &[[u32; 2]], [u32; 2]); 13] = [
-        (
-            "fsub",
-            &[[f(5.5), f(1.0)], [f(2.0), f(-3.0)]],
-            [f(3.5), f(4.0)],
-        ),
-        ("isub", &[[5, 1], [7, i(-3)]], [i(-2), 4]),
-        (
-            "flrp",
-            &[[f(2.0), f(8.0)], [f(6.0), f(0.0)], [f(0.25), f(0.5)]],
-            [f(3.0), f(4.0)],
-        ),
-        ("irem", &[[i(-7), 7], [3, i(-3)]], [i(-1), 1]),
-        ("imod", &[[i(-7), 7], [3, i(-3)]], [2, i(-2)]),
-        (
-            "frem",
-            &[[f(-7.5), f(7.5)], [f(2.0), f(-2.0)]],
-            [f(-1.5), f(1.5)],
-        ),
-        (
-            "fmod",
-            &[[f(-7.5), f(7.5)], [f(2.0), f(-2.0)]],
-            [f(0.5), f(-0.5)],
-        ),
-        ("iadd", &[[5, 1], [7, i(-3)]], [12, i(-2)]),
-        (
-            "ffma",
-            &[[f(2.0), f(3.0)], [f(4.0), f(5.0)], [f(0.5), f(1.0)]],
-            [f(8.5), f(16.0)],
-        ),
-        ("frcp", &[[f(4.0), f(-0.5)]], [f(0.25), f(-2.0)]),
-        ("umod", &[[7, i(-1)], [4, 10]], [3, 5]),
-        ("ishr", &[[i(-8), 8], [1, 2]], [i(-4), 2]),
-        ("ushr", &[[i(-8), 8], [1, 2]], [0x7fff_fffc, 2]),
-    ];
+    let mut cases = told_of_floats();
+    cases.extend(told_of_words());
+    cases.extend(told_of_likeness());
+    // What is told of an operation is told of all the bridge names, but for the choice, which another test makes, and two of 16 bits.
+    let mut named: Vec<_> = FLAT_FORM
+        .split("#define WC_ALU_OPS(X)")
+        .nth(1)
+        .and_then(|list| list.split("\n\n").next())
+        .expect("the list")
+        .split("X(")
+        .skip(1)
+        .filter_map(|n| n.split(')').next())
+        .filter(|n| !["bcsel", "u2u16", "u2u32"].contains(n))
+        .collect();
+    let mut tried: Vec<_> = cases.iter().map(|case| case.name).collect();
+    named.sort_unstable();
+    tried.sort_unstable();
+    tried.dedup();
+    assert_eq!(tried, named);
+
+    let op = |name| (c::FLAT_ALU, alu(name));
     let mut words = Words::new();
-    let (mut given, mut want): (Vec<u32>, Vec<u32>) = Default::default();
-    let results = 6 * cases.len() as u32;
-    for (n, (name, sources, told)) in (0..).zip(&cases) {
-        let read: Vec<_> = sources
-            .iter()
-            .map(|source| {
-                let first = given.len() as u32;
-                given.extend(source);
-                (words.read(first, 2), WHOLE)
-            })
-            .collect();
-        let value = words
-            .of
-            .instr((c::FLAT_ALU, alu(name)), (2, 32), &read, |_| {});
-        words.write(results + 2 * n, value, 2);
-        want.extend(told);
+    let mut given: Vec<u32> = Vec::new();
+    // Each asked of all its parts, and where it may be of them turned round and of each by itself: the case and the parts.
+    let asked: Vec<(&Told, Vec<usize>)> = cases
+        .iter()
+        .flat_map(|case| {
+            let parts = 0..case.gives.len();
+            let mut asked = vec![parts.clone().collect()];
+            if case.by_part {
+                asked.push(parts.clone().rev().collect());
+                asked.extend(parts.map(|n| vec![n]));
+            }
+            asked.into_iter().map(move |parts| (case, parts))
+        })
+        .collect();
+    let sources = asked.iter().flat_map(|(case, _)| case.of.iter().flatten());
+    let mut result = sources.count() as u32;
+    let first_result = result as usize;
+    for (case, parts) in &asked {
+        let mut read = Vec::new();
+        for source in &case.of {
+            let first = given.len() as u32;
+            given.extend(source);
+            let count = source.len() as u32;
+            let mut value = words.read(first, count);
+            if case.takes_truths {
+                let truths = [(value, WHOLE)];
+                value = words.of.instr(op("b2b1"), (count, 1), &truths, |_| {});
+            }
+            let mut swizzle = WHOLE;
+            if case.by_part {
+                for (to, from) in swizzle.iter_mut().zip(parts) {
+                    *to = *from as u8;
+                }
+            }
+            read.push((value, swizzle));
+        }
+        let count = parts.len() as u32;
+        let bits = if case.gives_truths { 1 } else { 32 };
+        let mut value = words.of.instr(op(case.name), (count, bits), &read, |_| {});
+        if case.gives_truths {
+            let truths = [(value, WHOLE)];
+            value = words.of.instr(op("b2b32"), (count, 32), &truths, |_| {});
+        }
+        words.write(result, value, count);
+        result += count;
     }
-    given.resize(results as usize + want.len(), 0);
+    given.resize(result as usize, 0);
     let left = words.left(&given);
-    let names = cases.iter().map(|case| case.0);
-    for (n, name) in names.enumerate() {
-        let at = results as usize + 2 * n;
-        assert_eq!(left[at..at + 2], want[2 * n..2 * n + 2], "{name}");
+    let mut at = first_result;
+    for (case, parts) in &asked {
+        let want: Vec<_> = parts.iter().map(|&part| case.gives[part]).collect();
+        let got = &left[at..at + parts.len()];
+        at += parts.len();
+        let close = |(got, want): (&u32, &u32)| {
+            let [got, want] = [got, want].map(|v| f32::from_bits(*v));
+            (got - want).abs() <= want.abs() / 4096.0
+        };
+        let told = got == want || case.near && got.iter().zip(&want).all(close);
+        let (name, of) = (case.name, &case.of);
+        assert!(
+            told,
+            "{name} of {of:x?}, {parts:?}: {got:x?}, not {want:x?}"
+        );
+    }
+}
+
+/// A known number that is infinite or none is kept by its bits, which the common form writes no such number of; any other is written as
+/// it is.
+#[test]
+fn a_known_number_past_all_is_kept_by_its_bits() {
+    let [infinite, none, half] = [f32::NEG_INFINITY, f32::NAN, 1.5].map(f32::to_bits);
+    let mut words = Words::new();
+    let op = |name| (c::FLAT_ALU, alu(name));
+    for (n, known) in (0..).zip([infinite, none, half]) {
+        let known = words.of.constant(&[known], 32);
+        // Of a known number and a given one, 1: the greater, which of none and a number is the number.
+        let given = words.read(3, 1);
+        let two = [(known, WHOLE), (given, WHOLE)];
+        let greater = words.of.instr(op("fmin"), (1, 32), &two, |_| {});
+        words.write(n, greater, 1);
+    }
+    let made = module(words.of.0.clone()).expect("it is taken");
+    let expressions = &made.entry_points[0].function.expressions;
+    let kept: Vec<_> = expressions
+        .iter()
+        .filter_map(|(_, e)| match *e {
+            Expression::As {
+                expr,
+                convert: None,
+                ..
+            } => match expressions[expr] {
+                Expression::Literal(naga::Literal::U32(bits)) => Some(bits),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kept, [infinite, none]);
+    let one = 1.0f32.to_bits();
+    assert_eq!(words.left(&[0, 0, 0, one]), [infinite, one, one, one]);
+}
+
+/// Each atomic operation leaves in its word, and gives, what its name says, of words with signs and without.
+#[test]
+fn each_atomic_operation_leaves_what_it_names() {
+    let minus = word(-3);
+    // The word before, what the operation is given, and the word after. A swap is given the value it compares and then the new one.
+    let cases: [(u32, u32, &[u32], u32); 11] = [
+        (c::ATOMIC_ADD, 5, &[minus], 2),
+        (c::ATOMIC_IMIN, 5, &[minus], minus),
+        (c::ATOMIC_UMIN, 5, &[minus], 5),
+        (c::ATOMIC_IMAX, 5, &[minus], 5),
+        (c::ATOMIC_UMAX, 5, &[minus], minus),
+        (c::ATOMIC_AND, 0b1100, &[0b1010], 0b1000),
+        (c::ATOMIC_OR, 0b1100, &[0b1010], 0b1110),
+        (c::ATOMIC_XOR, 0b1100, &[0b1010], 0b0110),
+        (c::ATOMIC_EXCHANGE, 5, &[9], 9),
+        (c::ATOMIC_COMPARE_EXCHANGE, 5, &[5, 9], 9),
+        (c::ATOMIC_COMPARE_EXCHANGE, 5, &[9, 5], 5),
+    ];
+    for (op, before, given, after) in cases {
+        let mut words = Words::new();
+        let place = words.place(0);
+        let mut sources = vec![(place, WHOLE)];
+        sources.extend(given.iter().map(|&v| (words.of.constant(&[v], 32), WHOLE)));
+        let name = match given.len() {
+            1 => "DEREF_ATOMIC",
+            _ => "DEREF_ATOMIC_SWAP",
+        };
+        let kind = (c::FLAT_INTRINSIC, intrinsic(name));
+        let gives = words.of.instr(kind, (1, 32), &sources, |i| i.value[3] = op);
+        words.write(1, gives, 1);
+        assert_eq!(
+            words.left(&[before, 0]),
+            [after, before],
+            "{op} of {given:?}"
+        );
     }
 }
 
@@ -462,6 +868,40 @@ fn each_part_of_what_a_program_keeps_has_its_own_place() {
     }
 }
 
+/// A matrix a program keeps is so many columns, each read and written whole or a number at a time, whether it is told which or not.
+#[test]
+fn a_matrix_is_its_columns() {
+    let mut words = Words::new();
+    let number = words.of.ty(c::SCALAR_FLOAT, 1, |_| {});
+    let column = words.of.ty(c::SCALAR_FLOAT, 2, |_| {});
+    let matrix = words.of.ty(c::SCALAR_FLOAT, 2, |t| {
+        (t.kind, t.columns) = (c::TYPE_MATRIX, 3);
+    });
+    let var = words.of.var(c::VAR_FUNCTION, matrix, |_| {});
+    let whole = words.of.deref(c::DEREF_VAR, &[], var, matrix);
+    let place = |words: &mut Words, at| words.of.deref(c::DEREF_ARRAY, &[whole, at], 0, column);
+    let columns: Vec<_> = (0..3)
+        .map(|n| {
+            let at = words.of.constant(&[n], 32);
+            place(&mut words, at)
+        })
+        .collect();
+    for (n, &column) in (0..).zip(&columns) {
+        let given = words.read(1 + 2 * n, 2);
+        words.of.store(column, given, 0b11);
+    }
+    let told = words.read(0, 1);
+    let one = place(&mut words, told);
+    let last = words.of.constant(&[1], 32);
+    let one = words.of.deref(c::DEREF_ARRAY, &[one, last], 0, number);
+    for (at, place, count) in [(7, one, 1), (8, columns[0], 2)] {
+        let value = words.of.load(place, count);
+        words.write(at, value, count);
+    }
+    let left = words.left(&[2, 10, 11, 20, 21, 30, 31, 0, 0, 0]);
+    assert_eq!(left[7..], [31, 10, 11]);
+}
+
 /// What route B takes no program with is refused by its name.
 #[test]
 fn what_is_not_taken_is_refused_by_name() {
@@ -493,6 +933,26 @@ fn what_is_not_taken_is_refused_by_name() {
     };
     assert_eq!(refusal(of_operation(16, Some("iadd"))), "a 16-bit iadd");
     assert_eq!(refusal(of_operation(64, None)), "a 64-bit Alu");
+    // Buffers as Vulkan's programs reach them.
+    let mut of = compute();
+    let first = of.constant(&[0], 32);
+    let cast = of.instr(
+        (c::FLAT_DEREF, c::DEREF_CAST),
+        (1, 32),
+        &[(first, WHOLE)],
+        |_| {},
+    );
+    of.load(cast, 1);
+    assert_eq!(refusal(of.0), "a pointer cast");
+    for name in ["VULKAN_RESOURCE_INDEX", "LOAD_VULKAN_DESCRIPTOR"] {
+        let mut of = compute();
+        let first = of.constant(&[0], 32);
+        let op = (c::FLAT_INTRINSIC, intrinsic(name));
+        of.instr(op, (1, 32), &[(first, WHOLE)], |i| {
+            i.name = Some(name.as_bytes().to_vec());
+        });
+        assert_eq!(refusal(of.0), name);
+    }
     let of_mode = |mode| {
         let mut of = compute();
         let ty = of.ty(c::SCALAR_FLOAT, 1, |_| {});
@@ -634,6 +1094,115 @@ fn a_stage_value_is_bound_where_its_stage_has_it() {
     }
 }
 
+/// The numbers and the places of what the entry point of `made` gives.
+fn given(made: &naga::Module) -> Vec<(naga::TypeInner, Option<Binding>)> {
+    let entry = &made.entry_points[0].function;
+    let Some(result) = &entry.result else {
+        return Vec::new();
+    };
+    let naga::TypeInner::Struct { members, .. } = &made.types[result.ty].inner else {
+        panic!("a stage gives a structure");
+    };
+    let of = |m: &naga::StructMember| (made.types[m.ty].inner.clone(), m.binding.clone());
+    members.iter().map(of).collect()
+}
+
+/// What a vertex program gives beside its position is given with it; a fragment program that gives nothing gives nothing.
+#[test]
+fn a_stage_gives_what_it_writes_and_no_more() {
+    let vertex = "#version 450
+void main() {
+    gl_Position = vec4(gl_VertexID);
+    gl_ClipDistance[0] = 1.0;
+    gl_ClipDistance[1] = float(gl_VertexID);
+}";
+    let made = module(drawn(Stage::Vertex, vertex).flat).expect("it is taken");
+    validate(&made).expect("a module");
+    let bound: Vec<_> = given(&made).into_iter().map(|given| given.1).collect();
+    let built_in = |builtin| Some(Binding::BuiltIn(builtin));
+    let position = built_in(BuiltIn::Position { invariant: false });
+    assert_eq!(bound, [position, built_in(BuiltIn::ClipDistances)]);
+    let fragment = "#version 450
+layout(std430) buffer Held { uint held; };
+void main() { held = 1u; }";
+    let made = module(drawn(Stage::Fragment, fragment).flat).expect("it is taken");
+    validate(&made).expect("a module");
+    assert_eq!(given(&made), []);
+}
+
+/// The layer a fragment program is in and where in its point it is are two values, each in a place of its own.
+#[test]
+fn a_fragments_layer_and_place_in_its_point_are_two_values() {
+    let fragment = "#version 450
+layout(location = 0) out vec4 o;
+void main() { o = vec4(gl_PointCoord, gl_Layer, 1.0); }";
+    let made = module(drawn(Stage::Fragment, fragment).flat).expect("it is taken");
+    validate(&made).expect("a module");
+    let arguments = &made.entry_points[0].function.arguments;
+    let mut places: Vec<_> = arguments
+        .iter()
+        .filter_map(|a| match a.binding {
+            Some(Binding::Location { location, .. }) => Some(location),
+            _ => None,
+        })
+        .collect();
+    places.sort_unstable();
+    assert_eq!(places, [u32::MAX - 1, u32::MAX]);
+}
+
+/// A source of a blend narrower than a texel is an attribute's: noughts and a last number of one, of its own kind.
+#[test]
+fn a_narrow_source_of_a_blend_ends_in_one() {
+    use naga::Literal as L;
+    let [zero, one] = [L::F32(0.0), L::F32(1.0)];
+    let [none, single] = [L::I32(0), L::I32(1)];
+    for (second, want) in [
+        ("float", vec![zero, zero, one]),
+        ("vec2", vec![zero, one]),
+        ("vec3", vec![one]),
+        ("int", vec![none, none, single]),
+        ("ivec3", vec![single]),
+    ] {
+        let source = format!(
+            "#version 450
+layout(location = 0, index = 0) out {} first;
+layout(location = 0, index = 1) out {second} second;
+layout(location = 0) in vec4 at;
+void main() {{ first = {}(at); second = {second}(at); }}",
+            if second.starts_with('i') {
+                "ivec4"
+            } else {
+                "vec4"
+            },
+            if second.starts_with('i') {
+                "ivec4"
+            } else {
+                "vec4"
+            },
+        );
+        let made = module(drawn(Stage::Fragment, &source).flat).expect("it is taken");
+        validate(&made).expect("a module");
+        let expressions = &made.entry_points[0].function.expressions;
+        let known = |e: &naga::Handle<Expression>| match expressions[*e] {
+            Expression::Literal(literal) => Some(literal),
+            _ => None,
+        };
+        let widened: Vec<Vec<_>> = expressions
+            .iter()
+            .filter_map(|(_, e)| match e {
+                Expression::Compose { components, .. } => {
+                    let (value, rest) = components.split_first()?;
+                    matches!(expressions[*value], Expression::Load { .. })
+                        .then(|| rest.iter().filter_map(known).collect())
+                }
+                _ => None,
+            })
+            .filter(|rest: &Vec<_>| !rest.is_empty())
+            .collect();
+        assert_eq!(widened, [want], "{second}");
+    }
+}
+
 /// The program of the only source as the driver draws it, for patches of three points.
 fn drawn(stage: Stage, source: &str) -> Flattened {
     drawn_of(&[(stage, source)], stage)
@@ -653,6 +1222,13 @@ fn drawn_of(sources: &[(Stage, &str)], stage: Stage) -> Flattened {
     let variant = prepared.variant(&settings, &[], &[]);
     let flattened = variant.expect("it binds").flatten(3);
     flattened.expect("it flattens")
+}
+
+/// `flat` as the back end is given it, with nothing asked of it but the program.
+fn rewritten(flat: Flattened) -> Result<naga::Module, ConvertError> {
+    let (asked, key) = (VariantKey::default(), flat.key);
+    let routed = route(flat.flat)?;
+    wcontainers_nir::direct::rewrite(routed, flat.bindings, &asked, &key).map(|made| made.0.module)
 }
 
 /// The first instruction of `flat` that `is` tells.
@@ -894,21 +1470,142 @@ void main() {{ o = vec4(0.0); {body} }}"
     assert_eq!(routed.rewrites.formatless, [2, 3, 4]);
 }
 
+/// An image of one row is one of two dimensions, and a cube one of its faces, as the host's are; a list is one.
+#[test]
+fn an_image_has_the_shape_the_host_gives_it() {
+    use naga::ImageDimension as D;
+    for (dim, arrayed, want) in [
+        (c::DIM_1D, 0, (D::D2, false)),
+        (c::DIM_1D, 1, (D::D2, true)),
+        (c::DIM_2D, 0, (D::D2, false)),
+        (c::DIM_2D, 1, (D::D2, true)),
+        (c::DIM_3D, 0, (D::D3, false)),
+        (c::DIM_CUBE, 0, (D::D2, true)),
+        (c::DIM_CUBE, 1, (D::D2, true)),
+    ] {
+        let mut of = Written::of(c::FLAT_COMPUTE);
+        let image = of.ty(c::SCALAR_OTHER, 1, |t| {
+            (t.kind, t.dim, t.arrayed) = (c::TYPE_IMAGE, dim, arrayed);
+        });
+        of.var(c::VAR_HANDLE, image, |v| {
+            (v.binding, v.format) = (
+                SLOT_KINDS[SlotKind::Storage as usize].first_binding,
+                c::FORMAT_RGBA8_UNORM,
+            );
+        });
+        let made = module(of.0).expect("it is taken");
+        let shapes: Vec<_> = bound(&made)
+            .into_iter()
+            .filter_map(|(_, _, ty)| match ty {
+                naga::TypeInner::Image { dim, arrayed, .. } => Some((dim, arrayed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shapes, [want], "{dim}, {arrayed}");
+    }
+}
+
+/// An image's size tells its layers after its width and height, and of a cube's, six layers each, how many cubes.
+#[test]
+fn a_cubes_layers_are_told_six_by_six() {
+    for (image, cubes) in [("image2DArray", false), ("imageCubeArray", true)] {
+        let source = format!(
+            "#version 450
+layout(rgba8) writeonly uniform {image} one;
+layout(location = 0) out vec4 o;
+void main() {{ o = vec4(imageSize(one), 1.0); }}"
+        );
+        let made = module(drawn(Stage::Fragment, &source).flat).expect("it is taken");
+        validate(&made).expect(image);
+        let expressions = &made.entry_points[0].function.expressions;
+        let layers = |e| {
+            let layers = Expression::ImageQuery {
+                image: expressions
+                    .iter()
+                    .find(|(_, e)| matches!(e, Expression::GlobalVariable(_)))
+                    .expect("the image")
+                    .0,
+                query: naga::ImageQuery::NumLayers,
+            };
+            format!("{:?}", expressions[e]) == format!("{layers:?}")
+        };
+        let six = |e| matches!(expressions[e], Expression::Literal(naga::Literal::U32(6)));
+        let divided = expressions.iter().any(|(_, e)| match *e {
+            Expression::Binary {
+                op: naga::BinaryOperator::Divide,
+                left,
+                right,
+            } => layers(left) && six(right),
+            _ => false,
+        });
+        assert_eq!(divided, cubes, "{image}");
+    }
+}
+
+/// What each call of `block` is given, where it is known, and which function it is of.
+fn calls(function: &naga::Function) -> Vec<(naga::Handle<naga::Function>, Vec<Option<u32>>)> {
+    let known = |e: &naga::Handle<Expression>| match function.expressions[*e] {
+        Expression::Literal(naga::Literal::U32(v)) => Some(v),
+        _ => None,
+    };
+    statements(&function.body)
+        .into_iter()
+        .filter_map(|s| match s {
+            naga::Statement::Call {
+                function,
+                arguments,
+                ..
+            } => Some((*function, arguments.iter().map(known).collect())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An operation on an image of a buffer is a call of one function an operation, however often it is asked: a swap is given the new value
+/// and then the one it compares.
+#[test]
+fn an_operation_on_an_image_of_a_buffer_is_one_function() {
+    let source = "#version 450
+layout(local_size_x = 1) in;
+layout(r32ui) uniform uimageBuffer texels;
+layout(std430) buffer Held { uint held[]; };
+void main() {
+    held[0] = imageAtomicCompSwap(texels, 1, 7u, 9u);
+    held[1] = imageAtomicExchange(texels, 2, 11u);
+    held[2] = imageAtomicCompSwap(texels, 3, 8u, 10u);
+    held[3] = imageAtomicExchange(texels, 4, 12u);
+}";
+    let made = route(drawn(Stage::Compute, source).flat)
+        .expect("it is taken")
+        .module;
+    let calls = calls(&made.entry_points[0].function);
+    // After the texel's place.
+    let given: Vec<_> = calls.iter().map(|call| call.1[1..].to_vec()).collect();
+    let known = |v: &[u32]| v.iter().map(|&v| Some(v)).collect::<Vec<_>>();
+    let want = [&[9, 7][..], &[11], &[10, 8], &[12]].map(known);
+    assert_eq!(given, want);
+    let [swap, exchange, second_swap, second_exchange] = [0, 1, 2, 3].map(|n| calls[n].0);
+    assert_eq!((swap, exchange), (second_swap, second_exchange));
+    assert_ne!(swap, exchange);
+    let takes = |f: naga::Handle<_>| made.functions[f].arguments.len();
+    assert_eq!((takes(swap), takes(exchange)), (3, 2));
+}
+
 /// The statements of `block` and of every block in it, in their order.
 fn statements(block: &naga::Block) -> Vec<&naga::Statement> {
-    let inner = |s| match s {
-        &naga::Statement::If {
-            ref accept,
-            ref reject,
-            ..
-        } => [statements(accept), statements(reject)].concat(),
-        naga::Statement::Loop { body, .. } => statements(body),
-        _ => Vec::new(),
-    };
-    block
-        .iter()
-        .flat_map(|s| std::iter::once(s).chain(inner(s)))
-        .collect()
+    let mut all = Vec::new();
+    for statement in block.iter() {
+        all.push(statement);
+        match statement {
+            naga::Statement::If { accept, reject, .. } => {
+                all.extend(statements(accept));
+                all.extend(statements(reject));
+            }
+            naga::Statement::Loop { body, .. } => all.extend(statements(body)),
+            _ => {}
+        }
+    }
+    all
 }
 
 /// A barrier waits for the memory it names and for the group where it does, and one of neither is nothing.
@@ -1060,10 +1757,15 @@ void main() {{ o = {colour}; }}"
     let why = "a comparison at a level other than 0";
     assert_eq!(refusal(drawn(Stage::Fragment, &shadow).flat), why);
     let base = text("sampler2DShadow", "vec4(textureLod(one, at, 0.0))");
-    assert!(route(drawn(Stage::Fragment, &base).flat).is_ok());
+    let taken = |flat: Flat| {
+        let made = module(flat).expect("it is taken");
+        validate(&made).expect("a module");
+        made
+    };
+    taken(drawn(Stage::Fragment, &base).flat);
     let moved = text("sampler2D", "textureOffset(one, at.xy, ivec2(1, 2))");
     let mut flat = drawn(Stage::Fragment, &moved).flat;
-    assert!(route(flat.clone()).is_ok());
+    taken(flat.clone());
     let sampling = found(&mut flat, tex);
     sampling.tex[c::TEX_SRC_OFFSET as usize] = sampling.tex[c::TEX_SRC_COORD as usize];
     assert_eq!(refusal(flat), "an offset known only at run time");
@@ -1075,6 +1777,322 @@ void main() {{ o = {colour}; }}"
     found(&mut flat, tex).components = 4;
     let made = module(flat).expect("it is taken");
     validate(&made).expect("four numbers");
+}
+
+/// The numbers a program reads of an image of a buffer are of the image's kind, as many as are asked for; its length is a whole number,
+/// whatever its texels are.
+#[test]
+fn an_image_of_a_buffer_gives_numbers_of_its_kind() {
+    let taken = |flat: Flattened| {
+        let made = rewritten(flat).expect("it is rewritten");
+        validate(&made).map(|_| ())
+    };
+    let text = |declared: &str, body: &str| {
+        format!(
+            "#version 450
+layout({declared}) uniform;
+layout(location = 0) in vec4 at;
+layout(location = 0) out vec4 o;
+void main() {{ {body} }}"
+        )
+    };
+    let load = text("rgba8", "o = imageLoad(texels, 3).xxxx;")
+        .replace("uniform;", "readonly uniform imageBuffer texels;");
+    for components in 1..=4 {
+        let mut flat = drawn(Stage::Fragment, &load);
+        found(&mut flat.flat, is("IMAGE_DEREF_LOAD")).components = components;
+        assert_eq!(taken(flat), Ok(()), "{components}");
+    }
+    let length = text(
+        "rgba8",
+        "o = vec4(at.x > 1.0 ? imageSize(texels) : int(at.y));",
+    )
+    .replace("uniform;", "readonly uniform imageBuffer texels;");
+    assert_eq!(taken(drawn(Stage::Fragment, &length)), Ok(()));
+}
+
+/// How a texture is sampled is as the program asks: at a level the host finds, moved by a number, at one told, or by two slopes; and of
+/// a gather the number asked for.
+#[test]
+fn a_texture_is_sampled_at_the_level_asked_for() {
+    use naga::{SampleLevel as L, SwizzleComponent as S};
+    // Of one of a list as of one alone: its layer is a whole number, whatever the rest of its place is.
+    let shapes = [("sampler2D", "at.xy"), ("sampler2DArray", "at")];
+    for (sampler, at) in shapes {
+        for (colour, level, number) in [
+            (format!("texture(one, {at})"), "Auto", None),
+            (format!("texture(one, {at}, at.z)"), "Bias", None),
+            (format!("textureLod(one, {at}, 1.0)"), "Exact", None),
+            (format!("textureLod(one, {at}, 0.0)"), "Exact", None),
+            (
+                format!("textureGrad(one, {at}, at.xy, at.yx)"),
+                "Gradient",
+                None,
+            ),
+            (format!("textureGather(one, {at}, 2)"), "Zero", Some(S::Z)),
+            (format!("vec4(texture(one, {at}).y)"), "Auto", None),
+        ] {
+            let source = format!(
+                "#version 450
+uniform {sampler} one;
+layout(location = 0) in vec3 at;
+layout(location = 0) out vec4 o;
+void main() {{ o = {colour}; }}"
+            );
+            let made = module(drawn(Stage::Fragment, &source).flat).expect("it is taken");
+            validate(&made).unwrap_or_else(|e| panic!("{colour}: {e}"));
+            let expressions = &made.entry_points[0].function.expressions;
+            let asked: Vec<_> = expressions
+                .iter()
+                .filter_map(|(_, e)| match e {
+                    Expression::ImageSample { gather, level, .. } => Some((level, *gather)),
+                    _ => None,
+                })
+                .collect();
+            let [(sampled, gathered)] = asked[..] else {
+                panic!("{colour}: {asked:?}");
+            };
+            let named = match sampled {
+                L::Auto => "Auto",
+                L::Zero => "Zero",
+                L::Exact(_) => "Exact",
+                L::Bias(_) => "Bias",
+                L::Gradient { .. } => "Gradient",
+            };
+            assert_eq!((named, gathered), (level, number), "{colour}");
+        }
+    }
+}
+
+/// A texture compared is one of depth, whether it is one alone or any of a list.
+#[test]
+fn a_texture_compared_is_one_of_depth() {
+    for (declared, one) in [("one", "one"), ("all[3]", "all[int(at.x)]")] {
+        let source = format!(
+            "#version 450
+uniform sampler2DShadow {declared};
+layout(location = 0) in vec3 at;
+layout(location = 0) out vec4 o;
+void main() {{ o = vec4(texture({one}, at)); }}"
+        );
+        let made = rewritten(drawn(Stage::Fragment, &source)).expect(declared);
+        validate(&made).unwrap_or_else(|e| panic!("{declared}: {e}"));
+    }
+}
+
+/// The numbers a program reads of a buffer of texels are of the buffer's kind, as many as are asked for; and its length is asked alone.
+#[test]
+fn a_buffer_of_texels_gives_numbers_of_its_kind() {
+    let text = |sampler: &str, body: &str| {
+        format!(
+            "#version 450
+uniform {sampler} texels;
+layout(location = 0) in vec4 at;
+layout(location = 0) out vec4 o;
+void main() {{ {body} }}"
+        )
+    };
+    let whole = "int one = int(texelFetch(texels, int(at.x)).x);
+    o = vec4(one / 3, uint(one) / 3u, 0, 1);";
+    for (sampler, body) in [
+        ("samplerBuffer", "o = texelFetch(texels, int(at.x)) * 0.5;"),
+        ("isamplerBuffer", whole),
+        ("usamplerBuffer", whole),
+        ("samplerBuffer", "o = vec4(textureSize(texels));"),
+    ] {
+        for components in [1, 4] {
+            let mut flat = drawn(Stage::Fragment, &text(sampler, body)).flat;
+            let load = |i: &&mut FlatInstr| (i.kind, i.op) == (c::FLAT_TEX, c::TEX_LOAD);
+            if let Some(load) = flat.instrs.iter_mut().find(load) {
+                load.components = components;
+            }
+            let made = route(flat).expect(body).module;
+            validate(&made).unwrap_or_else(|e| panic!("{sampler}, {components}: {body}: {e}"));
+        }
+    }
+}
+
+/// How a patch is cut is told of its evaluation program: into points where it asks for them, into lines of a patch of lines, and else into
+/// triangles the other way round than it says, whose coordinates are seen from below.
+#[test]
+fn a_patch_is_cut_as_its_program_says() {
+    use wcontainers_shaders::staged::{
+        Partitioning as P, TessellationDomain as D, TessellatorOutput as T,
+    };
+    let sources = [
+        (Stage::Vertex, PLACED),
+        (Stage::TessControl, CONTROLLED),
+        (Stage::TessEvaluation, EVALUATED),
+        (Stage::Fragment, WHITE),
+    ];
+    let evaluation = drawn_of(&sources, Stage::TessEvaluation).flat;
+    let domains = [
+        (c::TESS_TRIANGLES, D::Triangle),
+        (c::TESS_QUADS, D::Quad),
+        (c::TESS_ISOLINES, D::Isoline),
+    ];
+    let spacings = [
+        (c::TESS_EQUAL, P::Integer),
+        (c::TESS_FRACTIONAL_ODD, P::FractionalOdd),
+        (c::TESS_FRACTIONAL_EVEN, P::FractionalEven),
+    ];
+    for (domain, cut_domain) in domains {
+        for (spacing, partitioning) in spacings {
+            for (points, counter_clockwise) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let mut flat = evaluation.clone();
+                let told = &mut flat.tessellation;
+                (told.domain, told.spacing) = (domain, spacing);
+                (told.point_mode, told.counter_clockwise) = (points, counter_clockwise);
+                let cut = route(flat).expect("it is taken").tessellator;
+                let output = match (points, domain, counter_clockwise) {
+                    (1, ..) => T::Points,
+                    (_, c::TESS_ISOLINES, _) => T::Lines,
+                    (.., 1) => T::TrianglesClockwise,
+                    _ => T::TrianglesCounterClockwise,
+                };
+                let want = wcontainers_nir::direct::Tessellator {
+                    domain: cut_domain,
+                    partitioning,
+                    output,
+                };
+                assert!(
+                    cut == Some(want),
+                    "{domain}, {spacing}, {points}, {counter_clockwise}"
+                );
+            }
+        }
+    }
+}
+
+/// What a draw may ask of a program beside the program is taken where the common form can make it, each by itself, and refused where it
+/// reads what only the driver knows.
+#[test]
+fn what_a_draw_asks_of_a_program_is_taken_or_refused() {
+    use wcontainers_gpu::reflect::VariantFlags;
+    let source = "#version 450
+uniform sampler2D one;
+layout(location = 0) in vec2 at;
+layout(location = 0) out vec4 o;
+void main() { o = texture(one, at); }";
+    let vertex = "#version 450
+layout(location = 0) in vec4 at;
+void main() { gl_Position = at; }";
+    let plain = VariantKey::default;
+    let refused = "a variant rewrite reading the program's stage values";
+    for (stage, source, asked, taken) in [
+        (Stage::Fragment, source, plain(), true),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                flags: VariantFlags::COUNTING,
+                ..plain()
+            },
+            true,
+        ),
+        (
+            Stage::Vertex,
+            vertex,
+            VariantKey {
+                pulled: vec![(0, wcontainers_gpu::state::VertexFormat::Float32x4)],
+                ..plain()
+            },
+            true,
+        ),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                border_in_shader: 1,
+                ..plain()
+            },
+            true,
+        ),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                lod_bias: 1,
+                ..plain()
+            },
+            true,
+        ),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                texture_layers: vec![(0, 2)],
+                ..plain()
+            },
+            true,
+        ),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                samples: 4,
+                ..plain()
+            },
+            false,
+        ),
+        (
+            Stage::Fragment,
+            source,
+            VariantKey {
+                flags: VariantFlags::DEPTH_CLAMP,
+                ..plain()
+            },
+            false,
+        ),
+    ] {
+        let Flattened {
+            flat,
+            key,
+            bindings,
+        } = drawn(stage, source);
+        let routed = route(flat).expect("it is taken");
+        let made = wcontainers_nir::direct::rewrite(routed, bindings, &asked, &key).map(|_| ());
+        match taken {
+            true => assert_eq!(made, Ok(()), "{asked:?}"),
+            false => assert_eq!(
+                made,
+                Err(ConvertError::Unsupported(refused.into())),
+                "{asked:?}"
+            ),
+        }
+    }
+}
+
+/// A module that is none is refused with every reason, from the outermost to the last.
+#[test]
+fn a_module_that_is_none_is_refused_with_every_reason() {
+    let mut made = module(drawn(Stage::Fragment, WHITE).flat).expect("it is taken");
+    validate(&made).expect("a module");
+    // A fragment program has no groups.
+    made.entry_points[0].workgroup_size = [1; 3];
+    let Err(ConvertError::Invalid(why)) = validate(&made) else {
+        panic!("it is taken");
+    };
+    let reasons = "Entry point main at Fragment is invalid: Workgroup size is not applicable";
+    assert_eq!(why.trim_end(), reasons);
+}
+
+/// The numbers a program reads of a texture are of the texture's kind: each is divided as that kind is.
+#[test]
+fn a_textures_numbers_are_of_its_kind() {
+    for sampler in ["isampler2D", "usampler2D"] {
+        let source = format!(
+            "#version 450
+uniform {sampler} one;
+layout(location = 0) out vec4 o;
+void main() {{
+    int signed_one = int(texelFetch(one, ivec2(1), 0).x);
+    o = vec4(signed_one / 3, uint(signed_one) / 3u, 0, 1);
+}}"
+        );
+        let made = module(drawn(Stage::Fragment, &source).flat).expect("it is taken");
+        validate(&made).unwrap_or_else(|e| panic!("{sampler}: {e}"));
+    }
 }
 
 /// A load of an image gives as many of a texel's numbers as are asked for.
@@ -1165,6 +2183,7 @@ void main() { held = 1u; }";
             "#version 450
 layout(location = 0) in vec4 at;
 layout(std430) buffer Held {{ uint held[]; }};
+layout(rgba8) uniform image2D marks;
 layout(location = 0) out vec4 o;
 void main() {{ o = at; {body} }}"
         )
@@ -1179,6 +2198,7 @@ void main() {{ o = at; {body} }}"
             false,
         ),
         ("held[int(at.x)] = 1u;", true, false, false),
+        ("imageStore(marks, ivec2(1), at);", true, false, false),
         ("o.x = float(gl_SampleID);", false, false, true),
     ] {
         let told = rewritten(Stage::Fragment, &fragment(body));
@@ -1287,6 +2307,8 @@ fn a_control_program_waits_for_its_points_and_reads_none_after() {
         taken("held[gl_InvocationID] = uint(told[gl_InvocationID]);"),
         0
     );
+    // Another's, with no wait at all.
+    assert_eq!(taken("held[0] = uint(told[(gl_InvocationID + 1) % 3]);"), 0);
     // A wait for memory other stages share is one all the same.
     assert_eq!(
         taken("held[0] = 1u; memoryBarrierBuffer(); held[1] = 2u;"),
