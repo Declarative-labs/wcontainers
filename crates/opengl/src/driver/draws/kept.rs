@@ -1642,11 +1642,26 @@ void main() { if (pixel.x < 1.0) discard; colour = vec4(1.0); }",
 }
 
 /// A control program is told the points of the patches set then, and an evaluation program finds the values of a patch and of its
-/// points where the control program bound then puts them, however many points that makes.
+/// points where the control program bound then puts them, however many points that makes, and is told how many where no control program
+/// was linked with it.
 fn a_patch_is_of_the_points_set_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
+    let vertex = "#version 430\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
+    let evaluation = "#version 430
+layout(quads) in;
+layout(location = 0) in vec4 each[];
+layout(location = 1) patch in vec4 given;
+layout(location = 0) flat out vec4 told;
+void main() {
+    gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0);
+    told = vec4(given.x, each[0].x, float(gl_PatchVerticesIn) / 5.0, 1.0);
+}";
+    let fragment = "#version 430
+layout(location = 0) flat in vec4 told;
+layout(location = 0) out vec4 colour;
+void main() { colour = told; }";
     let linked = |points: u32| {
         let control = format!(
             "#version 430
@@ -1661,42 +1676,59 @@ void main() {{
 }}"
         );
         gl.program(&Sources {
-            vertex: Some("#version 430\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }"),
+            vertex: Some(vertex),
             control: Some(&control),
-            evaluation: Some(
-                "#version 430
-layout(quads) in;
-layout(location = 0) in vec4 each[];
-layout(location = 1) patch in vec4 given;
-layout(location = 0) flat out vec4 told;
-void main() {
-    gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0);
-    told = vec4(given.x, each[0].x, 0.0, 1.0);
-}",
-            ),
-            fragment: Some(
-                "#version 430
-layout(location = 0) flat in vec4 told;
-layout(location = 0) out vec4 colour;
-void main() { colour = told; }",
-            ),
+            evaluation: Some(evaluation),
+            fragment: Some(fragment),
             ..Sources::default()
         });
         bound_now(gl)
     };
     let (one, three) = (linked(1), linked(3));
-    bind(gl, &one, Stage::Fragment);
-    bind(gl, &one, Stage::TessEvaluation);
+    // One that no control program is linked with, whose number of points the compiler does not know. Of the control program it takes that
+    // number alone: what else one gives lies where its own linking put it.
+    let apart = "#version 430
+layout(quads) in;
+layout(location = 0) flat out vec4 told;
+void main() {
+    gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0);
+    told = vec4(0.0, 0.0, float(gl_PatchVerticesIn) / 5.0, 1.0);
+}";
+    gl.program(&Sources {
+        vertex: Some(vertex),
+        evaluation: Some(apart),
+        fragment: Some(fragment),
+        ..Sources::default()
+    });
+    let apart = bound_now(gl);
+    bind(gl, &one, Stage::Vertex);
     let mut uses = Uses::of(gl);
-    for (points, controls, makes) in [(2u8, &one, 1u8), (4, &one, 1), (4, &three, 3), (2, &one, 1)]
-    {
+    for (points, controls, makes, evaluations) in [
+        (2u8, &one, 1u8, &one),
+        (4, &one, 1, &one),
+        (4, &three, 3, &one),
+        (4, &three, 3, &apart),
+        (2, &one, 1, &apart),
+        (2, &one, 1, &one),
+    ] {
         bind(gl, controls, Stage::TessControl);
+        // With the fragment program it was linked with, which takes what it was found to give.
+        bind(gl, evaluations, Stage::TessEvaluation);
+        bind(gl, evaluations, Stage::Fragment);
         gl.context.set_patch_vertices(points);
         filled(gl, &target, [7; 4]);
         gl.draw(&drawn(P::MESA_PRIM_PATCHES), &[(0, points.into(), 0)]);
         uses.note();
-        let want = [51 * points, 51 * makes, 0, 255].repeat(16);
-        let what = format!("of {points}, into {makes}");
+        let linked = std::ptr::eq(evaluations, &one);
+        // The one linked with a control program of one point was told so as it was linked.
+        let want = match linked {
+            true => [points, makes, 1],
+            false => [0, 0, makes],
+        };
+        let want = [want.map(|n| 51 * n).as_slice(), &[255]]
+            .concat()
+            .repeat(16);
+        let what = format!("of {points}, into {makes}, linked {linked}");
         near(&gl.texels(&target, 0, 0, 4), &want, &what);
     }
     uses.told("a_patch_is_of_the_points_set_then");
