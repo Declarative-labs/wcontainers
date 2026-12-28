@@ -179,10 +179,9 @@ fn read_texture<B: Gpu>(
 fn shader<B: Gpu>(b: &mut B, source: &str, entry: &str, stage: ShaderStage) -> B::Shader {
     let module = naga::front::wgsl::parse_str(source).expect("test program parses");
     // Programs reading the sample index run only where the back end declares `SAMPLE_SHADING`.
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::MULTISAMPLED_SHADING,
-    )
+    let capabilities =
+        naga::valid::Capabilities::MULTISAMPLED_SHADING | naga::valid::Capabilities::IMMEDIATES;
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities)
     .validate(&module)
     .expect("test program validates");
     let mut hasher = blake3::Hasher::new();
@@ -13177,6 +13176,209 @@ struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec3<f32> }
     ok(&mut b);
 }
 
+/// Programs alike but for the binding of the sampler they read a texture through, which their text in another language may not tell, each
+/// read through their own, drawn in turn.
+pub fn programs_alike_but_for_a_sampler_read_each_through_its_own<B: Gpu>(b: B) {
+    let text = |sampler: u32| {
+        format!(
+            "
+@group(0) @binding({sampler}) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{
+    return textureSampleLevel(t, s, vec2<f32>(1.25, 0.5), 0.0);
+}}"
+        )
+    };
+    let (repeated, held) = ([51, 0, 0, 0], [102, 0, 0, 0]);
+    drawn_in_turn(b, &[(text(16), repeated), (text(17), held)], &[]);
+}
+
+/// Programs alike but for where the numbers of their immediates lie, which their text in another language may not tell, each read their
+/// own, drawn in turn: a number after another, apart from it, and in a list of pairs apart.
+pub fn programs_alike_but_for_their_immediates_places_read_each_its_own<B: Gpu>(b: B) {
+    let immediates = [51u8, 0, 102, 0, 153, 0, 204, 0, 255].map(|v| f32::from(v) / 255.0);
+    let bytes = floats(&immediates);
+    if (b.caps().limits.immediate_bytes as usize) < bytes.len() {
+        return;
+    }
+    let text = |apart: &str, first: &str, second: &str| {
+        format!(
+            "
+struct Pair {{ {apart}x: f32, y: f32 }}
+struct Given {{ {apart}first: f32, second: f32, pairs: array<Pair, 2> }}
+var<immediate> given: Given;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<f32> {{ return vec4<f32>({first}, {second}, 0.0, 1.0); }}"
+        )
+    };
+    // Numbers 0, 1 and pairs of 2 and 3, 4 and 5; or, eight bytes apart, 0, 2 and pairs of 3 and 5, 6 and 8.
+    let (near, apart) = ("", "@size(8) ");
+    drawn_in_turn(
+        b,
+        &[
+            (text(near, "given.first", "given.second"), [51, 0, 0, 255]),
+            (text(apart, "given.first", "given.second"), [51, 102, 0, 255]),
+            (text(near, "given.pairs[0].x", "given.pairs[1].x"), [102, 153, 0, 255]),
+            (text(apart, "given.pairs[0].y", "given.pairs[1].x"), [0, 204, 0, 255]),
+            (text(apart, "given.pairs[1].y", "given.pairs[0].x"), [255, 0, 0, 255]),
+        ],
+        &bytes,
+    );
+}
+
+/// Draws by each program of `ways` in turn, the first between each two others, over a whole target, and holds the picture to the texel
+/// beside its text. A program reads a texture of a fifth and two fifths of red at binding 32, a sampler that repeats at 16 and one that
+/// keeps to the edge at 17, and `immediates`.
+fn drawn_in_turn<B: Gpu>(mut b: B, ways: &[(String, [u8; 4])], immediates: &[u8]) {
+    needs(&b, Format::Rgba8Unorm, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let tex = texture(
+        &mut b,
+        Format::Rgba8Unorm,
+        (2, 1),
+        1,
+        1,
+        TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+    );
+    // Texel 0 is of a fifth, which a place past the edge repeats, and texel 1, at the edge, of two.
+    let texels = [51u8, 0, 0, 0, 102, 0, 0, 0];
+    b.write_texture(
+        &region(&tex, 0, 0, 0, 0),
+        extent(2, 1, 1),
+        &texels,
+        8,
+        1,
+        WriteMode::Ordered,
+    );
+    let tv = view(&mut b, &tex, Format::Rgba8Unorm);
+    let samplers = [AddressMode::Repeat, AddressMode::Clamp].map(|mode| {
+        b.create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [mode; 3],
+            lod_range: [0; 2],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler")
+    });
+    let entry = |binding, resource| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    };
+    let set = b
+        .create_binding_set(&[
+            entry(16, BindingResource::Sampler(&samplers[0])),
+            entry(17, BindingResource::Sampler(&samplers[1])),
+            entry(32, BindingResource::Texture(&tv)),
+        ])
+        .expect("create_binding_set");
+    let layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let vl = b
+        .create_vertex_layout(&layout)
+        .expect("create_vertex_layout");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 2;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vp = viewport(n, n);
+    let programs: Vec<_> = ways
+        .iter()
+        .map(|(text, _)| program(&mut b, text, "vs", "fs"))
+        .collect();
+    let steps = (1..ways.len()).flat_map(|way| [way, 0]);
+    for way in [0].into_iter().chain(steps) {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(&set);
+        let drawn = DrawCall {
+            bindings,
+            immediates,
+            ..call(
+                &programs[way],
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &[],
+                &vp,
+                Topology::TriangleList,
+                vertices(0, 3),
+            )
+        };
+        pass_of(&mut b, &pass_with::<B>(&v, None), &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_eq!(got, ways[way].1.repeat(4), "{}", ways[way].0);
+    }
+    ok(&mut b);
+}
+
+/// Passes alike but for one of as many colour targets as the device takes, whichever that is, go each into its own: the one beside keeps
+/// what the pass before left it, and the pass alike to the first goes into the first's.
+pub fn passes_alike_but_for_one_target_go_each_into_its_own<B: Gpu>(mut b: B) {
+    let format = Format::R8Unorm;
+    needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
+    // Each takes a byte a sample.
+    let limits = &b.caps().limits;
+    let most = limits.color_targets.min(limits.color_bytes_per_sample);
+    let count = (most as usize).min(MAX_COLOR_TARGETS);
+    assert!(count >= 4, "{count} colour targets");
+    let mut made = || {
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let t = texture(&mut b, format, (1, 1), 1, 1, usage);
+        let v = view(&mut b, &t, format);
+        (t, v)
+    };
+    let own: Vec<_> = (0..count).map(|_| made()).collect();
+    let others: Vec<_> = (0..count).map(|_| made()).collect();
+    // The target every pass has at a place, but for the one of the place `beside`; each is cleared to `value`.
+    let pass = |b: &mut B, beside: Option<usize>, value: u8| {
+        let mut colors: [_; MAX_COLOR_TARGETS] = Default::default();
+        for (place, slot) in colors.iter_mut().enumerate().take(count) {
+            let of = if beside == Some(place) { &others } else { &own };
+            let load = LoadOp::Clear([(f32::from(value) / 255.0).to_bits(); 4]);
+            *slot = color_pass::<B>(&of[place].1, load).colors[0].take();
+        }
+        pass_of(
+            b,
+            &PassDesc {
+                colors,
+                depth: None,
+                empty: None,
+                occlusion: None,
+            },
+            &[],
+        );
+    };
+    let held = |b: &mut B, of: &[(B::Texture, B::TextureView)], place: usize| {
+        read_texture(b, region(&of[place].0, 0, 0, 0, 0), extent(1, 1, 1), 1)[0]
+    };
+    pass(&mut b, None, 10);
+    for beside in 0..count {
+        let value = 20 + beside as u8;
+        pass(&mut b, Some(beside), value);
+        let left = if beside == 0 { 10 } else { 100 };
+        assert_eq!(held(&mut b, &own, beside), left, "beside place {beside}");
+        assert_eq!(held(&mut b, &others, beside), value, "place {beside}");
+        pass(&mut b, None, 100);
+        for place in 0..count {
+            assert_eq!(held(&mut b, &own, place), 100, "place {place}");
+        }
+        assert_eq!(held(&mut b, &others, beside), value, "place {beside}, after");
+    }
+    ok(&mut b);
+}
+
 /// A uniform block of no bytes is none: it is never what its buffer holds from there on, nor the block bound before it.
 pub fn a_uniform_block_of_no_bytes_is_refused<B: Gpu>(b: B) {
     refuses_blocks(b, |_, _| [(0, 0)], false);
@@ -21770,6 +21972,21 @@ macro_rules! tests {
         #[test]
         fn layouts_that_take_turns_over_one_stream_read_each_its_own() {
             $crate::layouts_that_take_turns_over_one_stream_read_each_its_own($value);
+        }
+
+        #[test]
+        fn programs_alike_but_for_a_sampler_read_each_through_its_own() {
+            $crate::programs_alike_but_for_a_sampler_read_each_through_its_own($value);
+        }
+
+        #[test]
+        fn programs_alike_but_for_their_immediates_places_read_each_its_own() {
+            $crate::programs_alike_but_for_their_immediates_places_read_each_its_own($value);
+        }
+
+        #[test]
+        fn passes_alike_but_for_one_target_go_each_into_its_own() {
+            $crate::passes_alike_but_for_one_target_go_each_into_its_own($value);
         }
 
         #[test]

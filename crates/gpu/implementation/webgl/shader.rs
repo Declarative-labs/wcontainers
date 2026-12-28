@@ -33,7 +33,7 @@ impl core::ops::Deref for ShaderObj {
 }
 
 /// A shader's GLSL and what its program must bind.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct ShaderText {
     pub stage: ShaderStage,
     /// Combined samplers by GLSL name.
@@ -49,6 +49,28 @@ pub struct ShaderText {
     /// The locations a vertex shader reads its attributes from, a bit each.
     pub attributes: u32,
     pub immediates: Vec<Immediate>,
+}
+
+impl ShaderText {
+    /// What makes it another shader: its GLSL, and what that does not say, the sampler each texture is read through and where each
+    /// immediate lies. The rest follows from the GLSL.
+    fn identity(&self) -> (&str, &[Combined], &[Immediate]) {
+        (&self.source, &self.textures, &self.immediates)
+    }
+}
+
+impl PartialEq for ShaderText {
+    fn eq(&self, other: &ShaderText) -> bool {
+        self.identity() == other.identity()
+    }
+}
+
+impl Eq for ShaderText {}
+
+impl core::hash::Hash for ShaderText {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.identity().hash(state);
+    }
 }
 
 /// A combined sampler of a shader: its GLSL name, the texture's slot and its sampler's, and
