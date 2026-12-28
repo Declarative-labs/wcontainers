@@ -390,13 +390,23 @@ fn positioned(n: u32) -> Vec<u8> {
         .collect()
 }
 
-/// A frame drawn into a window texture of another format (`PresentConverted`) holds the frame's
-/// colours there: `rgba8unorm` texels into `bgra8unorm`, each channel in its place.
+/// A frame drawn into a window texture (`PresentConverted`) holds the frame's colours there, each channel in its place: `rgba8unorm`
+/// texels into `bgra8unorm`, then into their own format, and into the first again.
 #[test]
 fn a_frame_presented_by_a_draw_keeps_its_colours() {
     let mut gpu = device();
+    for (bgra, texel) in [
+        (true, [30, 20, 10, 255]),
+        (false, [10, 20, 30, 255]),
+        (true, [30, 20, 10, 255]),
+    ] {
+        presented_by_a_draw(&mut gpu, bgra, texel);
+    }
+}
+
+fn presented_by_a_draw(gpu: &mut WebGpu, bgra: bool, texel: [u8; 4]) {
     let frame = raw_texture(
-        &gpu,
+        gpu,
         false,
         1,
         1,
@@ -404,19 +414,16 @@ fn a_frame_presented_by_a_draw_keeps_its_colours() {
         wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
     );
     let window = raw_texture(
-        &gpu,
-        true,
+        gpu,
+        bgra,
         1,
         1,
         1,
         wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
-    fill_level(&gpu, &frame, 0, 0, [10, 20, 30, 255]);
-    fill::present_by_draw(&mut gpu, &frame, &window);
-    assert_eq!(
-        read_level(&mut gpu, &window, 0, 0),
-        level_of(0, [30, 20, 10, 255])
-    );
+    fill_level(gpu, &frame, 0, 0, [10, 20, 30, 255]);
+    fill::present_by_draw(gpu, &frame, &window);
+    assert_eq!(read_level(gpu, &window, 0, 0), level_of(0, texel));
     assert_eq!(gpu.status(), DeviceStatus::Ok);
 }
 
@@ -456,21 +463,33 @@ fn a_frame_presented_by_a_draw_keeps_each_texel_in_its_place() {
 }
 
 /// A resolve by a draw (`ResolveByDraw`) writes every sample's colour where all samples hold one:
-/// a four-sample texture cleared to (0.4, 0.2, 0.6, 1) resolves to (102, 51, 153, 255).
+/// a four-sample texture cleared to (0.4, 0.2, 0.6, 1) resolves to (102, 51, 153, 255), in one format, then in another, and in the
+/// first again.
 #[test]
 fn a_resolve_by_a_draw_writes_the_samples_colour() {
     let mut gpu = device();
+    for (format, texel) in [
+        (wgpu::TextureFormat::Rgba8Unorm, [102, 51, 153, 255]),
+        (wgpu::TextureFormat::Bgra8Unorm, [153, 51, 102, 255]),
+        (wgpu::TextureFormat::Rgba8Unorm, [102, 51, 153, 255]),
+    ] {
+        resolved_by_a_draw(&mut gpu, format, texel);
+    }
+}
+
+fn resolved_by_a_draw(gpu: &mut WebGpu, format: wgpu::TextureFormat, texel: [u8; 4]) {
+    let bgra = format == wgpu::TextureFormat::Bgra8Unorm;
     let ms = raw_texture(
-        &gpu,
-        false,
+        gpu,
+        bgra,
         1,
         1,
         4,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
     let dst = raw_texture(
-        &gpu,
-        false,
+        gpu,
+        bgra,
         1,
         1,
         1,
@@ -478,7 +497,7 @@ fn a_resolve_by_a_draw_writes_the_samples_colour() {
     );
     let ms_view = ms.create_view(&Default::default());
     clear_raw(
-        &gpu,
+        gpu,
         &ms_view,
         None,
         wgpu::LoadOp::Clear(wgpu::Color {
@@ -488,16 +507,8 @@ fn a_resolve_by_a_draw_writes_the_samples_colour() {
             a: 1.0,
         }),
     );
-    fill::resolve_by_draw(
-        &mut gpu,
-        &ms_view,
-        &dst.create_view(&Default::default()),
-        wgpu::TextureFormat::Rgba8Unorm,
-    );
-    assert_eq!(
-        read_level(&mut gpu, &dst, 0, 0),
-        level_of(0, [102, 51, 153, 255])
-    );
+    fill::resolve_by_draw(gpu, &ms_view, &dst.create_view(&Default::default()), format);
+    assert_eq!(read_level(gpu, &dst, 0, 0), level_of(0, texel));
     assert_eq!(gpu.status(), DeviceStatus::Ok);
 }
 

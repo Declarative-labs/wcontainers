@@ -182,8 +182,8 @@ fn shader<B: Gpu>(b: &mut B, source: &str, entry: &str, stage: ShaderStage) -> B
     let capabilities =
         naga::valid::Capabilities::MULTISAMPLED_SHADING | naga::valid::Capabilities::IMMEDIATES;
     let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities)
-    .validate(&module)
-    .expect("test program validates");
+        .validate(&module)
+        .expect("test program validates");
     let mut hasher = blake3::Hasher::new();
     hasher.update(source.as_bytes());
     hasher.update(entry.as_bytes());
@@ -13222,10 +13222,22 @@ var<immediate> given: Given;
         b,
         &[
             (text(near, "given.first", "given.second"), [51, 0, 0, 255]),
-            (text(apart, "given.first", "given.second"), [51, 102, 0, 255]),
-            (text(near, "given.pairs[0].x", "given.pairs[1].x"), [102, 153, 0, 255]),
-            (text(apart, "given.pairs[0].y", "given.pairs[1].x"), [0, 204, 0, 255]),
-            (text(apart, "given.pairs[1].y", "given.pairs[0].x"), [255, 0, 0, 255]),
+            (
+                text(apart, "given.first", "given.second"),
+                [51, 102, 0, 255],
+            ),
+            (
+                text(near, "given.pairs[0].x", "given.pairs[1].x"),
+                [102, 153, 0, 255],
+            ),
+            (
+                text(apart, "given.pairs[0].y", "given.pairs[1].x"),
+                [0, 204, 0, 255],
+            ),
+            (
+                text(apart, "given.pairs[1].y", "given.pairs[0].x"),
+                [255, 0, 0, 255],
+            ),
         ],
         &bytes,
     );
@@ -13235,7 +13247,11 @@ var<immediate> given: Given;
 /// beside its text. A program reads a texture of a fifth and two fifths of red at binding 32, a sampler that repeats at 16 and one that
 /// keeps to the edge at 17, and `immediates`.
 fn drawn_in_turn<B: Gpu>(mut b: B, ways: &[(String, [u8; 4])], immediates: &[u8]) {
-    needs(&b, Format::Rgba8Unorm, FormatUse::RENDER | FormatUse::COPY_OUT);
+    needs(
+        &b,
+        Format::Rgba8Unorm,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
     let tex = texture(
         &mut b,
         Format::Rgba8Unorm,
@@ -13374,7 +13390,522 @@ pub fn passes_alike_but_for_one_target_go_each_into_its_own<B: Gpu>(mut b: B) {
         for place in 0..count {
             assert_eq!(held(&mut b, &own, place), 100, "place {place}");
         }
-        assert_eq!(held(&mut b, &others, beside), value, "place {beside}, after");
+        assert_eq!(
+            held(&mut b, &others, beside),
+            value,
+            "place {beside}, after"
+        );
+    }
+    ok(&mut b);
+}
+
+/// The corners of a square of texels' middles: down its left side, over to the top of its right one, and down that.
+const CORNERS: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let texel = vec2<f32>(1.5 + 5.0 * f32(i >> 1u), 1.5 + 5.0 * f32(i & 1u));
+    return vec4<f32>(texel.x / 4.0 - 1.0, 1.0 - texel.y / 4.0, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+
+/// Draws alike but for what their vertices make are each drawn as they say: four vertices as points, a triangle and a strip of two, each
+/// after each other.
+pub fn draws_alike_but_for_their_topology_are_each_drawn_as_theirs<B: Gpu>(b: B) {
+    let lines = [Topology::LineList, Topology::LineStrip];
+    drawn_as_their_topologies(b, |topology| !lines.contains(&topology));
+}
+
+/// The same with lines and a line strip among them, for a back end that draws lines, which the recorder does not.
+pub fn draws_alike_but_for_their_topology_are_each_drawn_as_theirs_with_lines<B: Gpu>(b: B) {
+    drawn_as_their_topologies(b, |_| true);
+}
+
+/// Draws four vertices as each topology that `drawn` takes after each other, and holds texels of the picture to what each makes of them.
+fn drawn_as_their_topologies<B: Gpu>(mut b: B, takes: impl Fn(Topology) -> bool) {
+    const N: u32 = 8;
+    needs(
+        &b,
+        Format::Rgba8Unorm,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    // On both sides, on the line between them, in the first triangle and in the second.
+    let (left, right, across) = ((1, 3), (6, 3), (3, 4));
+    let (first, second) = ((2, 3), (5, 4));
+    let ways: [(_, &[(u32, u32)], &[(u32, u32)]); 5] = [
+        (
+            Topology::PointList,
+            &[(1, 1), (1, 6), (6, 1), (6, 6)],
+            &[left, right, across, first, second],
+        ),
+        (Topology::LineList, &[left, right], &[across, first, second]),
+        (
+            Topology::LineStrip,
+            &[left, right, across],
+            &[first, second],
+        ),
+        (Topology::TriangleList, &[first], &[second]),
+        (Topology::TriangleStrip, &[first, second], &[]),
+    ];
+    let p = program(&mut b, CORNERS, "vs", "fs");
+    let none = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let vl = b.create_vertex_layout(&none).expect("create_vertex_layout");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let (t, v) = rgba8_target(&mut b, N);
+    let vp = viewport(N, N);
+    let ways: Vec<_> = ways.into_iter().filter(|way| takes(way.0)).collect();
+    let turns = ways
+        .iter()
+        .flat_map(|a| ways.iter().flat_map(move |b| [*a, *b]));
+    for (topology, drawn, clear) in turns {
+        let call = call(&p, &bl, &ds, &rs, &vl, &[], &vp, topology, vertices(0, 4));
+        pass_of(&mut b, &pass_with::<B>(&v, None), &[call]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let red = |&(x, y): &(u32, u32)| got[((y * N + x) * 4) as usize];
+        let seen = [drawn, clear].map(|texels| texels.iter().map(red).collect::<Vec<_>>());
+        let want = [vec![255; drawn.len()], vec![0; clear.len()]];
+        assert_eq!(seen, want, "{topology:?}: {drawn:?} drawn, {clear:?} not");
+    }
+    ok(&mut b);
+}
+
+/// Draws alike but for how their raster block fills a triangle, or for the one sample its mask leaves out, are each drawn by theirs,
+/// after the block that fills and takes every sample and before it.
+pub fn rasters_alike_but_for_their_fill_or_mask_draw_each_as_theirs<B: Gpu>(mut b: B) {
+    const N: u32 = 8;
+    needs(
+        &b,
+        Format::Rgba8Unorm,
+        FormatUse::RENDER | FormatUse::COPY_OUT,
+    );
+    let solid = raster_desc(any_provoking(&b));
+    // Each with the feature it needs, and whether a texel on a side and one inside are drawn.
+    let ways = [
+        (solid, Features::empty(), [255, 255]),
+        (
+            RasterDesc {
+                fill: FillMode::Line,
+                ..solid
+            },
+            Features::POLYGON_MODE,
+            [255, 0],
+        ),
+        (
+            RasterDesc {
+                sample_mask: !1,
+                ..solid
+            },
+            Features::SAMPLE_MASK,
+            [0, 0],
+        ),
+    ];
+    let p = program(&mut b, CORNERS, "vs", "fs");
+    let vl = b
+        .create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        })
+        .expect("create_vertex_layout");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let (t, v) = rgba8_target(&mut b, N);
+    let vp = viewport(N, N);
+    let has = b.caps().features;
+    let others = ways.iter().filter(|way| has.contains(way.1));
+    for (desc, _, want) in others.flat_map(|way| [&ways[0], way, &ways[0]]) {
+        let rs = b.create_raster(desc).expect("create_raster");
+        let triangle = Topology::TriangleList;
+        let call = call(&p, &bl, &ds, &rs, &vl, &[], &vp, triangle, vertices(0, 3));
+        pass_of(&mut b, &pass_with::<B>(&v, None), &[call]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let red = [(1, 3), (2, 3)].map(|(x, y)| got[((y * N + x) * 4) as usize]);
+        assert_eq!(red, *want, "{desc:?}");
+    }
+    ok(&mut b);
+}
+
+/// Draws alike but for one field of their vertex layout read each what theirs says: another program input, stream, place, format,
+/// distance between elements or step, after the layout they are alike to and before it.
+pub fn layouts_alike_but_for_one_field_are_each_read_as_theirs<B: Gpu>(mut b: B) {
+    const TEXT: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec4<f32>, @location(1) d: vec4<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) c: vec4<f32>, @location(1) d: vec4<f32>) -> V {
+    let k = i % 3u;
+    return V(vec4<f32>(f32(k & 1u) * 4.0 - 1.0, f32(k >> 1u) * 4.0 - 1.0, 0.5, 1.0), c, d);
+}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.c.r, v.c.b, v.d.r, v.d.b); }";
+    // Vertices 3 to 5 read elements 24, 32 and 40 bytes in; four bytes on, the ones beside; of half the stride, those 12, 16 and 20 bytes
+    // in; and stepped by instance the first element.
+    let stream = |first: u8| {
+        let mut bytes = [0u8; 48];
+        for (value, places) in [
+            (0u8, &[24, 32, 40][..]),
+            (1, &[28, 36, 44]),
+            (2, &[12, 16, 20]),
+            (3, &[0]),
+        ] {
+            for &at in places {
+                bytes[at] = first + value * 10;
+                bytes[at + 2] = first + value * 10 + 5;
+            }
+        }
+        bytes
+    };
+    let buffers = [stream(10), stream(110)].map(|bytes| {
+        let words: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| f32::from_le_bytes(*w))
+            .collect();
+        vertex_buffer(&mut b, &words)
+    });
+    let attribute = |location, stream| {
+        Some(VertexAttribute {
+            location,
+            stream,
+            offset: 0,
+            format: VertexFormat::Unorm8x4,
+        })
+    };
+    let mut alike = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let element = VertexStream {
+        stride: 8,
+        step: StepMode::Vertex,
+    };
+    alike.streams[0] = Some(element);
+    alike.streams[1] = Some(element);
+    alike.attributes[0] = attribute(0, 0);
+    alike.attributes[1] = attribute(1, 1);
+    let with = |change: fn(&mut VertexAttribute, &mut VertexStream)| {
+        let mut desc = alike;
+        let (Some(a), Some(s)) = (&mut desc.attributes[0], &mut desc.streams[0]) else {
+            unreachable!("both are there")
+        };
+        change(a, s);
+        desc
+    };
+    let mut turned = alike;
+    turned.attributes[0] = attribute(1, 0);
+    turned.attributes[1] = attribute(0, 1);
+    let own = [110, 115];
+    let ways = [
+        ("alike", alike, [10, 15], own),
+        ("input", turned, own, [10, 15]),
+        ("stream", with(|a, _| a.stream = 1), own, own),
+        ("place", with(|a, _| a.offset = 4), [20, 25], own),
+        (
+            "format",
+            with(|a, _| a.format = VertexFormat::Bgra8Unorm),
+            [15, 10],
+            own,
+        ),
+        ("stride", with(|_, s| s.stride = 4), [30, 35], own),
+        (
+            "step",
+            with(|_, s| s.step = StepMode::Instance(1)),
+            [40, 45],
+            own,
+        ),
+    ];
+    let layouts = ways.map(|way| {
+        b.create_vertex_layout(&way.1)
+            .expect("create_vertex_layout")
+    });
+    let p = program(&mut b, TEXT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 2;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vp = viewport(n, n);
+    let streams = [0, 1].map(|at: usize| {
+        Some(VertexBinding {
+            buffer: &buffers[at],
+            offset: 0,
+        })
+    });
+    for way in (0..ways.len()).flat_map(|way| [0, way, 0]) {
+        let list = Topology::TriangleList;
+        let drawn = call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &layouts[way],
+            &streams,
+            &vp,
+            list,
+            vertices(3, 3),
+        );
+        pass_of(&mut b, &pass_with::<B>(&v, None), &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        let (what, _, c, d) = ways[way];
+        assert_eq!(got, [c, d].concat().repeat(4), "{what}");
+    }
+    ok(&mut b);
+}
+
+/// Two streams bound to one buffer at one place are each read as theirs says, of a format of three bytes, which a device may have to
+/// convert, at a place of its own in the element.
+pub fn two_streams_from_one_place_are_each_read_as_theirs<B: Gpu>(mut b: B) {
+    const TEXT: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec4<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) c: vec3<f32>, @location(1) d: vec3<f32>) -> V {
+    return V(vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0), vec4<f32>(c.xz, d.yz));
+}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return v.c; }";
+    let element = f32::from_le_bytes([255, 0, 51, 102]);
+    let vb = vertex_buffer(&mut b, &[element; 3]);
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    for stream in 0..2u8 {
+        desc.streams[usize::from(stream)] = Some(VertexStream {
+            stride: 4,
+            step: StepMode::Vertex,
+        });
+        desc.attributes[usize::from(stream)] = Some(VertexAttribute {
+            location: stream.into(),
+            stream,
+            offset: stream.into(),
+            format: VertexFormat::Unorm8x3,
+        });
+    }
+    let vl = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let p = program(&mut b, TEXT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 2;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vp = viewport(n, n);
+    let streams = [(); 2].map(|()| {
+        Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })
+    });
+    let list = Topology::TriangleList;
+    let drawn = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, list, vertices(0, 3));
+    pass_of(&mut b, &pass_with::<B>(&v, None), &[drawn]);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_eq!(got, [255, 51, 51, 102].repeat(4));
+    ok(&mut b);
+}
+
+/// Programs that read one set each in another stage read it, drawn in turn.
+pub fn a_set_is_read_in_whichever_stage_a_program_reads_it<B: Gpu>(mut b: B) {
+    let text = |given: &str, shown: &str| {
+        format!(
+            "
+@group(0) @binding(0) var<uniform> held: vec4<f32>;
+struct V {{ @builtin(position) at: vec4<f32>, @location(0) c: vec4<f32> }}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {{
+    return V(vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0), {given});
+}}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> {{ return {shown}; }}"
+        )
+    };
+    let vertex = text("held", "v.c");
+    let fragment = text("vec4<f32>(0.0)", "held + v.c");
+    let usage = BufferUsage::UNIFORM | BufferUsage::COPY_DST;
+    let ub = buffer(&mut b, BLOCK, usage);
+    let texel = [51u8, 102, 153, 204];
+    b.write_buffer(
+        &ub,
+        0,
+        &floats(&texel.map(|v| f32::from(v) / 255.0)),
+        WriteMode::Discard,
+    );
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::VERTEX.union(StageSet::FRAGMENT),
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &ub,
+                offset: 0,
+                size: BLOCK,
+            }),
+        }])
+        .expect("create_binding_set");
+    let programs = [&vertex, &fragment].map(|text| program(&mut b, text, "vs", "fs"));
+    let vl = b
+        .create_vertex_layout(&VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        })
+        .expect("create_vertex_layout");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 2;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vp = viewport(n, n);
+    for which in [0, 1, 0] {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(&set);
+        let list = Topology::TriangleList;
+        let drawn = DrawCall {
+            bindings,
+            ..call(
+                &programs[which],
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &[],
+                &vp,
+                list,
+                vertices(0, 3),
+            )
+        };
+        pass_of(&mut b, &pass_with::<B>(&v, None), &[drawn]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_eq!(got, texel.repeat(4), "program {which}");
+    }
+    ok(&mut b);
+}
+
+/// A dispatch samples a colour and then a depth, which a device may bind each in its own way, by one program, and the colour again.
+pub fn a_dispatch_samples_a_colour_and_a_depth_in_turn<B: Gpu>(mut b: B) {
+    const TEXT: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@group(0) @binding(160) var<storage, read_write> told: array<f32>;
+@compute @workgroup_size(1) fn main() { told[0] = textureSampleLevel(t, s, vec2<f32>(0.5), 0.0).x; }";
+    let depth = Format::Depth32Float;
+    if !b.caps().features.contains(Features::COMPUTE) {
+        return;
+    }
+    needs(&b, depth, FormatUse::DEPTH_STENCIL | FormatUse::SAMPLE);
+    let made = [Format::Rgba8Unorm, depth].map(|format| {
+        let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+        let t = texture(&mut b, format, (1, 1), 1, 1, usage);
+        view(&mut b, &t, format)
+    });
+    let one = LoadOp::Clear(f32_bits([1.0, 0.0, 0.0, 0.0]));
+    pass_of(&mut b, &color_pass::<B>(&made[0], one), &[]);
+    let stored = PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &made[1],
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(0.25f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: None,
+        }),
+        empty: None,
+        occlusion: None,
+    };
+    pass_of(&mut b, &stored, &[]);
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0; 2],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let told = buffer(
+        &mut b,
+        4,
+        BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+    );
+    let entry = |binding, resource| BindingEntry {
+        binding,
+        stages: StageSet::COMPUTE,
+        resource,
+    };
+    let sets = made.each_ref().map(|view| {
+        b.create_binding_set(&[
+            entry(16, BindingResource::Sampler(&sampler)),
+            entry(32, BindingResource::Texture(view)),
+            entry(
+                160,
+                BindingResource::StorageBuffer {
+                    range: BufferRange {
+                        buffer: &told,
+                        offset: 0,
+                        size: 4,
+                    },
+                    writable: true,
+                },
+            ),
+        ])
+        .expect("create_binding_set")
+    });
+    let s = shader(&mut b, TEXT, "main", ShaderStage::Compute);
+    let p = b
+        .create_program(&Program::Compute(&s))
+        .expect("create_program");
+    for (which, want) in [(0, 1.0f32), (1, 0.25), (0, 1.0)] {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(&sets[which]);
+        b.dispatch(&DispatchCall {
+            program: &p,
+            bindings,
+            immediates: &[],
+            groups: DispatchGroups::Direct([1, 1, 1]),
+        })
+        .expect("dispatch");
+        let got = read_buffer(&mut b, &told, 0, 4);
+        assert_eq!(got, want.to_le_bytes(), "picture {which}");
+    }
+    ok(&mut b);
+}
+
+/// A pass without attachments is not one into a target of one channel alike in all else: what is drawn after it into such a target is
+/// there, before another and after it.
+pub fn a_pass_without_attachments_is_none_into_a_target_alike<B: Gpu>(mut b: B) {
+    const N: u32 = 2;
+    let format = Format::R8Unorm;
+    needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let strip = Topology::TriangleStrip;
+    let drawn = || call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+    let empty = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: Some(EmptyPass {
+            width: N,
+            height: N,
+            samples: 1,
+        }),
+        occlusion: None,
+    };
+    for _ in 0..2 {
+        pass_of(&mut b, &empty, &[drawn()]);
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let t = texture(&mut b, format, (N, N), 1, 1, usage);
+        let v = view(&mut b, &t, format);
+        let cleared = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+        pass_of(&mut b, &cleared, &[drawn()]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 1);
+        assert_eq!(got, [unorm8(0.25); (N * N) as usize]);
     }
     ok(&mut b);
 }
@@ -13425,7 +13956,9 @@ fn refuses_blocks<B: Gpu, const N: usize>(
     let ub = b.create_buffer(&desc).expect("create_buffer");
     let words = size as usize / size_of::<f32>();
     let ones = BLOCK as usize / size_of::<f32>();
-    let held: Vec<f32> = (0..words).map(|n| if n < ones { 1.0 } else { 0.2 }).collect();
+    let held: Vec<f32> = (0..words)
+        .map(|n| if n < ones { 1.0 } else { 0.2 })
+        .collect();
     b.write_buffer(&ub, 0, &floats(&held), WriteMode::Discard);
     let bound = |b: &mut B, (offset, size)| {
         b.create_binding_set(&[BindingEntry {
@@ -19135,8 +19668,8 @@ pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// A blend block the same for all targets gives each target the first one's blend and channels, whatever it says of the others:
-/// red over green, added or not, into two targets.
+/// A blend block the same for all targets gives each target the first one's blend and channels, whatever it says of the others, and
+/// one alike but for that gives each its own: red over green, added or not, into two targets.
 pub fn a_blend_the_same_for_all_is_the_first_targets<B: Gpu>(mut b: B) {
     const N: u32 = 2;
     const RED: &str = "
@@ -19171,17 +19704,25 @@ struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         buffer: &covering,
         offset: 0,
     })];
-    for (first, others, texel) in [
-        (added, none, [255, 255, 0, 255]),
-        (opaque(), added, [255, 0, 0, 255]),
-        (added, opaque(), [255, 255, 0, 255]),
-    ] {
+    let (sum, over, left) = ([255, 255, 0, 255], [255, 0, 0, 255], [0, 255, 0, 0]);
+    let independent = b.caps().features.contains(Features::INDEPENDENT_BLEND);
+    let ways = [
+        (added, none, sum, left),
+        (opaque(), added, over, sum),
+        (added, opaque(), sum, over),
+    ];
+    let same = ways.map(|way| (way, true));
+    let apart = ways.map(|way| (way, false)).into_iter();
+    for ((first, others, texel, other), same_for_all) in
+        same.into_iter().chain(apart.filter(|_| independent))
+    {
         let mut targets = [others; MAX_COLOR_TARGETS];
         targets[0] = first;
+        let texels = [texel, if same_for_all { texel } else { other }];
         let bl = b
             .create_blend(&BlendDesc {
                 targets,
-                same_for_all: true,
+                same_for_all,
                 alpha_to_coverage: false,
                 logic_op: None,
             })
@@ -19205,8 +19746,11 @@ struct O { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
         pass_of(&mut b, &pass, &[drawn]);
         for (i, (t, _)) in made.iter().enumerate() {
             let got = read_texture(&mut b, region(t, 0, 0, 0, 0), extent(N, N, 1), 4);
-            let want = texel.repeat((N * N) as usize);
-            assert_eq!(got, want, "target {i} of {first:?} beside {others:?}");
+            let want = texels[i].repeat((N * N) as usize);
+            assert_eq!(
+                got, want,
+                "target {i} of {first:?} beside {others:?}, the same for all: {same_for_all}"
+            );
         }
     }
     ok(&mut b);
@@ -21987,6 +22531,41 @@ macro_rules! tests {
         #[test]
         fn passes_alike_but_for_one_target_go_each_into_its_own() {
             $crate::passes_alike_but_for_one_target_go_each_into_its_own($value);
+        }
+
+        #[test]
+        fn draws_alike_but_for_their_topology_are_each_drawn_as_theirs() {
+            $crate::draws_alike_but_for_their_topology_are_each_drawn_as_theirs($value);
+        }
+
+        #[test]
+        fn rasters_alike_but_for_their_fill_or_mask_draw_each_as_theirs() {
+            $crate::rasters_alike_but_for_their_fill_or_mask_draw_each_as_theirs($value);
+        }
+
+        #[test]
+        fn layouts_alike_but_for_one_field_are_each_read_as_theirs() {
+            $crate::layouts_alike_but_for_one_field_are_each_read_as_theirs($value);
+        }
+
+        #[test]
+        fn two_streams_from_one_place_are_each_read_as_theirs() {
+            $crate::two_streams_from_one_place_are_each_read_as_theirs($value);
+        }
+
+        #[test]
+        fn a_set_is_read_in_whichever_stage_a_program_reads_it() {
+            $crate::a_set_is_read_in_whichever_stage_a_program_reads_it($value);
+        }
+
+        #[test]
+        fn a_dispatch_samples_a_colour_and_a_depth_in_turn() {
+            $crate::a_dispatch_samples_a_colour_and_a_depth_in_turn($value);
+        }
+
+        #[test]
+        fn a_pass_without_attachments_is_none_into_a_target_alike() {
+            $crate::a_pass_without_attachments_is_none_into_a_target_alike($value);
         }
 
         #[test]

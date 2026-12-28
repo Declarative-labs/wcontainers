@@ -21,7 +21,10 @@ use wcontainers_gpu::{
     format::Format,
     resource::{BufferUsage, Extent, Origin, ReadSource, TextureRegion, TextureUsage},
     slow::SlowPath,
-    state::{BlendComponent, BlendFactor, BlendOp, IndexFormat, Topology},
+    state::{
+        BlendComponent, BlendFactor, BlendOp, CullMode, FrontFace, IndexFormat, RasterDesc,
+        Topology,
+    },
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -735,6 +738,98 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec2
         split, 1,
         "the second instance's triangle is drawn after a split"
     );
+}
+
+/// A strip drawn a primitive at a time keeps the face of each of its triangles, whose corners turn the other way every second time:
+/// with back faces left out, a strip of two over the whole target draws both or, the front the other way, neither.
+#[test]
+fn pieces_of_a_strip_keep_their_face() {
+    const WGSL: &str = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(i >> 1u) * 2.0 - 1.0, 1.0 - f32(i & 1u) * 2.0, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f { return vec4f(1.0 / 31.0, 1.0 / 63.0, 1.0 / 31.0, 1.0); }";
+    let mut b = device();
+    let program = draw::program(&mut b, WGSL).unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    // The first corners go down the left side and over to the right: against the clock.
+    for (front, drawn) in [
+        (FrontFace::CounterClockwise, true),
+        (FrontFace::Clockwise, false),
+    ] {
+        let raster = b
+            .create_raster(&RasterDesc {
+                cull: CullMode::Back,
+                front,
+                ..draw::solid()
+            })
+            .unwrap();
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let (target, view) =
+            draw::texture_2d(&mut b, Format::B5g6r5Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
+        let before = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+        b.begin_pass(&cleared(&[&view]));
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleStrip,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        let split = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize] - before;
+        assert_eq!(split, 1, "{front:?}: a part a triangle");
+        let source = ReadSource::Texture {
+            region: TextureRegion {
+                texture: &target,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: TARGET_SIDE,
+                height: TARGET_SIDE,
+                depth_or_layers: 1,
+            },
+        };
+        let rb = b.read_back(&source).unwrap();
+        b.submit();
+        b.wait_read(&rb);
+        let mut bytes = vec![0; (TARGET_SIDE * TARGET_SIDE * 2) as usize];
+        b.finish_read(rb, &mut bytes);
+        let want = if drawn { texel(1) } else { 0 };
+        let want = want
+            .to_le_bytes()
+            .repeat((TARGET_SIDE * TARGET_SIDE) as usize);
+        assert_eq!(bytes, want, "{front:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
 }
 
 /// A draw blending into a packed target that ends where its buffers do draws its triangles. Past them an indirect draw, whose

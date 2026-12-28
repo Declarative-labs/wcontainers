@@ -89,7 +89,7 @@ fn texture_key(t: &wgpu::Texture) -> SpareKey {
 }
 
 impl Spare {
-    fn key(&self) -> SpareKey {
+    pub(crate) fn key(&self) -> SpareKey {
         match self {
             Spare::Buffer(b) => buffer_key(b),
             Spare::Texture(t) => texture_key(t),

@@ -491,3 +491,10 @@ fn one_set_read_by_two_layouts_binds_a_group_of_each() {
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Draws alike but for their topology are each drawn as theirs, lines among them.
+#[test]
+fn draws_of_lines_are_none_of_another_topology() {
+    let b = device();
+    wcontainers_gpu_conformance::draws_alike_but_for_their_topology_are_each_drawn_as_theirs_with_lines(b);
+}

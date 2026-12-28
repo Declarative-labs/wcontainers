@@ -167,11 +167,10 @@ pub(crate) struct SetGroup {
     dynamic: Box<[usize]>,
 }
 
-/// What a bind group is made of: its layout, and per entry the binding, the resource (a buffer's
-/// storage number), the fixed offset (zero for a dynamic one; for a view, its texture's generation)
-/// and the size. Sets differing only in
-/// dynamic offsets, or naming different buffers of the uniform arena, share one bind group.
-type GroupKey = (u64, Vec<(u32, u64, u64, u64)>);
+/// What a bind group is made of: its layout, and per entry of that the resource (a buffer's storage number), the fixed offset (zero
+/// for a dynamic one; for a view, its texture's generation) and the size. Sets differing only in dynamic offsets, or naming different
+/// buffers of the uniform arena, share one bind group.
+type GroupKey = (u64, Vec<(u64, u64, u64)>);
 
 #[derive(Debug)]
 enum SetRes {
@@ -232,9 +231,9 @@ impl SetObj {
                     let b = &buffer.0;
                     if *has_dynamic_offset {
                         dynamic.push(i);
-                        (le.binding, b.storage.get(), 0, *size)
+                        (b.storage.get(), 0, *size)
                     } else {
-                        (le.binding, b.storage.get(), b.base.get() + offset, *size)
+                        (b.storage.get(), b.base.get() + offset, *size)
                     }
                 }
                 (
@@ -243,9 +242,9 @@ impl SetObj {
                 ) => {
                     // A renamed texture's views are made again, so the group is too.
                     let generation = v.0.texture.as_ref().map_or(0, |t| t.0.generation.get());
-                    (le.binding, v.0.id, generation, 0)
+                    (v.0.id, generation, 0)
                 }
-                (SetRes::Sampler(s), wgpu::BindingType::Sampler(_)) => (le.binding, s.0.id, 0, 0),
+                (SetRes::Sampler(s), wgpu::BindingType::Sampler(_)) => (s.0.id, 0, 0),
                 _ => {
                     return Err(
                         "a binding set's resource is not of the kind its program reads, or is \
@@ -799,7 +798,7 @@ fn make_group(
         })
         .collect();
     let mut entries = Vec::with_capacity(gl.entries.len());
-    for (le, &(_, _, offset, size)) in gl.entries.iter().zip(&key.1) {
+    for (le, &(_, offset, size)) in gl.entries.iter().zip(&key.1) {
         let i = set
             .entries
             .iter()

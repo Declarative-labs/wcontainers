@@ -612,3 +612,83 @@ fn spares_given_back_by_each_destroy_add_up() {
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A texture's spare storage stands in for one like it alone: of its size, each way, its levels, samples, dimension, format and use.
+#[test]
+fn a_spare_texture_stands_in_for_one_like_it_alone() {
+    use wgpu::{TextureDimension as D, TextureFormat as F, TextureUsages as U};
+    let b = device();
+    let own = wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 8,
+            height: 8,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: D::D2,
+        format: F::Rgba8Unorm,
+        usage: U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+        view_formats: &[],
+    };
+    let sized = |width, height, depth_or_array_layers| wgpu::TextureDescriptor {
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers,
+        },
+        ..own.clone()
+    };
+    let others = [
+        ("width", sized(4, 8, 1)),
+        ("height", sized(8, 4, 1)),
+        ("layers", sized(8, 8, 2)),
+        (
+            "levels",
+            wgpu::TextureDescriptor {
+                mip_level_count: 2,
+                ..own.clone()
+            },
+        ),
+        (
+            "samples",
+            wgpu::TextureDescriptor {
+                sample_count: 4,
+                ..own.clone()
+            },
+        ),
+        (
+            "dimension",
+            wgpu::TextureDescriptor {
+                dimension: D::D3,
+                ..own.clone()
+            },
+        ),
+        (
+            "format",
+            wgpu::TextureDescriptor {
+                format: F::Bgra8Unorm,
+                ..own.clone()
+            },
+        ),
+        (
+            "use",
+            wgpu::TextureDescriptor {
+                usage: U::RENDER_ATTACHMENT,
+                ..own.clone()
+            },
+        ),
+    ];
+    let mut pool = Pool::default();
+    let first = b.device.create_texture(&own);
+    pool.retire(1, Spare::Texture(first.clone()));
+    pool.reclaim(1);
+    for (what, other) in others {
+        let other = Spare::Texture(b.device.create_texture(&other));
+        assert!(pool.take(other.key()).is_none(), "another {what}");
+    }
+    let like = Spare::Texture(b.device.create_texture(&own));
+    let got = pool.take(like.key());
+    assert!(matches!(got, Some(Spare::Texture(t)) if t == first));
+}
