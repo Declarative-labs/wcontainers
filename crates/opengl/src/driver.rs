@@ -121,7 +121,7 @@ static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// The state st/mesa sets between draws that the trait's calls moved so far keep.
 struct Set<B: Gpu> {
-    blend: Option<Arc<Blend>>,
+    blend: Option<Arc<Blend<B>>>,
     depth_stencil: Option<Arc<DepthStencil<B>>>,
     raster: Option<Arc<Raster<B>>>,
     elements: Option<Arc<Elements<B>>>,
@@ -375,7 +375,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
     type Context = DriverContext<B>;
     type Resource = Resource<B>;
     type Fence = Flushed<B>;
-    type Blend = Arc<Blend>;
+    type Blend = Arc<Blend<B>>;
     type DepthStencilAlpha = Arc<DepthStencil<B>>;
     type Rasterizer = Arc<Raster<B>>;
     type Sampler = Arc<Sampler<B>>;
@@ -582,7 +582,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         })
     }
 
-    fn bind_blend_state(&self, state: Option<&Arc<Blend>>) {
+    fn bind_blend_state(&self, state: Option<&Arc<Blend<B>>>) {
         self.set.borrow_mut().blend = state.cloned();
     }
 
@@ -799,8 +799,10 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         });
     }
 
-    fn create_blend_state(&self, state: &BlendState) -> Option<Arc<Blend>> {
-        self.call(None, || Some(Arc::new(states::blend(state))))
+    fn create_blend_state(&self, state: &BlendState) -> Option<Arc<Blend<B>>> {
+        self.call(None, || {
+            Some(Arc::new(states::blend(&self.shared.retired, state)))
+        })
     }
 
     fn create_compute_state(
@@ -954,7 +956,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
     }
 
     /// The state goes when its last holder drops it: a bound state stays until unbound.
-    fn delete_blend_state(&self, state: Arc<Blend>) {
+    fn delete_blend_state(&self, state: Arc<Blend<B>>) {
         drop(state);
     }
 

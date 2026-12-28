@@ -74,7 +74,7 @@ pub(crate) struct Context<'s, B: Gpu> {
 
 /// The states and values st/mesa set between draws.
 pub(crate) struct State<'s, B: Gpu> {
-    pub(crate) blend: Option<&'s Blend>,
+    pub(crate) blend: Option<&'s Blend<B>>,
     pub(crate) depth_stencil: Option<&'s DepthStencil<B>>,
     pub(crate) raster: Option<&'s Raster<B>>,
     pub(crate) elements: Option<&'s Elements<B>>,
@@ -371,9 +371,6 @@ impl<B: Gpu> Programs<B> {
 pub struct Programs<B: Gpu> {
     built: HashMap<(ShaderId, Variant), Built<B>>,
     programs: HashMap<(ShaderId, Variant, ShaderId, Variant), B::Program>,
-    blends: HashMap<BlendDesc, B::Blend>,
-    /// Rasterizer blocks of a bound state with a sample mask of fewer than all samples.
-    masked: HashMap<RasterDesc, B::Raster>,
     pub(crate) compute: HashMap<(ShaderId, Variant), B::Program>,
     /// The stage helpers of vertex programs and the geometry programs after them.
     staged: HashMap<StagedKey, Staged<B>>,
@@ -479,8 +476,6 @@ impl<B: Gpu> Default for Programs<B> {
         Programs {
             built: HashMap::new(),
             programs: HashMap::new(),
-            blends: HashMap::new(),
-            masked: HashMap::new(),
             compute: HashMap::new(),
             staged: HashMap::new(),
             tessellated: HashMap::new(),
@@ -580,12 +575,6 @@ impl<B: Gpu> Programs<B> {
         }
         for (_, p) in self.compute.drain() {
             retire(retired, Object::Program(p));
-        }
-        for (_, b) in self.blends.drain() {
-            retire(retired, Object::Blend(b));
-        }
-        for (_, r) in self.masked.drain() {
-            retire(retired, Object::Raster(r));
         }
         let tessellated = self.tessellated.drain().map(|(_, staged)| staged);
         for staged in self
@@ -938,10 +927,11 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     // key is of what is drawn: the pass-through's transform is the variant's.
     let settings = DrawSettings {
         transform: match shader.stage() {
-            Stage::Geometry => recorded_transform(variant.transform),
+            Stage::Geometry => RECORDED,
             _ => variant.transform,
         },
         key_transform: variant.transform,
+        fixed_point_size: !backend.caps().features.contains(Features::POINT_SIZE),
         fetch_unit: FETCHED_UNIT,
         fetch_multisampled: variant.samples > 1,
         samples: variant.samples,
@@ -1370,7 +1360,6 @@ fn viewport(v: &ViewportState, minus_one: bool) -> (Viewport, PositionTransform)
             flip_y: sy < 0.0,
             half_z: minus_one,
             reverse_z,
-            fixed_point_size: false,
         },
     )
 }
@@ -1453,21 +1442,20 @@ fn second_source_alpha<B: Gpu>(
         .then_some(alpha)
 }
 
-/// The blend block of `desc` for the framebuffer's formats (no blending on targets that cannot
+/// The blend block of `blend` for the framebuffer's formats (no blending on targets that cannot
 /// blend: integer targets, as OpenGL defines), and whether the draw's blend constant is its alpha
 /// in every channel. On a back end without constant alpha factors, an alpha factor reading the
 /// constant's alpha is the constant factor (exact); a colour factor reading it is too where the
 /// constant is given its alpha in every channel, which a block whose colour factors also read the
 /// constant's colour allows only for a constant whose colour is its alpha.
 fn blend_for<B: Gpu>(
-    programs: &mut Programs<B>,
     backend: &mut B,
-    desc: &BlendDesc,
+    blend: &Blend<B>,
     framebuffer: &Framebuffer<B>,
     constant: [u32; COLOR_CHANNELS],
     second_source: bool,
 ) -> (B::Blend, bool) {
-    let mut desc = *desc;
+    let mut desc = blend.desc;
     let caps = backend.caps().clone();
     let mut alpha_constant = false;
     if !caps.features.contains(Features::BLEND_CONSTANT_ALPHA) {
@@ -1498,6 +1486,7 @@ fn blend_for<B: Gpu>(
             alpha_constant = true;
         }
     }
+    let mut blending = 0u8;
     for (i, target) in desc.targets.iter_mut().enumerate() {
         let format = framebuffer
             .colors
@@ -1506,19 +1495,22 @@ fn blend_for<B: Gpu>(
             .and_then(|s| crate::format::format(s.format));
         let blends =
             format.is_some_and(|f| caps.formats.uses[f as usize].contains(FormatUse::BLEND));
-        if !blends {
+        if blends {
+            blending |= 1 << i;
+        } else {
             target.blend = None;
         }
     }
     if desc.targets.iter().any(|t| t != &desc.targets[0]) {
         desc.same_for_all = false;
     }
-    if let Some(block) = programs.blends.get(&desc) {
+    let key = (blending, second_source);
+    if let Some(block) = blend.blocks.borrow().get(&key) {
         return (block.clone(), alpha_constant);
     }
     match backend.create_blend(&desc) {
         Ok(block) => {
-            programs.blends.insert(desc, block.clone());
+            blend.blocks.borrow_mut().insert(key, block.clone());
             (block, alpha_constant)
         }
         Err(error) => refuse(format!("a blend state: {error:?}")),
@@ -2422,8 +2414,7 @@ fn draw<B: Gpu>(
         return refused(format_args!("a draw without a vertex or fragment program"));
     };
     let given_viewport = bound.viewport.ok_or("a draw without a viewport")?;
-    let (viewport, mut transform) = viewport(given_viewport, raster.minus_one);
-    transform.fixed_point_size = !backend.caps().features.contains(Features::POINT_SIZE);
+    let (viewport, transform) = viewport(given_viewport, raster.minus_one);
     // The program whose points are rasterized: an evaluation program in point mode, or the
     // vertex program of a draw of points.
     let pointed = if staged_primitives {
@@ -2556,7 +2547,7 @@ fn draw<B: Gpu>(
         transform: if gs.is_none() {
             transform
         } else {
-            streamed_transform(transform)
+            PositionTransform::default()
         },
         interpolation: geometry.interpolation.clone(),
         points_in: tcs
@@ -2846,9 +2837,8 @@ fn draw<B: Gpu>(
     let program = programs.programs[&program_key].clone();
     let alpha_to_coverage = blend.desc.alpha_to_coverage;
     let (blend, alpha_constant) = blend_for(
-        programs,
         backend,
-        &blend.desc,
+        blend,
         context.framebuffer,
         bound.blend_color,
         fragment_second_source,
@@ -2969,7 +2959,7 @@ fn draw<B: Gpu>(
         let samples = context.framebuffer.target_samples;
         let all = u32::MAX.unbounded_shr(u32::BITS.saturating_sub(samples));
         let mask = Some(bound.sample_mask & all).filter(|&m| samples != 1 && m != all);
-        let blocks = masked_blocks(context.programs, backend, raster, mask, squared)?;
+        let blocks = masked_blocks(backend, raster, mask, squared)?;
         let bound = &context.bound;
         let passes = face_passes(
             backend,
@@ -3603,7 +3593,7 @@ fn run_stages<B: Gpu>(
         .map_err(|e| format!("{e:?}"))?;
     let (mut variant, locations) = streamed_variant(vertex, elements);
     if geometry.is_none() {
-        variant.transform = recorded_transform(vertex.transform);
+        variant.transform = RECORDED;
     }
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &variant)?;
@@ -3800,7 +3790,7 @@ fn run_tessellated<B: Gpu>(
     // written; its drawn form, which reads the patches and points, transforms it.
     let computed = Variant {
         transform: if later && geometry.is_none() {
-            recorded_transform(evaluation.transform)
+            RECORDED
         } else {
             evaluation.transform
         },
@@ -3996,29 +3986,19 @@ fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Varian
             .filter_map(|&l| Some((l, elements.format(l)?)))
             .collect(),
         streamed: true,
-        transform: streamed_transform(vertex.transform),
+        transform: PositionTransform::default(),
         ..vertex.clone()
     };
     (variant, locations)
 }
 
-/// The position's transform of a program a later stage takes the position of as a vertex program's:
-/// none, the point size kept.
-fn streamed_transform(drawn: PositionTransform) -> PositionTransform {
-    PositionTransform {
-        fixed_point_size: drawn.fixed_point_size,
-        ..PositionTransform::default()
-    }
-}
-
 /// The position's transform of the last program before the rasterizer whose records are streamed: the
 /// position as written. The route turns y over on its way out, so it is turned over before.
-fn recorded_transform(drawn: PositionTransform) -> PositionTransform {
-    PositionTransform {
-        flip_y: true,
-        ..streamed_transform(drawn)
-    }
-}
+const RECORDED: PositionTransform = PositionTransform {
+    flip_y: true,
+    half_z: false,
+    reverse_z: false,
+};
 
 /// What the draw of such records still applies: the depth steps, and y as drawn.
 fn drawn_from_records(drawn: PositionTransform) -> PositionTransform {
@@ -4026,7 +4006,6 @@ fn drawn_from_records(drawn: PositionTransform) -> PositionTransform {
         flip_y: !drawn.flip_y,
         half_z: drawn.half_z,
         reverse_z: drawn.reverse_z,
-        ..PositionTransform::default()
     }
 }
 
@@ -4128,20 +4107,20 @@ struct RasterBlocks<R> {
 /// The bound rasterizer's blocks, or with `mask` (fewer than all of the targets' samples) blocks of
 /// it with that sample mask, which a device without one refuses.
 fn masked_blocks<B: Gpu>(
-    programs: &mut Programs<B>,
     backend: &mut B,
     raster: &Raster<B>,
     mask: Option<u32>,
     squared: bool,
 ) -> Result<RasterBlocks<B::Raster>, String> {
-    let mut made = |desc: RasterDesc| -> Result<B::Raster, String> {
-        if let Some(block) = programs.masked.get(&desc) {
+    let mut made = |culled: Option<CullMode>, desc: RasterDesc| -> Result<B::Raster, String> {
+        let key = (desc.sample_mask, culled);
+        if let Some(block) = raster.others.borrow().get(&key) {
             return Ok(block.clone());
         }
         let block = backend
             .create_raster(&desc)
             .map_err(|e| format!("a rasterizer state: {e:?}"))?;
-        programs.masked.insert(desc, block.clone());
+        raster.others.borrow_mut().insert(key, block.clone());
         Ok(block)
     };
     if squared {
@@ -4158,7 +4137,7 @@ fn masked_blocks<B: Gpu>(
             ..raster.desc
         };
         return Ok(RasterBlocks {
-            block: made(desc)?,
+            block: made(None, desc)?,
             faces: None,
         });
     }
@@ -4173,14 +4152,13 @@ fn masked_blocks<B: Gpu>(
         ..raster.desc
     };
     let faces = if raster.faces.is_some() {
-        let [back, front] =
-            [CullMode::Back, CullMode::Front].map(|cull| RasterDesc { cull, ..desc });
-        Some([made(back)?, made(front)?])
+        let mut face = |cull| made(Some(cull), RasterDesc { cull, ..desc });
+        Some([face(CullMode::Back)?, face(CullMode::Front)?])
     } else {
         None
     };
     Ok(RasterBlocks {
-        block: made(desc)?,
+        block: made(Some(desc.cull), desc)?,
         faces,
     })
 }
@@ -4865,7 +4843,7 @@ pub(crate) mod tests {
             second_source packed points_in tessellator samples image_formats texture_layers named_layer point_coord unwritten counting
     }
     crate::keys::apart_by_field! {
-        PositionTransform as transforms_apart, TRANSFORM_FIELDS: flip_y half_z reverse_z fixed_point_size
+        PositionTransform as transforms_apart, TRANSFORM_FIELDS: flip_y half_z reverse_z
     }
     crate::keys::apart_by_field! {
         NearestSampler as samplers_apart, SAMPLER_FIELDS: unit wrap mipmapped min_lod max_lod border
@@ -5329,7 +5307,6 @@ pub(crate) mod tests {
                 flip_y: turned.0,
                 half_z: turned.1,
                 reverse_z: turned.2,
-                fixed_point_size: false,
             };
             assert_eq!(transform, want, "{what}");
         }

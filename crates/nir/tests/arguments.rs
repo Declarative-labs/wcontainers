@@ -532,10 +532,6 @@ fn each_part_of_the_position_transform_changes_the_program() {
             reverse_z: true,
             ..none
         },
-        PositionTransform {
-            fixed_point_size: true,
-            ..none
-        },
     ];
     let plain = flat(none, none);
     for part in parts {
@@ -552,6 +548,12 @@ fn each_part_of_the_position_transform_changes_the_program() {
     };
     assert_ne!(key(parts[0]), key(none));
     assert_eq!(flat(none, parts[0]), plain);
+    // A point size of the program is removed where the host has one alone.
+    let fixed = DrawSettings {
+        fixed_point_size: true,
+        ..DrawSettings::default()
+    };
+    assert_ne!(flat_with(&vertex, &fixed, &[], &[]), plain);
 }
 
 /// A fragment program writing its sample mask.

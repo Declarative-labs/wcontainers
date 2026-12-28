@@ -252,8 +252,7 @@ impl Assembled {
     ];
 }
 
-/// How a vertex program's position (and point size) is changed to meet the host's clip space,
-/// viewport and points (`struct wc_position_transform`).
+/// How a vertex program's position is changed to meet the host's clip space and viewport (`struct wc_position_transform`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PositionTransform {
     /// y negated before the route's own negation, for a Gallium viewport whose y scale is
@@ -263,9 +262,6 @@ pub struct PositionTransform {
     pub half_z: bool,
     /// Depth as w - z, for a depth range whose near value is the larger.
     pub reverse_z: bool,
-    /// The point size output removed: the host draws points of one size, to which OpenGL clamps
-    /// every size a program writes.
-    pub fixed_point_size: bool,
 }
 
 /// Each binding kind's range of binding numbers, in the bridge's order of kinds (`enum wc_slot_kind`).
@@ -328,13 +324,13 @@ fn reflected(
 }
 
 impl PositionTransform {
-    /// The transform as the compiler takes it.
-    fn bridge(self) -> wcontainers_mesa_compiler::PositionTransform {
+    /// The transform as the compiler takes it, the point size removed beside where it is `fixed`.
+    fn bridge(self, fixed_point_size: bool) -> wcontainers_mesa_compiler::PositionTransform {
         wcontainers_mesa_compiler::PositionTransform {
             flip_y: self.flip_y,
             half_z: self.half_z,
             reverse_z: self.reverse_z,
-            fixed_point_size: self.fixed_point_size,
+            fixed_point_size,
         }
     }
 }
@@ -348,6 +344,9 @@ pub struct DrawSettings {
     /// The transform the cache's key is taken with: where it is not `transform`, the key is of a
     /// copy with it applied after `transform` (a geometry program's records).
     pub key_transform: PositionTransform,
+    /// The point size output removed: the host draws points of one size, to which OpenGL clamps
+    /// every size a program writes.
+    pub fixed_point_size: bool,
     /// A program reading its first target's texels reads them from the texture at this unit,
     /// multisampled where `fetch_multisampled`.
     pub fetch_unit: u32,
@@ -362,6 +361,7 @@ impl Default for DrawSettings {
         DrawSettings {
             transform: PositionTransform::default(),
             key_transform: PositionTransform::default(),
+            fixed_point_size: false,
             fetch_unit: 0,
             fetch_multisampled: false,
             samples: 1,
@@ -375,8 +375,8 @@ fn variant_settings(
     stage: Stage,
 ) -> wcontainers_mesa_compiler::VariantSettings {
     wcontainers_mesa_compiler::VariantSettings {
-        transform: settings.transform.bridge(),
-        key_transform: settings.key_transform.bridge(),
+        transform: settings.transform.bridge(settings.fixed_point_size),
+        key_transform: settings.key_transform.bridge(settings.fixed_point_size),
         fetch_unit: settings.fetch_unit,
         fetch_multisampled: settings.fetch_multisampled,
         single_sampled: settings.samples <= 1,

@@ -40,8 +40,20 @@ pub fn retire<B: Gpu>(retired: &Retired<B>, object: Object<B>) {
 
 /// A blend state: the interface's block for targets that blend, built per framebuffer at the draw
 /// (blending does not apply to integer targets, which WebGPU refuses to blend).
-pub struct Blend {
+pub struct Blend<B: Gpu> {
     pub desc: BlendDesc,
+    /// The back end's blocks of it so far, by the targets that blend, a bit each, and whether the program gives the constant's alpha as
+    /// its second source.
+    pub blocks: RefCell<HashMap<(u8, bool), B::Blend>>,
+    pub retired: Retired<B>,
+}
+
+impl<B: Gpu> Drop for Blend<B> {
+    fn drop(&mut self) {
+        for (_, block) in self.blocks.borrow_mut().drain() {
+            retire(&self.retired, Object::Blend(block));
+        }
+    }
 }
 
 pub struct DepthStencil<B: Gpu> {
@@ -76,6 +88,8 @@ pub struct Raster<B: Gpu> {
     /// Where nothing is culled and the back end has one stencil reference and mask per draw: the
     /// block drawing front faces only, then back faces only, for a draw split by face.
     pub faces: Option<[B::Raster; 2]>,
+    /// The blocks of other sample masks and of points drawn as squares so far, by the mask and by what is culled, none for the squares.
+    pub others: RefCell<HashMap<(u32, Option<CullMode>), B::Raster>>,
     /// Both faces culled: triangles draw nothing.
     pub cull_both: bool,
     /// Nothing is rasterized (stream output alone).
@@ -95,8 +109,14 @@ pub struct Raster<B: Gpu> {
 impl<B: Gpu> Drop for Raster<B> {
     fn drop(&mut self) {
         retire(&self.retired, Object::Raster(self.block.clone()));
-        for face in self.faces.take().into_iter().flatten() {
-            retire(&self.retired, Object::Raster(face));
+        let others = self
+            .others
+            .borrow_mut()
+            .drain()
+            .map(|(_, block)| block)
+            .collect::<Vec<_>>();
+        for block in self.faces.take().into_iter().flatten().chain(others) {
+            retire(&self.retired, Object::Raster(block));
         }
     }
 }
@@ -344,7 +364,7 @@ pub fn writes(mask: u32) -> ColorWrites {
 }
 
 /// `pipe_context::create_blend_state`.
-pub fn blend(state: &BlendState) -> Blend {
+pub fn blend<B: Gpu>(retired: &Retired<B>, state: &BlendState) -> Blend<B> {
     let independent = state.independent_blend_enable != 0;
     let mut targets = [RenderTargetBlend {
         blend: None,
@@ -375,6 +395,8 @@ pub fn blend(state: &BlendState) -> Blend {
             alpha_to_coverage: state.alpha_to_coverage != 0,
             logic_op: (state.logicop_enable != 0).then(|| logic_op(state.logicop_func.0)),
         },
+        blocks: RefCell::default(),
+        retired: retired.clone(),
     }
 }
 
@@ -534,6 +556,7 @@ pub fn raster<B: Gpu>(backend: &mut B, retired: &Retired<B>, state: &RasterizerS
         desc,
         cull: desc.cull,
         faces,
+        others: RefCell::default(),
         cull_both: cull_face == PIPE_FACE_FRONT_AND_BACK,
         discard: state.rasterizer_discard != 0,
         minus_one: state.clip_halfz == 0,
@@ -906,20 +929,23 @@ mod tests {
                     alpha_dst_factor: values::Blendfactor(PIPE_BLENDFACTOR_ONE),
                     colormask: PIPE_MASK_RGBA,
                 };
-                let made = blend(&BlendState {
-                    independent_blend_enable: 0,
-                    logicop_enable: enabled,
-                    logicop_func: values::Logicop(number),
-                    dither: 0,
-                    alpha_to_coverage: 0,
-                    alpha_to_coverage_dither: 0,
-                    alpha_to_one: 0,
-                    max_rt: 0,
-                    advanced_blend_func: 0,
-                    blend_coherent: 0,
-                    is_yuv: 0,
-                    rt: [rt; 8],
-                });
+                let made = blend(
+                    &Retired::<Recorder>::default(),
+                    &BlendState {
+                        independent_blend_enable: 0,
+                        logicop_enable: enabled,
+                        logicop_func: values::Logicop(number),
+                        dither: 0,
+                        alpha_to_coverage: 0,
+                        alpha_to_coverage_dither: 0,
+                        alpha_to_one: 0,
+                        max_rt: 0,
+                        advanced_blend_func: 0,
+                        blend_coherent: 0,
+                        is_yuv: 0,
+                        rt: [rt; 8],
+                    },
+                );
                 assert_eq!(made.desc.logic_op, want, "operation {number}");
             }
         }

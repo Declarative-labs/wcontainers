@@ -13,8 +13,7 @@ use wcontainers_mesa_compiler::Flat;
 use wcontainers_nir::ConvertError;
 use wcontainers_nir::bind::stage_set;
 use wcontainers_nir::mesa::{
-    Assembled, DrawSettings, Flattened, GlslNameKind, NearestSampler, PositionTransform, Squares,
-    Stage, Wrap,
+    Assembled, DrawSettings, Flattened, GlslNameKind, NearestSampler, Squares, Stage, Wrap,
 };
 use wcontainers_shaders::ENTRY_POINT;
 
@@ -1212,13 +1211,8 @@ fn a_vertex_program_using_storage_gets_a_pass_through_for_every_primitive_it_may
         Assembled::Triangles | Assembled::TrianglesAdjacency => triangle,
     };
     // WebGPU draws points of one size.
-    let fixed = PositionTransform {
-        fixed_point_size: true,
-        ..PositionTransform::default()
-    };
     let settings = DrawSettings {
-        transform: fixed,
-        key_transform: fixed,
+        fixed_point_size: true,
         ..DrawSettings::default()
     };
     for (&assembled, geometry) in Assembled::ALL.iter().zip(made) {
@@ -1299,13 +1293,8 @@ fn a_geometry_program_from_glsl_goes_through_route_b_and_the_stage_helper() {
     assert!(prepared_geometry(POINT_GEOMETRY).makes_points);
     // As WebGPU draws: points of one size, so no stage writes a point size (route B takes none
     // out of a geometry program).
-    let fixed = PositionTransform {
-        fixed_point_size: true,
-        ..PositionTransform::default()
-    };
     let settings = DrawSettings {
-        transform: fixed,
-        key_transform: fixed,
+        fixed_point_size: true,
         ..DrawSettings::default()
     };
     let drawn_geometry = layered

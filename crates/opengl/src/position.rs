@@ -228,7 +228,6 @@ mod tests {
             flip_y: true,
             half_z: true,
             reverse_z: true,
-            fixed_point_size: false,
         };
         transform(&mut module, turned).expect("a position");
         let capabilities = naga::valid::Capabilities::all();
