@@ -8,6 +8,7 @@ on_each_device! {
     ;
     a_vertex_format_gives_its_values_wherever_it_lies
     a_point_covers_its_size_and_a_line_its_pixels
+    a_point_size_goes_on_to_the_stage_that_reads_it
     a_patch_is_tessellated_by_its_levels
     queries_answer_for_what_ran_while_they_did
     a_view_reads_its_own_part_of_each_kind_of_texture
@@ -955,6 +956,71 @@ fn samples_are_drawn_and_resolved<B: HostWindows>(gl: &Gl<B>) {
             assert!(expected.contains(&texel[0]), "pixel {n}: {texel:?}");
             assert_eq!(*texel, [texel[0]; 4], "pixel {n}");
         }
+    }
+    gl.ok();
+}
+
+/// The point size a vertex, a control or an evaluation program writes is what the stage after it reads, on a device that draws points of
+/// one size too, and once the program has been the last before the rasterizer.
+fn a_point_size_goes_on_to_the_stage_that_reads_it<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    let vertex = "#version 430
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 17.0 * gl_VertexID; }";
+    let control = "#version 430
+layout(vertices = 1) out;
+void main() {
+    gl_out[gl_InvocationID].gl_Position = gl_in[0].gl_Position;
+    gl_out[gl_InvocationID].gl_PointSize = gl_in[0].gl_PointSize + 51.0;
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let evaluation = "#version 430
+layout(quads, point_mode) in;
+layout(location = 0) out vec4 c;
+void main() {
+    gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0);
+    gl_PointSize = gl_in[0].gl_PointSize + 51.0;
+    c = vec4(gl_in[0].gl_PointSize / 255.0);
+}";
+    let geometry = "#version 430
+layout(points) in;
+layout(triangle_strip, max_vertices = 3) out;
+layout(location = 0) out vec4 c;
+void main() {
+    for (int i = 0; i < 3; i++) {
+        gl_Position = vec4(vec2(i & 1, i >> 1) * 4.0 - 1.0, 0.0, 1.0);
+        c = vec4(gl_in[0].gl_PointSize / 255.0);
+        EmitVertex();
+    }
+}";
+    let fragment = "#version 430
+layout(location = 0) in vec4 c;
+layout(location = 0) out vec4 o;
+void main() { o = c; }";
+    // Tessellated, through a geometry program, and the size it then reads, of a fifth of white more a stage.
+    for (tessellated, staged, size) in [(false, true, 51), (true, false, 102), (true, true, 153)] {
+        filled(gl, &target, [0; 4]);
+        gl.program(&Sources {
+            vertex: Some(vertex),
+            control: tessellated.then_some(control),
+            evaluation: tessellated.then_some(evaluation),
+            geometry: staged.then_some(geometry),
+            fragment: Some(fragment),
+            ..Sources::default()
+        });
+        let mode = if tessellated {
+            values::MesaPrim::MESA_PRIM_PATCHES
+        } else {
+            values::MesaPrim::MESA_PRIM_POINTS
+        };
+        gl.draw(&drawn(mode), &[(3, 1, 0)]);
+        let got = gl.texels(&target, 0, 0, 4);
+        // A point at the corner covers the first pixel of the picture, or the triangle all of it.
+        let what = format!("tessellated {tessellated}, a geometry program {staged}");
+        assert_eq!(got[..4], [size; 4], "{what}");
     }
     gl.ok();
 }

@@ -37,6 +37,8 @@ inputs_told_apart! {
         "nearest.min_lod" of Vertex TessControl TessEvaluation Geometry Fragment Compute,
         "nearest.max_lod" of Vertex TessControl TessEvaluation Geometry Fragment Compute,
         "nearest.border" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
+    a_picture_is_read_beside_one_of_integers:
+        "nearest" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     an_image_is_written_in_the_format_bound_then:
         "image_formats" of Vertex TessControl TessEvaluation Geometry Fragment Compute;
     a_picture_lies_as_the_viewport_set_then_says:
@@ -58,13 +60,11 @@ inputs_told_apart! {
     a_patch_is_cut_as_the_evaluation_program_bound_then_says: "tessellator" of TessControl;
 }
 
-/// What no draw changes in a stage's variants: what the stage's programs have none of, the point size a device has or has not, and
-/// what a program itself says, the layer it names and the units it samples integers at.
+/// What no draw changes in a stage's variants: what the stage's programs have none of, and what a program itself
+/// says, the layer it names.
 fn never(stage: Stage) -> &'static [&'static str] {
     match stage {
         Stage::Vertex => &[
-            "transform.fixed_point_size",
-            "nearest",
             "targets",
             "second_source",
             "points_in",
@@ -79,8 +79,6 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
-            "transform.fixed_point_size",
-            "nearest",
             "interpolation",
             "pulled",
             "streamed",
@@ -96,8 +94,6 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "counting",
         ],
         Stage::TessEvaluation => &[
-            "transform.fixed_point_size",
-            "nearest",
             "pulled",
             "streamed",
             "targets",
@@ -111,8 +107,6 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "counting",
         ],
         Stage::Geometry => &[
-            "transform.fixed_point_size",
-            "nearest",
             "pulled",
             "streamed",
             "targets",
@@ -132,8 +126,6 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
-            "transform.fixed_point_size",
-            "nearest",
             "interpolation",
             "pulled",
             "streamed",
@@ -145,8 +137,6 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
-            "transform.fixed_point_size",
-            "nearest",
             "interpolation",
             "pulled",
             "streamed",
@@ -213,7 +203,7 @@ impl<'g, B: HostWindows> Uses<'g, B> {
             };
             // What is never changed is what it is by default, but for what the device or the program itself says.
             let set = variant.apart(&Variant::default());
-            let says = ["transform.fixed_point_size", "named_layer", "nearest"];
+            let says = ["named_layer", "nearest"];
             let of_none = |f: &&str| set.iter().any(|s| s == f) && !says.contains(f);
             let changed: Vec<_> = never(stage).iter().copied().filter(of_none).collect();
             assert_eq!(changed, [""; 0], "{stage:?}");
@@ -244,7 +234,7 @@ impl<'g, B: HostWindows> Uses<'g, B> {
 }
 
 /// Gallium's name of a stage.
-fn named(stage: Stage) -> S {
+pub(super) fn named(stage: Stage) -> S {
     match stage {
         Stage::Vertex => S::MESA_SHADER_VERTEX,
         Stage::Fragment => S::MESA_SHADER_FRAGMENT,
@@ -256,11 +246,11 @@ fn named(stage: Stage) -> S {
 }
 
 /// Which stages a draw has beside the vertex and the fragment stage: tessellation, a geometry stage.
-type Chain = (bool, bool);
+pub(super) type Chain = (bool, bool);
 const CHAINS: [Chain; 4] = [(false, false), (true, false), (false, true), (true, true)];
 
 /// The chains in which a program of each stage is found by a key of its own: drawn, or run for the stages after it.
-const EVERY: [(Stage, &[Chain]); 6] = [
+pub(super) const EVERY: [(Stage, &[Chain]); 6] = [
     (
         Stage::Vertex,
         &[(false, false), (false, true), (true, false)],
@@ -292,7 +282,7 @@ const WITH_CONSTANTS: [(Stage, &[Chain]); 4] = [
 
 /// Binds programs through `chain` that fill the picture, of which the one of `stage` gives the two values `values` it declares
 /// what it needs for by `declared`; each value goes through the later stages to a target of its own.
-fn giving<B: HostWindows>(
+pub(super) fn giving<B: HostWindows>(
     gl: &Gl<B>,
     chain: Chain,
     stage: Stage,
@@ -379,7 +369,11 @@ void main() {{ {own} first = a + va; second = b + vb; }}"
 }
 
 /// Draws such programs into `targets`, and gives a pixel of each.
-fn given<B: HostWindows>(gl: &Gl<B>, chain: Chain, targets: &[Held<B>; 2]) -> [[u8; 4]; 2] {
+pub(super) fn given<B: HostWindows>(
+    gl: &Gl<B>,
+    chain: Chain,
+    targets: &[Held<B>; 2],
+) -> [[u8; 4]; 2] {
     for target in targets {
         filled(gl, target, [7; 4]);
     }
@@ -450,7 +444,10 @@ type Sampling<B> = <Driver<B> as Gallium>::Sampler;
 /// A picture a program reads: its view, its sampler, and the texel the read then gives.
 type Seen<B> = (View<B>, Sampling<B>, [u8; 4]);
 
-fn sampler<B: HostWindows>(gl: &Gl<B>, change: impl FnOnce(&mut SamplerState)) -> Sampling<B> {
+pub(super) fn sampler<B: HostWindows>(
+    gl: &Gl<B>,
+    change: impl FnOnce(&mut SamplerState),
+) -> Sampling<B> {
     let mut state = plain_sampler();
     change(&mut state);
     gl.context.create_sampler_state(&state).expect("a sampler")
@@ -668,6 +665,69 @@ fn integers_are_taken_as_the_sampler_bound_then_says<B: HostWindows>(gl: &Gl<B>)
     uses.told("integers_are_taken_as_the_sampler_bound_then_says");
 }
 
+/// A program of two pictures reads the one of its own kind, whichever unit holds one of integers beside it, whose texel OpenGL leaves
+/// open.
+fn a_picture_is_read_beside_one_of_integers<B: HostWindows>(gl: &Gl<B>) {
+    let texel = [40u8, 80, 120, 160];
+    let [own, other] = [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_R8G8B8A8_UINT].map(|format| {
+        let texture = gl.texture(PIPE_TEXTURE_2D, format, [1, 1, 1], 1, 0);
+        gl.write(&texture, 0, [0, 0, 0, 1, 1, 1], &texel, 4);
+        view_of(
+            gl,
+            &texture,
+            (PIPE_TEXTURE_2D, format),
+            [0, 0],
+            [0, 0],
+            PLAIN,
+        )
+    });
+    let sampler = sampler(gl, |_| {});
+    let targets = [gl.target(), gl.target()];
+    gl.framebuffer(&[&targets[0], &targets[1]], None);
+    let declared = "uniform sampler2D s0;\nuniform sampler2D s1;";
+    let values = [
+        "textureLod(s0, vec2(0.5), 0.0)",
+        "textureLod(s1, vec2(0.5), 0.0)",
+    ];
+    let mut uses = Uses::of(gl);
+    for &(stage, chains) in &ONE_EACH {
+        let slot = named(stage);
+        let bind = |unit: usize| {
+            let views = [0, 1].map(|at| Some(if at == unit { &own } else { &other }));
+            gl.context
+                .bind_sampler_states(slot, 0, &[Some(&sampler), Some(&sampler)]);
+            gl.context.set_sampler_views(slot, 0, 2, 0, Some(&views));
+        };
+        if stage == Stage::Compute {
+            let told = stored(gl, PIPE_FORMAT_R8G8B8A8_UNORM, 2);
+            let picture = image(&told, PIPE_FORMAT_R8G8B8A8_UNORM, (0, 0), [0, 0]);
+            gl.context
+                .set_shader_images(slot, 0, 1, 0, Some(&[picture]));
+            computing(gl, declared, values, 0);
+            for unit in [0, 1, 0] {
+                bind(unit);
+                dispatched(gl);
+                uses.note();
+                let got = gl.texels(&told, 0, 0, 4);
+                assert_eq!(got[4 * unit..][..4], texel, "{stage:?}, {unit}");
+            }
+            gl.context.set_shader_images(slot, 0, 0, 1, None);
+        }
+        for &chain in chains {
+            giving(gl, chain, stage, declared, values);
+            for unit in [0, 1, 0] {
+                bind(unit);
+                let got = given(gl, chain, &targets);
+                uses.note();
+                assert_eq!(got[unit], texel, "{stage:?} through {chain:?}, {unit}");
+            }
+        }
+        gl.context.set_sampler_views(slot, 0, 0, 2, None);
+    }
+    uses.told("a_picture_is_read_beside_one_of_integers");
+    gl.ok();
+}
+
 /// A program that names no format of an image writes each in the format bound then.
 fn an_image_is_written_in_the_format_bound_then<B: HostWindows>(gl: &Gl<B>) {
     let targets = [gl.target(), gl.target()];
@@ -737,7 +797,12 @@ vec4 kept1() { imageStore(p1, ivec2(0), vec4(0.5, 1.0, 0.2, 1.0)); return vec4(1
 }
 
 /// A viewport of the whole picture, `up` or upside down, its depths from `near` to `far` (OpenGL 4.6, 13.8.1).
-fn viewport_of<B: HostWindows>(gl: &Gl<B>, up: bool, (near, far): (f32, f32), from_zero: bool) {
+pub(super) fn viewport_of<B: HostWindows>(
+    gl: &Gl<B>,
+    up: bool,
+    (near, far): (f32, f32),
+    from_zero: bool,
+) {
     let half = SIDE as f32 / 2.0;
     let depth = match from_zero {
         true => [far - near, near],
@@ -828,12 +893,12 @@ void main() { gl_Position = vec4(vec2(gl_TessCoord.x, gl_TessCoord.y * 0.5) * 2.
 }
 
 /// The programs bound, for others to be bound beside them.
-fn bound_now<B: HostWindows>(gl: &Gl<B>) -> crate::stage::Shaders {
+pub(super) fn bound_now<B: HostWindows>(gl: &Gl<B>) -> crate::stage::Shaders {
     gl.context.set.borrow().shaders.clone()
 }
 
 /// Binds the program of `stage` that `shaders` has.
-fn bind<B: HostWindows>(gl: &Gl<B>, shaders: &crate::stage::Shaders, stage: Stage) {
+pub(super) fn bind<B: HostWindows>(gl: &Gl<B>, shaders: &crate::stage::Shaders, stage: Stage) {
     let (c, shader) = (&gl.context, shaders[stage as usize].as_ref());
     match stage {
         Stage::Vertex => c.bind_vs_state(shader),
@@ -1199,15 +1264,24 @@ void main() { first = vec4(0.5, 0.5, 0.5, 0.25); }",
         }
     });
     let mut uses = Uses::of(gl);
-    for weight in [0.5f32, 0.25, 1.0, 0.5] {
+    let coloured = [0.2f32, 0.4, 0.6];
+    // One constant is of one number alone, which the device's own constant gives both the colour and the alpha of.
+    for (colour, weight) in [
+        (coloured, 0.5f32),
+        (coloured, 0.25),
+        ([0.4; 3], 0.4),
+        (coloured, 1.0),
+        (coloured, 0.5),
+    ] {
         filled(gl, &target, [50, 50, 50, 100]);
+        let [r, g, b] = colour;
         gl.context.set_blend_color(&BlendColor {
-            color: [0.2, 0.4, 0.6, weight],
+            color: [r, g, b, weight],
         });
         super::settings::square(gl);
         uses.note();
-        let [r, g, b] = [0.2f32, 0.4, 0.6].map(|c| (0.5 * c * 255.0 + 50.0 * weight).round() as u8);
-        let what = format!("alpha {weight}");
+        let [r, g, b] = colour.map(|c| (0.5 * c * 255.0 + 50.0 * weight).round() as u8);
+        let what = format!("{colour:?}, alpha {weight}");
         near(
             &gl.texels(&target, 0, 0, 4),
             &[r, g, b, 164].repeat(16),

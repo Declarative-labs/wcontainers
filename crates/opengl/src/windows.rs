@@ -223,8 +223,8 @@ mod tests {
         let own = Format::Rgba8Unorm;
         let (driver, context) = context(presenting(&[own]));
         let mut want = Vec::new();
-        let [wide, high] = [[4u32, 2], [2, 4]];
-        let held = [wide, high].map(|size| sized(&driver, &context, size));
+        let sizes = [[4u32, 2], [2, 4], [5, 2], [4, 3]];
+        let held = sizes.map(|size| sized(&driver, &context, size));
         for (of, level, layer, handle, window) in [
             (0, 0, 2, 7, 0),
             (0, 1, 1, 9, 1),
@@ -236,9 +236,15 @@ mod tests {
             (1, 0, 1, 7, 0),
             (1, 2, 2, 9, 1),
             (1, 1, 0, 9, 1),
+            // Of another width alone than the one before, and of another height.
+            (0, 0, 0, 7, 0),
+            (2, 0, 0, 7, 0),
+            (0, 0, 0, 7, 0),
+            (3, 0, 0, 7, 0),
+            (0, 0, 0, 7, 0),
         ] {
             driver.flush_frontbuffer(Some(&context), &held[of], level, layer, handle, &[]);
-            let size = [wide, high][of].map(|n| (n >> level).max(1));
+            let size = sizes[of].map(|n| (n >> level).max(1));
             let texels = part(level, layer, size[0] * size[1]);
             want.push((window, own, size, texels));
         }
@@ -278,6 +284,22 @@ mod tests {
             assert_eq!(shown(&driver), want, "{presents:?}");
             assert_eq!(driver.backend().status(), DeviceStatus::Ok);
         }
+    }
+
+    /// A window shows each frame in the picture's format, one after another of its size.
+    #[test]
+    fn a_window_takes_the_format_of_each_frame() {
+        let formats = [Format::Rgba8Unorm, Format::Bgra8Unorm];
+        let (driver, context) = context(presenting(&formats));
+        let held = [PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_FORMAT_B8G8R8A8_UNORM]
+            .map(|format| of(&driver, &context, [4, 2], format));
+        let mut want = Vec::new();
+        for picture in [0, 1, 0] {
+            driver.flush_frontbuffer(Some(&context), &held[picture], 0, 0, 3, &[]);
+            want.push((0, formats[picture], [4, 2], part(0, 0, 8)));
+        }
+        assert_eq!(shown(&driver), want);
+        assert_eq!(driver.backend().status(), DeviceStatus::Ok);
     }
 
     /// A frame of no context, of a buffer or for a window there is none of is not shown, and takes no window's number.
