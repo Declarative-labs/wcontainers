@@ -14,6 +14,7 @@ on_each_device! {
     more_draws_than_are_held_are_counted
     a_fan_or_a_loop_is_counted_as_it_is_drawn
     a_condition_is_known_before_the_draw_it_decides
+    a_dispatch_keeps_to_the_condition
     a_count_keeps_to_the_level_and_layer_drawn_into
     an_answer_not_yet_there_holds_up_nothing
     a_count_takes_every_instance_over_one_pixel
@@ -407,6 +408,45 @@ fn a_condition_is_known_before_the_draw_it_decides<B: HostWindows>(gl: &Gl<B>) {
             }
         }
     }
+    gl.ok();
+}
+
+/// A dispatch is discarded while the condition discards, as every rendering command is (OpenGL 4.6, 2.4 and 10.9), and runs where
+/// the condition is the other way round and once there is none.
+fn a_dispatch_keeps_to_the_condition<B: HostWindows>(gl: &Gl<B>) {
+    let _target = dotted(gl);
+    let query = gl.ended(gl.begun(Q::PIPE_QUERY_OCCLUSION_PREDICATE));
+    gl.program(&Sources {
+        compute: Some(
+            "#version 430
+layout(local_size_x = 1) in;
+layout(r32ui, binding = 0) uniform uimage2D told;
+void main() { imageAtomicAdd(told, ivec2(0), 7u); }",
+        ),
+        ..Sources::default()
+    });
+    let word = PIPE_FORMAT_R32_UINT;
+    let mut template = template_of(PIPE_TEXTURE_2D, [1, 1, 1], 1, word);
+    template.bind = PIPE_BIND_SHADER_IMAGE;
+    let told = Arc::new(gl.driver.resource_create(&template).expect("a texture"));
+    gl.write(&told, 0, [0, 0, 0, 1, 1, 1], &[0; 4], 4);
+    let image = super::seen::image(&told, word, (0, 0), [0, 0]);
+    let stage = values::MesaShaderStage::MESA_SHADER_COMPUTE;
+    gl.context.set_shader_images(stage, 0, 1, 0, Some(&[image]));
+    let mode = values::RenderCondFlag(PIPE_RENDER_COND_WAIT);
+    // The query saw nothing: it discards where an answer of nothing does.
+    for (query, inverted, held) in [
+        (Some(&query), false, 0u32),
+        (Some(&query), true, 7),
+        (Some(&query), false, 7),
+        (None, false, 14),
+    ] {
+        gl.context.render_condition(query, inverted, mode);
+        super::kept::dispatched(gl);
+        let got = gl.texels(&told, 0, 0, 4);
+        assert_eq!(got, held.to_le_bytes(), "inverted {inverted}");
+    }
+    gl.context.destroy_query(query);
     gl.ok();
 }
 

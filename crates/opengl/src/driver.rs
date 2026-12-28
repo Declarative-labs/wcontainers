@@ -1176,10 +1176,15 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         })
     }
 
+    /// Skipped while the render condition skips it.
     fn launch_grid(&self, info: &GridInfo<'_, Resource<B>>) {
         self.call((), || {
             let (mut backend, mut tracker) = self.recording();
             let mut set = self.set.borrow_mut();
+            let set = &mut *set;
+            if !self.condition_holds(set, &mut tracker, &mut backend) {
+                return;
+            }
             let mut context = set.context(&mut tracker, &self.shared.retired);
             if let Err(reason) = crate::compute::dispatch(&mut context, &mut *backend, info) {
                 refuse(format_args!("{reason}"));
@@ -1193,7 +1198,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         self.call((), || drop(self.closed()));
     }
 
-    /// Draws and clears are skipped while the query's answer equals `condition`; every mode
+    /// Draws, dispatches, clears and blits are skipped while the query's answer equals `condition`; every mode
     /// waits for the answer (the waiting modes as they ask; the others may draw before it is
     /// known and are given it).
     fn render_condition(
