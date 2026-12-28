@@ -116,6 +116,7 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     // is the only party that reads them (the contents a plain build has no value for).
     let config = unsafe { PointerAndLength::new(at, length, Ghost::assume_new()) };
     let mut memory_writer = MemoryWriter::new();
+    // TRUSTED (the converters): it is this thread's turn at the bytes, which nothing else reaches until they are freed.
     let bytes = PointerBytes::new(config, Ghost::assume_new(), &mut memory_writer);
     // The copy is as long as the bytes, so the read asks for no byte past their end.
     let mut copied = vec![0; length];
