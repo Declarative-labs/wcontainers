@@ -198,7 +198,7 @@ impl Writer<'_, '_> {
     /// "the device that created" it, ID3D12DeviceChild::GetDevice).
     pub(super) fn descriptor_device_kinds(&self, api: usize) -> BTreeSet<usize> {
         let Some((device_kind, _)) = self.descriptor_kinds(api) else { return BTreeSet::new() };
-        (0..self.g.kinds.len()).filter(|&kind| self.g.kinds[kind].api == api && kind != device_kind).collect()
+        self.g.kinds_of(api).filter(|kind| *kind != device_kind).collect()
     }
 
     /// Returns the calling glue's own fields of a kind's object type beyond its object, each with its type.
@@ -864,7 +864,7 @@ impl Writer<'_, '_> {
                 Part::UnknownIn { optional } => {
                     // The UnknownRef of the API whose interface holds the method (a face's is its own API's).
                     let owner = place.split_once(PATH_SEPARATOR).and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
-                    let kinds: Vec<usize> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == owner).collect();
+                    let kinds: Vec<usize> = self.g.kinds_of(owner).collect();
                     let path = format!("{}::UnknownRef", alias(self.g.apis[owner]));
                     // An `_opt_` pointer reaches the trait as an `Option`; a required one as the reference itself.
                     let wrap = |pattern: String| if *optional { format!("Some({pattern})") } else { pattern };
@@ -1148,7 +1148,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    let _ = unsafe {{ (protection.entry_points().{slot})(protection.raw(), 1) }};\n    Ok(())\n}}\n");
         }
         // The object types, one per kind.
-        let own_kinds: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
+        let own_kinds: Vec<usize> = g.kinds_of(api).collect();
         for &kind in &own_kinds {
             let k = &g.kinds[kind];
             let newest = &k.newest;
@@ -1192,7 +1192,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "pub unsafe fn unknown_object_of<A: System>(riid: &Guid, raw: Raw) -> Option<{enum_path}<A>> {{\n    #[deny(unsafe_code)]\n    let body = move || {{");
             let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"the promise of the caller: a live COM object, which is an IUnknown\")]\n        // SAFETY: the caller's promise: any COM object is an IUnknown; the reference it gave up is released when this drops.");
             let _ = writeln!(text, "        let unknown = unsafe {{ ForeignObject::<UnknownTable>::from_owned(raw) }}?;");
-            for &kind in &(0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect::<Vec<_>>() {
+            for kind in g.kinds_of(api) {
                 let k = &g.kinds[kind];
                 let newest = &k.newest;
                 let table = format!("{}Table", g.trait_names[newest]);
@@ -1400,7 +1400,7 @@ impl Writer<'_, '_> {
                 let folder = &g.apis[other].folder;
                 let other_top = g.outside_top_path(other);
                 let other_direct = direct_alias(folder);
-                let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_direct}::System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
+                let mut lines: Vec<String> = g.kinds_of(other).map(|k| format!("    type {} = {other_direct}::System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
                 lines.extend(self.bound_names(other, api).into_iter().map(|(name, kind)| format!("    type {name} = System{}<Self>;", g.kinds[kind].name)));
                 let mut other_functions = String::new();
                 let other_spec = g.apis[other];
@@ -1552,6 +1552,64 @@ mod placed_tests {
             let (raw, kept) = writer.ref_raw_and_keep("direct3d_11::ResourceRef", "resource");
             assert_eq!([raw, kept], [each("object.raw()"), each("Box::new((*object).clone())")].map(|arms| format!("match &resource {{ {arms} }}")));
         });
+    }
+
+    /// Checks the types the calling glue gives each trait of an API: its own of each kind, that of another API's crate of that API's kinds, and what a swap
+    /// chain's buffer is.
+    ///
+    /// It is a surface by itself and a texture where Direct3D 11 is built on it
+    /// (<https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getbuffer>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_kind_is_an_object_of_its_own_apis_glue() {
+        let types = |folder: &str, of: &str| {
+            let mut types = Vec::new();
+            writing(folder, |writer| {
+                let text = writer.calling(api_in(writer, folder), &[], &[]);
+                let at = text.find(&format!("\nimpl {of} for System")).unwrap_or_else(|| panic!("no {of} in {folder}"));
+                types = text[at..].lines().skip(2).map_while(|line| line.trim().strip_prefix("type ")).map(|line| line.trim_end_matches(';').to_string()).collect();
+            });
+            types
+        };
+        let graphics = "directx_graphics_infrastructure::DirectXGraphicsInfrastructure";
+        let twelve = types("direct3d-12", "direct3d_12::Direct3D12");
+        let kinds = ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"];
+        assert_eq!(BTreeSet::from_iter(twelve), kinds.map(|kind| format!("{kind} = System{kind}<Self>")).into_iter().chain(["Mapped = ForeignLent".to_string()]).collect());
+        let own = types("directx-graphics-infrastructure", graphics);
+        assert!(own.contains(&"Buffer = SystemSurface<Self>".to_string()) && own.contains(&"Device = SystemDevice<Self>".to_string()) && !own.iter().any(|ty| ty.contains("::")), "{own:?}");
+        let extended = types("direct3d-11", graphics);
+        assert!(extended.contains(&"Buffer = SystemTexture2D<Self>".to_string()), "{extended:?}");
+        assert!(extended.iter().filter(|ty| !ty.starts_with("Buffer ")).all(|ty| ty.contains(" = directx_graphics_infrastructure_direct::System")), "{extended:?}");
+        assert_eq!(extended.len(), own.len());
+    }
+
+    /// Checks what the calling glue records of an object it is handed: the device that made it, and of a heap of descriptors and of a buffer where they lie.
+    ///
+    /// Only an object a method of the device makes is so recorded, and only where the device is called by its own interface, not through another's.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_made_is_recorded_with_its_device() {
+        let recorded = |folder: &str, place: &str, face: Option<(&str, &str)>| {
+            let mut lines = Vec::new();
+            writing(folder, |writer| {
+                let api = api_in(writer, folder);
+                let (interface, name) = place.split_once(super::PATH_SEPARATOR).expect("an interface and its method");
+                let key = writer.g.interface_named(interface).expect("an interface");
+                let slots = writer.slots(key);
+                let slot = slots.iter().find(|slot| slot.interface == *key && slot.method.name == name).expect("a method");
+                assert!(slot.glued.is_some(), "{place} is carried");
+                let (inputs, result) = writer.trait_signature(slot.method, api, super::API_OF_AN_OBJECT, place);
+                let text = writer.calling_method(slot.method, slot.glued.as_ref(), "make", &inputs, &result, "self.object", &slot.name, true, super::API_PARAMETER, place, face);
+                lines = text.lines().map(str::trim).filter(|line| line.contains(" = made_by_device(") || line.contains(" = record_")).map(str::to_string).collect();
+            });
+            lines
+        };
+        let of_its_own = |place: &str| recorded("direct3d-12", place, None);
+        assert_eq!(of_its_own("ID3D12Device::CreateFence"), ["let fence = made_by_device(fence, &self.object);"]);
+        assert_eq!(of_its_own("ID3D12Device::CreateDescriptorHeap"), ["let ppv_heap = made_by_device(ppv_heap, &self.object);", "let ppv_heap = record_heap(ppv_heap, &self.object, descriptor_heap_desc);"]);
+        assert_eq!(of_its_own("ID3D12Device::CreateCommittedResource"), ["let ppv_resource = made_by_device(ppv_resource, &self.object);", "let ppv_resource = record_buffer(ppv_resource, desc);"]);
+        assert!(recorded("direct3d-12", "ID3D12Device::CreateFence", Some(("DeviceTable", "IID"))).is_empty());
+        assert!(recorded("direct3d-11", "ID3D11Device1::OpenSharedResource1", None).is_empty());
     }
 
     /// Checks the name of a method's entry in its interface's table, and which gives back the memory a resource's Map lends: that of the pair's Unmap.

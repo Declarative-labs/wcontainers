@@ -887,6 +887,7 @@ fn the_c_between_the_glues_stands_for_every_export() {
         let named: Vec<&str> = ["component-object-model"].into_iter().chain(within.iter().copied()).collect();
         let lists = [("INTERFACES", "row"), ("METHODS", "row"), ("EXPORTS", "row"), ("STRUCTURES", "size, field"), ("LENGTHS", "row"), ("IDS", "row"), ("CONSTANTS", "row")];
         let one_list = |(list, of): (&str, &str)| format!("#define {list}({of}) {}\n", named.iter().map(|folder| format!("{list}_{}({of})", folder.replace('-', "_").to_uppercase())).collect::<Vec<_>>().join(" "));
+        assert!(named.iter().all(|folder| texts[&format!("{folder}/implementation/direct/tests/documented/names.h")].contains(&format!("#define CONSTANTS_{}(row) ", folder.replace('-', "_").to_uppercase()))), "{api}");
         let names: String = named.iter().map(|folder| format!("#include \"../../../../../{folder}/implementation/direct/tests/documented/names.h\"\n")).collect();
         assert!(c.contains(&format!("{names}{}\n#include \"between.h\"\n", lists.map(one_list).concat())) && c.contains("\n#include \"facts.h\"\n#include \"made_up.h\"\n") && c.contains(&format!("{{ exports_{}[at] = entry; }}", api.replace('-', "_"))), "{api}: {c}");
         assert!(of("tests/documented/signatures.c").ends_with(&format!("{names}{}{}\n#include \"signatures.h\"\n", one_list(lists[1]), one_list(lists[2]))), "{api}");

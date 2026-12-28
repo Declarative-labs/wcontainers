@@ -263,11 +263,27 @@ fn a_list_is_asked_how_many_it_holds_first() {
     assert_eq!(with(3, "out return=1"), told_as(Said::StatusOtherwise, &["return=1"]));
     assert_eq!(with(4, "out pCount=3"), out_alone(&["count=3"]));
     assert_eq!(with(5, "out pMore=null"), out_alone(&["more=null"]));
+    assert_eq!(with(4, "out pCount=null"), out_alone(&["count=null"]), "only the list is none before there is room for it");
+    assert_eq!(with(5, "out pValues=memory"), out_alone(&["values=memory"]), "and it is no memory");
     // A call that fails is asked again by none, and one that succeeds and is not asked again is no such question.
     let failed = |status: &str, notes: &[&str]| misread_of("start: u32) -> Result<Vec<u32>, HResult>", &lines("start=2", "Err(HResult(-3))", &[&["in Start=2"], notes, &[&format!("out return={status}")]].concat()));
     assert_eq!(failed("-3", &["in pCount=0", "in pValues=null"]), []);
     assert_eq!(failed("-3", &["in pCount=0", "in pDesc.pValues=null"]), read_alone(&["count=0", "desc.values=null"]));
     assert_eq!(of(&first, &[]), all(&[told_as(Said::NotHandedOut, &["the answer"]), read_alone(&["count=0", "values=null"]), out_alone(&["count=2", "values=null"])]));
+}
+
+/// Checks that a call asks how many a list holds only where the next call is of its method, and has room for the list that this one gives none of.
+#[test]
+fn a_question_of_how_many_is_followed_by_room_for_that_list() {
+    let is_asked = |first: &[&str], next: (&str, &[&str])| {
+        let notes = [noted(PLACE, &["in This=object 1"]), noted(PLACE, first), noted(next.0, &["in This=object 1"]), noted(next.0, next.1)].concat();
+        let calls = asked(&notes.iter().map(String::as_str).collect::<Vec<_>>(), |line| panic!("{line} is a note"));
+        calls[0].is_how_many(&calls[1])
+    };
+    assert!(is_asked(&["in pValues=null"], (PLACE, &["in pValues=room 2"])));
+    assert!(!is_asked(&["in pValues=null"], ("ID3D12Device::Other", &["in pValues=room 2"])), "another method");
+    assert!(!is_asked(&["in pValues=null"], (PLACE, &["in pValues=null", "in pOthers=room 2"])), "room for another list");
+    assert!(!is_asked(&["in pValues=list 2", "in pOthers=null"], (PLACE, &["in pValues=room 2"])), "a list given");
 }
 
 #[test]
@@ -413,7 +429,7 @@ pub const LEVEL: crate::enumerations::Level =
 /// The header's `E_FAIL`, [as](x).
 pub const E_FAIL: crate::structures::HResult = crate::structures::HResult(0x80004005_u32 as i32);
 /// The header's `HALF`, [as](x).
-pub const HALF: f32 = 0.5f32;
+pub const HALF: f32 = 0.5_f32;
 /// The header's `QUARTER`, [as](x).
 pub const QUARTER: f64 = 0.25f64;
 /// The header's `MASK`, [as](x).
@@ -433,6 +449,7 @@ pub const IID_I_THING: component_object_model::structures::Guid =
         data4: [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10],
     };
 ";
+    assert_eq!(constants_in(text).filter(Constant::is_a_length).map(|constant| constant.documented).collect::<Vec<_>>(), ["D::Array"]);
     let constants: Vec<(&str, Option<String>)> = constants_in(text).map(|constant| (constant.documented, constant.noted())).collect();
     let noted = [
         ("PATH", "text Software\\Microsoft"),

@@ -783,7 +783,7 @@ impl Writer<'_, '_> {
         let mut arms: Vec<String> = if path.ends_with(REFERENCE_OF_EVERY_KIND) {
             let prefix = path.trim_end_matches(REFERENCE_OF_EVERY_KIND);
             let api = self.g.apis.iter().position(|spec| alias(spec) == prefix)?;
-            let mut arms: Vec<String> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api).map(|k| format!("{path}::{}(x) => named({}, x.identity())", self.g.kinds[k].name, Self::kind_constant(prefix, &self.g.kinds[k].name))).collect();
+            let mut arms: Vec<String> = self.g.kinds_of(api).map(|k| format!("{path}::{}(x) => named({}, x.identity())", self.g.kinds[k].name, Self::kind_constant(prefix, &self.g.kinds[k].name))).collect();
             arms.push(format!("{path}::Unknown(_) => \"foreign\".to_string()"));
             arms
         } else {
@@ -1205,7 +1205,7 @@ impl Writer<'_, '_> {
                     let owner = place.split_once(PATH_SEPARATOR).and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
                     let riid_name = &glued.parts[*riid].0;
                     let mut arms = String::new();
-                    for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == owner) {
+                    for kind in self.g.kinds_of(owner) {
                         let k = &self.g.kinds[kind];
                         let iids: Vec<String> = k.ancestors.iter().filter(|a| self.g.interface_api.contains_key(*a)).map(|a| self.iid(a)).collect();
                         let _ = write!(arms, "if [{}].contains({riid_name}) {{ {}::UnknownObject::{}({}::new()) }} else ", iids.join(NAME_LIST_SEPARATOR), alias(self.g.apis[owner]), k.name, self.recorded_type(kind, from));
@@ -1343,7 +1343,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "\n/// The bytes every Map lends, and the pitches it answers.\nconst MAPPED_LENGTH: usize = {};\nconst MAPPED_ROW_PITCH: u32 = {};\nconst MAPPED_DEPTH_PITCH: u32 = {};", MAPPED.0, MAPPED.1, MAPPED.2);
             text.push_str(&if hostile { super::hostile::HOSTILE_BYTES.to_string() } else { recorded_bytes(spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. }))) });
         }
-        let own_kinds: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
+        let own_kinds: Vec<usize> = g.kinds_of(api).collect();
         for &kind in &own_kinds {
             let name = format!("Recorded{}", g.kinds[kind].name);
             let _ = writeln!(text, "\n/// A recorded object of the kind `{}`.\npub struct {name}<A> {{\n    live: Arc<Live>,\n    api: PhantomData<fn() -> A>,\n}}\n", g.kinds[kind].name);
@@ -1450,7 +1450,7 @@ impl Writer<'_, '_> {
                 let folder = &g.apis[other].folder;
                 let other_top = g.outside_top_path(other);
                 let other_recorder = recorder_alias(folder);
-                let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_recorder}::Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
+                let mut lines: Vec<String> = g.kinds_of(other).map(|k| format!("    type {} = {other_recorder}::Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
                 lines.extend(self.bound_names(other, api).into_iter().map(|(name, kind)| format!("    type {name} = Recorded{}<Self>;", g.kinds[kind].name)));
                 let mut functions = String::new();
                 let saved = self.current.replace(other);
@@ -1666,6 +1666,31 @@ mod identity_tests {
             assert_eq!(writer.identity_of("given", "&a::Pair<'_, Self::Api>").as_deref(), Some("format!(\"Pair {{ x: {:?} }}\", given.x)"));
             assert_eq!(writer.identity_of("given", "&[a::Pair<'_, Self::Api>]").as_deref(), Some("given.iter().map(|object| format!(\"Pair {{ x: {:?} }}\", object.x)).collect::<Vec<_>>()"));
         });
+    }
+
+    /// Checks the types the recorder gives each trait of an API, and what makes a swap chain's buffer: a surface by itself, a texture where Direct3D 11 is
+    /// built on it.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_kind_is_recorded_by_its_own_apis_recorder() {
+        let recorder = |folder: &str| {
+            let mut text = String::new();
+            writing(folder, |writer| text = writer.recorder(api_in(writer, folder)));
+            text
+        };
+        let types = |text: &str, of: &str| {
+            let at = text.find(&format!("\nimpl {of} for Recorder {{")).unwrap_or_else(|| panic!("no {of}"));
+            text[at..].lines().skip(2).map_while(|line| line.trim().strip_prefix("type ")).map(|line| line.trim_end_matches(';').to_string()).collect::<Vec<_>>()
+        };
+        let graphics = "directx_graphics_infrastructure::DirectXGraphicsInfrastructure";
+        let (own, extended, twelve) = (recorder("directx-graphics-infrastructure"), recorder("direct3d-11"), recorder("direct3d-12"));
+        let kinds = ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"];
+        assert_eq!(std::collections::BTreeSet::from_iter(types(&twelve, "direct3d_12::Direct3D12")), kinds.map(|kind| format!("{kind} = Recorded{kind}<Self>")).into_iter().chain(["Mapped = RecordedBytes".to_string()]).collect());
+        assert!(types(&own, graphics).contains(&"Buffer = RecordedSurface<Self>".to_string()) && own.contains("    fn made_buffer() -> Option<RecordedSurface<Self>> {\n        answering_bound().then(RecordedSurface::new)\n    }\n"), "{own}");
+        let of_graphics = types(&extended, graphics);
+        assert!(of_graphics.contains(&"Buffer = RecordedTexture2D<Self>".to_string()) && extended.contains("    fn made_buffer() -> Option<RecordedTexture2D<Self>> {\n        answering_bound().then(RecordedTexture2D::new)\n    }\n"), "{of_graphics:?}");
+        assert!(of_graphics.iter().filter(|ty| !ty.starts_with("Buffer ")).all(|ty| ty.contains(" = directx_graphics_infrastructure_recorder::Recorded")), "{of_graphics:?}");
+        assert_eq!(of_graphics.len(), types(&own, graphics).len());
     }
 
     /// Checks the recorder's name for a kind's object, from its own crate and from another's.

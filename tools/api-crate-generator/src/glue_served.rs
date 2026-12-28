@@ -175,7 +175,7 @@ impl Writer<'_, '_> {
         let mut named: Vec<(String, String)> = Vec::new();
         for &of in &self.served_apis(api) {
             let top = format!("<{SERVED_API} as {}::{}>::", alias(g.apis[of]), g.apis[of].top_trait.unwrap_or_default());
-            for kind in (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of) {
+            for kind in g.kinds_of(of) {
                 named.push((format!("{top}{}", g.kinds[kind].name), format!("{SERVED_PREFIX}{}<Self>", kind_prefix(self, kind, api))));
             }
             for (name, kind) in self.bound_names(of, api) {
@@ -227,7 +227,7 @@ impl Writer<'_, '_> {
         let g = self.g;
         let spec = g.apis[api];
         let apis = self.served_apis(api);
-        let kinds: Vec<usize> = apis.iter().flat_map(|&of| (0..g.kinds.len()).filter(move |&kind| g.kinds[kind].api == of)).collect();
+        let kinds: Vec<usize> = apis.iter().flat_map(|&of| g.kinds_of(of)).collect();
         let mut text = String::new();
         let _ = writeln!(text, "//! {HEADER}\n//!\n//! The served form of {}'s traits: an implementation implements `Serve`, a type per object kind", spec.folder);
         let _ = writeln!(text, "//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements");
@@ -266,7 +266,7 @@ impl Writer<'_, '_> {
         for &of in &apis {
             let Some(top_name) = g.apis[of].top_trait else { continue };
             let top = format!("{}{PATH_SEPARATOR}{top_name}", alias(g.apis[of]));
-            let mut bindings: Vec<String> = (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of).map(|kind| format!("    type {} = Served{}<S>;", g.kinds[kind].name, kind_prefix(self, kind, api))).collect();
+            let mut bindings: Vec<String> = g.kinds_of(of).map(|kind| format!("    type {} = Served{}<S>;", g.kinds[kind].name, kind_prefix(self, kind, api))).collect();
             for (name, kind) in self.bound_names(of, api) {
                 if kinds.contains(&kind) {
                     bindings.push(format!("    type {name} = Served{}<S>;", kind_prefix(self, kind, api)));
@@ -434,6 +434,7 @@ mod placed_tests {
             let [graphics, eleven, twelve] = FOLDERS.map(|folder| api_in(writer, folder));
             let bound = |of: usize, api: usize| writer.bound_names(of, api).into_iter().map(|(name, kind)| (name, writer.g.kinds[kind].name.as_str())).collect::<Vec<_>>();
             assert_eq!([bound(graphics, graphics), bound(graphics, eleven), bound(graphics, twelve), bound(eleven, eleven)], [vec![("Buffer", "Surface")], vec![("Buffer", "Texture2D")], vec![], vec![]]);
+            assert_eq!(bound(api_in(writer, "direct3d-common"), eleven), vec![], "the name is bound in the API it is of alone");
             // A type of the trait is the crate's own for it, whole: `Device` is not the start of `DeviceContext`.
             let own = |ty: &str| writer.serve_type(&ty.replace('@', &format!("<{} as direct3d_11::Direct3D11>::", super::SERVED_API)), eleven);
             assert_eq!(own("Option<@Device>"), "Option<ServedDevice<Self>>");

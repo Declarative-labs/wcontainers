@@ -97,7 +97,7 @@ fn whole_number(digits: &str) -> Option<i128> {
 
 /// Returns the constants the file `text` declares, in order.
 pub(crate) fn constants_in(text: &str) -> impl Iterator<Item = Constant<'_>> {
-    text.split(DOCUMENTED).skip(1).filter_map(|page| {
+    text.split(DOCUMENTED).filter_map(|page| {
         let (documented, rest) = page.split_once('`')?;
         let (_, declared) = rest.split_once(DECLARED_CONSTANT)?.1.split_once(COLON)?;
         let (ty, value) = declared.split_once('=')?;

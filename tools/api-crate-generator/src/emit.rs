@@ -488,6 +488,12 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     read
 }
 
+/// Returns the position in `apis` of the API whose crate holds the constant of that key: a status code is COM's, which is the first.
+fn api_of_constant(apis: &[&Api], key: &Key) -> Option<usize> {
+    let is_a_status = key.0 == FOUNDATION && STATUS_CODES.contains(&key.1.as_str());
+    if is_a_status { Some(0) } else { apis.iter().position(|api| holds_data(api, key)) }
+}
+
 /// Returns whether the crate of `api` holds the constant or structure of that namespace and name: not one of a library it leaves out.
 fn holds_data(api: &Api, (namespace, name): &Key) -> bool {
     api.namespaces.contains(&namespace.as_str()) && !api.left_out_data.iter().any(|start| name.starts_with(start))
@@ -636,6 +642,11 @@ impl<'a> Generator<'a> {
     /// Returns the kind of the objects of the interface `name`.
     fn kind_named(&self, name: &str) -> Option<usize> {
         self.interface_named(name).and_then(|key| self.kind_of.get(key)).copied()
+    }
+
+    /// Returns the kinds of object of the API at `api`, in order.
+    fn kinds_of(&self, api: usize) -> impl Iterator<Item = usize> {
+        self.kinds.iter().enumerate().filter(move |(_, kind)| kind.api == api).map(|(at, _)| at)
     }
 
     /// Returns the name of the trait of the interface `name`.
@@ -1795,7 +1806,8 @@ impl<'a> Generator<'a> {
                 } else {
                     let _ = writeln!(out, "pub enum {name}<A: {top}> {{");
                 }
-                for (kind_index, kind) in self.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
+                for kind_index in self.kinds_of(api) {
+                    let kind = &self.kinds[kind_index];
                     let kind_type = self.kind_type(kind_index, at);
                     if borrowed {
                         let _ = writeln!(out, "    {}(&'a {kind_type}),", kind.name);
@@ -2313,6 +2325,38 @@ mod named_tests {
         });
     }
 
+    /// Checks which crate holds a constant: a status code's COM's, another's its API's, and none of another system header or of a library left out.
+    ///
+    /// d3dx11core.h's `D3DX11_DEFAULT` is of the D3DX library, which no crate here carries.
+    #[test]
+    fn a_status_code_is_coms_and_any_other_constant_its_apis() {
+        let set = crate::api::by_name("direct3d-glue").expect("the set");
+        let of = |namespace: &str, name: &str| super::api_of_constant(set, &key(&format!("Windows.Win32.{namespace}"), name)).map(|api| set[api].folder);
+        assert_eq!([of("Foundation", "E_FAIL"), of("Foundation", "ERROR_ACCESS_DENIED"), of("Made.Up", "E_FAIL")], [Some("component-object-model"), None, None]);
+        assert_eq!([of("Graphics.Direct3D11", "D3D11_MAX_DEPTH"), of("Graphics.Direct3D11", "D3DX11_DEFAULT")], [Some("direct3d-11"), None]);
+    }
+
+    /// Checks the structures that stand for a descriptor and for an address: the heap or the buffer a call holds, and a place in it; only Direct3D 12 has
+    /// them.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_descriptor_and_an_address_name_what_they_are_in() {
+        with_a_generator(|generator| {
+            let written = |folder: &str| {
+                let mut out = String::new();
+                generator.object_enums(generator.apis.iter().position(|api| api.folder == folder).expect("the API"), &mut out);
+                out
+            };
+            let structures = [
+                "pub struct Descriptor<'a, A: Direct3D12> {\n    pub heap: &'a <A as crate::Direct3D12>::DescriptorHeap,\n    pub index: u32,\n}\n",
+                "pub struct GpuAddress<'a, A: Direct3D12> {\n    pub resource: &'a <A as crate::Direct3D12>::Resource,\n    pub offset: u64,\n}\n",
+            ];
+            let (twelve, eleven) = (written("direct3d-12"), written("direct3d-11"));
+            assert!(structures.iter().all(|structure| twelve.contains(structure)), "{twelve}");
+            assert!(!eleven.contains("pub struct "), "{eleven}");
+        });
+    }
+
     /// Checks an interface's id, with its page, and that it is listed for the headers' check: d3d11.h's `ID3D11Buffer` is
     /// 48570b85-d1ee-4fcd-a250-eb350722b037.
     ///
@@ -2373,6 +2417,8 @@ mod named_tests {
             assert_eq!(names.map(|name| generator.interface_named(name).map(|key| key.0.as_str())), [Some("Windows.Win32.Graphics.Direct3D11"), Some("Windows.Win32.Graphics.Direct3D11"), Some("Windows.Win32.Graphics.Direct3D12"), None]);
             assert_eq!(names.map(|name| generator.kind_named(name).map(|kind| generator.kinds[kind].name.as_str())), [Some("Device"), Some("Device"), Some("Fence"), None]);
             assert_eq!(names.map(|name| generator.trait_named(name)), [Some("Device"), Some("Device5"), Some("Fence"), None]);
+            let twelve = generator.apis.iter().position(|api| api.folder == "direct3d-12").expect("the API");
+            assert_eq!(generator.kinds_of(twelve).map(|kind| generator.kinds[kind].name.as_str()).collect::<std::collections::BTreeSet<_>>(), ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"].into());
             let described = |place: &str, param: &str| generator.described_by(place, param);
             assert_eq!(described("ID3D12Device::CreateDescriptorHeap", "pDescriptorHeapDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_DESCRIPTOR_HEAP_DESC")));
             assert_eq!(described("ID3D12Device::CreateCommittedResource", "pDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_RESOURCE_DESC")));
@@ -2459,9 +2505,7 @@ fn write_over(generator: &Generator<'_>, apis: &[&Api], out: &Path, writes_glue:
     }
     let mut constants: Vec<String> = vec![String::new(); apis.len()];
     for (constant_key, field) in &generator.read.constants {
-        let is_a_status = constant_key.0 == FOUNDATION && STATUS_CODES.contains(&constant_key.1.as_str());
-        let api = if is_a_status { Some(0) } else { apis.iter().position(|api| holds_data(api, constant_key)) };
-        if let Some(api) = api {
+        if let Some(api) = api_of_constant(apis, constant_key) {
             generator.constant_text(field, api, &mut constants[api]);
         }
     }

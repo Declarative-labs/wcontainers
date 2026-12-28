@@ -962,7 +962,7 @@ impl Writer<'_, '_> {
                         let mut arms: Vec<String> = Vec::new();
                         let made_heap = self.made_heap(place);
                         let made_buffer = self.made_buffer(place);
-                        for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
+                        for kind in self.g.kinds_of(api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
                             // A kind the device line judges by its device records it, whichever method of the device made it (a
@@ -1838,7 +1838,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let path = format!("{}::UnknownRef", alias(spec));
         let _ = writeln!(found_enums, "/// An `IUnknown*` the C side passed: one of our objects of a kind of this API, held for the call, or any other.");
         let _ = writeln!(found_enums, "pub enum UnknownFound<A: {top}> {{");
-        let own: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
+        let own: Vec<usize> = g.kinds_of(api).collect();
         for &kind in &own {
             let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, API_PARAMETER));
         }
@@ -2472,7 +2472,8 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
     let direct = format!("{}_direct", names::crate_name(&package(spec)));
     let every: BTreeSet<String> = g.interface_api.keys().map(|key| writer.iid(key)).collect();
     let mut calls = String::new();
-    for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
+    for kind_index in g.kinds_of(api) {
+        let kind = &g.kinds[kind_index];
         let faces = g.face_keys(kind);
         let mut listed: BTreeSet<String> = BTreeSet::new();
         for interface in std::iter::once(&kind.newest).chain(&faces) {

@@ -752,7 +752,7 @@ impl Writer<'_, '_> {
                 Part::ObjectOut { kinds, .. } => made.extend(kinds.iter().copied()),
                 Part::ObjectsOut { kind, .. } => made.push(*kind),
                 Part::InterfaceOut { .. } => {
-                    made.extend(self.g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api).map(|(index, _)| index));
+                    made.extend(self.g.kinds_of(api));
                 }
                 // A bound object is of the kind an API built on this one binds to it (an exception line).
                 Part::BoundOut { name } => {
@@ -2323,6 +2323,34 @@ mod tests {
             let has = |(glued, method): (Glued, Method), place: &str| writer.has_checked(&glued, &method, place);
             assert_eq!([has(described("pDesc"), "ID3D11Device::CreateBuffer"), has(described("pOther"), "ID3D11Device::CreateBuffer"), has((glued(vec![value()]), method(vec![param("pDesc", true, false, false)])), "ID3D11Device::CreateBuffer")], [true, false, false]);
         });
+    }
+
+    /// Checks the most of each count and text a call draws: the header's own range or number of descriptors where it has one, else the glue's limit.
+    ///
+    /// There are 32 slots of vertex buffers and 8 render targets
+    /// (<https://learn.microsoft.com/windows/win32/direct3d11/overviews-direct3d-11-resources-limits>); the glue takes 16 MiB of bytes, 65,536 of any
+    /// other element, and a text of one unit fewer, which ends at a zero.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_count_and_text_drawn_has_its_own_most() {
+        let drawn = [
+            ("direct3d-11", "ID3D11DeviceContext::IASetVertexBuffers", 32, "count NumBuffers"),
+            ("direct3d-12", "ID3D12GraphicsCommandList::OMSetRenderTargets", 8, "count NumRenderTargetDescriptors"),
+            ("direct3d-11", "ID3D11Device::CreateVertexShader", 16_777_216, "count BytecodeLength"),
+            ("direct3d-12", "ID3D12CommandQueue::ExecuteCommandLists", 65_536, "count NumCommandLists"),
+            ("direct3d-11", "ID3DUserDefinedAnnotation::SetMarker", 65_535, "text Name"),
+        ];
+        for (folder, place, most, what) in drawn {
+            super::super::writing(folder, |writer| {
+                let interfaces: Vec<super::Key> = writer.g.interface_api.keys().cloned().collect();
+                let plan = super::Plan { index: interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect(), interfaces };
+                let (interface, name) = place.split_once("::").expect("an interface and its method");
+                let method = writer.g.all_methods[writer.g.interface_named(interface).expect("an interface")].iter().find(|method| method.name == name).expect("a method");
+                let glued = writer.glue_of(method, place).unwrap_or_else(|why| panic!("{place}: {why}"));
+                let (_, picks) = writer.c_call(&plan, &glued, method, place, "entry", Some("this")).unwrap_or_else(|why| panic!("{place}: {why}"));
+                assert_eq!(picks.iter().map(|pick| (pick.most, pick.what.as_str())).collect::<Vec<_>>(), [(Some(most), what)], "{place}");
+            });
+        }
     }
 
     /// Checks the call of each place the serving glue answers itself, and what its answer is held to.

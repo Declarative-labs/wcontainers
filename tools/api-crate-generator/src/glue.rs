@@ -2229,6 +2229,10 @@ mod mirror_tests {
                 assert_eq!(fields_by_name(&mirrors, mirror, "").into_iter().map(|(documented, _)| documented).collect::<Vec<_>>(), fields, "{name}");
             }
             assert!(writer.mirrors.borrow().iter().any(|mirror| mirror.is_nested), "the clear value's union is of no structure's own name");
+            // Of the barrier alone a value may pick no member, and then none is read; its objects are read from the member picked.
+            let codecs = writer.codecs.borrow();
+            let read = |name: &str, start: &str| codecs.contains(&format!("pub fn {start}{}", coded_of(writer, name).ident));
+            assert_eq!(laid_out.map(|(name, _)| (read(name, "decode_"), read(name, "objects_of_"), read(name, "fill_"))), [(true, false, false), (true, false, false), (true, true, true)]);
         });
     }
 }

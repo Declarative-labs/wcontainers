@@ -238,8 +238,8 @@ impl Calls<'_, '_, '_> {
         if field.name.starts_with(UNNAMED) {
             let nested = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1))?;
             return match self.writer.g.selected(&record.name) {
-                Some((selector, union_name, _)) if union_name == field.name => self.member_picked(record, selector, nested, within),
-                _ => self.fields(nested, within, in_a_union),
+                Some((selector, ..)) => self.member_picked(record, selector, nested, within),
+                None => self.fields(nested, within, in_a_union),
             };
         }
         let bits: Vec<&Attribute> = field.attributes.iter().filter(|attribute| attribute.name == BIT_FIELDS).collect();
@@ -422,8 +422,7 @@ fn in_lines(rows: &[String]) -> String {
 fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     let g = writer.g;
     let spec = g.apis[api];
-    let mut interfaces: Vec<&Key> = g.interface_api.iter().filter(|(_, of)| **of == api).map(|(key, _)| key).collect();
-    interfaces.sort_by_key(|name| &name.1);
+    let interfaces: Vec<&Key> = g.interface_api.iter().filter(|(_, of)| **of == api).map(|(key, _)| key).collect();
     let typed = |place: &str, method: &Method| type_of(writer, method).ok_or_else(|| format!("C BETWEEN: {place} is of a type no header has"));
     let (mut methods, mut exports) = (Vec::new(), Vec::new());
     for name in &interfaces {
@@ -985,7 +984,10 @@ mod tests {
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn what_c_is_not_told_is_not_written() {
-        with_the_calls(|writer, _| {
+        with_the_calls(|writer, calls| {
+            // Memory written under an id is no object of that id: a pointer to anything is one only where it is said to be.
+            let private = calls("direct3d-11");
+            assert!(!function(&private, "between_ID3D11DeviceChild_GetPrivateData(").contains("ADOPT("), "{private}");
             let mut calls = Calls { writer, read: BTreeSet::new(), readers: String::new() };
             let named = |namespace: &str, name: &str| Type::named(namespace, name);
             let graphics = "Windows.Win32.Graphics.Dxgi.Common";
@@ -1004,6 +1006,16 @@ mod tests {
             };
             assert_eq!(read(false), ["note_text(of->Name)", "ONE(\"Name\", of->Name, note_unsigned(((const uint32_t *)of->Name)[0]));\n"].map(|text| Some(text.to_string())));
             assert_eq!(read(true), ["note_memory(of->Name)", "VALUE(\"Name\", note_memory(of->Name));\n"].map(|text| Some(text.to_string())));
+            for (kind, noted) in [(RecordKind::Struct, "ONE(\"Name\", of->Name, note_unsigned(((const uint32_t *)of->Name)[0]));\n"), (RecordKind::Union, "VALUE(\"Name\", note_memory(of->Name));\n")] {
+                let field = Field { name: "Name".to_string(), ty: numbers.clone(), constant: None, attributes: Vec::new() };
+                let record = Record { namespace: String::new(), name: "MADE".to_string(), kind, fields: vec![field], nested: Vec::new(), attributes: Vec::new(), underlying: None, packing: None };
+                assert_eq!(calls.fields(&record, "of->", false).as_deref(), Some(noted), "{kind:?}");
+            }
+            // An object is of the interface whose id comes before it, not of one that comes after.
+            let id = |name: &str| param(name, Type::PtrConst(Box::new(named(GUID.0, GUID.1)), 1), Vec::new());
+            let object = param("ppObject", Type::PtrMut(Box::new(Type::Void), 2), vec![attribute(COM_OUT_POINTER, &[])]);
+            let asked = Method { params: vec![id("first"), id("riid"), object.clone(), id("other")], ..method(Type::Void) };
+            assert_eq!(calls.interface_handed_out(&asked, &object).as_deref(), Some("riid"));
             let bits = |arguments: &[(&str, Literal)]| Calls::part_of_an_integer(&attribute(BIT_FIELDS, arguments), "of->");
             assert_eq!(bits(&[("", Literal::Text("Usage".to_string())), ("", Literal::Integer(3)), ("", Literal::Integer(1))]).as_deref(), Some("((uint64_t)of->Usage << 3)"));
             assert_eq!(bits(&[("", Literal::Text("Usage".to_string()))]), None);
