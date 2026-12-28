@@ -45,6 +45,7 @@ inputs_told_apart! {
         "transform.flip_y" of Vertex TessEvaluation Geometry,
         "transform.half_z" of Vertex TessEvaluation Geometry,
         "transform.reverse_z" of Vertex TessEvaluation Geometry;
+    a_primitive_is_clipped_by_the_distances_enabled_then: "unclipped" of Vertex TessEvaluation Geometry;
     a_value_goes_to_the_fragments_as_they_take_it: "interpolation" of Vertex TessEvaluation Geometry;
     an_attribute_is_read_from_where_it_lies_then: "pulled" of Vertex;
     an_attribute_is_unpacked_as_its_format_says_then: "packed" of Vertex;
@@ -76,6 +77,7 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "counting",
         ],
         Stage::TessControl => &[
+            "unclipped",
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
@@ -123,6 +125,7 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "counting",
         ],
         Stage::Fragment => &[
+            "unclipped",
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
@@ -134,6 +137,7 @@ fn never(stage: Stage) -> &'static [&'static str] {
             "tessellator",
         ],
         Stage::Compute => &[
+            "unclipped",
             "transform.flip_y",
             "transform.half_z",
             "transform.reverse_z",
@@ -889,6 +893,85 @@ void main() { gl_Position = vec4(vec2(gl_TessCoord.x, gl_TessCoord.y * 0.5) * 2.
         }
     }
     uses.told("a_picture_lies_as_the_viewport_set_then_says");
+    gl.ok();
+}
+
+/// Of the distances the last program before the rasterizer writes, those enabled then clip, and no others, whichever stage it is.
+fn a_primitive_is_clipped_by_the_distances_enabled_then<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    gl.context.set_patch_vertices(1);
+    // Distances to the middle from the left and from below, of a square over the whole picture.
+    let last = |own: &str| {
+        format!(
+            "out float gl_ClipDistance[2];
+void placed(vec2 at) {{
+    gl_Position = vec4(at, 0.0, 1.0);
+    gl_ClipDistance[0] = at.x;
+    gl_ClipDistance[1] = -at.y;
+}}
+{own}"
+        )
+    };
+    let corner = "vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0";
+    let vertex = last(&format!("void main() {{ placed({corner}); }}"));
+    let evaluation = last("void main() { placed(gl_TessCoord.xy * 2.0 - 1.0); }");
+    let geometry = last(
+        "void main() { for (int i = 0; i < 3; i++) { placed(gl_in[i].gl_Position.xy); EmitVertex(); } }",
+    );
+    let control = "#version 430
+layout(vertices = 1) out;
+void main() {
+    gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
+    for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
+}";
+    let mut uses = Uses::of(gl);
+    for (tessellated, geometric) in CHAINS {
+        let vertex = match tessellated || geometric {
+            true => format!("void main() {{ gl_Position = vec4({corner}, 0.0, 1.0); }}"),
+            false => vertex.clone(),
+        };
+        let evaluation = match geometric {
+            true => "void main() { gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0); }",
+            false => &evaluation,
+        };
+        gl.program(&Sources {
+            vertex: Some(&format!("#version 430\n{vertex}")),
+            control: tessellated.then_some(control),
+            evaluation: tessellated
+                .then_some(format!("#version 430\nlayout(quads) in;\n{evaluation}").as_str()),
+            geometry: geometric.then_some(
+                format!(
+                    "#version 430\nlayout(triangles) in;\nlayout(triangle_strip, max_vertices = 3) out;\n{geometry}"
+                )
+                .as_str(),
+            ),
+            fragment: Some(WHITE),
+            ..Sources::default()
+        });
+        let (mode, count) = match tessellated {
+            true => (P::MESA_PRIM_PATCHES, 1),
+            false => (P::MESA_PRIM_TRIANGLE_STRIP, 4),
+        };
+        let (all, right, none) = ("####", "..##", "....");
+        for (enabled, rows) in [
+            (0b00, [all; 4]),
+            (0b01, [right; 4]),
+            (0b10, [all, all, none, none]),
+            (0b11, [right, right, none, none]),
+            (0b00, [all; 4]),
+        ] {
+            gl.raster_of(|state| state.clip_plane_enable = enabled);
+            filled(gl, &target, [0; 4]);
+            gl.draw(&drawn(mode), &[(0, count, 0)]);
+            uses.note();
+            let got = gl.texels(&target, 0, 0, 4);
+            let what = format!("({tessellated}, {geometric}), {enabled:#b}");
+            assert_eq!(got, picture(rows, [255; 4]), "{what}");
+        }
+    }
+    uses.told("a_primitive_is_clipped_by_the_distances_enabled_then");
     gl.ok();
 }
 

@@ -13,6 +13,8 @@ on_each_device! {
     each_stage_reads_constants_storage_and_an_image_of_its_own
     each_target_takes_its_own_blend_and_channels_where_it_lies
     each_target_is_cleared_to_its_own_colour_where_it_lies
+    each_stages_border_is_bound_where_it_is_read;
+    each_stages_border_is_bound_where_it_is_read
 }
 
 /// What a stage reads, a word each: a loose uniform, a block of them, and a block of storage or an image.
@@ -455,6 +457,64 @@ fn each_target_is_cleared_to_its_own_colour_where_it_lies<B: HostWindows>(gl: &G
             _ => colours[n],
         });
         held(gl, &places, texels, [100; 4], &format!("{named:#b}"));
+    }
+    gl.ok();
+}
+
+/// Each stage applies the border of its own sampler where the device keeps none, by words bound where that stage reads them.
+fn each_stages_border_is_bound_where_it_is_read<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    let texture = gl.texture(PIPE_TEXTURE_2D, format, [1, 1, 1], 1, 0);
+    gl.write(&texture, 0, [0, 0, 0, 1, 1, 1], &[0; 4], 4);
+    let of = (PIPE_TEXTURE_2D, format);
+    let view = super::stages::view_of(gl, &texture, of, [0, 0], [0, 0], super::stages::PLAIN);
+    let stages = [
+        (
+            values::MesaShaderStage::MESA_SHADER_VERTEX,
+            [0.2f32, 0.0, 0.4, 0.0],
+        ),
+        (
+            values::MesaShaderStage::MESA_SHADER_FRAGMENT,
+            [0.0, 0.6, 0.0, 0.8],
+        ),
+    ];
+    for (stage, colour) in stages {
+        let mut state = super::stages::plain_sampler();
+        state.wrap_s = values::TexWrap(PIPE_TEX_WRAP_CLAMP_TO_BORDER);
+        state.border_color = colour.map(f32::to_bits);
+        let sampler = gl.context.create_sampler_state(&state).expect("a sampler");
+        gl.context.bind_sampler_states(stage, 0, &[Some(&sampler)]);
+        gl.context
+            .set_sampler_views(stage, 0, 1, 0, Some(&[Some(&view)]));
+    }
+    // Each stage names a place past the edge.
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 430
+uniform sampler2D own;
+flat out vec4 told;
+void main() {
+    told = textureLod(own, vec2(-1.0, 0.5), 0.0);
+    gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}",
+        ),
+        fragment: Some(
+            "#version 430
+uniform sampler2D other;
+flat in vec4 told;
+layout(location = 0) out vec4 o;
+void main() { o = told + textureLod(other, vec2(2.0, 0.5), 0.0); }",
+        ),
+        ..Sources::default()
+    });
+    gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+    let want = [51, 153, 102, 204].repeat(16);
+    near(&gl.texels(&target, 0, 0, 4), &want, "each border");
+    for (stage, _) in stages {
+        gl.context.set_sampler_views(stage, 0, 0, 1, None);
     }
     gl.ok();
 }

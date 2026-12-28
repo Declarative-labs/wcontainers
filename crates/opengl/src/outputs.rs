@@ -181,7 +181,7 @@ pub fn fit(module: &mut Module, targets: &Targets) {
 }
 
 /// A copy of the structure `old` with `members`, laid out anew.
-fn restruct(
+pub(crate) fn restruct(
     module: &mut Module,
     old: Handle<Type>,
     mut members: Vec<StructMember>,

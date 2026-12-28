@@ -62,7 +62,7 @@ where
 }
 
 /// Runs `test` on WebGPU, which does not check what a buffer or a texture was made for, and its calls again on the recorder, which
-/// does: each is used as it was made to be. What else the recorder says of them is not asked.
+/// does: each is used as it was made to be, by the stages it is bound for. What else the recorder says of them is not asked.
 fn used_as_made(name: &str, test: fn(&Gl<Traced<WebGpu>>)) {
     let file = format!("wcontainers-opengl-{}-{name}", std::process::id());
     let file = std::env::temp_dir().join(file);
@@ -91,6 +91,7 @@ fn used_as_made(name: &str, test: fn(&Gl<Traced<WebGpu>>)) {
             " of a buffer without ",
             " of a texture without ",
             " does not fit its texture",
+            " leaves that stage out",
         ];
         misuses.iter().any(|misuse| what.contains(misuse))
     };
@@ -170,6 +171,7 @@ mod lives;
 mod met;
 mod operations;
 mod primitives;
+mod rare;
 mod refused;
 mod routes;
 mod seen;

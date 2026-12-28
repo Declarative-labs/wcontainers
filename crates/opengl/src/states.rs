@@ -96,6 +96,8 @@ pub struct Raster<B: Gpu> {
     pub discard: bool,
     /// The vertex program's depth goes from OpenGL's clip space to the host's.
     pub minus_one: bool,
+    /// The distances a program clips by that the application does not enable, a bit each.
+    pub unclipped: u8,
     pub scissor: bool,
     /// Which vertex of a primitive gives flat-shaded values.
     pub provoking: ProvokingVertex,
@@ -560,6 +562,7 @@ pub fn raster<B: Gpu>(backend: &mut B, retired: &Retired<B>, state: &RasterizerS
         cull_both: cull_face == PIPE_FACE_FRONT_AND_BACK,
         discard: state.rasterizer_discard != 0,
         minus_one: state.clip_halfz == 0,
+        unclipped: !mask_byte(state.clip_plane_enable),
         scissor: desc.scissor,
         provoking,
         host_provoking,

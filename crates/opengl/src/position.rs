@@ -1,67 +1,147 @@
-//! The position's transform applied to a vertex program in the common form: the pass-through that
-//! draws a geometry program's output, so that stream output takes the geometry program's depth as
-//! written and the host draws it in its own clip space.
+//! What the driver changes of the values the last program before the rasterizer returns: the position, so that stream output takes a
+//! geometry program's depth as written and the host draws it in its own clip space; and the distances it clips by, of which OpenGL
+//! takes those the application enables.
 
+use crate::outputs::restruct;
 use naga::{
-    BinaryOperator, Binding, Block, BuiltIn, Expression, Function, Handle, Literal, Module, Span,
-    Statement, SwitchCase, Type, TypeInner, UnaryOperator,
+    Arena, BinaryOperator, Binding, Block, BuiltIn, Expression, Function, Handle, Literal, Module,
+    Range, Span, Statement, SwitchCase, Type, TypeInner, UnaryOperator,
 };
 use wcontainers_nir::mesa::PositionTransform;
 
 /// Half, which takes OpenGL's depth from -w..w to the host's 0..w.
 const HALF: f32 = 0.5;
 
-/// Where the returned value holds the position, and the position's type.
+/// A value made of the one returned, from the function's expressions and the literal the change is given; none to return it no more.
+type Change<'c> = &'c dyn Fn(
+    &mut Arena<Expression>,
+    Handle<Expression>,
+    Handle<Expression>,
+) -> Option<Handle<Expression>>;
+
+/// Where the returned value holds the one changed, and how it is.
 #[derive(Clone, Copy)]
-struct Place {
-    /// The result's struct, its member holding the position and its member count; `None` when the
-    /// result is the position.
+struct Place<'c> {
+    /// The result's struct as it is to be, the member changed and how many there were; `None` when the result is the value.
     member: Option<(Handle<Type>, u32, u32)>,
-    position: Handle<Type>,
-    transform: PositionTransform,
+    literal: f32,
+    change: Change<'c>,
 }
 
-/// Applies `t` (but the point size, which the program's NIR drops) to the position the entry point
-/// returns.
-pub fn transform(module: &mut Module, t: PositionTransform) -> Result<(), String> {
-    let entry = module
-        .entry_points
-        .first_mut()
-        .ok_or("a pass-through without an entry point")?;
-    let result = entry
-        .function
-        .result
-        .as_ref()
-        .ok_or("a pass-through returning nothing")?;
-    let is_position =
-        |b: &Option<Binding>| matches!(b, Some(Binding::BuiltIn(BuiltIn::Position { .. })));
-    let place = if is_position(&result.binding) {
-        Place {
-            member: None,
-            position: result.ty,
-            transform: t,
-        }
-    } else {
-        let TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
-            return crate::guest::refused(format_args!("a pass-through without a position"));
-        };
-        let index = members
-            .iter()
-            .position(|m| is_position(&m.binding))
-            .ok_or("a pass-through without a position")?;
-        Place {
-            member: Some((result.ty, index as u32, members.len() as u32)),
-            position: members[index].ty,
-            transform: t,
-        }
+/// The member of the entry point's result that `is` tells, with its struct and how many members that has, or the whole result; none
+/// where the program returns no such value.
+fn returned_at(
+    module: &Module,
+    is: impl Fn(&Binding) -> bool,
+) -> Option<(Handle<Type>, Option<(Handle<Type>, u32, u32)>)> {
+    let result = module.entry_points.first()?.function.result.as_ref()?;
+    if result.binding.as_ref().is_some_and(&is) {
+        return Some((result.ty, None));
+    }
+    let TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
+        return None;
     };
-    let body = std::mem::take(&mut entry.function.body);
-    entry.function.body = rewritten(body, &mut entry.function, place);
+    let index = members
+        .iter()
+        .position(|m| m.binding.as_ref().is_some_and(&is))?;
+    let member = (result.ty, index as u32, members.len() as u32);
+    Some((members[index].ty, Some(member)))
+}
+
+/// Gives at every return of the entry point what `place` changes.
+fn change(module: &mut Module, place: Place<'_>) {
+    if let Some(entry) = module.entry_points.first_mut() {
+        let body = std::mem::take(&mut entry.function.body);
+        entry.function.body = rewritten(body, &mut entry.function, place);
+    }
+}
+
+/// Applies `t` to the position the entry point returns.
+pub fn transform(module: &mut Module, t: PositionTransform) -> Result<(), String> {
+    let is_position = |b: &Binding| matches!(b, Binding::BuiltIn(BuiltIn::Position { .. }));
+    let Some((ty, member)) = returned_at(module, is_position) else {
+        return crate::guest::refused(format_args!("a pass-through without a position"));
+    };
+    let turned =
+        |of: &mut Arena<Expression>, position, half| Some(transformed(of, position, half, ty, t));
+    change(
+        module,
+        Place {
+            member,
+            literal: HALF,
+            change: &turned,
+        },
+    );
     Ok(())
 }
 
-/// `block` with each return's position transformed.
-fn rewritten(block: Block, f: &mut Function, place: Place) -> Block {
+/// Leaves the distances `disabled`, a bit each, out of those the entry point clips by: the host clips by every one a program returns,
+/// and by none below nought.
+pub fn unclipped(module: &mut Module, disabled: u8) {
+    let is_distances = |b: &Binding| matches!(b, Binding::BuiltIn(BuiltIn::ClipDistances));
+    let Some((ty, member)) = returned_at(module, is_distances) else {
+        return;
+    };
+    let TypeInner::Array {
+        size: naga::ArraySize::Constant(count),
+        ..
+    } = module.types[ty].inner
+    else {
+        return;
+    };
+    let clips = |n: u32| disabled.checked_shr(n).is_none_or(|bits| bits & 1 == 0);
+    if (0..count.get()).all(clips) {
+        return;
+    }
+    // A device need not know such distances where a program returns none that clips.
+    let none = !(0..count.get()).any(clips);
+    let member = member.map(|(old, index, members)| match none {
+        true => (without(module, old, index), index, members),
+        false => (old, index, members),
+    });
+    let enabled = |of: &mut Arena<Expression>, distances, zero| {
+        let mut add = |e| of.append(e, Span::UNDEFINED);
+        let components = (0..count.get())
+            .map(|index| match clips(index) {
+                true => add(Expression::AccessIndex {
+                    base: distances,
+                    index,
+                }),
+                false => zero,
+            })
+            .collect();
+        (!none).then(|| add(Expression::Compose { ty, components }))
+    };
+    change(
+        module,
+        Place {
+            member,
+            literal: 0.0,
+            change: &enabled,
+        },
+    );
+}
+
+/// The struct `old` without its member `index`, which the entry point returns from now on.
+fn without(module: &mut Module, old: Handle<Type>, index: u32) -> Handle<Type> {
+    let TypeInner::Struct { members, .. } = &module.types[old].inner else {
+        return old;
+    };
+    let mut members = members.clone();
+    members.remove(index as usize);
+    let new = restruct(module, old, members);
+    let result = module
+        .entry_points
+        .first_mut()
+        .map(|e| &mut e.function.result);
+    if let Some(Some(result)) = result {
+        result.ty = new;
+    }
+    new
+}
+
+/// `block` with each return's value changed.
+fn rewritten(block: Block, f: &mut Function, place: Place<'_>) -> Block {
     let mut out = Block::with_capacity(block.len());
     for (statement, span) in block.span_into_iter() {
         let statement = match statement {
@@ -104,24 +184,51 @@ fn rewritten(block: Block, f: &mut Function, place: Place) -> Block {
     out
 }
 
-/// The value returned in place of `value`, its position transformed, made in `out` as OpenGL's
-/// clip space is taken to the host's: y negated, depth halved onto 0..w, then reversed.
+/// The value returned in place of `value`, the part `place` says changed, made in `out`.
 fn returned(
     f: &mut Function,
     out: &mut Block,
     value: Handle<Expression>,
-    place: Place,
+    place: Place<'_>,
 ) -> Handle<Expression> {
-    let t = place.transform;
-    let half = f
-        .expressions
-        .append(Expression::Literal(Literal::F32(HALF)), Span::UNDEFINED);
+    let literal = Expression::Literal(Literal::F32(place.literal));
+    let literal = f.expressions.append(literal, Span::UNDEFINED);
     let start = f.expressions.len();
-    let mut add = |e| f.expressions.append(e, Span::UNDEFINED);
-    let position = match place.member {
-        None => value,
-        Some((_, index, _)) => add(Expression::AccessIndex { base: value, index }),
+    let member = |of: &mut Arena<Expression>, index| {
+        of.append(
+            Expression::AccessIndex { base: value, index },
+            Span::UNDEFINED,
+        )
     };
+    let value = match place.member {
+        None => (place.change)(&mut f.expressions, value, literal).unwrap_or(value),
+        Some((ty, changed, members)) => {
+            let old = member(&mut f.expressions, changed);
+            let new = (place.change)(&mut f.expressions, old, literal);
+            let components = (0..members)
+                .filter_map(|m| match m == changed {
+                    true => new,
+                    false => Some(member(&mut f.expressions, m)),
+                })
+                .collect();
+            let made = Expression::Compose { ty, components };
+            f.expressions.append(made, Span::UNDEFINED)
+        }
+    };
+    let made: Range<Expression> = f.expressions.range_from(start);
+    out.push(Statement::Emit(made), Span::UNDEFINED);
+    value
+}
+
+/// `position` as OpenGL's clip space is taken to the host's: y negated, depth halved onto 0..w, then reversed.
+fn transformed(
+    of: &mut Arena<Expression>,
+    position: Handle<Expression>,
+    half: Handle<Expression>,
+    ty: Handle<Type>,
+    t: PositionTransform,
+) -> Handle<Expression> {
+    let mut add = |e| of.append(e, Span::UNDEFINED);
     let [x, mut y, mut z, w] = std::array::from_fn(|index| {
         add(Expression::AccessIndex {
             base: position,
@@ -153,33 +260,10 @@ fn returned(
             right: z,
         });
     }
-    let transformed = add(Expression::Compose {
-        ty: place.position,
+    add(Expression::Compose {
+        ty,
         components: vec![x, y, z, w],
-    });
-    let value = match place.member {
-        None => transformed,
-        Some((ty, index, members)) => {
-            let components = (0..members)
-                .map(|m| {
-                    if m == index {
-                        transformed
-                    } else {
-                        add(Expression::AccessIndex {
-                            base: value,
-                            index: m,
-                        })
-                    }
-                })
-                .collect();
-            add(Expression::Compose { ty, components })
-        }
-    };
-    out.push(
-        Statement::Emit(f.expressions.range_from(start)),
-        Span::UNDEFINED,
-    );
-    value
+    })
 }
 
 #[cfg(test)]

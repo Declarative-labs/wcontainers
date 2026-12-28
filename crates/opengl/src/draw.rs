@@ -264,6 +264,8 @@ fn counted_only() -> StreamOutput {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Variant {
     transform: PositionTransform,
+    /// The distances a program returns that it does not clip by, a bit each (the last program before the rasterizer).
+    unclipped: u8,
     swizzles: Vec<TextureSwizzle>,
     /// How the fragment program it meets interpolates each input (vertex programs).
     interpolation: Vec<Interpolated>,
@@ -820,6 +822,7 @@ fn fit_stages(module: &mut naga::Module, variant: &Variant) -> Result<(), String
     read_named_layer(module, variant.named_layer);
     read_point_coord(module, variant.point_coord);
     read_unwritten(module, &variant.unwritten);
+    crate::position::unclipped(module, variant.unclipped);
     Ok(())
 }
 
@@ -2047,14 +2050,14 @@ fn image_slots<B: Gpu>(built: &Built<B>) -> impl Iterator<Item = &ReflectedBindi
     })
 }
 
-/// Whether one of the programs `all`, which run in one pass, writes the texels of `image`, which its
-/// own only reads ([`read_beside`]).
+/// Whether the last of the programs `all`, which run in one pass, writes the texels of `image`, which its
+/// own only reads ([`read_beside`]): a program before it that uses storage runs before the pass.
 fn beside_written<B: Gpu>(
     stages: &Bindings<'_, B>,
     all: &[(Stage, &Built<B>)],
     image: &Image<B>,
 ) -> bool {
-    all.iter().any(|&(stage, built)| {
+    all.last().is_some_and(|&(stage, built)| {
         let bound = stages.get(stage);
         image_slots(built)
             .filter_map(|b| bound_image(&bound, b.register).ok())
@@ -2519,6 +2522,7 @@ fn draw<B: Gpu>(
     let (pulled, paths) = pulled_inputs(elements, bound.vertex_buffers, info, draws);
     let vertex = Variant {
         transform,
+        unclipped: raster.unclipped,
         interpolation: inputs.clone(),
         pulled: pulled
             .iter()
@@ -2538,6 +2542,7 @@ fn draw<B: Gpu>(
     // written.
     let geometry = Variant {
         transform,
+        unclipped: raster.unclipped,
         interpolation: inputs,
         named_layer,
         ..Variant::sampling(&context.stages.get(Stage::Geometry))
@@ -2545,12 +2550,14 @@ fn draw<B: Gpu>(
     // The evaluation program draws the tessellated points with the position's transform, for its
     // control program's patches; before a geometry program, which takes its position as a vertex
     // program's, it only runs in the stage helper, untransformed.
+    let last = gs.is_none();
     let evaluation = Variant {
-        transform: if gs.is_none() {
+        transform: if last {
             transform
         } else {
             PositionTransform::default()
         },
+        unclipped: if last { raster.unclipped } else { 0 },
         interpolation: geometry.interpolation.clone(),
         points_in: tcs
             .as_ref()
@@ -3790,12 +3797,14 @@ fn run_tessellated<B: Gpu>(
     programs.built_for(backend, tcs, &control)?;
     // The evaluation program's compute form, which stream output reads, writes its position as
     // written; its drawn form, which reads the patches and points, transforms it.
+    let recorded = later && geometry.is_none();
     let computed = Variant {
-        transform: if later && geometry.is_none() {
+        transform: if recorded {
             RECORDED
         } else {
             evaluation.transform
         },
+        unclipped: if recorded { 0 } else { evaluation.unclipped },
         ..evaluation.clone()
     };
     programs.built_for(backend, tes, &computed)?;
@@ -3989,6 +3998,7 @@ fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Varian
             .collect(),
         streamed: true,
         transform: PositionTransform::default(),
+        unclipped: 0,
         ..vertex.clone()
     };
     (variant, locations)
@@ -4841,7 +4851,7 @@ pub(crate) mod tests {
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
     crate::keys::apart_by_field! {
-        Variant as fields_apart, FIELDS: transform swizzles interpolation pulled streamed targets nearest border lod_bias
+        Variant as fields_apart, FIELDS: transform unclipped swizzles interpolation pulled streamed targets nearest border lod_bias
             second_source packed points_in tessellator samples image_formats texture_layers named_layer point_coord unwritten counting
     }
     crate::keys::apart_by_field! {
