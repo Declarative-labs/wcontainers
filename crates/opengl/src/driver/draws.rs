@@ -165,6 +165,7 @@ mod held;
 mod kinds;
 mod lives;
 mod met;
+mod operations;
 mod primitives;
 mod refused;
 mod routes;
