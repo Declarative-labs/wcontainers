@@ -20,6 +20,8 @@ on_each_device! {
     later_stages_stream_what_they_make
     a_streamed_position_is_the_one_written
     four_targets_take_a_value_each
+    each_of_four_targets_goes_on_from_its_own_fill
+    targets_that_change_places_go_on_each_from_its_own
     what_no_target_takes_is_not_streamed
     targets_that_cannot_be_bound_are_refused
 }
@@ -33,7 +35,7 @@ pub(super) enum Streams {
 }
 
 /// The value at `location`, or the position where none, its components from `first` on, at `offset` of a vertex in `buffer`.
-fn value(
+pub(super) fn value(
     buffer: u32,
     offset: u32,
     location: Option<u32>,
@@ -110,16 +112,21 @@ pub(super) fn numbers<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<f32> 
     words.map(|w| f32::from_le_bytes(*w)).collect()
 }
 
-type Target<B> = Arc<StreamTarget<B>>;
+pub(super) type Target<B> = Arc<StreamTarget<B>>;
 
 /// `size` bytes of `buffer` from `offset` to stream into.
-fn target<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>, offset: u32, size: u32) -> Target<B> {
+pub(super) fn target<B: HostWindows>(
+    gl: &Gl<B>,
+    buffer: &Held<B>,
+    offset: u32,
+    size: u32,
+) -> Target<B> {
     let made = gl.context.create_stream_output_target(buffer, offset, size);
     Arc::new(made.expect("a target"))
 }
 
 /// Binds `targets` from the bytes `from` of each on, or from where each was filled to where none.
-fn bind<B: HostWindows>(gl: &Gl<B>, targets: &[Option<&Target<B>>], from: Option<u32>) {
+pub(super) fn bind<B: HostWindows>(gl: &Gl<B>, targets: &[Option<&Target<B>>], from: Option<u32>) {
     let offsets = vec![from.unwrap_or(u32::MAX); targets.len()];
     gl.context
         .set_stream_output_targets(targets, &offsets, P::MESA_PRIM_POINTS);
@@ -515,6 +522,111 @@ void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec4(gl_VertexID) +
         let want = [first, first + 1.0, first + 2.0, -9.0];
         assert_eq!(numbers(gl, buffer), want, "buffer {n}");
     }
+    gl.ok();
+}
+
+/// Four targets, of as many numbers a vertex as each one's place, go on each from where it was filled to: after a pause in which four
+/// others took their places, and then each at the place after its own.
+fn each_of_four_targets_goes_on_from_its_own_fill<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    let vertex = "#version 410
+layout(location = 0) out vec4 told;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec4(gl_VertexID) + vec4(0.0, 10.0, 20.0, 30.0); }";
+    streaming(
+        gl,
+        &Sources {
+            vertex: Some(vertex),
+            fragment: Some(&white(4)),
+            ..Sources::default()
+        },
+        Streams::Vertex,
+        &[0u8, 1, 2, 3].map(|n| value(n.into(), 0, Some(0), 0, n + 1)),
+        [4, 8, 12, 16],
+    );
+    let made = || {
+        let buffer = gl.buffer(&floats(&[-9.0; 32]));
+        let whole = target(gl, &buffer, 0, 128);
+        (buffer, whole)
+    };
+    let (own, others) = ([(); 4].map(|()| made()), [(); 4].map(|()| made()));
+    // What each buffer holds: of each vertex drawn while its target was at a place, that place's numbers.
+    let mut held = [[(); 4].map(|()| Vec::new()), [(); 4].map(|()| Vec::new())];
+    let points = drawn(P::MESA_PRIM_POINTS);
+    let steps: [(usize, usize, Option<u32>, u32, u32); 5] = [
+        (0, 0, Some(0), 1, 2),
+        (1, 0, Some(0), 5, 3),
+        (0, 0, None, 3, 1),
+        (0, 1, None, 7, 1),
+        (1, 0, None, 8, 1),
+    ];
+    for (whose, turned, from, first, count) in steps {
+        let targets = [0, 1, 2, 3].map(|place| {
+            let of = [&own, &others][whose];
+            Some(&of[(place + turned) % 4].1)
+        });
+        bind(gl, &targets, from);
+        gl.draw(&points, &[(first, count, 0)]);
+        for place in 0..4 {
+            let numbers = &mut held[whose][(place + turned) % 4];
+            for vertex in first..first + count {
+                let each = (0..=place).map(|c| (vertex + 10 * c as u32) as f32);
+                numbers.extend(each);
+            }
+        }
+        // The places go straight to others in the last steps, and to none before.
+        if turned == 0 {
+            bind(gl, &[], None);
+        }
+    }
+    for (held, made) in held.iter().zip([&own, &others]) {
+        for (n, (want, (buffer, _))) in held.iter().zip(made).enumerate() {
+            let mut want = want.clone();
+            want.resize(32, -9.0);
+            assert_eq!(numbers(gl, buffer), want, "target {n}");
+        }
+    }
+    gl.ok();
+}
+
+/// Two targets bound again in each other's places, neither unbound between, go on each from where it was filled to.
+fn targets_that_change_places_go_on_each_from_its_own<B: HostWindows>(gl: &Gl<B>) {
+    let shown = gl.target();
+    gl.framebuffer(&[&shown], None);
+    gl.vertices(&[], &[]);
+    let vertex = "#version 410
+layout(location = 0) out vec2 told;
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); told = vec2(gl_VertexID, gl_VertexID + 50); }";
+    streaming(
+        gl,
+        &Sources {
+            vertex: Some(vertex),
+            fragment: Some(&white(2)),
+            ..Sources::default()
+        },
+        Streams::Vertex,
+        &[value(0, 0, Some(0), 0, 1), value(1, 0, Some(0), 0, 2)],
+        [4, 8, 0, 0],
+    );
+    let buffers = [(); 2].map(|()| gl.buffer(&floats(&[-9.0; 8])));
+    let [a, b] = buffers.each_ref().map(|buffer| target(gl, buffer, 0, 32));
+    let points = drawn(P::MESA_PRIM_POINTS);
+    bind(gl, &[Some(&a), Some(&b)], Some(0));
+    gl.draw(&points, &[(1, 2, 0)]);
+    bind(gl, &[Some(&b), Some(&a)], None);
+    gl.draw(&points, &[(3, 1, 0)]);
+    bind(gl, &[Some(&a), Some(&b)], None);
+    gl.draw(&points, &[(4, 1, 0)]);
+    bind(gl, &[], None);
+    let n = -9.0;
+    assert_eq!(
+        buffers.each_ref().map(|b| numbers(gl, b)),
+        [
+            vec![1.0, 2.0, 3.0, 53.0, 4.0, n, n, n],
+            vec![1.0, 51.0, 2.0, 52.0, 3.0, 4.0, 54.0, n],
+        ]
+    );
     gl.ok();
 }
 

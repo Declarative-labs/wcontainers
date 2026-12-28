@@ -187,21 +187,27 @@ impl<B: Gpu> Streams<B> {
         if self.filled.is_none() && new.iter().any(Option::is_some) {
             self.filled = Some(block(backend)?);
         }
-        for (slot, bound) in self.targets.iter_mut().enumerate() {
-            let word = slot as u64 * STORAGE_WORD;
-            if let (Some(filled), Some(old)) = (&self.filled, bound.as_ref()) {
-                backend.copy_buffer(filled, word, &old.filled, 0, STORAGE_WORD);
+        let word = |slot: usize| slot as u64 * STORAGE_WORD;
+        // Every one is kept before any goes on: a target may change its slot.
+        for (slot, old) in self.targets.iter().enumerate() {
+            if let (Some(filled), Some(old)) = (&self.filled, old) {
+                backend.copy_buffer(filled, word(slot), &old.filled, 0, STORAGE_WORD);
             }
+        }
+        for (slot, bound) in self.targets.iter_mut().enumerate() {
             *bound = new.get(slot).copied().flatten().cloned();
             let (Some(target), Some(filled)) = (bound.as_ref(), &self.filled) else {
                 continue;
             };
             match *offsets.get(slot).ok_or("a target without its offset")? {
-                APPEND => backend.copy_buffer(&target.filled, 0, filled, word, STORAGE_WORD),
+                APPEND => {
+                    backend.copy_buffer(&target.filled, 0, filled, word(slot), STORAGE_WORD);
+                }
                 start => {
                     let bytes = u32::try_from(target.lead + u64::from(start))
                         .map_err(|_| "a stream output offset past 32 bits")?;
-                    backend.write_buffer(filled, word, &bytes.to_le_bytes(), WriteMode::Ordered);
+                    let bytes = bytes.to_le_bytes();
+                    backend.write_buffer(filled, word(slot), &bytes, WriteMode::Ordered);
                 }
             }
         }
