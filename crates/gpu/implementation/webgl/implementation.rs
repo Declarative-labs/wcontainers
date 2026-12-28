@@ -1486,7 +1486,6 @@ fn query_slot<O: OpenGlEs>(gpu: &mut Gl<O>, set: &QuerySetRef, index: u32) -> Op
 }
 
 /// Why the device is lost where a query's result needs a turn the host does not give (no JSPI).
-#[cfg(target_arch = "wasm32")]
 const NO_TURN: &str =
     "webgl: a query's result waits for a turn of the browser, which this host does not give";
 
@@ -1496,6 +1495,19 @@ fn queries_available<O: OpenGlEs>(gpu: &Gl<O>, queries: &[Option<Rc<u32>>]) -> b
         .iter()
         .flatten()
         .all(|q| platform::query_value(&gpu.gl, **q, gles::QUERY_RESULT_AVAILABLE) != 0)
+}
+
+/// Waits for the result of each of `queries` by reading it. WebGL makes results available only between
+/// the browser's tasks: the OpenGL ES crate's WebGL implementation gives the browser turns until the
+/// one read is there (the page entered the module through `WebAssembly.promising`). A host that gives
+/// no turn (no JSPI) leaves a result unavailable, and the device is lost rather than asked for ever.
+fn read_results<O: OpenGlEs>(gpu: &mut Gl<O>, queries: &[Option<Rc<u32>>]) {
+    for query in queries.iter().flatten() {
+        platform::query_value(&gpu.gl, **query, gles::QUERY_RESULT);
+    }
+    if !queries_available(gpu, queries) {
+        lose(gpu, LossReason::Error, NO_TURN.into());
+    }
 }
 
 /// A multisampled texture: a renderbuffer of the format and sample count.
@@ -5150,23 +5162,14 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             return invalid(self, GpuError::GONE.into());
         };
         if readback.borrow().pbo.is_none() {
-            // Natively the results arrive while the device thread spins. WebGL makes them available only
-            // between the browser's tasks: reading a result waits for it, the OpenGL ES crate's WebGL
-            // implementation giving the browser turns until it is there (the page entered the module
-            // through `WebAssembly.promising`). A host that gives no turn (no JSPI) leaves a result
-            // unavailable, and the device is lost rather than spin for ever.
-            #[cfg(target_arch = "wasm32")]
-            {
-                for query in readback.borrow().queries.iter().flatten() {
-                    platform::query_value(&self.gl, **query, gles::QUERY_RESULT);
-                }
-                if !queries_available(self, &readback.borrow().queries) {
-                    lose(self, LossReason::Error, NO_TURN.into());
-                }
+            let readback = readback.borrow();
+            // Natively the results arrive while the device thread spins; a browser gives them between its
+            // tasks alone.
+            if cfg!(target_arch = "wasm32") {
+                read_results(self, &readback.queries);
             }
-            while self.status() == DeviceStatus::Ok
-                && !queries_available(self, &readback.borrow().queries)
-            {}
+            while self.status() == DeviceStatus::Ok && !queries_available(self, &readback.queries) {
+            }
             return;
         }
         let sync = readback.borrow().sync.clone();

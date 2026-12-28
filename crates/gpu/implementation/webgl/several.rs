@@ -9,6 +9,7 @@ use crate::{
     Blend, Buffer, DepthStencil, Gl, Program, Raster, Texture, TextureView, VertexLayout, calls,
 };
 use core::array::from_fn;
+use std::rc::Rc;
 use wcontainers_gpu::{
     FanOrLoop, Gpu, IndexSource, MAX_BINDING_SETS, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, Object,
     caps::*,
@@ -1171,6 +1172,14 @@ fn a_read_back_of_queries_waits_for_each_of_them() {
     }
     b.gl.unanswered.set(None);
     assert_eq!(b.read_state(&back), ReadState::Ready);
+    // A browser's wait reads the result of each, once.
+    let queries: Vec<_> = names.iter().map(|&name| Some(Rc::new(name))).collect();
+    let calls = calls_of(&mut b, |b| crate::read_results(b, &queries));
+    for name in &names {
+        let read = format!("get_query_objectuiv({name}, {})", gles::QUERY_RESULT);
+        assert_eq!(count(&calls, &read), 1, "{calls:?}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
     let mut got = [7; 24];
     let calls = calls_of(&mut b, |b| b.finish_read(back, &mut got));
     let passed: Vec<bool> = got
@@ -1182,6 +1191,44 @@ fn a_read_back_of_queries_waits_for_each_of_them() {
     assert_eq!(passed, [true, false, true]);
     assert_eq!(count(&calls, "delete_queries("), 3, "{calls:?}");
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A result that is not there once it has been read, first, middle or last of those read, loses the device, which says that
+/// the host gives no turn.
+#[test]
+fn a_result_no_turn_brings_loses_the_device() {
+    let mut b = recorded();
+    let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 3)
+        .expect("create_query_set");
+    let mut desc = colour_pass(&tv, None);
+    desc.occlusion = Some(&set);
+    b.begin_pass(&desc);
+    for n in 0..3 {
+        b.begin_query(n);
+        b.end_query();
+    }
+    b.end_pass();
+    let back = b.read_queries(&set, 0, 3).expect("read_queries");
+    b.submit();
+    b.wait_read(&back);
+    let held = crate::held(&b.objects.readbacks, back.0).expect("not finished");
+    let queries = held.borrow().queries.clone();
+    assert_eq!(queries.iter().flatten().count(), 3);
+    for query in queries.iter().flatten() {
+        b.gl.unanswered.set(Some(**query));
+        crate::read_results(&mut b, &queries);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+        assert_eq!(
+            b.last_log(),
+            "webgl: a query's result waits for a turn of the browser, which this host does not give"
+        );
+        b.lost = None;
+        b.gl.unanswered.set(None);
+        crate::read_results(&mut b, &queries);
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
 }
 
 /// The indices a front keeps on the host lie at a multiple of their own size in the buffer they are put in, whatever was
