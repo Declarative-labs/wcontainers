@@ -313,10 +313,10 @@ pub(crate) struct Variant {
 }
 
 impl Variant {
-    /// The variant of a program that only samples what `bound` binds (a compute program), and
-    /// whether it rearranges what it samples.
-    pub(crate) fn sampling<B: Gpu>(bound: &StageState<'_, B>) -> (Variant, bool) {
-        let variant = Variant {
+    /// What the textures, samplers and images `bound` has ask of a program: all a compute program's
+    /// variant is.
+    pub(crate) fn sampling<B: Gpu>(bound: &StageState<'_, B>) -> Variant {
+        Variant {
             swizzles: swizzles(bound),
             nearest: nearest_samplers(bound),
             border: border_in_program(bound),
@@ -324,9 +324,23 @@ impl Variant {
             image_formats: image_formats(bound),
             texture_layers: texture_layers(bound),
             ..Variant::default()
-        };
-        let swizzled = !variant.swizzles.is_empty();
-        (variant, swizzled)
+        }
+    }
+
+    /// Whether the program rearranges what it samples.
+    pub(crate) fn swizzled(&self) -> bool {
+        !self.swizzles.is_empty()
+    }
+
+    /// The rewrites of what the program samples and stores, by the slots of `bindings`.
+    fn rewrites(&self, bindings: &[ReflectedBinding]) -> Result<VariantKey, String> {
+        Ok(VariantKey {
+            border_in_shader: slots_of(bindings, SlotKind::Sampler, self.border)?,
+            lod_bias: slots_of(bindings, SlotKind::Sampler, self.lod_bias)?,
+            storage_formats: by_slot(bindings, SlotKind::Storage, &self.image_formats),
+            texture_layers: by_slot(bindings, SlotKind::Texture, &self.texture_layers),
+            ..VariantKey::default()
+        })
     }
 }
 
@@ -958,11 +972,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
             VariantFlags::empty()
         },
         pulled: variant.pulled.clone(),
-        border_in_shader: slots_of(&bindings, SlotKind::Sampler, variant.border)?,
-        lod_bias: slots_of(&bindings, SlotKind::Sampler, variant.lod_bias)?,
-        storage_formats: by_slot(&bindings, SlotKind::Storage, &variant.image_formats),
-        texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
-        ..VariantKey::default()
+        ..variant.rewrites(&bindings)?
     };
     let mut routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     fit_stages(&mut routed.module, variant)?;
@@ -1135,11 +1145,8 @@ fn convert_geometry<B: Gpu>(
     let rewrites = VariantKey {
         flags,
         linked,
-        border_in_shader: slots_of(&bindings, SlotKind::Sampler, variant.border)?,
-        lod_bias: slots_of(&bindings, SlotKind::Sampler, variant.lod_bias)?,
         output_interpolation: output_interpolation(&variant.interpolation),
-        texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
-        ..VariantKey::default()
+        ..variant.rewrites(&bindings)?
     };
     let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let mut converted = wcontainers_nir::direct::geometry(routed, bindings, &rewrites, key)
@@ -1176,12 +1183,7 @@ fn convert_control<B: Gpu>(
     let tessellator = variant
         .tessellator
         .ok_or("a control program without its evaluation program's tessellator")?;
-    let rewrites = VariantKey {
-        border_in_shader: slots_of(&bindings, SlotKind::Sampler, variant.border)?,
-        lod_bias: slots_of(&bindings, SlotKind::Sampler, variant.lod_bias)?,
-        texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
-        ..VariantKey::default()
-    };
+    let rewrites = variant.rewrites(&bindings)?;
     let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let converted = wcontainers_nir::direct::hull(routed, bindings, tessellator, &rewrites, key)
         .map_err(|e| e.to_string())?;
@@ -1199,12 +1201,7 @@ fn convert_evaluation<B: Gpu>(
     variant: &Variant,
     key: &[u8; wcontainers_shaders::cache::KEY_BYTES],
 ) -> Result<Built<B>, String> {
-    let rewrites = VariantKey {
-        border_in_shader: slots_of(&bindings, SlotKind::Sampler, variant.border)?,
-        lod_bias: slots_of(&bindings, SlotKind::Sampler, variant.lod_bias)?,
-        texture_layers: by_slot(&bindings, SlotKind::Texture, &variant.texture_layers),
-        ..VariantKey::default()
-    };
+    let rewrites = variant.rewrites(&bindings)?;
     let routed = wcontainers_nir::direct::route(flat).map_err(|e| e.to_string())?;
     let tessellator = routed
         .tessellator
@@ -2479,11 +2476,7 @@ fn draw<B: Gpu>(
         backend.record_slow_path(SlowPath::ViewportDepthFlip);
     }
     let fragment = Variant {
-        swizzles: swizzles(&context.stages.get(Stage::Fragment)),
         targets: target_kinds(context.framebuffer),
-        nearest: nearest_samplers(&context.stages.get(Stage::Fragment)),
-        border: border_in_program(&context.stages.get(Stage::Fragment)),
-        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Fragment)),
         second_source: second_source_alpha(
             backend,
             &blend.desc,
@@ -2498,11 +2491,9 @@ fn draw<B: Gpu>(
         } else {
             0
         },
-        image_formats: image_formats(&context.stages.get(Stage::Fragment)),
-        texture_layers: texture_layers(&context.stages.get(Stage::Fragment)),
         named_layer,
         point_coord,
-        ..Variant::default()
+        ..Variant::sampling(&context.stages.get(Stage::Fragment))
     };
     if fragment.second_source.is_some() {
         backend.record_slow_path(SlowPath::BlendInShader);
@@ -2535,18 +2526,13 @@ fn draw<B: Gpu>(
     let (pulled, paths) = pulled_inputs(elements, bound.vertex_buffers, info, draws);
     let vertex = Variant {
         transform,
-        swizzles: swizzles(&context.stages.get(Stage::Vertex)),
-        nearest: nearest_samplers(&context.stages.get(Stage::Vertex)),
-        border: border_in_program(&context.stages.get(Stage::Vertex)),
-        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Vertex)),
         interpolation: inputs.clone(),
         pulled: pulled
             .iter()
             .filter_map(|&l| Some((l, elements.format(l)?)))
             .collect(),
         packed: elements.packed.clone(),
-        texture_layers: texture_layers(&context.stages.get(Stage::Vertex)),
-        ..Variant::default()
+        ..Variant::sampling(&context.stages.get(Stage::Vertex))
     };
     let vertex = fit_input_kinds(programs, backend, &vs, vertex, elements)?;
     // The program fetches the inputs of other kinds as well, so the draw binds their streams too.
@@ -2559,14 +2545,9 @@ fn draw<B: Gpu>(
     // written.
     let geometry = Variant {
         transform,
-        swizzles: swizzles(&context.stages.get(Stage::Geometry)),
-        nearest: nearest_samplers(&context.stages.get(Stage::Geometry)),
-        border: border_in_program(&context.stages.get(Stage::Geometry)),
-        lod_bias: lod_bias_in_program(&context.stages.get(Stage::Geometry)),
-        texture_layers: texture_layers(&context.stages.get(Stage::Geometry)),
         interpolation: inputs,
         named_layer,
-        ..Variant::default()
+        ..Variant::sampling(&context.stages.get(Stage::Geometry))
     };
     // The evaluation program draws the tessellated points with the position's transform, for its
     // control program's patches; before a geometry program, which takes its position as a vertex
@@ -2577,16 +2558,11 @@ fn draw<B: Gpu>(
         } else {
             streamed_transform(transform)
         },
-        swizzles: swizzles(&context.stages.get(Stage::TessEvaluation)),
-        nearest: nearest_samplers(&context.stages.get(Stage::TessEvaluation)),
-        border: border_in_program(&context.stages.get(Stage::TessEvaluation)),
-        lod_bias: lod_bias_in_program(&context.stages.get(Stage::TessEvaluation)),
-        texture_layers: texture_layers(&context.stages.get(Stage::TessEvaluation)),
         interpolation: geometry.interpolation.clone(),
         points_in: tcs
             .as_ref()
             .map_or(0, |tcs| tcs.prepared.control_points_out),
-        ..Variant::default()
+        ..Variant::sampling(&context.stages.get(Stage::TessEvaluation))
     };
     let (first_shader, first_variant, first_stage) = match (&gs, &tes) {
         (Some(gs), _) => (gs, geometry.clone(), Stage::Geometry),
@@ -2603,7 +2579,7 @@ fn draw<B: Gpu>(
         ..fragment
     };
     programs.built_for(backend, fragment_shader, &fragment)?;
-    if !first_variant.swizzles.is_empty() || !fragment.swizzles.is_empty() {
+    if first_variant.swizzled() || fragment.swizzled() {
         backend.record_slow_path(SlowPath::SwizzleInShader);
     }
     if first_variant.border != 0 || fragment.border != 0 {
@@ -2621,13 +2597,8 @@ fn draw<B: Gpu>(
         };
         backend.record_slow_path(SlowPath::TessellationAsCompute);
         let control = Variant {
-            swizzles: swizzles(&context.stages.get(Stage::TessControl)),
-            nearest: nearest_samplers(&context.stages.get(Stage::TessControl)),
-            border: border_in_program(&context.stages.get(Stage::TessControl)),
-            lod_bias: lod_bias_in_program(&context.stages.get(Stage::TessControl)),
-            texture_layers: texture_layers(&context.stages.get(Stage::TessControl)),
             points_in: u32::from(context.bound.patch_vertices),
-            ..Variant::default()
+            ..Variant::sampling(&context.stages.get(Stage::TessControl))
         };
         let tcs = Drawn::Given(tcs);
         let stages = [(&vs, &vertex), (&tcs, &control), (tes, &evaluation)];
@@ -4875,9 +4846,9 @@ fn widen(indices: &[u8], restart: bool) -> Vec<u8> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        Deleted, Framebuffer, KEPT_DELETED, PIPE_MAX_SHADER_IMAGES, PositionTransform, Programs,
-        ShaderId, early_tests_matter, elements, second_source_alpha, slots_of, uniform_sizes,
-        unit_of, viewport, written_storage,
+        Deleted, Framebuffer, KEPT_DELETED, NearestSampler, PIPE_MAX_SHADER_IMAGES,
+        PositionTransform, Programs, ShaderId, Variant, early_tests_matter, elements,
+        second_source_alpha, slots_of, uniform_sizes, unit_of, viewport, written_storage,
     };
     use std::collections::HashMap;
     use wcontainers_gallium::{ViewportState, values::ViewportSwizzle};
@@ -4889,7 +4860,62 @@ pub(crate) mod tests {
     use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, StandaloneGpu};
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
+    crate::keys::apart_by_field! {
+        Variant as fields_apart, FIELDS: transform swizzles interpolation pulled streamed targets nearest border lod_bias
+            second_source packed points_in tessellator samples image_formats texture_layers named_layer point_coord unwritten counting
+    }
+    crate::keys::apart_by_field! {
+        PositionTransform as transforms_apart, TRANSFORM_FIELDS: flip_y half_z reverse_z fixed_point_size
+    }
+    crate::keys::apart_by_field! {
+        NearestSampler as samplers_apart, SAMPLER_FIELDS: unit wrap mipmapped min_lod max_lod border
+    }
+
+    impl Variant {
+        /// Every input of a variant by name: its fields, those of its transform, and those of a sampler of integers it has at a unit.
+        pub(crate) fn inputs() -> Vec<String> {
+            let transforms = TRANSFORM_FIELDS.iter().map(|f| format!("transform.{f}"));
+            let of_units = SAMPLER_FIELDS.iter().filter(|f| **f != "unit");
+            let samplers = of_units.map(|f| format!("nearest.{f}"));
+            let own = FIELDS.iter().filter(|f| **f != "transform");
+            own.map(|f| f.to_string())
+                .chain(transforms)
+                .chain(samplers)
+                .collect()
+        }
+
+        /// The inputs two variants differ in: samplers at other units are apart as `nearest` itself.
+        pub(crate) fn apart(&self, other: &Variant) -> Vec<String> {
+            let mut apart = Vec::new();
+            for field in fields_apart(self, other) {
+                let same_units = |one: &Variant, other: &Variant| {
+                    let of = |v: &Variant| v.nearest.iter().map(|s| s.unit).collect::<Vec<_>>();
+                    of(one) == of(other)
+                };
+                match field {
+                    "transform" => {
+                        let within = transforms_apart(&self.transform, &other.transform);
+                        apart.extend(within.iter().map(|f| format!("transform.{f}")));
+                    }
+                    "nearest" if same_units(self, other) => {
+                        for (one, other) in self.nearest.iter().zip(&other.nearest) {
+                            let within = samplers_apart(one, other);
+                            apart.extend(within.iter().map(|f| format!("nearest.{f}")));
+                        }
+                    }
+                    _ => apart.push(field.into()),
+                }
+            }
+            apart
+        }
+    }
+
     impl<B: Gpu> Programs<B> {
+        /// The variants each program was converted for so far.
+        pub(crate) fn variants(&self) -> Vec<(ShaderId, Variant)> {
+            self.built.keys().cloned().collect()
+        }
+
         /// Numbers the blocks of storage of every program made so far as st/mesa does, after the
         /// images, from the slot `first` on: the tests' compiler counts them after the constants alone.
         pub(crate) fn blocks_after_images(&mut self, first: u32) {

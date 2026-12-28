@@ -30,8 +30,8 @@ pub(crate) fn dispatch<B: Gpu>(
             "workgroup memory sized at the dispatch (the screen reports none)"
         ));
     }
-    let (variant, swizzled) = Variant::sampling(bound);
-    if swizzled {
+    let variant = Variant::sampling(bound);
+    if variant.swizzled() {
         backend.record_slow_path(SlowPath::SwizzleInShader);
     }
     let shader = Drawn::Given(Rc::clone(shader));
