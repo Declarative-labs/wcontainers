@@ -8,7 +8,9 @@ use std::num::NonZeroIsize;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::AsRawHandle;
 
-use raw_window_handle::Win32WindowHandle;
+use raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, Win32WindowHandle, WindowHandle,
+};
 use wcontainers_win32::{
     DebugContinuation, DebugEvent, DebugEventKind, ProcessRun, StandaloneWin32, StandardHandles,
     Win32,
@@ -68,7 +70,30 @@ impl StandaloneWin32 for WindowsWin32 {
     }
 }
 
+/// A window by its handle, which the program that drew into it through a device context keeps open.
+pub struct ProgramWindow(Win32WindowHandle);
+
+impl HasWindowHandle for ProgramWindow {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        #[expect(
+            unsafe_code,
+            reason = "the handle taken as one of a window that is open"
+        )]
+        // SAFETY: Windows named the window of a device context of the program's, which keeps its window open while it
+        // draws into it.
+        Ok(unsafe { WindowHandle::borrow_raw(self.0.into()) })
+    }
+}
+
+impl HasDisplayHandle for ProgramWindow {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        Ok(DisplayHandle::windows())
+    }
+}
+
 impl Win32 for WindowsWin32 {
+    type Window = ProgramWindow;
+
     fn command_line(&self) -> OsString {
         #[expect(unsafe_code, reason = "the read of this process's command line")]
         // SAFETY: GetCommandLineW returns the process's nul-terminated command line, which lives as long as the
@@ -292,7 +317,7 @@ impl Win32 for WindowsWin32 {
         Ok(())
     }
 
-    fn window_of_device_context(&self, device_context: isize) -> Option<Win32WindowHandle> {
+    fn window_of_device_context(&self, device_context: isize) -> Option<ProgramWindow> {
         #[expect(
             unsafe_code,
             reason = "the call that asks which window a device context draws into"
@@ -304,7 +329,7 @@ impl Win32 for WindowsWin32 {
         // SAFETY: a window handle Windows gave, which it checks.
         let module = unsafe { GetWindowLongPtrW(window, GWLP_HINSTANCE) };
         handle.hinstance = NonZeroIsize::new(module);
-        Some(handle)
+        Some(ProgramWindow(handle))
     }
 }
 

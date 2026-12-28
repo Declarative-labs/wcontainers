@@ -32,5 +32,7 @@ windows = { version = "0.62.2", features = [
 [dev-dependencies]
 wcontainers-win32-conformance = { path = "../../conformance" }
 
-[lints]
-workspace = true
+# A bindings crate: it denies unsafe code, so that each use is marked with its reason.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"

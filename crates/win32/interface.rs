@@ -5,10 +5,13 @@ use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 
-use raw_window_handle::Win32WindowHandle;
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 /// The Windows system calls the graphics tests and the OpenGL driver make, other than Direct3D's.
 pub trait Win32 {
+    /// A window of this process's program, as what presents into one takes it.
+    type Window: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static;
+
     /// Returns this process's command line as Windows gave it.
     fn command_line(&self) -> OsString;
 
@@ -37,10 +40,10 @@ pub trait Win32 {
     /// Stops debugging `process`, which goes on running.
     fn stop_debugging(&self, process: u32) -> io::Result<()>;
 
-    /// Returns the handle of the window a device context draws into now, or none when it draws into no window.
+    /// Returns the window a device context draws into now, or none when it draws into no window.
     ///
-    /// The handle only names the window: nothing here keeps it alive, so whoever presents into it promises that.
-    fn window_of_device_context(&self, device_context: isize) -> Option<Win32WindowHandle>;
+    /// Nothing here keeps the window open: the program does, for as long as it draws into it.
+    fn window_of_device_context(&self, device_context: isize) -> Option<Self::Window>;
 }
 
 /// A process to start suspended in a job object that ends every process in it when it closes, then run and wait for.
