@@ -11,7 +11,7 @@ on_each_device! {
 }
 
 /// The words of `buffer`.
-fn words<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<u32> {
+pub(super) fn words<B: HostWindows>(gl: &Gl<B>, buffer: &Held<B>) -> Vec<u32> {
     let numbers = super::streamed::numbers(gl, buffer);
     numbers.into_iter().map(f32::to_bits).collect()
 }

@@ -13309,10 +13309,23 @@ fn drawn_in_turn<B: Gpu>(mut b: B, ways: &[(String, [u8; 4])], immediates: &[u8]
     let n = 2;
     let (t, v) = rgba8_target(&mut b, n);
     let vp = viewport(n, n);
-    let programs: Vec<_> = ways
+    // Every shader is there while the others are made, so that each is found again by what it is.
+    let stages = [("vs", ShaderStage::Vertex), ("fs", ShaderStage::Fragment)];
+    let shaders: Vec<_> = ways
         .iter()
-        .map(|(text, _)| program(&mut b, text, "vs", "fs"))
+        .map(|(text, _)| stages.map(|(entry, stage)| shader(&mut b, text, entry, stage)))
         .collect();
+    let programs: Vec<_> = shaders
+        .iter()
+        .map(|[vertex, fragment]| {
+            let fragment = Some(fragment);
+            b.create_program(&Program::Render { vertex, fragment })
+                .expect("create_program")
+        })
+        .collect();
+    for shader in shaders.into_iter().flatten() {
+        b.destroy(Object::Shader(shader));
+    }
     let steps = (1..ways.len()).flat_map(|way| [way, 0]);
     for way in [0].into_iter().chain(steps) {
         let mut bindings = [None; MAX_BINDING_SETS];
