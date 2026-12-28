@@ -4706,23 +4706,27 @@ impl<'a, W: Write> Writer<'a, W> {
                 *offset += layout.size;
             }
             // Arrays are recursed into.
-            TypeInner::Array { base, size, .. } => {
+            TypeInner::Array { base, size, stride } => {
                 let crate::ArraySize::Constant(count) = size else {
                     unreachable!("Cannot have dynamic arrays in immediates");
                 };
 
+                let start = *offset;
                 for i in 0..count.get() {
+                    // Each element lies where the array's own stride puts it.
+                    *offset = start + i * stride;
                     // Add the array accessor and recurse.
                     segments.push(format!("[{i}]"));
                     self.collect_immediates_items(base, segments, layouter, offset, items);
                     segments.pop();
                 }
-
-                // Ensure the stride is kept by rounding up to the alignment.
-                *offset = layout.alignment.round_up(*offset)
+                *offset = start + layout.size;
             }
             TypeInner::Struct { ref members, .. } => {
+                let start = *offset;
                 for (index, member) in members.iter().enumerate() {
+                    // Each member lies where the structure says, which its type alone does not.
+                    *offset = start + member.offset;
                     // Add struct accessor and recurse.
                     segments.push(format!(
                         ".{}",
@@ -4731,9 +4735,7 @@ impl<'a, W: Write> Writer<'a, W> {
                     self.collect_immediates_items(member.ty, segments, layouter, offset, items);
                     segments.pop();
                 }
-
-                // Ensure ending padding is kept by rounding up to the alignment.
-                *offset = layout.alignment.round_up(*offset)
+                *offset = start + layout.size;
             }
             _ => unreachable!(),
         }
