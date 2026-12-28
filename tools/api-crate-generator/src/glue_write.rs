@@ -1555,7 +1555,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     writer.coded.borrow_mut().clear();
     writer.codecs.borrow_mut().clear();
     writer.pointed_written.borrow_mut().clear();
-    writer.mirror_checks.borrow_mut().clear();
+    writer.mirrors.borrow_mut().clear();
     writer.union_tests.borrow_mut().clear();
     let spec = g.apis[api];
     let mut abi = String::new();
@@ -1955,16 +1955,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let codecs = writer.codecs.replace(String::new());
-    // The mirror-check build only: each mirror's offsets and size against the generator's own (MIRROR_CHECK).
-    let mirror_checks = writer.mirror_checks.replace(String::new());
-    if writer.mirror_check.get() {
-        eprintln!("MIRROR CHECKS {}: {}", spec.folder, mirror_checks.lines().count());
-    }
-    let codecs = if mirror_checks.is_empty() {
-        codecs
-    } else {
-        format!("{codecs}\n#[cfg(test)]\n#[test]\nfn mirrors_have_the_generators_layout() {{\n{mirror_checks}}}\n")
-    };
     let data = format!("//! {HEADER}\n//!\n//! Every structure this crate passes, as the bytes C lays it out in.\n\n#![allow(dead_code, unused_imports, reason = \"each structure's both forms are written; a method may use one\")]\n{BYTES_HELPERS}\n{codecs}");
     let mut serving = String::new();
     let _ = writeln!(serving, "//! {HEADER}\n//!\n//! The serving glue: raw C calls in, any implementation of the traits out.\n");
@@ -1999,7 +1989,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let mapped = spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
     let lengths_module = if mapped { format!("{lengths_module}#[path = \"mapped.rs\"]\nmod mapped;\n") } else { lengths_module };
     let lib = format!(
-        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
+        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\npub use data::LAYOUTS;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
         heaps_use = [
             match (descriptors, addresses) {
@@ -2014,6 +2004,10 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // A codec no glue of the crate calls is reached by nothing: it is not written.
     let users = format!("{lib}{abi_text}{serving}{calling}");
     let mut data = without_unused_codecs(&data, &users);
+    let (layouts, structures) = super::layouts_of(&writer.mirrors.borrow(), &data);
+    data.push(LINE_END);
+    data.push_str(&layouts);
+    writer.structures.borrow_mut().insert(api, structures);
     for (ident, test) in writer.union_tests.replace(Vec::new()) {
         // (A test reads its value with the record's decode, which a crate reading no such record does not hold.)
         if data.contains(&format!("fn encode_{ident}(")) && data.contains(&format!("fn decode_{ident}(")) {

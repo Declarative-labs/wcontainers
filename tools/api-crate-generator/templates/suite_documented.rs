@@ -1,64 +1,91 @@
-//! What C reads of each call by the header's own names, held to what the implementation received and answered.
+//! What C reads of each call by the header's own names, and what the headers say of each name, held to what the glues have.
 //!
-//! C stands between the two glues (tests/documented of each direct crate) and notes each argument and each field. A note is `C`, the method,
-//! `in` or `out`, the documented path, `=`, and what C read there.
+//! C stands between the two glues (tests/documented of each direct crate). A note of it is `C`, what it is a note of, the name of that, the
+//! path of the value in it, `=`, and the value. Every note is compared with something here, or is told.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::exceptions::{ANSWER, READ_BY_C_ALONE, named_of};
-use super::interfaces::{HELD_BYTES, IN_PART, Interfaces, Method, RESULT, Type, key_of, letters, part_of};
+use super::exceptions::{ANSWER, LENGTHS_OF_PARAMETERS, OTHER_THAN_THE_HEADERS, READY_OR_NOT, READ_BY_C_ALONE, named_of};
+use super::interfaces::{Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST as LIST_TYPE, Method, NUMBERS, PATH, RESULT, Type, constants_of, exports_of, key_of, letters, part_of};
 use super::said::{Said, told};
-use super::whole::{Call, Found, Leaf, Listed, Shown, bare, calls, differences_from, methods_of, own_line, read_answer, read_arguments};
-use super::{is_of_c, logged_lines, of_c};
+use super::whole::{ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, bare, calls, differences_from, holds_bytes, methods_of, read_answer, read_arguments};
+use super::{OF_C, is_of_c, logged_lines, place_of};
 
-/// What a value read after the serving glue was called is noted as.
+/// What a note is of: what a call was given, and what it handed out.
+const GIVEN: &str = "in";
 const HANDED_OUT: &str = "out";
+/// What a note is of that says what the headers declare: where an entry of a table lies, whether a function is of the type given for it, a
+/// constant's value, how many elements an array has, a structure's size and alignment, where a field lies.
+const ENTRY: &str = "entry";
+const TYPE: &str = "type";
+const CONSTANT: &str = "constant";
+const LENGTH: &str = "length";
+const SIZE: &str = "size";
+const ALIGNMENT: &str = "alignment";
+const FIELD: &str = "field";
+/// What a note is of that names a word a note may hold.
+const WORD: &str = "word";
+/// How a value starts that is no number: a pointer to nothing, one to memory the header says no more of, an object, a text, an id, a list of as
+/// many elements, one there is room for, and a float and a double by their bits.
+const NULL: &str = "null";
+const MEMORY: &str = "memory";
+const OBJECT: &str = "object";
+const TEXT: &str = "text";
+const ID: &str = "id";
+const LIST: &str = "list";
+const ROOM: &str = "room";
+const FLOAT: &str = "float";
+const DOUBLE: &str = "double";
+
+/// Every word read here.
+const WORDS: [&str; 19] = [GIVEN, HANDED_OUT, ENTRY, TYPE, CONSTANT, LENGTH, SIZE, ALIGNMENT, FIELD, WORD, NULL, MEMORY, OBJECT, TEXT, ID, LIST, ROOM, FLOAT, DOUBLE];
+
 /// The object a method is called on, which each call's notes start with.
 const THIS: &str = "This";
 /// What a function returns, noted before what it hands out through its pointers.
 const RETURNED: &str = "return";
+/// The pointer C writes a structure through that a method returns: C notes that the method returns that pointer.
+const RETURNED_THROUGH: &str = "retval";
 /// The one field of a descriptor's handle.
 const HANDLE: &str = ".ptr";
-/// How C notes a pointer to nothing, one to memory the header says no more of, and how many elements a list holds.
-const NULL: &str = "null";
-const MEMORY: &str = "memory";
-const LIST: &str = "list ";
-/// How C notes how many elements there is room for, where a list is written.
-const ROOM: &str = "room ";
-/// How many elements a list that is none holds.
-const NO_ELEMENTS: &str = "0";
-const FLOAT: &str = "float ";
-const TEXT: &str = "text ";
-const ID: &str = "id ";
-/// What the documented name of a member of a union is noted after, and the mark before an element's place in a list.
-const OF_A_UNION: char = '|';
+/// How many elements a list that is none holds, and each byte the suite lends before a call.
+const NOTHING: &str = "0";
+/// The statuses S_OK and S_FALSE (<https://learn.microsoft.com/windows/win32/learnwin32/error-handling-in-com>), and what is right.
+const S_OK: &str = "0";
+const S_FALSE: &str = "1";
+const RIGHT: &str = "1";
+/// The type of the constants that say how many elements an array has.
+const ARRAY_LENGTH: &str = "usize";
+/// How the answer that what was asked for was not ready is shown.
+const NOT_READY: &str = "Ok(false)";
+/// How an answer shows a Boolean.
+const TRUE: &str = "true";
+const FALSE: &str = "false";
+/// The mark before an element's place in a list.
 const OPENING: char = '[';
 /// What a pointer's name starts with in the headers' own notation, and no Rust name does.
 const POINTERS: [&str; 2] = ["pp", "p"];
 /// What the Rust name of a member the header leaves unnamed starts with.
 const UNNAMED: &str = "anonymous";
+/// What stands before the object a call was logged on, and after its kind.
+const ON: &str = " on #";
+const AFTER_A_KIND: char = '@';
 
-/// What a line that tells where the header puts an entry of a table starts with, and what stands between the method and the place.
-const ENTRY: &str = "C entry ";
-const AT: &str = " at ";
+/// A line of C's: what it is a note of, the name of that, the path of the value in it (none: all of it), and the value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Note<'a> {
+    of: &'a str,
+    name: &'a str,
+    path: &'a str,
+    value: &'a str,
+}
 
-/// Returns each entry of a table that lies elsewhere than where the header puts the method of its name, and each of the header's in no table.
-///
-/// `laid_out` are the tables' entries as the glues lay them out: interface, documented path, and bytes into the table. `noted` is what C notes
-/// of the header's own (between.h's `HEADER_TABLES`).
-pub fn entries_misplaced(laid_out: &[&[(&str, &str, usize)]], noted: &[String]) -> Vec<String> {
-    let places = noted.iter().filter_map(|line| line.strip_prefix(ENTRY)?.split_once(AT));
-    let mut of_none: BTreeMap<&str, &str> = places.collect();
-    let header = of_none.clone();
-    let mut found = Vec::new();
-    for (table, method, at) in laid_out.iter().copied().flatten() {
-        of_none.remove(method);
-        if header.get(method) != Some(&at.to_string().as_str()) {
-            found.push(Said::LiesElsewhere.of(table, format!("{method} at {at}")));
-        }
-    }
-    found.extend(of_none.into_keys().map(|method| Said::InNoTable.of(method, "")));
-    told(found)
+/// Returns the note `line` is; none of a line that is of no note's form.
+fn note_of(line: &str) -> Option<Note<'_>> {
+    let (of, rest) = line.strip_prefix(OF_C)?.split_once(' ')?;
+    let (named, value) = rest.split_once('=')?;
+    let (name, path) = named.split_once(' ').unwrap_or((named, ""));
+    Some(Note { of, name, path, value })
 }
 
 /// Returns C's notes, a line each.
@@ -66,18 +93,175 @@ pub fn lines_of(notes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(notes).lines().map(str::to_string).collect()
 }
 
-/// One value C read: the key of its documented path, whether it is of a member of a union, and what C read.
+/// Returns each word C may write that none reads, and each read that C never writes: `noted` are its notes of the words (between_words).
+pub fn words_differing(noted: &[String]) -> Vec<String> {
+    let written: BTreeSet<&str> = noted.iter().filter_map(|line| note_of(line)).filter(|note| note.of == WORD).map(|note| note.name).collect();
+    let read = BTreeSet::from(WORDS);
+    let none_reads = written.difference(&read).map(|word| Said::WordNotRead.of(word, ""));
+    told(none_reads.chain(read.difference(&written).map(|word| Said::WordNotWritten.of(word, ""))))
+}
+
+/// Where an entry of a table lies: the table's interface, the method's documented path, and the bytes before it (a direct crate's `ENTRIES`).
+type Entry<'a> = (&'a str, &'a str, usize);
+/// How a structure is laid out: its name, its size and alignment, and where each field lies (a direct crate's `LAYOUTS`).
+type Layout<'a> = (&'a str, [usize; 2], &'a [(&'a str, usize)]);
+
+/// Returns the number `text` is, in as many bits as C passes it in: 32 where they hold it, whatever its sign; none of what is no number.
+fn bits_of(text: &str) -> Option<u64> {
+    let number: i128 = text.parse().ok()?;
+    let in_32_bits = i32::try_from(number).ok().map(i32::cast_unsigned).or(u32::try_from(number).ok());
+    in_32_bits.map(u64::from).or(i64::try_from(number).ok().map(i64::cast_unsigned)).or(u64::try_from(number).ok())
+}
+
+/// Returns the words of `text` that are numbers in base 16, as the crates write the parts of an id and of a status.
+fn in_base_16(text: &str) -> Vec<i128> {
+    text.split(|character: char| !character.is_ascii_alphanumeric()).filter_map(|word| i128::from_str_radix(word.strip_prefix("0x")?, 16).ok()).collect()
+}
+
+/// Returns the value of `constant` as C notes it; none of one that is no text, no id and no number.
+fn noted_as(constant: &Constant<'_>) -> Option<String> {
+    if let Some(text) = constant.value.strip_prefix('"') {
+        return Some(format!("{TEXT} {}", text.strip_suffix('"')?.replace("\\\\", "\\")));
+    }
+    if constant.ty.ends_with(INTERFACE_ID.rsplit(PATH).next()?) {
+        return Some(in_base_16(constant.value).iter().fold(ID.to_string(), |id, part| format!("{id} {part}")));
+    }
+    // The number alone, or in the brackets of its type: before the name of its Rust type, where that follows.
+    let number = constant.value.rsplit('(').next()?.trim().split([' ', ')', ',']).next()?;
+    let bare = |ty: &str| number.strip_suffix(ty).unwrap_or(number).trim_end_matches('_').to_string();
+    match constant.ty {
+        "f32" => bare("f32").parse().ok().map(|value: f32| format!("{FLOAT} {}", value.to_bits())),
+        "f64" => bare("f64").parse().ok().map(|value: f64| format!("{DOUBLE} {}", value.to_bits())),
+        _ => in_base_16(&bare("u32")).first().map(i128::to_string).or_else(|| bare("u32").parse::<i128>().ok().map(|number| number.to_string())),
+    }
+}
+
+/// What the headers say of each name, by what it is said of; what nothing here was held to yet; and what is found wrong of the glues' own.
+struct Facts {
+    declared: BTreeMap<(String, String), String>,
+    unused: BTreeSet<(String, String)>,
+    found: Found,
+}
+
+impl Facts {
+    /// Holds what is `ours` of `name`, in `within` of it, to what the headers say.
+    fn hold(&mut self, of: &str, name: &str, within: &str, ours: &str) {
+        let key = (of.to_string(), name.to_string());
+        self.unused.remove(&key);
+        let is_same = |declared: &str| declared == ours || bits_of(declared).is_some_and(|bits| Some(bits) == bits_of(ours));
+        match self.declared.get(&key) {
+            Some(declared) if is_same(declared) => {}
+            Some(declared) => self.found.say(name, &format!("{within}{ours} and {declared}"), Said::OtherThanTheHeader),
+            None => self.found.say(name, of, Said::NotInTheHeaders),
+        }
+    }
+}
+
+/// Returns each thing both glues take from the generator's table that the headers have otherwise, and each they have that is of nothing here.
+///
+/// It is of the crates of the APIs `aliases`, the last the one tested: their constants and ids; where each entry of their tables lies (`entries`),
+/// and that each method and export has the type and the calling convention declared; and how their structures are laid out (`layouts`). `noted`
+/// is what C notes of the headers (between_facts).
+pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[Layout<'_>]], noted: &[String]) -> Vec<String> {
+    let mut found = Found::default();
+    let mut declared: BTreeMap<(String, String), String> = BTreeMap::new();
+    for line in noted {
+        match note_of(line).filter(|note| note.path.is_empty()) {
+            Some(note) => drop(declared.insert((note.of.to_string(), note.name.to_string()), note.value.to_string())),
+            None => found.say(line, "", Said::NoFact),
+        }
+    }
+    let lengths = LENGTHS_OF_PARAMETERS.iter().filter(|(alias, ..)| aliases.contains(alias));
+    declared.extend(lengths.map(|(_, name, length)| ((LENGTH.to_string(), (*name).to_string()), (*length).to_string())));
+    let mut facts = Facts { unused: declared.keys().cloned().collect(), declared, found };
+    for (table, method, at) in entries.iter().copied().flatten() {
+        facts.hold(ENTRY, method, &format!("in the table of {table} at "), &at.to_string());
+        facts.hold(TYPE, method, "", RIGHT);
+    }
+    for export in aliases.iter().flat_map(|alias| exports_of(alias)) {
+        facts.hold(TYPE, export, "", RIGHT);
+    }
+    for (structure, [size, alignment], fields) in layouts.iter().copied().flatten() {
+        facts.hold(SIZE, structure, "", &size.to_string());
+        facts.hold(ALIGNMENT, structure, "aligned at ", &alignment.to_string());
+        for (field, at) in *fields {
+            facts.hold(FIELD, &part_of(structure, field), "at ", &at.to_string());
+        }
+    }
+    for constant in aliases.iter().flat_map(|alias| constants_of(alias)) {
+        let of = if constant.ty == ARRAY_LENGTH { LENGTH } else { CONSTANT };
+        facts.hold(of, constant.documented, "", &noted_as(&constant).unwrap_or_default());
+    }
+    let Facts { unused, mut found, .. } = facts;
+    unused.iter().for_each(|(of, name)| found.say(name, of, Said::OfNothingHere));
+    differences_from(found, &named_of(OTHER_THAN_THE_HEADERS, aliases.last().unwrap_or(&"")))
+}
+
+/// One value C read of a call: the key of its documented path, and what C read there.
 #[derive(Clone, Debug, PartialEq)]
-struct Note<'a> {
+struct Read<'a> {
     key: String,
-    in_a_union: bool,
     value: &'a str,
+}
+
+impl Read<'_> {
+    /// Returns the value as it is told.
+    fn shown(&self) -> String {
+        format!("{}={}", self.key, self.value)
+    }
+
+    /// Returns the number after `word`; none of a value of another word.
+    fn after(&self, word: &str) -> Option<&str> {
+        self.value.strip_prefix(word)?.strip_prefix(' ')
+    }
+}
+
+/// One call C was asked for: its method, what C read of what it was given, and of what it handed out.
+#[derive(Debug, Default, PartialEq)]
+struct Asked<'a> {
+    place: &'a str,
+    given: Vec<Read<'a>>,
+    handed_out: Vec<Read<'a>>,
+}
+
+impl Asked<'_> {
+    /// Returns whether the call failed: the status it returned is negative.
+    fn has_failed(&self) -> bool {
+        self.handed_out.iter().any(|read| read.key == RETURNED && read.value.starts_with('-'))
+    }
+
+    /// Returns whether this call is asked how many elements a list holds, which `next` then has room for.
+    fn is_how_many(&self, next: &Asked<'_>) -> bool {
+        let is_none = |key: &str| self.given.iter().any(|read| read.key == key && read.value == NULL);
+        self.place == next.place && next.given.iter().any(|read| read.after(ROOM).is_some() && is_none(&read.key))
+    }
+}
+
+/// Returns the calls C was asked for, in order, by its notes `lines`; each line that is no note of a call is told by `say`.
+fn asked<'a>(lines: &[&'a str], mut say: impl FnMut(&str)) -> Vec<Asked<'a>> {
+    let mut asked: Vec<Asked<'a>> = Vec::new();
+    for line in lines {
+        let Some(note) = note_of(line).filter(|note| [GIVEN, HANDED_OUT].contains(&note.of) && !note.path.is_empty()) else {
+            say(line);
+            continue;
+        };
+        let is_given = note.of == GIVEN;
+        // (What a call is given comes before what it hands out, the object it is called on first.)
+        let is_anew = |last: &Asked<'_>| last.place != note.name || is_given && (note.path == THIS || !last.handed_out.is_empty());
+        if asked.last().is_none_or(is_anew) {
+            asked.push(Asked { place: note.name, ..Asked::default() });
+        }
+        if let Some(last) = asked.last_mut() {
+            let reads = if is_given { &mut last.given } else { &mut last.handed_out };
+            reads.push(Read { key: path_key(note.path), value: note.value });
+        }
+    }
+    asked
 }
 
 /// Returns the key a documented path and ours share: each name in letters alone, less a pointer's prefix and any unnamed member.
 fn path_key(path: &str) -> String {
     let named = |part: &str| {
-        let part = part.trim_start_matches(OF_A_UNION);
         let capital = |rest: &&str| rest.starts_with(|first: char| first.is_ascii_uppercase());
         letters(POINTERS.iter().find_map(|prefix| part.strip_prefix(prefix).filter(capital)).unwrap_or(part))
     };
@@ -89,46 +273,27 @@ fn owner(key: &str) -> &str {
     key.rsplit_once(IN_PART).map_or("", |(owner, _)| owner)
 }
 
-/// Returns what C read of the call of `place` among the lines `received`: what it was given, and what it handed out.
-///
-/// It is the last of the calls of it made one after another: a list is asked how many it holds first. (The calling glue may call another
-/// method before, and an object answered is asked which it is after.)
-fn notes_of<'a>(received: &[&'a str], place: &str) -> [Vec<Note<'a>>; 2] {
-    let mut notes = [Vec::new(), Vec::new()];
-    let read = received.iter().filter(|line| is_of_c(line)).map(|line| of_c(line, place)).skip_while(Option::is_none);
-    for (way, path, value) in read.map_while(|note| note) {
-        let at = usize::from(way == HANDED_OUT);
-        if at == 0 && !notes[1].is_empty() {
-            notes = [Vec::new(), Vec::new()];
-        }
-        notes[at].push(Note { key: path_key(path), in_a_union: path.contains(OF_A_UNION), value });
-    }
-    notes
-}
-
 /// Returns whether what C read is the value `leaf`, as the implementation wrote it down.
-fn is_read(note: &str, leaf: &Leaf) -> bool {
+fn is_read(read: &str, leaf: &Leaf) -> bool {
     let numbers = |text: &str| text.split(|character: char| !character.is_ascii_alphanumeric()).filter_map(|word| word.parse::<u64>().ok()).collect::<Vec<_>>();
-    if leaf.ty == HELD_BYTES {
-        return [LIST, ROOM].iter().any(|kind| note.strip_prefix(kind) == Some(&leaf.text));
+    let (word, rest) = read.split_once(' ').unwrap_or(("", read));
+    match word {
+        LIST | ROOM => leaf.ty == HELD_BYTES && rest == leaf.text,
+        FLOAT => rest.parse().ok() == leaf.text.parse::<f32>().ok().map(f32::to_bits),
+        ID => leaf.ty == INTERFACE_ID && numbers(rest) == numbers(&leaf.text),
+        TEXT => rest == leaf.text,
+        _ => leaf.ty != HELD_BYTES && read == leaf.text,
     }
-    if let Some(bits) = note.strip_prefix(FLOAT) {
-        return bits.parse().ok() == leaf.text.parse::<f32>().ok().map(f32::to_bits);
-    }
-    if let Some(id) = note.strip_prefix(ID) {
-        return numbers(id) == numbers(&leaf.text);
-    }
-    note.strip_prefix(TEXT).unwrap_or(note) == leaf.text
 }
 
 /// What C read for each name the implementation gives an object, a descriptor or an address it received, by what C read.
 type Named = BTreeMap<String, BTreeSet<String>>;
 
-/// Holds the values `shown` below `root` to the notes `read`, tells each part not read by `say`, and returns the places of those that are.
-fn hold(shown: &Shown<'_>, root: &str, read: &[Note<'_>], named: &mut Named, mut say: impl FnMut(&str)) -> BTreeSet<usize> {
+/// Holds the values `shown` below `root` to what C `read`, tells each part not read by `say`, and returns the places of those that are.
+fn hold(shown: &Shown<'_>, root: &str, read: &[Read<'_>], named: &mut Named, mut say: impl FnMut(&str)) -> BTreeSet<usize> {
     let mut held = BTreeSet::new();
     let key = |path: &str| path_key(path.strip_prefix(root).unwrap_or(path).trim_start_matches(IN_PART));
-    let find = |key: &str, is_it: &dyn Fn(&str) -> bool| read.iter().position(|note| note.key == key && is_it(note.value));
+    let find = |key: &str, is_it: &dyn Fn(&str) -> bool| read.iter().position(|read| read.key == key && is_it(read.value));
     let mut told = |path: &str, found: Option<usize>| match found {
         Some(at) => drop(held.insert(at).then_some(())),
         None => say(path),
@@ -156,7 +321,7 @@ fn hold(shown: &Shown<'_>, root: &str, read: &[Note<'_>], named: &mut Named, mut
         told(path, find(&key(path), &|value| value == NULL));
     }
     for Listed { path, count, .. } in shown.lists.iter().filter(|list| !shown.leaves.iter().any(|leaf| is_within(&list.path, &leaf.path))) {
-        let holds = |value: &str| value == MEMORY || value.strip_prefix(LIST).map_or(*count == 0 && value == NULL, |number| number.parse() == Ok(*count));
+        let holds = |value: &str| value == MEMORY || value == format!("{LIST} {count}") || *count == 0 && value == NULL;
         told(path, find(&key(path), &holds));
     }
     held
@@ -171,82 +336,212 @@ fn parts_of(ty: &Type) -> usize {
     }
 }
 
-/// Returns whether `arguments` and `given` tell of themselves the value `note` holds, which the implementation was not given.
-///
-/// It is how many elements a list beside it holds or has room for, bytes lent as they were, or a member of a union not chosen.
-fn is_told(note: &Note<'_>, given: &[Note<'_>], arguments: &Shown<'_>) -> bool {
-    let counts = |key: &str, count: &str| owner(key) == owner(&note.key) && count == note.value;
-    let lent = || arguments.leaves.iter().filter(|leaf| leaf.ty == HELD_BYTES);
-    let is_a_count = arguments.lists.iter().any(|list| counts(&path_key(&list.path), &list.count.to_string()))
-        || arguments.nones.iter().any(|none| counts(&path_key(none), NO_ELEMENTS))
-        || given.iter().any(|list| list.value.strip_prefix(ROOM).is_some_and(|count| counts(&list.key, count)))
-        || lent().any(|leaf| counts(&path_key(&leaf.path), &leaf.text));
-    let is_lent = lent().any(|leaf| note.key.strip_prefix(&path_key(&leaf.path)).is_some_and(|rest| rest.starts_with(OPENING)));
-    note.in_a_union || note.value.starts_with(ROOM) || is_a_count || is_lent
+/// Returns whether a method that answers `ty` returns a status.
+fn returns_a_status(ty: &Type) -> bool {
+    matches!(ty, Type::Named(name, _) if name == RESULT)
 }
 
-/// Holds the call `call` of `method` to what C read of it.
-fn hold_call(interfaces: &Interfaces, call: &Call<'_>, method: &Method, named: &mut Named, found: &mut Found) {
-    let place = call.place;
-    // (A call a glue answers itself reaches no implementation: the drives through both glues hold which.)
-    let Some((own, _)) = own_line(call.received, place) else { return };
-    let [given, handed_out] = notes_of(&logged_lines(call.received), place);
-    if given.is_empty() && handed_out.is_empty() {
-        return found.say(place, "", Said::NotReadByC);
+/// Returns the status that says what the method at `place` answered, `answer`: its own for a failure, else S_OK, or S_FALSE where it says so.
+fn status_of(place: &str, answer: &str) -> Option<String> {
+    if let Some(failure) = answer.strip_prefix(FAILED) {
+        let code = failure.trim_end_matches(')').rsplit('(').next()?;
+        return bits_of(&in_base_16(code).first().map_or(code.to_string(), i128::to_string)).and_then(|bits| u32::try_from(bits).ok()).map(|bits| bits.cast_signed().to_string());
     }
-    let mut arguments = read_arguments(Shown::new(interfaces, &own), method, call.kind);
-    // The object it is called on is C's `This`.
-    if let Some((path, _)) = arguments.named_at.last_mut().filter(|_| call.kind.is_some()) {
-        *path = THIS.to_string();
-    }
-    let held = hold(&arguments, "", &given, named, |part| found.say(place, part, Said::NotWhatCReads));
-    for (_, note) in given.iter().enumerate().filter(|(at, note)| !held.contains(at) && !is_told(note, &given, &arguments)) {
-        found.say(place, &format!("{}={}", note.key, note.value), Said::ReadByCAlone);
-    }
-    // Each part of the answer is one of the values handed out, after the part before it.
-    let Some(answer) = call.answer.map(bare) else { return };
-    let answer = read_answer(interfaces, &answer, &method.answer);
-    let mut outs: Vec<(String, Vec<Note<'_>>)> = Vec::new();
-    let is_a_status = matches!(&method.answer, Type::Named(name, _) if name == RESULT);
-    for note in handed_out.iter().filter(|note| !(is_a_status && note.key == RETURNED)) {
-        let (out, within) = note.key.split_at(note.key.find([IN_PART, OPENING]).unwrap_or(note.key.len()));
-        if outs.last().is_none_or(|(last, _)| last != out) {
-            outs.push((out.to_string(), Vec::new()));
+    let is_not_ready = READY_OR_NOT.contains(&place) && answer == NOT_READY;
+    Some(if is_not_ready { S_FALSE } else { S_OK }.to_string())
+}
+
+/// What a check finds of the values one call handed out: each part of it, with what is said of that.
+type Untold = Vec<(String, Said)>;
+
+/// The interfaces the calls of a drive are read by, and what the drive noted.
+struct Reader<'a> {
+    interfaces: &'a Interfaces,
+    /// Each method, by its key, with the kinds that answer it.
+    methods: BTreeMap<String, (&'a Method, Vec<Option<String>>)>,
+    /// Each answer the drive noted of a method, by the method's key.
+    answers: BTreeMap<String, BTreeSet<String>>,
+    named: Named,
+    /// Each object C read of a call no implementation wrote down, by the method, its address, and the kinds it may be of (none: any).
+    unlogged: Vec<(String, String, Vec<String>)>,
+    found: Found,
+}
+
+impl Reader<'_> {
+    /// Holds what the call `one` handed out to the answer `answer`; `next` is the call it is asked how many for.
+    fn handed_out(&self, method: &Method, one: &Asked<'_>, next: Option<&Asked<'_>>, answer: &str, wrote: &[&str]) -> Untold {
+        let answer = bare(answer);
+        let outs = &one.handed_out;
+        let (mut untold, mut held) = (Untold::new(), BTreeSet::new());
+        let returned = outs.iter().position(|read| read.key == RETURNED);
+        if returns_a_status(&method.answer) {
+            held.extend(returned);
+            let status = returned.map(|at| outs[at].value);
+            if status != status_of(one.place, &answer).as_deref() {
+                untold.push((format!("{RETURNED}={}", status.unwrap_or_default()), Said::StatusOtherwise));
+            }
+        } else if outs.iter().any(|read| read.key.starts_with(RETURNED_THROUGH)) {
+            held.extend(returned.filter(|at| outs[*at].value == RIGHT));
         }
-        if let Some((_, values)) = outs.last_mut() {
-            values.push(Note { key: within.trim_start_matches(IN_PART).to_string(), ..note.clone() });
+        if let Some(next) = next {
+            // (How many there are is what there is room for next, and the list is none yet.)
+            let is_next = |out: &Read<'_>| next.given.iter().any(|read| read.key == out.key && (read.value == out.value || out.value == NULL && read.after(ROOM).is_some()));
+            held.extend((0..outs.len()).filter(|at| is_next(&outs[*at])));
+        } else {
+            let shown = read_answer(self.interfaces, &answer, &method.answer);
+            // Each part of the answer is one of the values handed out, after the part before it.
+            let root_of = |read: &Read<'_>| read.key.split([IN_PART, OPENING]).next().unwrap_or_default().to_string();
+            let mut places: Vec<usize> = (0..outs.len()).filter(|at| !held.contains(at)).collect();
+            let parts = if READY_OR_NOT.contains(&one.place) { 0 } else { parts_of(&method.answer) };
+            for at in 0..parts {
+                let root = if parts > 1 { part_of(ANSWER, at) } else { ANSWER.to_string() };
+                let part = shown.within(&root);
+                let mut is_found = part.is_empty();
+                while !is_found && !places.is_empty() {
+                    let of = root_of(&outs[places[0]]);
+                    let end = places.iter().position(|at| root_of(&outs[*at]) != of).unwrap_or(places.len());
+                    let values: Vec<usize> = places.drain(..end).collect();
+                    let within: Vec<Read<'_>> = values.iter().map(|at| Read { key: outs[*at].key[of.len()..].trim_start_matches(IN_PART).to_string(), value: outs[*at].value }).collect();
+                    is_found = true;
+                    let read = hold(&part, &root, &within, &mut Named::default(), |_| is_found = false);
+                    if is_found {
+                        held.extend(read.iter().map(|at| values[*at]));
+                    }
+                }
+                if !is_found {
+                    untold.push((root, Said::NotHandedOut));
+                }
+            }
         }
+        // The caller's bytes the method wrote, as the suite read them back: none of a call that failed.
+        for ((parameter, _), wrote) in method.parameters.iter().filter(|(_, ty)| holds_bytes(ty)).zip(wrote).filter(|_| !one.has_failed()) {
+            let mut bytes = Shown::new(self.interfaces, wrote);
+            if bytes.read(parameter, &Type::Named(LIST_TYPE.to_string(), vec![Type::Named(NUMBERS[0].to_string(), Vec::new())]), None).is_some() {
+                held.extend(hold(&bytes, "", outs, &mut Named::default(), |part| untold.push((part.to_string(), Said::ByteOtherwise))));
+            }
+        }
+        // How many elements a list beside it holds.
+        let is_a_count = |out: &Read<'_>| outs.iter().any(|list| list.after(LIST) == Some(out.value) && owner(&list.key) == owner(&out.key));
+        let rest = outs.iter().enumerate().filter(|(at, out)| !held.contains(at) && !is_a_count(out));
+        untold.extend(rest.map(|(_, out)| (out.shown(), Said::HandedOutAlone)));
+        untold
     }
-    let parts = parts_of(&method.answer);
-    let mut outs = outs.iter();
-    for at in 0..parts {
-        let root = if parts > 1 { part_of(ANSWER, at) } else { ANSWER.to_string() };
-        let part = answer.within(&root);
-        let is_it = |(_, values): &(String, Vec<Note<'_>>)| {
-            let mut whole = true;
-            hold(&part, &root, values, &mut Named::default(), |_| whole = false);
-            whole
+
+    /// Returns whether `arguments` and the rest of the call `one` tell of themselves the value `read`, which the implementation was not given.
+    ///
+    /// It is how many elements a list beside it holds or has room for, the room itself, or bytes lent, each zero before the call.
+    fn is_told(read: &Read<'_>, one: &Asked<'_>, next: Option<&Asked<'_>>, arguments: &Shown<'_>) -> bool {
+        let counts = |key: &str, count: &str| owner(key) == owner(&read.key) && count == read.value;
+        let lent = || arguments.leaves.iter().filter(|leaf| leaf.ty == HELD_BYTES);
+        let is_a_count = arguments.lists.iter().any(|list| counts(&path_key(&list.path), &list.count.to_string()))
+            || arguments.nones.iter().any(|none| counts(&path_key(none), NOTHING))
+            || one.given.iter().any(|list| list.after(ROOM).is_some_and(|room| counts(&list.key, room)))
+            || lent().any(|leaf| counts(&path_key(&leaf.path), &leaf.text));
+        let is_lent = read.value == NOTHING && lent().any(|leaf| read.key.strip_prefix(&path_key(&leaf.path)).is_some_and(|rest| rest.starts_with(OPENING)));
+        // (A call that fails hands nothing out: its room is as many as a number beside it says.)
+        let is_room = read.after(ROOM).is_some_and(|room| match one.handed_out.iter().find(|out| out.key == read.key) {
+            Some(out) => out.after(LIST) == Some(room),
+            None => one.given.iter().any(|count| counts_beside(count, read) && count.value == room),
+        });
+        // (Asked how many there are, a call is given no list, and a count of nothing beside it: where it is asked for them next, or fails.)
+        let is_with = |value: &str| one.given.iter().any(|beside| beside.value == value && counts_beside(beside, read));
+        let is_asked_how_many = (next.is_some() || one.has_failed()) && (read.value == NULL && is_with(NOTHING) || read.value == NOTHING && is_with(NULL));
+        is_a_count || is_lent || is_room || is_asked_how_many
+    }
+
+    /// Holds the call `one` of C's, made during `call`, to what the implementation wrote down of it (`logged`) and to its answer.
+    fn hold_asked(&mut self, call: &Call<'_>, one: &Asked<'_>, next: Option<&Asked<'_>>, logged: Option<&str>) {
+        let key = key_of(one.place);
+        let Some((method, kinds)) = self.methods.get(&key).cloned() else {
+            let reads = one.given.iter().chain(&one.handed_out);
+            return reads.for_each(|read| self.found.say(one.place, &read.shown(), Said::OfNoMethod));
         };
-        if !part.is_empty() && !outs.any(is_it) {
-            found.say(place, &root, Said::NotHandedOut);
+        let (mut held, mut untold) = (BTreeSet::new(), Untold::new());
+        let arguments = match logged {
+            Some(line) => {
+                let kind = line.rsplit_once(ON).and_then(|(_, object)| object.split(AFTER_A_KIND).next());
+                let mut arguments = read_arguments(Shown::new(self.interfaces, line), method, kind);
+                // The object it is called on is C's `This`.
+                if let Some((path, _)) = arguments.named_at.last_mut().filter(|_| kind.is_some()) {
+                    *path = THIS.to_string();
+                }
+                held = hold(&arguments, "", &one.given, &mut self.named, |part| untold.push((part.to_string(), Said::NotWhatCReads)));
+                arguments
+            }
+            None => {
+                for (at, object) in one.given.iter().enumerate().filter(|(_, read)| read.after(OBJECT).is_some()) {
+                    held.insert(at);
+                    let is_called = object.key == letters(THIS);
+                    self.unlogged.push((one.place.to_string(), object.value.to_string(), kinds.iter().flatten().filter(|_| is_called).cloned().collect()));
+                }
+                Shown::new(self.interfaces, "")
+            }
+        };
+        let rest = one.given.iter().enumerate().filter(|(at, read)| !held.contains(at) && !Self::is_told(read, one, next, &arguments));
+        untold.extend(rest.map(|(_, read)| (read.shown(), Said::ReadByCAlone)));
+        let of_the_drive = self.answers.get(&key).into_iter().flatten().map(String::as_str);
+        let is_own = key == key_of(call.place);
+        let answers: Vec<&str> = if is_own { call.answer.into_iter().collect() } else { of_the_drive.collect() };
+        // (A call made of another is answered as the drive notes of that method somewhere.)
+        let mut each = answers.iter().map(|answer| self.handed_out(method, one, next, answer, if is_own { &call.wrote } else { &[] }));
+        let first = each.next().unwrap_or_else(|| one.handed_out.iter().map(|out| (out.shown(), Said::AnswerNotNoted)).collect());
+        if !first.is_empty() && !each.any(|untold| untold.is_empty()) {
+            untold.extend(first);
         }
+        untold.iter().for_each(|(part, said)| self.found.say(one.place, part, *said));
+    }
+
+    /// Holds every call C was asked for during `call`, and tells each the implementation wrote down that C was not asked for.
+    fn hold_call(&mut self, call: &Call<'_>) {
+        let received = logged_lines(call.received);
+        let (notes, logged): (Vec<&str>, Vec<&str>) = received.into_iter().partition(|line| is_of_c(line));
+        let mut own: BTreeMap<String, VecDeque<String>> = BTreeMap::new();
+        for line in &logged {
+            let (place, arguments) = line.split_once('(').unwrap_or((line, ""));
+            own.entry(key_of(place)).or_default().push_back(bare(arguments));
+        }
+        let asked = asked(&notes, |line| self.found.say(call.place, line, Said::NoNote));
+        for (at, one) in asked.iter().enumerate() {
+            let next = asked.get(at + 1).filter(|next| one.is_how_many(next));
+            let lines = own.entry(key_of(one.place)).or_default();
+            // (Asked how many first, the implementation is asked once.)
+            let logged = if next.is_some() { lines.front().cloned() } else { lines.pop_front() };
+            self.hold_asked(call, one, next, logged.as_deref());
+        }
+        own.iter().filter(|(_, lines)| !lines.is_empty()).for_each(|(place, _)| self.found.say(place, "", Said::NotReadByC));
     }
 }
 
-/// Returns each value of the drive `lines` of the API `alias`'s suite that C reads otherwise than `READ_BY_C_ALONE` says.
-pub(crate) fn differences(alias: &str, lines: &[String]) -> Vec<String> {
-    differences_from(misread(alias, lines), &named_of(READ_BY_C_ALONE, alias))
+/// Returns whether `count` and `list` are two values of one structure, or of one call.
+fn counts_beside(count: &Read<'_>, list: &Read<'_>) -> bool {
+    owner(&count.key) == owner(&list.key)
 }
 
-/// Returns each value of the drive `lines` of the API `alias`'s suite that C reads otherwise (`differences`).
-pub(crate) fn misread(alias: &str, lines: &[String]) -> Found {
-    let interfaces = Interfaces::of_every_api();
-    let methods = methods_of(&interfaces, alias);
+/// The lines a drive notes of its compared calls, and every call's answer.
+pub(crate) type Drive = (Vec<String>, Vec<String>);
+
+/// Returns each value of the drives of the API `alias`'s suite that C reads otherwise than `READ_BY_C_ALONE` says.
+pub(crate) fn differences(alias: &str, drives: &[Drive]) -> Vec<String> {
     let mut found = Found::default();
-    let mut named = Named::default();
-    for call in calls(lines) {
-        if let Some((method, _)) = methods.get(&key_of(call.place)) {
-            hold_call(&interfaces, &call, method, &mut named, &mut found);
+    drives.iter().for_each(|drive| found.0.extend(misread(alias, drive).0));
+    differences_from(found, &named_of(READ_BY_C_ALONE, alias))
+}
+
+/// Returns each value of the drive of the API `alias`'s suite that C reads otherwise (`differences`).
+pub(crate) fn misread(alias: &str, (lines, every): &Drive) -> Found {
+    let interfaces = Interfaces::of_every_api();
+    // (In a round of another call than the first, each Boolean an implementation answers is false.)
+    let mut answers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (label, answer) in lines.iter().chain(every).filter_map(|line| line.split_once(ANSWERED)) {
+        answers.entry(key_of(place_of(label))).or_default().extend([answer.to_string(), answer.replace(TRUE, FALSE)]);
+    }
+    let mut reader = Reader { interfaces: &interfaces, methods: methods_of(&interfaces, alias), answers, named: Named::default(), unlogged: Vec::new(), found: Found::default() };
+    calls(lines).iter().for_each(|call| reader.hold_call(call));
+    let Reader { named, unlogged, mut found, .. } = reader;
+    for (place, address, kinds) in unlogged {
+        let is_of = |name: &String| kinds.is_empty() || kinds.iter().any(|kind| name.starts_with(&format!("#{kind}{AFTER_A_KIND}")));
+        if !named.get(&address).is_some_and(|names| names.iter().any(is_of)) {
+            found.say(&place, &address, Said::NoObjectNamed);
         }
     }
     // One address is one object all drive long, though an object has one for each table it answers.

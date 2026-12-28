@@ -1346,18 +1346,6 @@ pub const D3D11_WHQL_CONTEXT_COUNT_FOR_RESOURCE_LIMIT: u32 = 10;
 pub const D3D11_WHQL_DRAWINDEXED_INDEX_COUNT_2_TO_EXP: u32 = 25;
 /// The header's `D3D11_WHQL_DRAW_VERTEX_COUNT_2_TO_EXP`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D11_WHQL_DRAW_VERTEX_COUNT_2_TO_EXP: u32 = 25;
-/// The header's `D3DCSX_DLL`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DCSX_DLL: &str = "d3dcsx_47.dll";
-/// The header's `D3DCSX_DLL_A`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DCSX_DLL_A: &str = "d3dcsx_47.dll";
-/// The header's `D3DCSX_DLL_W`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DCSX_DLL_W: &str = "d3dcsx_47.dll";
-/// The header's `D3DX11_FFT_MAX_DIMENSIONS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_MAX_DIMENSIONS: u32 = 32;
-/// The header's `D3DX11_FFT_MAX_PRECOMPUTE_BUFFERS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_MAX_PRECOMPUTE_BUFFERS: u32 = 4;
-/// The header's `D3DX11_FFT_MAX_TEMP_BUFFERS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_MAX_TEMP_BUFFERS: u32 = 4;
 /// The header's `D3D_RETURN_PARAMETER_INDEX`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D_RETURN_PARAMETER_INDEX: i32 = -1;
 /// The header's `D3D_SHADER_REQUIRES_11_1_DOUBLE_EXTENSIONS`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
@@ -2048,12 +2036,6 @@ pub const D3D11_TRACE_STATS_PIXELDISCARDEDMASK_LENGTH: usize = 4;
 pub const D3D11_TRACE_STATS_PIXELPOSITION_LENGTH: usize = 8;
 /// The header's `D3D11_TRACE_VALUE::Bits`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D11_TRACE_VALUE_BITS_LENGTH: usize = 4;
-/// The header's `D3DX11_FFT_BUFFER_INFO::PrecomputeBufferFloatSizes`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_BUFFER_INFO_PRECOMPUTEBUFFERFLOATSIZES_LENGTH: usize = 4;
-/// The header's `D3DX11_FFT_BUFFER_INFO::TempBufferFloatSizes`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_BUFFER_INFO_TEMPBUFFERFLOATSIZES_LENGTH: usize = 4;
-/// The header's `D3DX11_FFT_DESC::ElementLengths`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
-pub const D3DX11_FFT_DESC_ELEMENTLENGTHS_LENGTH: usize = 32;
 /// The header's `ID3D11DeviceContext1::ClearView(Color)`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/nf-d3d11_1-id3d11devicecontext1-clearview).
 pub const DEVICE_CONTEXT1_CLEAR_VIEW_COLOR_LENGTH: usize = 4;
 /// The header's `ID3D11DeviceContext::ClearRenderTargetView(ColorRGBA)`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-clearrendertargetview).

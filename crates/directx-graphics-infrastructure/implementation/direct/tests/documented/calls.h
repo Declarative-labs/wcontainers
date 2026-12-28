@@ -48,18 +48,6 @@ static void read_DXGI_DECODE_SWAP_CHAIN_DESC(const DXGI_DECODE_SWAP_CHAIN_DESC *
 }
 #endif
 
-#ifndef READS_DXGI_INFO_QUEUE_MESSAGE
-#define READS_DXGI_INFO_QUEUE_MESSAGE
-static void read_DXGI_INFO_QUEUE_MESSAGE(const DXGI_INFO_QUEUE_MESSAGE *of) {
-    VALUE("Producer", note_id(&of->Producer));
-    VALUE("Category", note_signed(of->Category));
-    VALUE("Severity", note_signed(of->Severity));
-    VALUE("ID", note_signed(of->ID));
-    ONE("pDescription", of->pDescription, note_unsigned(((const uint8_t *)of->pDescription)[0]));
-    VALUE("DescriptionByteLength", note_unsigned(of->DescriptionByteLength));
-}
-#endif
-
 #ifndef READS_DXGI_INFO_QUEUE_FILTER_DESC
 #define READS_DXGI_INFO_QUEUE_FILTER_DESC
 static void read_DXGI_INFO_QUEUE_FILTER_DESC(const DXGI_INFO_QUEUE_FILTER_DESC *of) {
@@ -104,7 +92,7 @@ static void read_LUID(const LUID *of) {
 #ifndef READS_DXGI_ADAPTER_DESC
 #define READS_DXGI_ADAPTER_DESC
 static void read_DXGI_ADAPTER_DESC(const DXGI_ADAPTER_DESC *of) {
-    EACH("Description", of->Description, 128, note_unsigned(of->Description[at]));
+    EACH("Description", of->Description, 128, note_unsigned(((const uint16_t *)of->Description)[at]));
     VALUE("VendorId", note_unsigned(of->VendorId));
     VALUE("DeviceId", note_unsigned(of->DeviceId));
     VALUE("SubSysId", note_unsigned(of->SubSysId));
@@ -170,7 +158,7 @@ static void read_DXGI_SWAP_CHAIN_DESC(const DXGI_SWAP_CHAIN_DESC *of) {
 #ifndef READS_DXGI_OUTPUT_DESC
 #define READS_DXGI_OUTPUT_DESC
 static void read_DXGI_OUTPUT_DESC(const DXGI_OUTPUT_DESC *of) {
-    EACH("DeviceName", of->DeviceName, 32, note_unsigned(of->DeviceName[at]));
+    EACH("DeviceName", of->DeviceName, 32, note_unsigned(((const uint16_t *)of->DeviceName)[at]));
     VALUE("DesktopCoordinates", read_RECT(&of->DesktopCoordinates));
     VALUE("AttachedToDesktop", note_signed(of->AttachedToDesktop));
     VALUE("Rotation", note_signed(of->Rotation));
@@ -185,7 +173,7 @@ static void read_DXGI_GAMMA_CONTROL_CAPABILITIES(const DXGI_GAMMA_CONTROL_CAPABI
     VALUE("MaxConvertedValue", note_float(of->MaxConvertedValue));
     VALUE("MinConvertedValue", note_float(of->MinConvertedValue));
     VALUE("NumGammaControlPoints", note_unsigned(of->NumGammaControlPoints));
-    EACH("ControlPointPositions", of->ControlPointPositions, 1025, note_float(of->ControlPointPositions[at]));
+    EACH("ControlPointPositions", of->ControlPointPositions, 1025, note_float(((const float *)of->ControlPointPositions)[at]));
 }
 #endif
 
@@ -203,7 +191,7 @@ static void read_DXGI_RGB(const DXGI_RGB *of) {
 static void read_DXGI_GAMMA_CONTROL(const DXGI_GAMMA_CONTROL *of) {
     VALUE("Scale", read_DXGI_RGB(&of->Scale));
     VALUE("Offset", read_DXGI_RGB(&of->Offset));
-    EACH("GammaCurve", of->GammaCurve, 1025, read_DXGI_RGB(&of->GammaCurve[at]));
+    EACH("GammaCurve", of->GammaCurve, 1025, read_DXGI_RGB(&((const DXGI_RGB *)of->GammaCurve)[at]));
 }
 #endif
 
@@ -257,14 +245,6 @@ static void read_DXGI_OUTDUPL_FRAME_INFO(const DXGI_OUTDUPL_FRAME_INFO *of) {
 }
 #endif
 
-#ifndef READS_DXGI_OUTDUPL_MOVE_RECT
-#define READS_DXGI_OUTDUPL_MOVE_RECT
-static void read_DXGI_OUTDUPL_MOVE_RECT(const DXGI_OUTDUPL_MOVE_RECT *of) {
-    VALUE("SourcePoint", read_POINT(&of->SourcePoint));
-    VALUE("DestinationRect", read_RECT(&of->DestinationRect));
-}
-#endif
-
 #ifndef READS_DXGI_OUTDUPL_POINTER_SHAPE_INFO
 #define READS_DXGI_OUTDUPL_POINTER_SHAPE_INFO
 static void read_DXGI_OUTDUPL_POINTER_SHAPE_INFO(const DXGI_OUTDUPL_POINTER_SHAPE_INFO *of) {
@@ -287,7 +267,7 @@ static void read_DXGI_MAPPED_RECT(const DXGI_MAPPED_RECT *of) {
 #ifndef READS_DXGI_ADAPTER_DESC1
 #define READS_DXGI_ADAPTER_DESC1
 static void read_DXGI_ADAPTER_DESC1(const DXGI_ADAPTER_DESC1 *of) {
-    EACH("Description", of->Description, 128, note_unsigned(of->Description[at]));
+    EACH("Description", of->Description, 128, note_unsigned(((const uint16_t *)of->Description)[at]));
     VALUE("VendorId", note_unsigned(of->VendorId));
     VALUE("DeviceId", note_unsigned(of->DeviceId));
     VALUE("SubSysId", note_unsigned(of->SubSysId));
@@ -316,7 +296,7 @@ static void read_DXGI_MODE_DESC1(const DXGI_MODE_DESC1 *of) {
 #ifndef READS_DXGI_ADAPTER_DESC2
 #define READS_DXGI_ADAPTER_DESC2
 static void read_DXGI_ADAPTER_DESC2(const DXGI_ADAPTER_DESC2 *of) {
-    EACH("Description", of->Description, 128, note_unsigned(of->Description[at]));
+    EACH("Description", of->Description, 128, note_unsigned(((const uint16_t *)of->Description)[at]));
     VALUE("VendorId", note_unsigned(of->VendorId));
     VALUE("DeviceId", note_unsigned(of->DeviceId));
     VALUE("SubSysId", note_unsigned(of->SubSysId));
@@ -395,7 +375,7 @@ static void read_DXGI_MATRIX_3X2_F(const DXGI_MATRIX_3X2_F *of) {
 #ifndef READS_DXGI_ADAPTER_DESC3
 #define READS_DXGI_ADAPTER_DESC3
 static void read_DXGI_ADAPTER_DESC3(const DXGI_ADAPTER_DESC3 *of) {
-    EACH("Description", of->Description, 128, note_unsigned(of->Description[at]));
+    EACH("Description", of->Description, 128, note_unsigned(((const uint16_t *)of->Description)[at]));
     VALUE("VendorId", note_unsigned(of->VendorId));
     VALUE("DeviceId", note_unsigned(of->DeviceId));
     VALUE("SubSysId", note_unsigned(of->SubSysId));
@@ -413,17 +393,17 @@ static void read_DXGI_ADAPTER_DESC3(const DXGI_ADAPTER_DESC3 *of) {
 #ifndef READS_DXGI_OUTPUT_DESC1
 #define READS_DXGI_OUTPUT_DESC1
 static void read_DXGI_OUTPUT_DESC1(const DXGI_OUTPUT_DESC1 *of) {
-    EACH("DeviceName", of->DeviceName, 32, note_unsigned(of->DeviceName[at]));
+    EACH("DeviceName", of->DeviceName, 32, note_unsigned(((const uint16_t *)of->DeviceName)[at]));
     VALUE("DesktopCoordinates", read_RECT(&of->DesktopCoordinates));
     VALUE("AttachedToDesktop", note_signed(of->AttachedToDesktop));
     VALUE("Rotation", note_signed(of->Rotation));
     VALUE("Monitor", note_unsigned((uintptr_t)of->Monitor));
     VALUE("BitsPerColor", note_unsigned(of->BitsPerColor));
     VALUE("ColorSpace", note_signed(of->ColorSpace));
-    EACH("RedPrimary", of->RedPrimary, 2, note_float(of->RedPrimary[at]));
-    EACH("GreenPrimary", of->GreenPrimary, 2, note_float(of->GreenPrimary[at]));
-    EACH("BluePrimary", of->BluePrimary, 2, note_float(of->BluePrimary[at]));
-    EACH("WhitePoint", of->WhitePoint, 2, note_float(of->WhitePoint[at]));
+    EACH("RedPrimary", of->RedPrimary, 2, note_float(((const float *)of->RedPrimary)[at]));
+    EACH("GreenPrimary", of->GreenPrimary, 2, note_float(((const float *)of->GreenPrimary)[at]));
+    EACH("BluePrimary", of->BluePrimary, 2, note_float(((const float *)of->BluePrimary)[at]));
+    EACH("WhitePoint", of->WhitePoint, 2, note_float(((const float *)of->WhitePoint)[at]));
     VALUE("MinLuminance", note_float(of->MinLuminance));
     VALUE("MaxLuminance", note_float(of->MaxLuminance));
     VALUE("MaxFullFrameLuminance", note_float(of->MaxFullFrameLuminance));
@@ -624,7 +604,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetMessage(void *This, G
     handing_out("IDXGIInfoQueue::GetMessage");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), read_DXGI_INFO_QUEUE_MESSAGE(&((const DXGI_INFO_QUEUE_MESSAGE *)pMessage)[at]));
+    EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), note_unsigned(((const uint8_t *)pMessage)[at]));
     ONE("pMessageByteLength", pMessageByteLength, note_unsigned(((const uintptr_t *)pMessageByteLength)[0]));
     return answer;
 }
@@ -711,7 +691,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetStorageFilter(void *T
     handing_out("IDXGIInfoQueue::GetStorageFilter");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), read_DXGI_INFO_QUEUE_FILTER(&((const DXGI_INFO_QUEUE_FILTER *)pFilter)[at]));
+    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
 }
@@ -809,7 +789,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIInfoQueue_GetRetrievalFilter(void 
     handing_out("IDXGIInfoQueue::GetRetrievalFilter");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), read_DXGI_INFO_QUEUE_FILTER(&((const DXGI_INFO_QUEUE_FILTER *)pFilter)[at]));
+    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
 }
@@ -1471,7 +1451,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFrameDirtyRec
     handing_out("IDXGIOutputDuplication::GetFrameDirtyRects");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pDirtyRectsBuffer", pDirtyRectsBuffer, DirtyRectsBufferSize, read_RECT(&((const RECT *)pDirtyRectsBuffer)[at]));
+    EACH("pDirtyRectsBuffer", pDirtyRectsBuffer, DirtyRectsBufferSize, note_unsigned(((const uint8_t *)pDirtyRectsBuffer)[at]));
     ONE("pDirtyRectsBufferSizeRequired", pDirtyRectsBufferSizeRequired, note_unsigned(((const uint32_t *)pDirtyRectsBufferSizeRequired)[0]));
     return answer;
 }
@@ -1485,7 +1465,7 @@ static int32_t STDMETHODCALLTYPE between_IDXGIOutputDuplication_GetFrameMoveRect
     handing_out("IDXGIOutputDuplication::GetFrameMoveRects");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pMoveRectBuffer", pMoveRectBuffer, MoveRectsBufferSize, read_DXGI_OUTDUPL_MOVE_RECT(&((const DXGI_OUTDUPL_MOVE_RECT *)pMoveRectBuffer)[at]));
+    EACH("pMoveRectBuffer", pMoveRectBuffer, MoveRectsBufferSize, note_unsigned(((const uint8_t *)pMoveRectBuffer)[at]));
     ONE("pMoveRectsBufferSizeRequired", pMoveRectsBufferSizeRequired, note_unsigned(((const uint32_t *)pMoveRectsBufferSizeRequired)[0]));
     return answer;
 }
@@ -3191,247 +3171,5 @@ static void fill_IDXGIFactory7(void *table) {
     ENTRY(entries, RegisterAdaptersChangedEvent, between_IDXGIFactory7_RegisterAdaptersChangedEvent);
     ENTRY(entries, UnregisterAdaptersChangedEvent, between_IDXGIFactory7_UnregisterAdaptersChangedEvent);
 }
-
-#define KNOWN_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE \
-    {&IID_IDXGIDebug, fill_IDXGIDebug}, \
-    {&IID_IDXGIDecodeSwapChain, fill_IDXGIDecodeSwapChain}, \
-    {&IID_IDXGIDisplayControl, fill_IDXGIDisplayControl}, \
-    {&IID_IDXGIFactoryMedia, fill_IDXGIFactoryMedia}, \
-    {&IID_IDXGIInfoQueue, fill_IDXGIInfoQueue}, \
-    {&IID_IDXGIObject, fill_IDXGIObject}, \
-    {&IID_IDXGISwapChainMedia, fill_IDXGISwapChainMedia}, \
-    {&IID_IDXGraphicsAnalysis, fill_IDXGraphicsAnalysis}, \
-    {&IID_IDXGIAdapter, fill_IDXGIAdapter}, \
-    {&IID_IDXGIDebug1, fill_IDXGIDebug1}, \
-    {&IID_IDXGIDevice, fill_IDXGIDevice}, \
-    {&IID_IDXGIDeviceSubObject, fill_IDXGIDeviceSubObject}, \
-    {&IID_IDXGIFactory, fill_IDXGIFactory}, \
-    {&IID_IDXGIOutput, fill_IDXGIOutput}, \
-    {&IID_IDXGIOutputDuplication, fill_IDXGIOutputDuplication}, \
-    {&IID_IDXGIAdapter1, fill_IDXGIAdapter1}, \
-    {&IID_IDXGIDevice1, fill_IDXGIDevice1}, \
-    {&IID_IDXGIFactory1, fill_IDXGIFactory1}, \
-    {&IID_IDXGIKeyedMutex, fill_IDXGIKeyedMutex}, \
-    {&IID_IDXGIOutput1, fill_IDXGIOutput1}, \
-    {&IID_IDXGIResource, fill_IDXGIResource}, \
-    {&IID_IDXGISurface, fill_IDXGISurface}, \
-    {&IID_IDXGISwapChain, fill_IDXGISwapChain}, \
-    {&IID_IDXGIAdapter2, fill_IDXGIAdapter2}, \
-    {&IID_IDXGIDevice2, fill_IDXGIDevice2}, \
-    {&IID_IDXGIFactory2, fill_IDXGIFactory2}, \
-    {&IID_IDXGIOutput2, fill_IDXGIOutput2}, \
-    {&IID_IDXGIResource1, fill_IDXGIResource1}, \
-    {&IID_IDXGISurface1, fill_IDXGISurface1}, \
-    {&IID_IDXGISwapChain1, fill_IDXGISwapChain1}, \
-    {&IID_IDXGIAdapter3, fill_IDXGIAdapter3}, \
-    {&IID_IDXGIDevice3, fill_IDXGIDevice3}, \
-    {&IID_IDXGIFactory3, fill_IDXGIFactory3}, \
-    {&IID_IDXGIOutput3, fill_IDXGIOutput3}, \
-    {&IID_IDXGISurface2, fill_IDXGISurface2}, \
-    {&IID_IDXGISwapChain2, fill_IDXGISwapChain2}, \
-    {&IID_IDXGIAdapter4, fill_IDXGIAdapter4}, \
-    {&IID_IDXGIDevice4, fill_IDXGIDevice4}, \
-    {&IID_IDXGIFactory4, fill_IDXGIFactory4}, \
-    {&IID_IDXGIOutput4, fill_IDXGIOutput4}, \
-    {&IID_IDXGISwapChain3, fill_IDXGISwapChain3}, \
-    {&IID_IDXGIFactory5, fill_IDXGIFactory5}, \
-    {&IID_IDXGIOutput5, fill_IDXGIOutput5}, \
-    {&IID_IDXGISwapChain4, fill_IDXGISwapChain4}, \
-    {&IID_IDXGIFactory6, fill_IDXGIFactory6}, \
-    {&IID_IDXGIOutput6, fill_IDXGIOutput6}, \
-    {&IID_IDXGIFactory7, fill_IDXGIFactory7}, \
-
-#define ENTRIES_CALLS_DIRECTX_GRAPHICS_INFRASTRUCTURE \
-    {"IDXGIDebug::ReportLiveObjects", offsetof(IDXGIDebugVtbl, ReportLiveObjects)}, \
-    {"IDXGIDecodeSwapChain::PresentBuffer", offsetof(IDXGIDecodeSwapChainVtbl, PresentBuffer)}, \
-    {"IDXGIDecodeSwapChain::SetSourceRect", offsetof(IDXGIDecodeSwapChainVtbl, SetSourceRect)}, \
-    {"IDXGIDecodeSwapChain::SetTargetRect", offsetof(IDXGIDecodeSwapChainVtbl, SetTargetRect)}, \
-    {"IDXGIDecodeSwapChain::SetDestSize", offsetof(IDXGIDecodeSwapChainVtbl, SetDestSize)}, \
-    {"IDXGIDecodeSwapChain::GetSourceRect", offsetof(IDXGIDecodeSwapChainVtbl, GetSourceRect)}, \
-    {"IDXGIDecodeSwapChain::GetTargetRect", offsetof(IDXGIDecodeSwapChainVtbl, GetTargetRect)}, \
-    {"IDXGIDecodeSwapChain::GetDestSize", offsetof(IDXGIDecodeSwapChainVtbl, GetDestSize)}, \
-    {"IDXGIDecodeSwapChain::SetColorSpace", offsetof(IDXGIDecodeSwapChainVtbl, SetColorSpace)}, \
-    {"IDXGIDecodeSwapChain::GetColorSpace", offsetof(IDXGIDecodeSwapChainVtbl, GetColorSpace)}, \
-    {"IDXGIDisplayControl::IsStereoEnabled", offsetof(IDXGIDisplayControlVtbl, IsStereoEnabled)}, \
-    {"IDXGIDisplayControl::SetStereoEnabled", offsetof(IDXGIDisplayControlVtbl, SetStereoEnabled)}, \
-    {"IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle", offsetof(IDXGIFactoryMediaVtbl, CreateSwapChainForCompositionSurfaceHandle)}, \
-    {"IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle", offsetof(IDXGIFactoryMediaVtbl, CreateDecodeSwapChainForCompositionSurfaceHandle)}, \
-    {"IDXGIInfoQueue::SetMessageCountLimit", offsetof(IDXGIInfoQueueVtbl, SetMessageCountLimit)}, \
-    {"IDXGIInfoQueue::ClearStoredMessages", offsetof(IDXGIInfoQueueVtbl, ClearStoredMessages)}, \
-    {"IDXGIInfoQueue::GetMessage", offsetof(IDXGIInfoQueueVtbl, GetMessage)}, \
-    {"IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters", offsetof(IDXGIInfoQueueVtbl, GetNumStoredMessagesAllowedByRetrievalFilters)}, \
-    {"IDXGIInfoQueue::GetNumStoredMessages", offsetof(IDXGIInfoQueueVtbl, GetNumStoredMessages)}, \
-    {"IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit", offsetof(IDXGIInfoQueueVtbl, GetNumMessagesDiscardedByMessageCountLimit)}, \
-    {"IDXGIInfoQueue::GetMessageCountLimit", offsetof(IDXGIInfoQueueVtbl, GetMessageCountLimit)}, \
-    {"IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter", offsetof(IDXGIInfoQueueVtbl, GetNumMessagesAllowedByStorageFilter)}, \
-    {"IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter", offsetof(IDXGIInfoQueueVtbl, GetNumMessagesDeniedByStorageFilter)}, \
-    {"IDXGIInfoQueue::AddStorageFilterEntries", offsetof(IDXGIInfoQueueVtbl, AddStorageFilterEntries)}, \
-    {"IDXGIInfoQueue::GetStorageFilter", offsetof(IDXGIInfoQueueVtbl, GetStorageFilter)}, \
-    {"IDXGIInfoQueue::ClearStorageFilter", offsetof(IDXGIInfoQueueVtbl, ClearStorageFilter)}, \
-    {"IDXGIInfoQueue::PushEmptyStorageFilter", offsetof(IDXGIInfoQueueVtbl, PushEmptyStorageFilter)}, \
-    {"IDXGIInfoQueue::PushDenyAllStorageFilter", offsetof(IDXGIInfoQueueVtbl, PushDenyAllStorageFilter)}, \
-    {"IDXGIInfoQueue::PushCopyOfStorageFilter", offsetof(IDXGIInfoQueueVtbl, PushCopyOfStorageFilter)}, \
-    {"IDXGIInfoQueue::PushStorageFilter", offsetof(IDXGIInfoQueueVtbl, PushStorageFilter)}, \
-    {"IDXGIInfoQueue::PopStorageFilter", offsetof(IDXGIInfoQueueVtbl, PopStorageFilter)}, \
-    {"IDXGIInfoQueue::GetStorageFilterStackSize", offsetof(IDXGIInfoQueueVtbl, GetStorageFilterStackSize)}, \
-    {"IDXGIInfoQueue::AddRetrievalFilterEntries", offsetof(IDXGIInfoQueueVtbl, AddRetrievalFilterEntries)}, \
-    {"IDXGIInfoQueue::GetRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, GetRetrievalFilter)}, \
-    {"IDXGIInfoQueue::ClearRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, ClearRetrievalFilter)}, \
-    {"IDXGIInfoQueue::PushEmptyRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, PushEmptyRetrievalFilter)}, \
-    {"IDXGIInfoQueue::PushDenyAllRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, PushDenyAllRetrievalFilter)}, \
-    {"IDXGIInfoQueue::PushCopyOfRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, PushCopyOfRetrievalFilter)}, \
-    {"IDXGIInfoQueue::PushRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, PushRetrievalFilter)}, \
-    {"IDXGIInfoQueue::PopRetrievalFilter", offsetof(IDXGIInfoQueueVtbl, PopRetrievalFilter)}, \
-    {"IDXGIInfoQueue::GetRetrievalFilterStackSize", offsetof(IDXGIInfoQueueVtbl, GetRetrievalFilterStackSize)}, \
-    {"IDXGIInfoQueue::AddMessage", offsetof(IDXGIInfoQueueVtbl, AddMessage)}, \
-    {"IDXGIInfoQueue::AddApplicationMessage", offsetof(IDXGIInfoQueueVtbl, AddApplicationMessage)}, \
-    {"IDXGIInfoQueue::SetBreakOnCategory", offsetof(IDXGIInfoQueueVtbl, SetBreakOnCategory)}, \
-    {"IDXGIInfoQueue::SetBreakOnSeverity", offsetof(IDXGIInfoQueueVtbl, SetBreakOnSeverity)}, \
-    {"IDXGIInfoQueue::SetBreakOnID", offsetof(IDXGIInfoQueueVtbl, SetBreakOnID)}, \
-    {"IDXGIInfoQueue::GetBreakOnCategory", offsetof(IDXGIInfoQueueVtbl, GetBreakOnCategory)}, \
-    {"IDXGIInfoQueue::GetBreakOnSeverity", offsetof(IDXGIInfoQueueVtbl, GetBreakOnSeverity)}, \
-    {"IDXGIInfoQueue::GetBreakOnID", offsetof(IDXGIInfoQueueVtbl, GetBreakOnID)}, \
-    {"IDXGIInfoQueue::SetMuteDebugOutput", offsetof(IDXGIInfoQueueVtbl, SetMuteDebugOutput)}, \
-    {"IDXGIInfoQueue::GetMuteDebugOutput", offsetof(IDXGIInfoQueueVtbl, GetMuteDebugOutput)}, \
-    {"IDXGIObject::SetPrivateData", offsetof(IDXGIObjectVtbl, SetPrivateData)}, \
-    {"IDXGIObject::SetPrivateDataInterface", offsetof(IDXGIObjectVtbl, SetPrivateDataInterface)}, \
-    {"IDXGIObject::GetPrivateData", offsetof(IDXGIObjectVtbl, GetPrivateData)}, \
-    {"IDXGIObject::GetParent", offsetof(IDXGIObjectVtbl, GetParent)}, \
-    {"IDXGISwapChainMedia::GetFrameStatisticsMedia", offsetof(IDXGISwapChainMediaVtbl, GetFrameStatisticsMedia)}, \
-    {"IDXGISwapChainMedia::SetPresentDuration", offsetof(IDXGISwapChainMediaVtbl, SetPresentDuration)}, \
-    {"IDXGISwapChainMedia::CheckPresentDurationSupport", offsetof(IDXGISwapChainMediaVtbl, CheckPresentDurationSupport)}, \
-    {"IDXGraphicsAnalysis::BeginCapture", offsetof(IDXGraphicsAnalysisVtbl, BeginCapture)}, \
-    {"IDXGraphicsAnalysis::EndCapture", offsetof(IDXGraphicsAnalysisVtbl, EndCapture)}, \
-    {"IDXGIAdapter::EnumOutputs", offsetof(IDXGIAdapterVtbl, EnumOutputs)}, \
-    {"IDXGIAdapter::GetDesc", offsetof(IDXGIAdapterVtbl, GetDesc)}, \
-    {"IDXGIAdapter::CheckInterfaceSupport", offsetof(IDXGIAdapterVtbl, CheckInterfaceSupport)}, \
-    {"IDXGIDebug1::EnableLeakTrackingForThread", offsetof(IDXGIDebug1Vtbl, EnableLeakTrackingForThread)}, \
-    {"IDXGIDebug1::DisableLeakTrackingForThread", offsetof(IDXGIDebug1Vtbl, DisableLeakTrackingForThread)}, \
-    {"IDXGIDebug1::IsLeakTrackingEnabledForThread", offsetof(IDXGIDebug1Vtbl, IsLeakTrackingEnabledForThread)}, \
-    {"IDXGIDevice::GetAdapter", offsetof(IDXGIDeviceVtbl, GetAdapter)}, \
-    {"IDXGIDevice::CreateSurface", offsetof(IDXGIDeviceVtbl, CreateSurface)}, \
-    {"IDXGIDevice::QueryResourceResidency", offsetof(IDXGIDeviceVtbl, QueryResourceResidency)}, \
-    {"IDXGIDevice::SetGPUThreadPriority", offsetof(IDXGIDeviceVtbl, SetGPUThreadPriority)}, \
-    {"IDXGIDevice::GetGPUThreadPriority", offsetof(IDXGIDeviceVtbl, GetGPUThreadPriority)}, \
-    {"IDXGIDeviceSubObject::GetDevice", offsetof(IDXGIDeviceSubObjectVtbl, GetDevice)}, \
-    {"IDXGIFactory::EnumAdapters", offsetof(IDXGIFactoryVtbl, EnumAdapters)}, \
-    {"IDXGIFactory::MakeWindowAssociation", offsetof(IDXGIFactoryVtbl, MakeWindowAssociation)}, \
-    {"IDXGIFactory::GetWindowAssociation", offsetof(IDXGIFactoryVtbl, GetWindowAssociation)}, \
-    {"IDXGIFactory::CreateSwapChain", offsetof(IDXGIFactoryVtbl, CreateSwapChain)}, \
-    {"IDXGIFactory::CreateSoftwareAdapter", offsetof(IDXGIFactoryVtbl, CreateSoftwareAdapter)}, \
-    {"IDXGIOutput::GetDesc", offsetof(IDXGIOutputVtbl, GetDesc)}, \
-    {"IDXGIOutput::GetDisplayModeList", offsetof(IDXGIOutputVtbl, GetDisplayModeList)}, \
-    {"IDXGIOutput::FindClosestMatchingMode", offsetof(IDXGIOutputVtbl, FindClosestMatchingMode)}, \
-    {"IDXGIOutput::WaitForVBlank", offsetof(IDXGIOutputVtbl, WaitForVBlank)}, \
-    {"IDXGIOutput::TakeOwnership", offsetof(IDXGIOutputVtbl, TakeOwnership)}, \
-    {"IDXGIOutput::ReleaseOwnership", offsetof(IDXGIOutputVtbl, ReleaseOwnership)}, \
-    {"IDXGIOutput::GetGammaControlCapabilities", offsetof(IDXGIOutputVtbl, GetGammaControlCapabilities)}, \
-    {"IDXGIOutput::SetGammaControl", offsetof(IDXGIOutputVtbl, SetGammaControl)}, \
-    {"IDXGIOutput::GetGammaControl", offsetof(IDXGIOutputVtbl, GetGammaControl)}, \
-    {"IDXGIOutput::SetDisplaySurface", offsetof(IDXGIOutputVtbl, SetDisplaySurface)}, \
-    {"IDXGIOutput::GetDisplaySurfaceData", offsetof(IDXGIOutputVtbl, GetDisplaySurfaceData)}, \
-    {"IDXGIOutput::GetFrameStatistics", offsetof(IDXGIOutputVtbl, GetFrameStatistics)}, \
-    {"IDXGIOutputDuplication::GetDesc", offsetof(IDXGIOutputDuplicationVtbl, GetDesc)}, \
-    {"IDXGIOutputDuplication::AcquireNextFrame", offsetof(IDXGIOutputDuplicationVtbl, AcquireNextFrame)}, \
-    {"IDXGIOutputDuplication::GetFrameDirtyRects", offsetof(IDXGIOutputDuplicationVtbl, GetFrameDirtyRects)}, \
-    {"IDXGIOutputDuplication::GetFrameMoveRects", offsetof(IDXGIOutputDuplicationVtbl, GetFrameMoveRects)}, \
-    {"IDXGIOutputDuplication::GetFramePointerShape", offsetof(IDXGIOutputDuplicationVtbl, GetFramePointerShape)}, \
-    {"IDXGIOutputDuplication::MapDesktopSurface", offsetof(IDXGIOutputDuplicationVtbl, MapDesktopSurface)}, \
-    {"IDXGIOutputDuplication::UnMapDesktopSurface", offsetof(IDXGIOutputDuplicationVtbl, UnMapDesktopSurface)}, \
-    {"IDXGIOutputDuplication::ReleaseFrame", offsetof(IDXGIOutputDuplicationVtbl, ReleaseFrame)}, \
-    {"IDXGIAdapter1::GetDesc1", offsetof(IDXGIAdapter1Vtbl, GetDesc1)}, \
-    {"IDXGIDevice1::SetMaximumFrameLatency", offsetof(IDXGIDevice1Vtbl, SetMaximumFrameLatency)}, \
-    {"IDXGIDevice1::GetMaximumFrameLatency", offsetof(IDXGIDevice1Vtbl, GetMaximumFrameLatency)}, \
-    {"IDXGIFactory1::EnumAdapters1", offsetof(IDXGIFactory1Vtbl, EnumAdapters1)}, \
-    {"IDXGIFactory1::IsCurrent", offsetof(IDXGIFactory1Vtbl, IsCurrent)}, \
-    {"IDXGIKeyedMutex::AcquireSync", offsetof(IDXGIKeyedMutexVtbl, AcquireSync)}, \
-    {"IDXGIKeyedMutex::ReleaseSync", offsetof(IDXGIKeyedMutexVtbl, ReleaseSync)}, \
-    {"IDXGIOutput1::GetDisplayModeList1", offsetof(IDXGIOutput1Vtbl, GetDisplayModeList1)}, \
-    {"IDXGIOutput1::FindClosestMatchingMode1", offsetof(IDXGIOutput1Vtbl, FindClosestMatchingMode1)}, \
-    {"IDXGIOutput1::GetDisplaySurfaceData1", offsetof(IDXGIOutput1Vtbl, GetDisplaySurfaceData1)}, \
-    {"IDXGIOutput1::DuplicateOutput", offsetof(IDXGIOutput1Vtbl, DuplicateOutput)}, \
-    {"IDXGIResource::GetSharedHandle", offsetof(IDXGIResourceVtbl, GetSharedHandle)}, \
-    {"IDXGIResource::GetUsage", offsetof(IDXGIResourceVtbl, GetUsage)}, \
-    {"IDXGIResource::SetEvictionPriority", offsetof(IDXGIResourceVtbl, SetEvictionPriority)}, \
-    {"IDXGIResource::GetEvictionPriority", offsetof(IDXGIResourceVtbl, GetEvictionPriority)}, \
-    {"IDXGISurface::GetDesc", offsetof(IDXGISurfaceVtbl, GetDesc)}, \
-    {"IDXGISurface::Map", offsetof(IDXGISurfaceVtbl, Map)}, \
-    {"IDXGISurface::Unmap", offsetof(IDXGISurfaceVtbl, Unmap)}, \
-    {"IDXGISwapChain::Present", offsetof(IDXGISwapChainVtbl, Present)}, \
-    {"IDXGISwapChain::GetBuffer", offsetof(IDXGISwapChainVtbl, GetBuffer)}, \
-    {"IDXGISwapChain::SetFullscreenState", offsetof(IDXGISwapChainVtbl, SetFullscreenState)}, \
-    {"IDXGISwapChain::GetFullscreenState", offsetof(IDXGISwapChainVtbl, GetFullscreenState)}, \
-    {"IDXGISwapChain::GetDesc", offsetof(IDXGISwapChainVtbl, GetDesc)}, \
-    {"IDXGISwapChain::ResizeBuffers", offsetof(IDXGISwapChainVtbl, ResizeBuffers)}, \
-    {"IDXGISwapChain::ResizeTarget", offsetof(IDXGISwapChainVtbl, ResizeTarget)}, \
-    {"IDXGISwapChain::GetContainingOutput", offsetof(IDXGISwapChainVtbl, GetContainingOutput)}, \
-    {"IDXGISwapChain::GetFrameStatistics", offsetof(IDXGISwapChainVtbl, GetFrameStatistics)}, \
-    {"IDXGISwapChain::GetLastPresentCount", offsetof(IDXGISwapChainVtbl, GetLastPresentCount)}, \
-    {"IDXGIAdapter2::GetDesc2", offsetof(IDXGIAdapter2Vtbl, GetDesc2)}, \
-    {"IDXGIDevice2::OfferResources", offsetof(IDXGIDevice2Vtbl, OfferResources)}, \
-    {"IDXGIDevice2::ReclaimResources", offsetof(IDXGIDevice2Vtbl, ReclaimResources)}, \
-    {"IDXGIDevice2::EnqueueSetEvent", offsetof(IDXGIDevice2Vtbl, EnqueueSetEvent)}, \
-    {"IDXGIFactory2::IsWindowedStereoEnabled", offsetof(IDXGIFactory2Vtbl, IsWindowedStereoEnabled)}, \
-    {"IDXGIFactory2::CreateSwapChainForHwnd", offsetof(IDXGIFactory2Vtbl, CreateSwapChainForHwnd)}, \
-    {"IDXGIFactory2::CreateSwapChainForCoreWindow", offsetof(IDXGIFactory2Vtbl, CreateSwapChainForCoreWindow)}, \
-    {"IDXGIFactory2::GetSharedResourceAdapterLuid", offsetof(IDXGIFactory2Vtbl, GetSharedResourceAdapterLuid)}, \
-    {"IDXGIFactory2::RegisterStereoStatusWindow", offsetof(IDXGIFactory2Vtbl, RegisterStereoStatusWindow)}, \
-    {"IDXGIFactory2::RegisterStereoStatusEvent", offsetof(IDXGIFactory2Vtbl, RegisterStereoStatusEvent)}, \
-    {"IDXGIFactory2::UnregisterStereoStatus", offsetof(IDXGIFactory2Vtbl, UnregisterStereoStatus)}, \
-    {"IDXGIFactory2::RegisterOcclusionStatusWindow", offsetof(IDXGIFactory2Vtbl, RegisterOcclusionStatusWindow)}, \
-    {"IDXGIFactory2::RegisterOcclusionStatusEvent", offsetof(IDXGIFactory2Vtbl, RegisterOcclusionStatusEvent)}, \
-    {"IDXGIFactory2::UnregisterOcclusionStatus", offsetof(IDXGIFactory2Vtbl, UnregisterOcclusionStatus)}, \
-    {"IDXGIFactory2::CreateSwapChainForComposition", offsetof(IDXGIFactory2Vtbl, CreateSwapChainForComposition)}, \
-    {"IDXGIOutput2::SupportsOverlays", offsetof(IDXGIOutput2Vtbl, SupportsOverlays)}, \
-    {"IDXGIResource1::CreateSubresourceSurface", offsetof(IDXGIResource1Vtbl, CreateSubresourceSurface)}, \
-    {"IDXGIResource1::CreateSharedHandle", offsetof(IDXGIResource1Vtbl, CreateSharedHandle)}, \
-    {"IDXGISurface1::GetDC", offsetof(IDXGISurface1Vtbl, GetDC)}, \
-    {"IDXGISurface1::ReleaseDC", offsetof(IDXGISurface1Vtbl, ReleaseDC)}, \
-    {"IDXGISwapChain1::GetDesc1", offsetof(IDXGISwapChain1Vtbl, GetDesc1)}, \
-    {"IDXGISwapChain1::GetFullscreenDesc", offsetof(IDXGISwapChain1Vtbl, GetFullscreenDesc)}, \
-    {"IDXGISwapChain1::GetHwnd", offsetof(IDXGISwapChain1Vtbl, GetHwnd)}, \
-    {"IDXGISwapChain1::GetCoreWindow", offsetof(IDXGISwapChain1Vtbl, GetCoreWindow)}, \
-    {"IDXGISwapChain1::Present1", offsetof(IDXGISwapChain1Vtbl, Present1)}, \
-    {"IDXGISwapChain1::IsTemporaryMonoSupported", offsetof(IDXGISwapChain1Vtbl, IsTemporaryMonoSupported)}, \
-    {"IDXGISwapChain1::GetRestrictToOutput", offsetof(IDXGISwapChain1Vtbl, GetRestrictToOutput)}, \
-    {"IDXGISwapChain1::SetBackgroundColor", offsetof(IDXGISwapChain1Vtbl, SetBackgroundColor)}, \
-    {"IDXGISwapChain1::GetBackgroundColor", offsetof(IDXGISwapChain1Vtbl, GetBackgroundColor)}, \
-    {"IDXGISwapChain1::SetRotation", offsetof(IDXGISwapChain1Vtbl, SetRotation)}, \
-    {"IDXGISwapChain1::GetRotation", offsetof(IDXGISwapChain1Vtbl, GetRotation)}, \
-    {"IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent", offsetof(IDXGIAdapter3Vtbl, RegisterHardwareContentProtectionTeardownStatusEvent)}, \
-    {"IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus", offsetof(IDXGIAdapter3Vtbl, UnregisterHardwareContentProtectionTeardownStatus)}, \
-    {"IDXGIAdapter3::QueryVideoMemoryInfo", offsetof(IDXGIAdapter3Vtbl, QueryVideoMemoryInfo)}, \
-    {"IDXGIAdapter3::SetVideoMemoryReservation", offsetof(IDXGIAdapter3Vtbl, SetVideoMemoryReservation)}, \
-    {"IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent", offsetof(IDXGIAdapter3Vtbl, RegisterVideoMemoryBudgetChangeNotificationEvent)}, \
-    {"IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification", offsetof(IDXGIAdapter3Vtbl, UnregisterVideoMemoryBudgetChangeNotification)}, \
-    {"IDXGIDevice3::Trim", offsetof(IDXGIDevice3Vtbl, Trim)}, \
-    {"IDXGIFactory3::GetCreationFlags", offsetof(IDXGIFactory3Vtbl, GetCreationFlags)}, \
-    {"IDXGIOutput3::CheckOverlaySupport", offsetof(IDXGIOutput3Vtbl, CheckOverlaySupport)}, \
-    {"IDXGISurface2::GetResource", offsetof(IDXGISurface2Vtbl, GetResource)}, \
-    {"IDXGISwapChain2::SetSourceSize", offsetof(IDXGISwapChain2Vtbl, SetSourceSize)}, \
-    {"IDXGISwapChain2::GetSourceSize", offsetof(IDXGISwapChain2Vtbl, GetSourceSize)}, \
-    {"IDXGISwapChain2::SetMaximumFrameLatency", offsetof(IDXGISwapChain2Vtbl, SetMaximumFrameLatency)}, \
-    {"IDXGISwapChain2::GetMaximumFrameLatency", offsetof(IDXGISwapChain2Vtbl, GetMaximumFrameLatency)}, \
-    {"IDXGISwapChain2::GetFrameLatencyWaitableObject", offsetof(IDXGISwapChain2Vtbl, GetFrameLatencyWaitableObject)}, \
-    {"IDXGISwapChain2::SetMatrixTransform", offsetof(IDXGISwapChain2Vtbl, SetMatrixTransform)}, \
-    {"IDXGISwapChain2::GetMatrixTransform", offsetof(IDXGISwapChain2Vtbl, GetMatrixTransform)}, \
-    {"IDXGIAdapter4::GetDesc3", offsetof(IDXGIAdapter4Vtbl, GetDesc3)}, \
-    {"IDXGIDevice4::OfferResources1", offsetof(IDXGIDevice4Vtbl, OfferResources1)}, \
-    {"IDXGIDevice4::ReclaimResources1", offsetof(IDXGIDevice4Vtbl, ReclaimResources1)}, \
-    {"IDXGIFactory4::EnumAdapterByLuid", offsetof(IDXGIFactory4Vtbl, EnumAdapterByLuid)}, \
-    {"IDXGIFactory4::EnumWarpAdapter", offsetof(IDXGIFactory4Vtbl, EnumWarpAdapter)}, \
-    {"IDXGIOutput4::CheckOverlayColorSpaceSupport", offsetof(IDXGIOutput4Vtbl, CheckOverlayColorSpaceSupport)}, \
-    {"IDXGISwapChain3::GetCurrentBackBufferIndex", offsetof(IDXGISwapChain3Vtbl, GetCurrentBackBufferIndex)}, \
-    {"IDXGISwapChain3::CheckColorSpaceSupport", offsetof(IDXGISwapChain3Vtbl, CheckColorSpaceSupport)}, \
-    {"IDXGISwapChain3::SetColorSpace1", offsetof(IDXGISwapChain3Vtbl, SetColorSpace1)}, \
-    {"IDXGISwapChain3::ResizeBuffers1", offsetof(IDXGISwapChain3Vtbl, ResizeBuffers1)}, \
-    {"IDXGIFactory5::CheckFeatureSupport", offsetof(IDXGIFactory5Vtbl, CheckFeatureSupport)}, \
-    {"IDXGIOutput5::DuplicateOutput1", offsetof(IDXGIOutput5Vtbl, DuplicateOutput1)}, \
-    {"IDXGISwapChain4::SetHDRMetaData", offsetof(IDXGISwapChain4Vtbl, SetHDRMetaData)}, \
-    {"IDXGIFactory6::EnumAdapterByGpuPreference", offsetof(IDXGIFactory6Vtbl, EnumAdapterByGpuPreference)}, \
-    {"IDXGIOutput6::GetDesc1", offsetof(IDXGIOutput6Vtbl, GetDesc1)}, \
-    {"IDXGIOutput6::CheckHardwareCompositionSupport", offsetof(IDXGIOutput6Vtbl, CheckHardwareCompositionSupport)}, \
-    {"IDXGIFactory7::RegisterAdaptersChangedEvent", offsetof(IDXGIFactory7Vtbl, RegisterAdaptersChangedEvent)}, \
-    {"IDXGIFactory7::UnregisterAdaptersChangedEvent", offsetof(IDXGIFactory7Vtbl, UnregisterAdaptersChangedEvent)}, \
 
 #endif

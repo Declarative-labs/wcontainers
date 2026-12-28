@@ -125,6 +125,78 @@ fn direct_alias(api_folder: &str) -> String {
     format!("{}_direct", names::crate_name(api_folder))
 }
 
+/// The start of the name of a member the header leaves unnamed: its own members are those of what it is in.
+const UNNAMED: &str = "Anonymous";
+/// The start of the name the metadata gives an integer whose parts alone the header names.
+const PARTS: &str = "_bitfield";
+
+/// The `#[repr(C)]` mirror of a record, by the names C reads its fields by.
+pub(super) struct Mirror {
+    /// The record's documented name, or the one the metadata gives a record that is `is_nested` in another.
+    record: String,
+    is_nested: bool,
+    /// The mirror's own name in data.rs.
+    name: String,
+    fields: Vec<MirrorField>,
+}
+
+/// A field of a mirror: its documented name, its name in data.rs, and what C reads by those.
+struct MirrorField {
+    documented: String,
+    name: String,
+    holds: Holds,
+}
+
+enum Holds {
+    Itself,
+    /// The fields of the mirror of this name, each as one of what the field is in.
+    Unnamed(String),
+    /// The members of a union kept as bytes, each at its start.
+    Members(Vec<String>),
+}
+
+/// A structure by its documented name, with those of its fields that have a place of their own.
+pub(super) type Structure = (String, Vec<String>);
+
+/// Returns each field C reads in `mirror` by a name of its own, with the path of it that `offset_of!` takes, which starts with `within`.
+fn fields_by_name(mirrors: &[Mirror], mirror: &Mirror, within: &str) -> Vec<(String, String)> {
+    let of_field = |field: &MirrorField| {
+        let path = format!("{within}{}", field.name);
+        match &field.holds {
+            Holds::Unnamed(of) => mirrors.iter().filter(|mirror| mirror.name == *of).flat_map(|mirror| fields_by_name(mirrors, mirror, &format!("{path}."))).collect(),
+            Holds::Members(members) => members.iter().map(|member| (member.clone(), path.clone())).collect(),
+            Holds::Itself if field.documented.starts_with(PARTS) => Vec::new(),
+            Holds::Itself => vec![(field.documented.clone(), path)],
+        }
+    };
+    mirror.fields.iter().flat_map(of_field).collect()
+}
+
+/// What stands before the rows of `LAYOUTS`: the form they are written in, and what they are for.
+const LAYOUTS_START: &str = r#"/// Writes down how each structure is laid out.
+macro_rules! layouts {
+    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
+        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
+    };
+}
+
+/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+/// The C between the glues (tests/documented) says how the header lays out each.
+pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
+"#;
+
+/// Returns `LAYOUTS` of the direct crate whose data.rs is `data`, and the structures it lists: each of `mirrors` that `data` holds.
+fn layouts_of(mirrors: &[Mirror], data: &str) -> (String, Vec<Structure>) {
+    let (mut text, mut structures) = (LAYOUTS_START.to_string(), Vec::new());
+    for mirror in mirrors.iter().filter(|mirror| !mirror.is_nested && data.contains(&format!(" {} {{", mirror.name))) {
+        let (names, paths): (Vec<String>, Vec<String>) = fields_by_name(mirrors, mirror, "").into_iter().unzip();
+        let places: String = names.iter().zip(paths).map(|(name, path)| format!(" {name} at {path},")).collect();
+        let _ = writeln!(text, "    {} of {} {{{places} }}", mirror.name, mirror.record);
+        structures.push((mirror.record.clone(), names));
+    }
+    (text + "};\n", structures)
+}
+
 /// A record's byte form: its size and the name of its functions.
 #[derive(Clone)]
 struct Coded {
@@ -422,12 +494,10 @@ pub(super) struct Writer<'g, 'a> {
     wanted: RefCell<BTreeMap<String, hostile::Wanted>>,
     /// While the conformance suite writes a call of its limit drive: the limit, an expression of a `usize`.
     suite_most: RefCell<String>,
-    /// Whether the codecs also write a test of each mirror's offsets and size against the generator's own.
-    ///
-    /// Only the mirror-check build does, never the crates the repository keeps.
-    pub(super) mirror_check: std::cell::Cell<bool>,
-    /// The checks written so far for the crate being written.
-    pub(super) mirror_checks: RefCell<String>,
+    /// The mirrors written so far for the crate being written.
+    pub(super) mirrors: RefCell<Vec<Mirror>>,
+    /// The structures each API's direct crate has a mirror of, by their documented names, each with those of its fields (`LAYOUTS`).
+    pub(super) structures: RefCell<BTreeMap<usize, Vec<Structure>>>,
     /// Each API's exports as its serving glue writes them: the documented name, the field of `Library`, and what it takes and returns.
     system_entries: RefCell<BTreeMap<usize, Vec<write::LibraryEntry>>>,
     /// Each union codec of the crate being written and its test that every member alone is written: (ident, test).
@@ -481,8 +551,8 @@ impl<'g, 'a> Writer<'g, 'a> {
             lists: RefCell::default(),
             wanted: RefCell::default(),
             suite_most: RefCell::default(),
-            mirror_check: std::cell::Cell::new(std::env::var_os("MIRROR_CHECK").is_some()),
-            mirror_checks: RefCell::new(String::new()),
+            mirrors: RefCell::default(),
+            structures: RefCell::default(),
             system_entries: RefCell::default(),
             union_tests: RefCell::new(Vec::new()),
             pointed_written: RefCell::new(BTreeSet::new()),
@@ -789,20 +859,21 @@ impl<'g, 'a> Writer<'g, 'a> {
             self.union_tests.borrow_mut().push((ident.to_string(), test));
         }
         let mut text = String::new();
-        // The mirror: the record's fields in C's types and order, laid out by Rust's `repr(C)` with the record's packing.
-        // The generator's own offsets (which the layout check compares with MinGW's headers) are checked against it by
-        // the mirror-check build (MIRROR_CHECK set).
+        // The mirror: the record's fields in C's types and order, laid out by Rust's `repr(C)` with the record's packing. The C between
+        // the glues holds it to the header's own structure (`LAYOUTS`).
         let repr = record.packing.map_or_else(|| "C".to_string(), |pack| format!("C, packed({pack})"));
         let keyword = if union { crate::cheader::UNION } else { crate::cheader::STRUCT };
         let _ = writeln!(text, "/// `{}` as C lays it out: its offsets and size are this type's.\n#[derive(Clone, Copy)]\n#[repr({repr})]\npub(crate) {keyword} {mirror} {{\n{mirror_fields}}}\n", record.name);
-        if self.mirror_check.get() {
-            let mut checks = String::new();
-            for ((offset, _), name) in places.iter().zip(&mirror_names) {
-                let _ = writeln!(checks, "    assert_eq!(offset_of!({mirror}, {name}), {offset}, \"{} {name}\");", record.name);
-            }
-            let _ = writeln!(checks, "    assert_eq!(size_of::<{mirror}>(), {size}, \"{} size\");", record.name);
-            self.mirror_checks.borrow_mut().push_str(&checks);
+        let mut fields = Vec::new();
+        for (field, name) in record.fields.iter().zip(&mirror_names) {
+            let holds = match selected {
+                Some((_, union_name, members)) if field.name == union_name => Holds::Members(members.iter().map(|(_, member)| (*member).to_string()).collect()),
+                _ if field.name.starts_with(UNNAMED) => Holds::Unnamed(self.mirror_type(&field.ty, record, rust_name)?),
+                _ => Holds::Itself,
+            };
+            fields.push(MirrorField { documented: field.name.clone(), name: name.clone(), holds });
         }
+        self.mirrors.borrow_mut().push(Mirror { record: record.name.clone(), is_nested: record.namespace.is_empty(), name: mirror.clone(), fields });
         let wide = |need: crate::api::Need| matches!(need, crate::api::Need::Field(size) if record.fields.iter().any(|field| field.name == size && field.ty == Type::U64));
         let addresses: Vec<(String, crate::api::Need, Option<String>, u64, bool)> = record
             .fields
@@ -1877,6 +1948,40 @@ fn same_present(one: Option<usize>, other: Option<usize>) -> bool {
 /// Some kind, and every one of them in `judged` (an argument of no kind is judged by nothing).
 fn all_judged(kinds: &[usize], judged: &BTreeSet<usize>) -> bool {
     !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{Holds, LAYOUTS_START, Mirror, MirrorField, layouts_of};
+
+    fn mirror(record: &str, name: &str, is_nested: bool, fields: Vec<(&str, &str, Holds)>) -> Mirror {
+        let fields = fields.into_iter().map(|(documented, name, holds)| MirrorField { documented: documented.to_string(), name: name.to_string(), holds }).collect();
+        Mirror { record: record.to_string(), is_nested, name: name.to_string(), fields }
+    }
+
+    /// Checks each form of field: one of a name of its own, those of a member left unnamed at any depth, the members of a union kept as bytes, and the
+    /// parts of an integer, which have no place. A mirror the crate does not hold, or of a record in another, is none.
+    #[test]
+    fn each_field_is_laid_out_by_the_name_c_reads_it_by() {
+        let unnamed = |name: &str| Holds::Unnamed(name.to_string());
+        let mirrors = [
+            mirror("Anonymous_e__Struct", "InnerLayout", true, vec![("Deep", "deep", Holds::Itself)]),
+            mirror("Anonymous_e__Union", "UnionLayout", true, vec![("Wide", "wide", Holds::Itself), ("Anonymous", "anonymous", unnamed("InnerLayout"))]),
+            mirror("MADE", "MadeLayout", false, vec![("First", "first", Holds::Itself), ("Anonymous", "anonymous1", unnamed("UnionLayout")), ("_bitfield1", "bitfield1", Holds::Itself), ("_11", "_11", Holds::Itself)]),
+            mirror("PICKED", "PickedLayout", false, vec![("Type", "type_", Holds::Itself), ("Anonymous", "anonymous", Holds::Members(vec!["One".to_string(), "Other".to_string()]))]),
+            mirror("DROPPED", "DroppedLayout", false, vec![("A", "a", Holds::Itself)]),
+            mirror("NONE", "NoneLayout", false, Vec::new()),
+        ];
+        let data = "struct InnerLayout {\nunion UnionLayout {\nstruct MadeLayout {\nstruct PickedLayout {\nstruct NotDroppedLayout {\nstruct NoneLayout {\n";
+        let rows = "    MadeLayout of MADE { First at first, Wide at anonymous1.wide, Deep at anonymous1.anonymous.deep, _11 at _11, }
+    PickedLayout of PICKED { Type at type_, One at anonymous, Other at anonymous, }
+    NoneLayout of NONE { }
+";
+        let structure = |name: &str, fields: &[&str]| (name.to_string(), fields.iter().map(|field| (*field).to_string()).collect::<Vec<_>>());
+        let structures = vec![structure("MADE", &["First", "Wide", "Deep", "_11"]), structure("PICKED", &["Type", "One", "Other"]), structure("NONE", &[])];
+        assert_eq!(layouts_of(&mirrors, data), (format!("{LAYOUTS_START}{rows}}};\n"), structures));
+        assert_eq!(layouts_of(&[], data), (format!("{LAYOUTS_START}}};\n"), Vec::new()));
+    }
 }
 
 #[cfg(test)]

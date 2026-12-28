@@ -1,7 +1,8 @@
-//! C between the two glues: what crosses, read by the header's own names.
+//! C between the two glues: what crosses, read by the header's own names, and what the headers say of each name the glues take.
 //!
 //! Both glues are written from one table, so a fault they share is right between them and wrong to Windows. C compiled against the headers
-//! stands between them and notes each argument and field by its documented name. The names alone are written here: no offset, no slot number.
+//! stands between them and notes each argument and field by its documented name; and it notes, of every name of the table, what the headers
+//! declare: where an entry or a field lies, a function's type, an id, a constant, a size. The names alone are written here, and no number.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -10,9 +11,9 @@ use std::path::Path;
 use windows_metadata::Type;
 
 use super::super::{GUID, HEADER, Key, UNKNOWN, enum_integer, integer_argument, named, newtype_integer, package, pointee, primitive, text_argument};
-use super::Writer;
+use super::{PARTS, UNNAMED, Writer};
 use crate::api::Exception;
-use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
+use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Field, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
 use crate::names::{self, NAME_LIST_SEPARATOR};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, TESTS_FOLDER};
 use crate::{c_types, rust_types};
@@ -24,20 +25,40 @@ const TEXTS: [(&str, &str); 4] = [("PSTR", "note_text"), ("PCSTR", "note_text"),
 /// The fields of a texture's description that say how many subresources it has.
 const MIP_LEVELS: &str = "MipLevels";
 const ARRAY_SIZE: &str = "ArraySize";
-/// What the documented name of a member of a union is noted after.
-const OF_A_UNION: &str = "|";
-/// The start of the name of a member the header leaves unnamed.
-const UNNAMED: &str = "Anonymous";
 /// What a function returns is noted as.
 const RESULT: &str = "return";
 /// The attribute of a structure whose fields are parts of one integer.
 const BIT_FIELDS: &str = "NativeBitfield";
+/// The attribute of a method whose structure C returns by the pointer it is written through.
+const RETURNS_POINTER: &str = "ReturnsPointer";
+/// What stands between the parts of a documented name, and the row of COM's one array.
+const PATH: &str = "::";
+const GUID_LENGTH: &str = "row(\"GUID::Data4\", GUID, Data4, uint8_t)";
 /// C's name of a globally unique identifier, and of a pointer to anything.
 const GUID_IN_C: &str = "GUID";
 const ADDRESS: &str = "void *";
-/// The files written, and the feature under which they are compiled.
+/// The files written by hand, which the C of every API includes.
+const BY_HAND: [(&str, &str); 8] = [
+    ("windows_types.h", include_str!("../harness/documented/windows_types.h")),
+    ("absent_constants.h", include_str!("../harness/documented/absent_constants.h")),
+    ("absent.h", include_str!("../harness/documented/absent.h")),
+    ("headers.h", include_str!("../harness/documented/headers.h")),
+    ("between.h", include_str!("../harness/documented/between.h")),
+    ("facts.h", include_str!("../harness/documented/facts.h")),
+    ("signatures.h", include_str!("../harness/documented/signatures.h")),
+    ("made_up.h", include_str!("../harness/documented/made_up.h")),
+];
+/// The files written of each API, and of each with a library.
+const NAMES_FILE: &str = "names.h";
 const CALLS_FILE: &str = "calls.h";
 const C_FILE: &str = "documented.c";
+const SIGNATURES_FILE: &str = "signatures.c";
+/// The lists of an API's documented names, each with what it gives every name to.
+const LISTS: [(&str, &str); 7] = [("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
+const ROW: &str = "row";
+/// The columns a line of a list is kept within.
+const WIDTH: usize = 150;
+/// The feature under which the C is compiled, and the other files of the test.
 const TEST_FILE: &str = "main.rs";
 const BUILD_FILE: &str = "build.rs";
 const FEATURE: &str = "c-caller";
@@ -64,7 +85,7 @@ enum What {
 struct Place<'a> {
     value: &'a str,
     name: &'a str,
-    /// Whether it is a member of a union, whose other members may be what was written: no pointer in it is followed.
+    /// Whether it is a member of a union no field picks one of, any of which may be what was written: no pointer in it is followed.
     in_a_union: bool,
 }
 
@@ -200,36 +221,54 @@ impl Calls<'_, '_, '_> {
 
     /// Returns the statements that note each field of `record`, whose values are read by `within` and the field's name.
     fn fields(&mut self, record: &Record, within: &str, in_a_union: bool) -> Option<String> {
-        let mut text = String::new();
+        record.fields.iter().map(|field| self.field(record, field, within, in_a_union)).collect()
+    }
+
+    /// Returns the statements that note the field `field` of `record`: those of its own members where the header leaves it unnamed.
+    fn field(&mut self, record: &Record, field: &Field, within: &str, in_a_union: bool) -> Option<String> {
         let in_a_union = in_a_union || record.kind == RecordKind::Union;
-        for field in &record.fields {
-            // (A member the header leaves unnamed: its own are the structure's.)
-            if field.name.starts_with(UNNAMED) {
-                let nested = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1))?;
-                text.push_str(&self.fields(nested, within, in_a_union)?);
-                continue;
-            }
-            let bits: Vec<&Attribute> = field.attributes.iter().filter(|attribute| attribute.name == BIT_FIELDS).collect();
-            if !bits.is_empty() {
-                let parts: Option<Vec<String>> = bits.iter().map(|bits| Self::part_of_an_integer(bits, within)).collect();
-                let _ = writeln!(text, "VALUE(\"{}\", note_unsigned({}));", field.name, parts?.join(" | "));
-                continue;
-            }
-            let value = format!("{within}{}", field.name);
-            let name = format!("{}{}", if in_a_union { OF_A_UNION } else { "" }, field.name);
-            let place = Place { value: &value, name: &name, in_a_union };
-            if let Type::ArrayFixed(element, length) = &field.ty {
-                let what = self.what(element)?;
-                let noted = self.note(&what, Place { value: &format!("{value}[at]"), ..place })?;
-                let _ = writeln!(text, "EACH(\"{name}\", {value}, {length}, {noted});");
-            } else if pointee(&field.ty).is_some() {
-                text.push_str(&self.follow(&field.ty, place, Self::count(&field.attributes, &[], within).as_deref())?);
-            } else {
-                let what = self.what(&field.ty)?;
-                let _ = writeln!(text, "VALUE(\"{name}\", {});", self.note(&what, place)?);
-            }
+        if field.name.starts_with(UNNAMED) {
+            let nested = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1))?;
+            return match self.writer.g.selected(&record.name) {
+                Some((selector, union_name, _)) if union_name == field.name => self.member_picked(record, selector, nested, within),
+                _ => self.fields(nested, within, in_a_union),
+            };
         }
-        Some(text)
+        let bits: Vec<&Attribute> = field.attributes.iter().filter(|attribute| attribute.name == BIT_FIELDS).collect();
+        if field.name.starts_with(PARTS) {
+            let parts: Option<Vec<String>> = bits.iter().map(|bits| Self::part_of_an_integer(bits, within)).collect();
+            return Some(format!("VALUE(\"{}\", note_unsigned({}));\n", field.name, parts?.join(" | ")));
+        }
+        let name = &field.name;
+        let value = format!("{within}{name}");
+        let place = Place { value: &value, name, in_a_union };
+        if let Type::ArrayFixed(element, length) = &field.ty {
+            // (The metadata has an array of arrays as one, of every element.)
+            let what = self.what(element)?;
+            let element = format!("(({}){value})[at]", pointer_to(Self::passed_as(&what)?));
+            let noted = self.note(&what, Place { value: &element, ..place })?;
+            return Some(format!("EACH(\"{name}\", {value}, {length}, {noted});\n"));
+        }
+        if pointee(&field.ty).is_some() {
+            return self.follow(&field.ty, place, Self::count(&field.attributes, &[], within).as_deref());
+        }
+        let what = self.what(&field.ty)?;
+        Some(format!("VALUE(\"{name}\", {});\n", self.note(&what, place)?))
+    }
+
+    /// Returns the statements that note the one member of `union` that the field `selector` of `record` picks.
+    ///
+    /// The header's constant for a member is the enumeration's name, then the member's.
+    fn member_picked(&mut self, record: &Record, selector: &str, union: &Record, within: &str) -> Option<String> {
+        let enumeration = record.fields.iter().find(|field| field.name == selector).and_then(|field| named(&field.ty))?.1;
+        union
+            .fields
+            .iter()
+            .map(|member| {
+                let picked = format!("{within}{selector} == {enumeration}_{}", names::snake_case(&member.name).to_ascii_uppercase());
+                Some(format!("if ({picked}) {}", self.field(record, member, within, false)?))
+            })
+            .collect()
     }
 
     /// Writes what reads the structure `name`, once; none where a field of it is of no type known.
@@ -252,7 +291,10 @@ impl Calls<'_, '_, '_> {
             return Some([format!("VALUE(\"{name}\", {});\n", self.note(&what, at)?), String::new()]);
         }
         let count = self.count_of(place, method, param);
-        let followed = self.follow(&param.ty, at, count.as_deref())?;
+        // (Memory of a size in bytes is bytes, whatever the header says they hold: the traits pass it so.)
+        let bytes = Type::PtrMut(Box::new(Type::Void), 1);
+        let ty = if attribute_named(&param.attributes, MEMORY_SIZE).is_some() { &bytes } else { &param.ty };
+        let followed = self.follow(ty, at, count.as_deref())?;
         if !param.is_out {
             return Some([followed, String::new()]);
         }
@@ -264,14 +306,16 @@ impl Calls<'_, '_, '_> {
     }
 
     /// Returns the id of the interface of the objects `param` of `method` hands out; none where it hands out no object.
+    ///
+    /// It is the interface the parameter is of, or, of a pointer to anything, the one the id before it asks for.
     fn interface_handed_out(&self, method: &Method, param: &Param) -> Option<String> {
         let name = |param: &Param| named(pointee(&param.ty)?.0);
-        if attribute_named(&param.attributes, COM_OUT_POINTER).is_some()
-            && let Some(id) = method.params.iter().find(|param| name(param).is_some_and(|name| name.1 == GUID.1))
-        {
-            return Some(id.name.clone());
+        if let Some(name) = name(param) {
+            return (self.writer.g.read.interfaces.contains_key(&name) || name.1 == UNKNOWN.1).then(|| format!("&IID_{}", name.1));
         }
-        name(param).filter(|name| self.writer.g.read.interfaces.contains_key(name) || name.1 == UNKNOWN.1).map(|name| format!("&IID_{}", name.1))
+        attribute_named(&param.attributes, COM_OUT_POINTER)?;
+        let before = method.params.iter().take_while(|before| before.name != param.name);
+        before.filter(|before| name(before).is_some_and(|name| name.1 == GUID.1)).last().map(|id| id.name.clone())
     }
 
     /// Returns C's function `function` that stands for `method`, whose place is `place`, calling the serving glue's by `callee`.
@@ -294,7 +338,10 @@ impl Calls<'_, '_, '_> {
             }
         }
         let call = format!("{callee}({})", passed.join(", "));
-        let (result, call, end) = if method.return_type == Type::Void {
+        let (result, call, end) = if attribute_named(&method.attributes, RETURNS_POINTER).is_some() {
+            let written = &method.params.first()?.name;
+            (ADDRESS.to_string(), format!("{ADDRESS}answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", note_unsigned(answer == {written}));\n"), "return answer;\n")
+        } else if method.return_type == Type::Void {
             (c_types::VOID.to_string(), format!("{call};\nhanding_out(\"{place}\");\n"), "")
         } else {
             // (A structure is returned as no C compiler of another system returns it: the metadata has each written through a parameter.)
@@ -328,13 +375,111 @@ impl<'g> Writer<'g, '_> {
     }
 }
 
+/// Returns C's type of what is of type `ty`, as the headers declare it, less what is constant of it (signatures.h compares none); none for a type
+/// they have no name of.
+fn declared(writer: &Writer<'_, '_>, ty: &Type) -> Option<String> {
+    let (inner, depth, _) = pointee(ty).unwrap_or((ty, 0, false));
+    let name = match (inner, primitive(inner)) {
+        (Type::Void, _) => c_types::VOID.to_string(),
+        (_, Some(number)) => c_types::of_rust(number)?.to_string(),
+        _ => named(inner).map(|name| if name.1 == GUID.1 { GUID_IN_C.to_string() } else { name.1 })?,
+    };
+    // (The metadata names an interface without the pointer C has it by.)
+    let is_an_object = named(inner).is_some_and(|name| writer.g.read.interfaces.contains_key(&name) || name.1 == UNKNOWN.1);
+    Some(format!("{name} {}", "*".repeat(depth + usize::from(is_an_object))).trim_end().to_string())
+}
+
+/// Returns what stands in a list for the type of `method`: what it returns, then each parameter, in their order.
+///
+/// C returns a structure by the pointer it is written through, which is the first parameter.
+fn type_of(writer: &Writer<'_, '_>, method: &Method) -> Option<Vec<String>> {
+    let parameters = method.params.iter().map(|param| declared(writer, &param.ty)).collect::<Option<Vec<String>>>()?;
+    let returned = if attribute_named(&method.attributes, RETURNS_POINTER).is_some() { parameters.first()?.clone() } else { declared(writer, &method.return_type)? };
+    Some([vec![returned], parameters].concat())
+}
+
+/// Returns `rows` as the lines of a C macro, as many on each as its columns hold.
+fn in_lines(rows: &[String]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for row in rows {
+        match lines.last_mut() {
+            Some(line) if line.len() + row.len() < WIDTH => line.extend([" ", row]),
+            _ => lines.push(format!("    {row}")),
+        }
+    }
+    lines.iter().map(|line| format!("{line} \\\n")).collect()
+}
+
+/// Returns `names.h` of the API at `api`: the documented name of everything both glues take from the table, in the lists of `LISTS`.
+fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
+    let g = writer.g;
+    let spec = g.apis[api];
+    let mut interfaces: Vec<&Key> = g.interface_api.iter().filter(|(_, of)| **of == api).map(|(key, _)| key).collect();
+    interfaces.sort_by_key(|name| &name.1);
+    let typed = |place: &str, method: &Method| type_of(writer, method).ok_or_else(|| format!("C BETWEEN: {place} is of a type no header has"));
+    let (mut methods, mut exports) = (Vec::new(), Vec::new());
+    for name in &interfaces {
+        for method in &g.all_methods[*name] {
+            methods.push(format!("{ROW}({}, {}, {})", name.1, method.name, typed(&names::path(&name.1, &method.name), method)?.join(NAME_LIST_SEPARATOR)));
+        }
+    }
+    for function in writer.exports_of(api) {
+        let mut types = typed(&function.name, function)?;
+        if function.params.is_empty() {
+            types.push(c_types::VOID.to_string());
+        }
+        exports.push(format!("{ROW}({}, {})", function.name, types.join(NAME_LIST_SEPARATOR)));
+    }
+    let structure = |(name, fields): &super::Structure| [vec![format!("size({name})")], fields.iter().map(|field| format!("field({name}, {field})")).collect()].concat();
+    let structures = writer.structures.borrow().get(&api).map(|of| of.iter().flat_map(structure).collect::<Vec<String>>()).unwrap_or_default();
+    // (An array's length by the structure and the field it is of, and what each element is, of all its dimensions; one of a parameter, which C
+    // has as a pointer, is no header's to say.)
+    let length = |name: &str| {
+        let (of, fields) = name.split_once(PATH)?;
+        let mut record = g.read.records.values().find(|record| record.name == of)?;
+        for part in fields.split(PATH) {
+            if let Some(nested) = record.nested.iter().find(|nested| nested.name == part) {
+                record = nested;
+                continue;
+            }
+            let Type::ArrayFixed(element, _) = &record.fields.iter().find(|field| field.name == part)?.ty else { return None };
+            return Some(format!("{ROW}(\"{name}\", {of}, {part}, {})", declared(writer, element)?));
+        }
+        None
+    };
+    let lengths = g.lengths.borrow();
+    let mut lengths: Vec<String> = lengths.get(&api).into_iter().flatten().filter_map(|(_, (_, name, _))| length(name)).collect();
+    lengths.extend((api == 0).then(|| GUID_LENGTH.to_string()));
+    let rows_of = |names: Option<&Vec<String>>| names.into_iter().flatten().map(|name| format!("{ROW}({name})")).collect::<Vec<String>>();
+    let interfaces: Vec<String> = interfaces.into_iter().map(|name| name.1.clone()).collect();
+    let rows: [Vec<String>; LISTS.len()] = [rows_of(Some(&interfaces)), methods, exports, structures, lengths, rows_of(g.ids.borrow().get(&api)), rows_of(g.constants.borrow().get(&api))];
+    let of = names::crate_name(spec.folder).to_ascii_uppercase();
+    let lists: String = LISTS.iter().zip(&rows).map(|((list, parameters), rows)| format!("#define {list}_{of}({parameters}) \\\n{}\n", in_lines(rows))).collect();
+    Ok(format!("/* {HEADER}\n *\n * The documented names of what both glues of {} take from the generator's table (src/glue_between.rs). */\n#ifndef NAMES_{of}\n#define NAMES_{of}\n\n{lists}#endif\n", spec.folder))
+}
+
+/// Returns the lines that name the lists `lists` of each API of `within` as one, each API's names.h included first.
+fn lists_of(within: &[&str], lists: &[&str]) -> String {
+    let mut text: String = within.iter().map(|folder| format!("#include \"{}\"\n", of_the_api(folder, NAMES_FILE))).collect();
+    for (list, parameters) in LISTS.iter().filter(|(list, _)| lists.contains(list)) {
+        let each: Vec<String> = within.iter().map(|folder| format!("{list}_{}({parameters})", names::crate_name(folder).to_ascii_uppercase())).collect();
+        let _ = writeln!(text, "#define {list}({parameters}) {}", each.join(" "));
+    }
+    text
+}
+
+/// Returns the path of the file `name` of the C of the API in `folder`, from that of another.
+fn of_the_api(folder: &str, name: &str) -> String {
+    format!("../../../../../{folder}/{IMPLEMENTATIONS_FOLDER}/{DIRECT_FOLDER}/{TESTS_FOLDER}/{FOLDER}/{name}")
+}
+
 /// Returns `calls.h` of the API at `api`: what stands for each of its methods and exports.
 fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     let g = writer.g;
     let spec = g.apis[api];
     let alias = names::crate_name(spec.folder);
     let mut calls = Calls { writer, read: BTreeSet::new(), readers: String::new() };
-    let (mut entries, mut tables, mut rows, mut places) = (String::new(), String::new(), String::new(), String::new());
+    let (mut entries, mut tables) = (String::new(), String::new());
     let unknown = |place: &str| format!("C BETWEEN: {place} passes a value of a type no header has");
     // Each interface after those it extends.
     let extended = |name: &Key| std::iter::successors(Some(name), |name| g.read.interfaces.get(*name)?.base.as_ref()).count();
@@ -352,10 +497,8 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
             let entry = calls.entry(method, &place, &function, &format!("((const {of}Vtbl *)of_the_glue(This))->{}", method.name), true, carried);
             let _ = write!(entries, "static {}", entry.ok_or_else(|| unknown(&place))?);
             let _ = writeln!(tables, "    ENTRY(entries, {}, {function});", method.name);
-            let _ = writeln!(places, "    {{\"{place}\", offsetof({of}Vtbl, {})}}, \\", method.name);
         }
         tables.push_str("}\n\n");
-        let _ = writeln!(rows, "    {{&IID_{of}, fill_{of}}}, \\");
     }
     let functions = writer.exports_of(api);
     for (at, function) in functions.iter().enumerate() {
@@ -365,7 +508,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     }
     let exports = if functions.is_empty() { String::new() } else { format!("static const void *exports_{alias}[{}];\n\n", functions.len()) };
     let guard = format!("CALLS_{}", alias.to_ascii_uppercase());
-    Ok(format!("/* {HEADER}\n *\n * What stands between the glues for each method of {}: every argument and every field by its documented name (src/glue_between.rs). */\n#ifndef {guard}\n#define {guard}\n\n{exports}{}{entries}{tables}#define KNOWN_{guard} \\\n{rows}\n#define ENTRIES_{guard} \\\n{places}\n#endif\n", spec.folder, calls.readers))
+    Ok(format!("/* {HEADER}\n *\n * What stands between the glues for each method of {}: every argument and every field by its documented name (src/glue_between.rs). */\n#ifndef {guard}\n#define {guard}\n\n{exports}{}{entries}{tables}#endif\n", spec.folder, calls.readers))
 }
 
 /// Returns how a declaration says that it gives back `ty`: with nothing where that is nothing.
@@ -384,11 +527,15 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
     let g = writer.g;
     let folder_of = |folder: &str| crates.join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     let write = |path: std::path::PathBuf, text: &str| made(path).and_then(|path| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display())));
-    for (name, text) in [("windows_types.h", include_str!("../harness/documented/windows_types.h")), ("absent.h", include_str!("../harness/documented/absent.h")), ("between.h", include_str!("../harness/documented/between.h"))] {
-        write(folder_of(g.apis[0].folder).join(TESTS_FOLDER).join(FOLDER).join(name), text)?;
+    let documented = |folder: &str| folder_of(folder).join(TESTS_FOLDER).join(FOLDER);
+    for (name, text) in BY_HAND {
+        write(documented(g.apis[0].folder).join(name), text)?;
     }
-    for (api, spec) in g.apis.iter().enumerate().filter(|(_, spec)| spec.top_trait.is_some()) {
-        write(folder_of(spec.folder).join(TESTS_FOLDER).join(FOLDER).join(CALLS_FILE), &calls_of(writer, api)?)?;
+    for (api, spec) in g.apis.iter().enumerate() {
+        write(documented(spec.folder).join(NAMES_FILE), &names_of(writer, api)?)?;
+        if spec.top_trait.is_some() {
+            write(documented(spec.folder).join(CALLS_FILE), &calls_of(writer, api)?)?;
+        }
     }
     let mut report = String::new();
     for (api, spec) in g.apis.iter().enumerate() {
@@ -396,30 +543,35 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         let Some(top) = spec.top_trait.filter(|_| !entries.is_empty()) else { continue };
         let alias = names::crate_name(spec.folder);
         let direct = folder_of(spec.folder);
-        // C: this API's calls, and those of each API its objects answer or its methods take the objects of.
+        // C: this API's calls, and those of each API its objects answer or its methods take the objects of; their names, and COM's.
         let within: Vec<&str> = g.apis.iter().filter(|other| other.folder == spec.folder || (other.top_trait.is_some() && spec.depends_on.contains(&other.folder))).map(|other| other.folder).collect();
-        let mut c = format!("/* {HEADER}\n *\n * The C between {}'s two glues (src/glue_between.rs). */\n#include \"between.h\"\n\n", spec.folder);
-        for folder in &within {
-            let _ = writeln!(c, "#include \"../../../../../{folder}/{IMPLEMENTATIONS_FOLDER}/{DIRECT_FOLDER}/{TESTS_FOLDER}/{FOLDER}/{CALLS_FILE}\"");
-        }
-        let rows = |of: &str| within.iter().map(|folder| format!("{of}_CALLS_{}", names::crate_name(folder).to_ascii_uppercase())).collect::<Vec<_>>().join(" ");
-        let _ = write!(c, "\nKNOWN({})\nHEADER_TABLES({})\n\nvoid between_export(uint32_t at, const void *entry) {{ exports_{alias}[at] = entry; }}\n", rows("KNOWN"), rows("ENTRIES"));
-        write(direct.join(TESTS_FOLDER).join(FOLDER).join(C_FILE), &c)?;
+        let named: Vec<&str> = [g.apis[0].folder].into_iter().chain(within.iter().copied()).collect();
+        let calls: String = within.iter().map(|folder| format!("#include \"{}\"\n", of_the_api(folder, CALLS_FILE))).collect();
+        let every: Vec<&str> = LISTS.iter().map(|(list, _)| *list).collect();
+        let c = format!(
+            "/* {HEADER}\n *\n * The C between {}'s two glues (src/glue_between.rs). */\n{}\n#include \"between.h\"\n{calls}#include \"facts.h\"\n#include \"made_up.h\"\n\nvoid between_export(uint32_t at, const void *entry) {{ exports_{alias}[at] = entry; }}\n",
+            spec.folder,
+            lists_of(&named, &every)
+        );
+        write(documented(spec.folder).join(C_FILE), &c)?;
+        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, &["METHODS", "EXPORTS"]));
+        write(documented(spec.folder).join(SIGNATURES_FILE), &signatures)?;
         // The test: C's function in place of each export.
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());
         for (at, (name, field, (parameters, returned))) in entries.iter().enumerate() {
             let parameters: Vec<String> = parameters.iter().map(|(name, ty)| format!("{name}: {ty}")).collect();
             let _ = writeln!(declared, "    #[link_name = \"between_{name}\"]\n    fn between_{field}({}){};", parameters.join(", "), returning(returned));
-            let _ = writeln!(exports, "    between_export({at}, library.{field} as *const core::ffi::c_void);");
+            let _ = writeln!(exports, "        between_export({at}, library.{field} as *const core::ffi::c_void);");
             fields.push(format!("{field}: between_{field}"));
         }
         let crate_of = |form: &str| format!("{}_{form}", names::crate_name(&package(spec)));
         let (value, taken) = super::hostile::recorder_value(spec, &crate_of("recorder"));
-        let laid_out: Vec<String> = within.iter().map(|folder| format!("wcontainers_{}_direct::ENTRIES", names::crate_name(folder))).collect();
-        let test = [("@ENTRIES@", laid_out.join(NAME_LIST_SEPARATOR)), ("@FOLDER@", spec.folder.to_string()), ("@DECLARED@", declared), ("@EXPORTS@", exports), ("@FIELDS@", fields.join(", ")), ("@SYSTEM@", format!("System{top}")), ("@TAKEN@", taken), ("@VALUE@", value), ("@DIRECT@", crate_of("direct")), ("@RECORDER@", crate_of("recorder")), ("@SUITE@", crate_of("conformance"))]
+        let laid_out = |list: &str| within.iter().map(|folder| format!("wcontainers_{}_direct::{list}", names::crate_name(folder))).collect::<Vec<String>>().join(NAME_LIST_SEPARATOR);
+        let of_the_set: Vec<String> = named.iter().map(|folder| format!("\"{}\"", names::crate_name(folder))).collect();
+        let test = [("@ENTRIES@", laid_out("ENTRIES")), ("@LAYOUTS@", laid_out("LAYOUTS")), ("@APIS@", of_the_set.join(NAME_LIST_SEPARATOR)), ("@FOLDER@", spec.folder.to_string()), ("@DECLARED@", declared), ("@EXPORTS@", exports), ("@FIELDS@", fields.join(", ")), ("@SYSTEM@", format!("System{top}")), ("@TAKEN@", taken), ("@VALUE@", value), ("@DIRECT@", crate_of("direct")), ("@RECORDER@", crate_of("recorder")), ("@SUITE@", crate_of("conformance"))]
             .iter()
             .fold(include_str!("../harness/documented/main.rs").to_string(), |text, (mark, with)| text.replace(mark, with));
-        write(direct.join(TESTS_FOLDER).join(FOLDER).join(TEST_FILE), &format!("//! {HEADER}\n//!\n{test}"))?;
+        write(documented(spec.folder).join(TEST_FILE), &format!("//! {HEADER}\n//!\n{test}"))?;
         write(direct.join(BUILD_FILE), include_str!("../harness/documented/build.rs"))?;
         let path = direct.join(crate::tree::MANIFEST_FILE);
         let manifest = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -475,7 +627,16 @@ mod tests {
     /// Each entry as the header declares it (<https://learn.microsoft.com/windows/win32/api>, the page of each method).
     ///
     /// Its parameters are in their order, each noted by its name before the call it is given to or after the call that writes it.
-    const ENTRIES: [(&str, &str, &str); 9] = [
+    const ENTRIES: [(&str, &str, &str); 10] = [
+        // A structure returned: C returns it by the pointer it is written through.
+        ("direct3d-12", "between_ID3D12DescriptorHeap_GetDesc(", r#"static void * STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetDesc(void *This, void * RetVal) {
+    giving("ID3D12DescriptorHeap::GetDesc");
+    VALUE("This", note_object(This));
+    void *answer = ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
+    handing_out("ID3D12DescriptorHeap::GetDesc");
+    VALUE("return", note_unsigned(answer == RetVal));
+    ONE("RetVal", RetVal, read_D3D12_DESCRIPTOR_HEAP_DESC(&((const D3D12_DESCRIPTOR_HEAP_DESC *)RetVal)[0]));
+    return answer;"#),
         // A list whose count the documentation gives alone, and a pointer to one structure that may be null.
         ("direct3d-12", "between_ID3D12GraphicsCommandList_OMSetRenderTargets(", r#"static void STDMETHODCALLTYPE between_ID3D12GraphicsCommandList_OMSetRenderTargets(void *This, uint32_t NumRenderTargetDescriptors, void * pRenderTargetDescriptors, int32_t RTsSingleHandleToDescriptorRange, void * pDepthStencilDescriptor) {
     giving("ID3D12GraphicsCommandList::OMSetRenderTargets");
@@ -585,7 +746,13 @@ mod tests {
     ];
 
     /// Each line of a call that notes one parameter in a form no entry of `ENTRIES` has.
-    const LINES: [(&str, &str, &str); 7] = [
+    const LINES: [(&str, &str, &str); 11] = [
+        // The interface of an object handed out is the parameter's own, whatever other ids the method takes, and the one asked for where it has none.
+        ("direct3d-11", "between_ID3D11VideoDevice_CreateCryptoSession(", "ADOPT(ppCryptoSession, 1, &IID_ID3D11CryptoSession);"),
+        ("direct3d-11", "between_ID3D11Device1_OpenSharedResource1(", "ADOPT(ppResource, 1, returnedInterface);"),
+        // Memory of a size in bytes is bytes, whatever the header says they hold.
+        ("directx-graphics-infrastructure", "between_IDXGIOutputDuplication_GetFrameDirtyRects(", "EACH(\"pDirtyRectsBuffer\", pDirtyRectsBuffer, DirtyRectsBufferSize, note_unsigned(((const uint8_t *)pDirtyRectsBuffer)[at]));"),
+        ("directx-graphics-infrastructure", "between_IDXGIOutputDuplication_GetFrameDirtyRects(", "ROOM(\"pDirtyRectsBuffer\", pDirtyRectsBuffer, DirtyRectsBufferSize);"),
         ("direct3d-11", "between_ID3D11Device_CreateTexture3D(", "EACH(\"pInitialData\", pInitialData, ((const D3D11_TEXTURE3D_DESC *)pDesc)->MipLevels, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));"),
         ("direct3d-11", "between_ID3D11DeviceContext_GetData(", "ROOM(\"pData\", pData, DataSize);"),
         ("direct3d-11", "between_ID3D11DeviceContext_GetData(", "EACH(\"pData\", pData, DataSize, note_unsigned(((const uint8_t *)pData)[at]));"),
@@ -597,8 +764,19 @@ mod tests {
 
     /// Each structure as the header declares it, one or more for each form a field takes.
     ///
-    /// They are a list its own field counts, a text, an array, a structure in it, parts of one integer, and the members of an unnamed union.
-    const STRUCTURES: [(&str, &str, &str); 6] = [
+    /// They are a list its own field counts, a text, an array, a structure in it, parts of one integer, and the members of an unnamed union: the one
+    /// a field picks, or each, of whose pointers none is followed.
+    const STRUCTURES: [(&str, &str, &str); 7] = [
+        ("direct3d-11", "read_D3D11_DEPTH_STENCIL_VIEW_DESC(", r#"static void read_D3D11_DEPTH_STENCIL_VIEW_DESC(const D3D11_DEPTH_STENCIL_VIEW_DESC *of) {
+    VALUE("Format", note_signed(of->Format));
+    VALUE("ViewDimension", note_signed(of->ViewDimension));
+    VALUE("Flags", note_unsigned(of->Flags));
+    VALUE("Texture1D", read_D3D11_TEX1D_DSV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_DSV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_DSV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_DSV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_DSV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_DSV(&of->Texture2DMSArray));"#),
         ("direct3d-12", "read_D3D12_STREAM_OUTPUT_DESC(", r#"static void read_D3D12_STREAM_OUTPUT_DESC(const D3D12_STREAM_OUTPUT_DESC *of) {
     EACH("pSODeclaration", of->pSODeclaration, of->NumEntries, read_D3D12_SO_DECLARATION_ENTRY(&((const D3D12_SO_DECLARATION_ENTRY *)of->pSODeclaration)[at]));
     VALUE("NumEntries", note_unsigned(of->NumEntries));
@@ -615,11 +793,11 @@ mod tests {
         ("direct3d-12", "read_D3D12_RESOURCE_BARRIER(", r#"static void read_D3D12_RESOURCE_BARRIER(const D3D12_RESOURCE_BARRIER *of) {
     VALUE("Type", note_signed(of->Type));
     VALUE("Flags", note_signed(of->Flags));
-    VALUE("|Transition", read_D3D12_RESOURCE_TRANSITION_BARRIER(&of->Transition));
-    VALUE("|Aliasing", read_D3D12_RESOURCE_ALIASING_BARRIER(&of->Aliasing));
-    VALUE("|UAV", read_D3D12_RESOURCE_UAV_BARRIER(&of->UAV));"#),
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION) VALUE("Transition", read_D3D12_RESOURCE_TRANSITION_BARRIER(&of->Transition));
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING) VALUE("Aliasing", read_D3D12_RESOURCE_ALIASING_BARRIER(&of->Aliasing));
+    if (of->Type == D3D12_RESOURCE_BARRIER_TYPE_UAV) VALUE("UAV", read_D3D12_RESOURCE_UAV_BARRIER(&of->UAV));"#),
         ("directx-graphics-infrastructure", "read_DXGI_ADAPTER_DESC(", r#"static void read_DXGI_ADAPTER_DESC(const DXGI_ADAPTER_DESC *of) {
-    EACH("Description", of->Description, 128, note_unsigned(of->Description[at]));
+    EACH("Description", of->Description, 128, note_unsigned(((const uint16_t *)of->Description)[at]));
     VALUE("VendorId", note_unsigned(of->VendorId));
     VALUE("DeviceId", note_unsigned(of->DeviceId));
     VALUE("SubSysId", note_unsigned(of->SubSysId));
@@ -663,10 +841,90 @@ mod tests {
             assert!(at("static void fill_ID3D12Object(") < at("static void fill_ID3D12DeviceChild(") && at("static void fill_ID3D12DeviceChild(") < at("static void fill_ID3D12Pageable(") && at("static void fill_ID3D12Pageable(") < at("static void fill_ID3D12Fence("));
             assert_eq!(of_twelve.matches("static void read_DXGI_SAMPLE_DESC(").count(), 1);
             assert!(at("static void read_DXGI_SAMPLE_DESC(") < at("static void read_D3D12_RESOURCE_DESC("));
-            assert!(common.contains("#define KNOWN_CALLS_DIRECT3D_COMMON \\\n    {&IID_ID3DBlob, fill_ID3DBlob}, \\\n    {&IID_ID3DDestructionNotifier, fill_ID3DDestructionNotifier}, \\\n\n#define ENTRIES_CALLS_DIRECT3D_COMMON \\\n    {\"ID3DBlob::GetBufferPointer\", offsetof(ID3DBlobVtbl, GetBufferPointer)}, \\\n"), "{common}");
             assert!(common.contains("\n#ifndef CALLS_DIRECT3D_COMMON\n#define CALLS_DIRECT3D_COMMON\n") && !common.contains("exports_") && !common.contains("static static"));
             assert!(of_twelve.contains("\nstatic const void *exports_direct3d_12[1];\n") && calls("directx-graphics-infrastructure").contains("\nstatic const void *exports_directx_graphics_infrastructure[6];\n"));
         });
+    }
+
+    /// The rows of the lists of each API's documented names, one or more of each form.
+    ///
+    /// A method is its interface's, by what it returns and its parameters as its page declares them
+    /// (<https://learn.microsoft.com/windows/win32/api>), less what is constant of them.
+    const ROWS: [(&str, &str, &str); 24] = [
+        ("direct3d-11", "INTERFACES", "row(ID3D11Buffer)"),
+        ("direct3d-11", "METHODS", "row(ID3D11Device, CreateTexture2D, HRESULT, D3D11_TEXTURE2D_DESC *, D3D11_SUBRESOURCE_DATA *, ID3D11Texture2D **)"),
+        ("direct3d-11", "METHODS", "row(ID3D11DeviceContext, VSSetConstantBuffers, void, uint32_t, uint32_t, ID3D11Buffer **)"),
+        ("direct3d-11", "METHODS", "row(ID3D11DeviceChild, SetPrivateDataInterface, HRESULT, GUID *, IUnknown *)"),
+        ("direct3d-11", "METHODS", "row(ID3D11DeviceContext, ClearRenderTargetView, void, ID3D11RenderTargetView *, float *)"),
+        ("direct3d-11", "METHODS", "row(ID3D11Device1, OpenSharedResource1, HRESULT, HANDLE, GUID *, void **)"),
+        ("direct3d-11", "METHODS", "row(ID3D11DeviceContext, Flush, void)"),
+        ("direct3d-12", "METHODS", "row(ID3D12DescriptorHeap, GetDesc, D3D12_DESCRIPTOR_HEAP_DESC *, D3D12_DESCRIPTOR_HEAP_DESC *)"),
+        ("direct3d-12", "METHODS", "row(ID3D12Fence, GetCompletedValue, uint64_t)"),
+        ("directx-graphics-infrastructure", "EXPORTS", "row(DXGIDeclareAdapterRemovalSupport, HRESULT, void)"),
+        ("directx-graphics-infrastructure", "EXPORTS", "row(CreateDXGIFactory2, HRESULT, DXGI_CREATE_FACTORY_FLAGS, GUID *, void **)"),
+        ("component-object-model", "LENGTHS", "row(\"GUID::Data4\", GUID, Data4, uint8_t)"),
+        ("direct3d-11", "LENGTHS", "row(\"D3D11_BLEND_DESC::RenderTarget\", D3D11_BLEND_DESC, RenderTarget, D3D11_RENDER_TARGET_BLEND_DESC)"),
+        ("direct3d-11", "LENGTHS", "row(\"D3D11_TRACE_REGISTER::_Anonymous_e__Union::Index2D\", D3D11_TRACE_REGISTER, Index2D, uint16_t)"),
+        ("direct3d-11", "IDS", "row(IID_ID3D11Buffer)"),
+        ("direct3d-11", "IDS", "row(D3D11_DECODER_PROFILE_H264_VLD_NOFGT)"),
+        ("component-object-model", "CONSTANTS", "row(E_FAIL)"),
+        ("direct3d-11", "CONSTANTS", "row(D3D11_SDK_VERSION)"),
+        ("direct3d-11", "CONSTANTS", "row(D3D11_QUERY_OCCLUSION)"),
+        ("directx-graphics-infrastructure", "CONSTANTS", "row(DXGI_ERROR_INVALID_CALL)"),
+        ("direct3d-11", "STRUCTURES", "size(MADE)"),
+        ("direct3d-11", "STRUCTURES", "field(MADE, First)"),
+        ("direct3d-11", "STRUCTURES", "field(MADE, Last)"),
+        ("direct3d-11", "STRUCTURES", "size(MADE_TOO)"),
+    ];
+
+    /// Returns the rows of the list `list` of `names`, whichever line each stands on.
+    fn rows(names: &str, list: &str) -> Vec<String> {
+        let (_, after) = names.split_once(&format!("#define {list}_")).unwrap_or_else(|| panic!("no {list}"));
+        let lines = after.lines().skip(1).take_while(|line| line.ends_with('\\'));
+        lines.flat_map(|line| line.trim_end_matches('\\').trim().split_inclusive(')')).map(|row| row.trim().to_string()).filter(|row| !row.is_empty()).collect()
+    }
+
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_name_of_the_table_stands_in_its_list() {
+        let out = std::env::temp_dir().join(format!("gac-names-{}", std::process::id()));
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        // (The constants and ids are those the interface crates were written with.)
+        super::super::super::generated(&index, crate::api::by_name("direct3d-glue").expect("the set"), &out, |generator| {
+            let writer = Writer::new(generator);
+            let of = |folder: &str| writer.g.apis.iter().position(|api| api.folder == folder).expect("an API");
+            let made = vec![("MADE".to_string(), vec!["First".to_string(), "Last".to_string()]), ("MADE_TOO".to_string(), Vec::new())];
+            writer.structures.borrow_mut().insert(of("direct3d-11"), made);
+            let names = |folder: &str| names_of(&writer, of(folder)).expect("the names");
+            for (folder, list, row) in ROWS {
+                assert_eq!(rows(&names(folder), list).iter().filter(|of| *of == row).count(), 1, "{folder} {list} {row}");
+            }
+            let of_eleven = names("direct3d-11");
+            assert!(of_eleven.starts_with(&format!("/* {HEADER}\n *\n * The documented names of what both glues of direct3d-11 take from")) && of_eleven.contains("\n#ifndef NAMES_DIRECT3D_11\n#define NAMES_DIRECT3D_11\n\n#define INTERFACES_DIRECT3D_11(row) \\\n") && of_eleven.contains("\n#define STRUCTURES_DIRECT3D_11(size, field) \\\n    size(MADE) field(MADE, First) field(MADE, Last) size(MADE_TOO) \\\n\n") && of_eleven.ends_with("\n#endif\n"));
+            // Each interface once, in the order of their names; and none of a length only a page says, or of a library left out.
+            let interfaces = rows(&of_eleven, "INTERFACES");
+            assert!(interfaces.len() == 77 && interfaces.is_sorted());
+            assert!(rows(&of_eleven, "LENGTHS").iter().all(|row| !row.contains("ClearRenderTargetView")) && !of_eleven.contains("D3DX11_") && !of_eleven.contains("D3DCSX_"));
+            assert_eq!(["INTERFACES", "METHODS", "EXPORTS", "STRUCTURES", "IDS"].map(|list| rows(&names("component-object-model"), list).len()), [0; 5]);
+        });
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn as_many_rows_stand_on_a_line_as_fit() {
+        let row = |length: usize| "r".repeat(length);
+        assert_eq!(in_lines(&[]), "");
+        assert_eq!(in_lines(&[row(1), row(2)]), "    r rr \\\n");
+        // A line of 149 columns takes no more, and one of 148 takes one more.
+        assert_eq!(in_lines(&[row(140), row(5), row(1)]), format!("    {} {} \\\n    r \\\n", row(140), row(5)));
+        assert_eq!(in_lines(&[row(140), row(6)]), format!("    {} \\\n    {} \\\n", row(140), row(6)));
+    }
+
+    #[test]
+    fn the_lists_of_several_apis_are_one() {
+        let names = |folder: &str| format!("#include \"../../../../../{folder}/implementation/direct/tests/documented/names.h\"\n");
+        assert_eq!(lists_of(&["a-b", "c"], &["METHODS", "STRUCTURES"]), format!("{}{}#define METHODS(row) METHODS_A_B(row) METHODS_C(row)\n#define STRUCTURES(size, field) STRUCTURES_A_B(size, field) STRUCTURES_C(size, field)\n", names("a-b"), names("c")));
     }
 
     /// Checks that the exports are the library's alone that the set carries, and none of an API that is no library's.

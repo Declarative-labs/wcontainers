@@ -83,10 +83,10 @@ static void read_D3D11_TEXTURE3D_DESC(const D3D11_TEXTURE3D_DESC *of) {
 #ifndef READS_D3D11_BUFFER_SRV
 #define READS_D3D11_BUFFER_SRV
 static void read_D3D11_BUFFER_SRV(const D3D11_BUFFER_SRV *of) {
-    VALUE("|FirstElement", note_unsigned(of->FirstElement));
-    VALUE("|ElementOffset", note_unsigned(of->ElementOffset));
-    VALUE("|NumElements", note_unsigned(of->NumElements));
-    VALUE("|ElementWidth", note_unsigned(of->ElementWidth));
+    VALUE("FirstElement", note_unsigned(of->FirstElement));
+    VALUE("ElementOffset", note_unsigned(of->ElementOffset));
+    VALUE("NumElements", note_unsigned(of->NumElements));
+    VALUE("ElementWidth", note_unsigned(of->ElementWidth));
 }
 #endif
 
@@ -181,17 +181,17 @@ static void read_D3D11_BUFFEREX_SRV(const D3D11_BUFFEREX_SRV *of) {
 static void read_D3D11_SHADER_RESOURCE_VIEW_DESC(const D3D11_SHADER_RESOURCE_VIEW_DESC *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_SRV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_SRV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_SRV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_SRV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_SRV(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D11_TEX2DMS_SRV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_SRV(&of->Texture3D));
-    VALUE("|TextureCube", read_D3D11_TEXCUBE_SRV(&of->TextureCube));
-    VALUE("|TextureCubeArray", read_D3D11_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
-    VALUE("|BufferEx", read_D3D11_BUFFEREX_SRV(&of->BufferEx));
+    VALUE("Buffer", read_D3D11_BUFFER_SRV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_SRV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_SRV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_SRV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_SRV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_SRV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_SRV(&of->Texture3D));
+    VALUE("TextureCube", read_D3D11_TEXCUBE_SRV(&of->TextureCube));
+    VALUE("TextureCubeArray", read_D3D11_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
+    VALUE("BufferEx", read_D3D11_BUFFEREX_SRV(&of->BufferEx));
 }
 #endif
 
@@ -250,22 +250,22 @@ static void read_D3D11_TEX3D_UAV(const D3D11_TEX3D_UAV *of) {
 static void read_D3D11_UNORDERED_ACCESS_VIEW_DESC(const D3D11_UNORDERED_ACCESS_VIEW_DESC *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_UAV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_UAV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_UAV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_UAV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_UAV(&of->Texture2DArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_UAV(&of->Texture3D));
+    VALUE("Buffer", read_D3D11_BUFFER_UAV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_UAV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_UAV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_UAV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_UAV(&of->Texture2DArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_UAV(&of->Texture3D));
 }
 #endif
 
 #ifndef READS_D3D11_BUFFER_RTV
 #define READS_D3D11_BUFFER_RTV
 static void read_D3D11_BUFFER_RTV(const D3D11_BUFFER_RTV *of) {
-    VALUE("|FirstElement", note_unsigned(of->FirstElement));
-    VALUE("|ElementOffset", note_unsigned(of->ElementOffset));
-    VALUE("|NumElements", note_unsigned(of->NumElements));
-    VALUE("|ElementWidth", note_unsigned(of->ElementWidth));
+    VALUE("FirstElement", note_unsigned(of->FirstElement));
+    VALUE("ElementOffset", note_unsigned(of->ElementOffset));
+    VALUE("NumElements", note_unsigned(of->NumElements));
+    VALUE("ElementWidth", note_unsigned(of->ElementWidth));
 }
 #endif
 
@@ -330,14 +330,14 @@ static void read_D3D11_TEX3D_RTV(const D3D11_TEX3D_RTV *of) {
 static void read_D3D11_RENDER_TARGET_VIEW_DESC(const D3D11_RENDER_TARGET_VIEW_DESC *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_RTV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_RTV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_RTV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_RTV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_RTV(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D11_TEX2DMS_RTV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_RTV(&of->Texture3D));
+    VALUE("Buffer", read_D3D11_BUFFER_RTV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_RTV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_RTV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_RTV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_RTV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_RTV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_RTV(&of->Texture3D));
 }
 #endif
 
@@ -394,12 +394,12 @@ static void read_D3D11_DEPTH_STENCIL_VIEW_DESC(const D3D11_DEPTH_STENCIL_VIEW_DE
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
     VALUE("Flags", note_unsigned(of->Flags));
-    VALUE("|Texture1D", read_D3D11_TEX1D_DSV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_DSV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_DSV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_DSV(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D11_TEX2DMS_DSV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_DSV(&of->Texture2DMSArray));
+    VALUE("Texture1D", read_D3D11_TEX1D_DSV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_DSV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_DSV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_DSV(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_DSV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_DSV(&of->Texture2DMSArray));
 }
 #endif
 
@@ -447,7 +447,7 @@ static void read_D3D11_RENDER_TARGET_BLEND_DESC(const D3D11_RENDER_TARGET_BLEND_
 static void read_D3D11_BLEND_DESC(const D3D11_BLEND_DESC *of) {
     VALUE("AlphaToCoverageEnable", note_signed(of->AlphaToCoverageEnable));
     VALUE("IndependentBlendEnable", note_signed(of->IndependentBlendEnable));
-    EACH("RenderTarget", of->RenderTarget, 8, read_D3D11_RENDER_TARGET_BLEND_DESC(&of->RenderTarget[at]));
+    EACH("RenderTarget", of->RenderTarget, 8, read_D3D11_RENDER_TARGET_BLEND_DESC(&((const D3D11_RENDER_TARGET_BLEND_DESC *)of->RenderTarget)[at]));
 }
 #endif
 
@@ -501,7 +501,7 @@ static void read_D3D11_SAMPLER_DESC(const D3D11_SAMPLER_DESC *of) {
     VALUE("MipLODBias", note_float(of->MipLODBias));
     VALUE("MaxAnisotropy", note_unsigned(of->MaxAnisotropy));
     VALUE("ComparisonFunc", note_signed(of->ComparisonFunc));
-    EACH("BorderColor", of->BorderColor, 4, note_float(of->BorderColor[at]));
+    EACH("BorderColor", of->BorderColor, 4, note_float(((const float *)of->BorderColor)[at]));
     VALUE("MinLOD", note_float(of->MinLOD));
     VALUE("MaxLOD", note_float(of->MaxLOD));
 }
@@ -529,17 +529,6 @@ static void read_D3D11_COUNTER_INFO(const D3D11_COUNTER_INFO *of) {
     VALUE("LastDeviceDependentCounter", note_signed(of->LastDeviceDependentCounter));
     VALUE("NumSimultaneousCounters", note_unsigned(of->NumSimultaneousCounters));
     VALUE("NumDetectableParallelUnits", note_unsigned(of->NumDetectableParallelUnits));
-}
-#endif
-
-#ifndef READS_D3D11_MESSAGE
-#define READS_D3D11_MESSAGE
-static void read_D3D11_MESSAGE(const D3D11_MESSAGE *of) {
-    VALUE("Category", note_signed(of->Category));
-    VALUE("Severity", note_signed(of->Severity));
-    VALUE("ID", note_signed(of->ID));
-    ONE("pDescription", of->pDescription, note_unsigned(((const uint8_t *)of->pDescription)[0]));
-    VALUE("DescriptionByteLength", note_unsigned(of->DescriptionByteLength));
 }
 #endif
 
@@ -605,8 +594,8 @@ static void read_D3D11_PIXEL_SHADER_TRACE_DESC(const D3D11_PIXEL_SHADER_TRACE_DE
 #define READS_D3D11_COMPUTE_SHADER_TRACE_DESC
 static void read_D3D11_COMPUTE_SHADER_TRACE_DESC(const D3D11_COMPUTE_SHADER_TRACE_DESC *of) {
     VALUE("Invocation", note_unsigned(of->Invocation));
-    EACH("ThreadIDInGroup", of->ThreadIDInGroup, 3, note_unsigned(of->ThreadIDInGroup[at]));
-    EACH("ThreadGroupID", of->ThreadGroupID, 3, note_unsigned(of->ThreadGroupID[at]));
+    EACH("ThreadIDInGroup", of->ThreadIDInGroup, 3, note_unsigned(((const uint32_t *)of->ThreadIDInGroup)[at]));
+    EACH("ThreadGroupID", of->ThreadGroupID, 3, note_unsigned(((const uint32_t *)of->ThreadGroupID)[at]));
 }
 #endif
 
@@ -615,12 +604,12 @@ static void read_D3D11_COMPUTE_SHADER_TRACE_DESC(const D3D11_COMPUTE_SHADER_TRAC
 static void read_D3D11_SHADER_TRACE_DESC(const D3D11_SHADER_TRACE_DESC *of) {
     VALUE("Type", note_signed(of->Type));
     VALUE("Flags", note_unsigned(of->Flags));
-    VALUE("|VertexShaderTraceDesc", read_D3D11_VERTEX_SHADER_TRACE_DESC(&of->VertexShaderTraceDesc));
-    VALUE("|HullShaderTraceDesc", read_D3D11_HULL_SHADER_TRACE_DESC(&of->HullShaderTraceDesc));
-    VALUE("|DomainShaderTraceDesc", read_D3D11_DOMAIN_SHADER_TRACE_DESC(&of->DomainShaderTraceDesc));
-    VALUE("|GeometryShaderTraceDesc", read_D3D11_GEOMETRY_SHADER_TRACE_DESC(&of->GeometryShaderTraceDesc));
-    VALUE("|PixelShaderTraceDesc", read_D3D11_PIXEL_SHADER_TRACE_DESC(&of->PixelShaderTraceDesc));
-    VALUE("|ComputeShaderTraceDesc", read_D3D11_COMPUTE_SHADER_TRACE_DESC(&of->ComputeShaderTraceDesc));
+    VALUE("VertexShaderTraceDesc", read_D3D11_VERTEX_SHADER_TRACE_DESC(&of->VertexShaderTraceDesc));
+    VALUE("HullShaderTraceDesc", read_D3D11_HULL_SHADER_TRACE_DESC(&of->HullShaderTraceDesc));
+    VALUE("DomainShaderTraceDesc", read_D3D11_DOMAIN_SHADER_TRACE_DESC(&of->DomainShaderTraceDesc));
+    VALUE("GeometryShaderTraceDesc", read_D3D11_GEOMETRY_SHADER_TRACE_DESC(&of->GeometryShaderTraceDesc));
+    VALUE("PixelShaderTraceDesc", read_D3D11_PIXEL_SHADER_TRACE_DESC(&of->PixelShaderTraceDesc));
+    VALUE("ComputeShaderTraceDesc", read_D3D11_COMPUTE_SHADER_TRACE_DESC(&of->ComputeShaderTraceDesc));
 }
 #endif
 
@@ -631,25 +620,25 @@ static void read_D3D11_TRACE_STATS(const D3D11_TRACE_STATS *of) {
     VALUE("NumInvocationsInStamp", note_unsigned(of->NumInvocationsInStamp));
     VALUE("TargetStampIndex", note_unsigned(of->TargetStampIndex));
     VALUE("NumTraceSteps", note_unsigned(of->NumTraceSteps));
-    EACH("InputMask", of->InputMask, 32, note_unsigned(of->InputMask[at]));
-    EACH("OutputMask", of->OutputMask, 32, note_unsigned(of->OutputMask[at]));
+    EACH("InputMask", of->InputMask, 32, note_unsigned(((const uint8_t *)of->InputMask)[at]));
+    EACH("OutputMask", of->OutputMask, 32, note_unsigned(((const uint8_t *)of->OutputMask)[at]));
     VALUE("NumTemps", note_unsigned(of->NumTemps));
     VALUE("MaxIndexableTempIndex", note_unsigned(of->MaxIndexableTempIndex));
-    EACH("IndexableTempSize", of->IndexableTempSize, 4096, note_unsigned(of->IndexableTempSize[at]));
+    EACH("IndexableTempSize", of->IndexableTempSize, 4096, note_unsigned(((const uint16_t *)of->IndexableTempSize)[at]));
     VALUE("ImmediateConstantBufferSize", note_unsigned(of->ImmediateConstantBufferSize));
-    EACH("PixelPosition", of->PixelPosition, 8, note_unsigned(of->PixelPosition[at]));
-    EACH("PixelCoverageMask", of->PixelCoverageMask, 4, note_unsigned(of->PixelCoverageMask[at]));
-    EACH("PixelDiscardedMask", of->PixelDiscardedMask, 4, note_unsigned(of->PixelDiscardedMask[at]));
-    EACH("PixelCoverageMaskAfterShader", of->PixelCoverageMaskAfterShader, 4, note_unsigned(of->PixelCoverageMaskAfterShader[at]));
-    EACH("PixelCoverageMaskAfterA2CSampleMask", of->PixelCoverageMaskAfterA2CSampleMask, 4, note_unsigned(of->PixelCoverageMaskAfterA2CSampleMask[at]));
-    EACH("PixelCoverageMaskAfterA2CSampleMaskDepth", of->PixelCoverageMaskAfterA2CSampleMaskDepth, 4, note_unsigned(of->PixelCoverageMaskAfterA2CSampleMaskDepth[at]));
-    EACH("PixelCoverageMaskAfterA2CSampleMaskDepthStencil", of->PixelCoverageMaskAfterA2CSampleMaskDepthStencil, 4, note_unsigned(of->PixelCoverageMaskAfterA2CSampleMaskDepthStencil[at]));
+    EACH("PixelPosition", of->PixelPosition, 8, note_unsigned(((const uint32_t *)of->PixelPosition)[at]));
+    EACH("PixelCoverageMask", of->PixelCoverageMask, 4, note_unsigned(((const uint64_t *)of->PixelCoverageMask)[at]));
+    EACH("PixelDiscardedMask", of->PixelDiscardedMask, 4, note_unsigned(((const uint64_t *)of->PixelDiscardedMask)[at]));
+    EACH("PixelCoverageMaskAfterShader", of->PixelCoverageMaskAfterShader, 4, note_unsigned(((const uint64_t *)of->PixelCoverageMaskAfterShader)[at]));
+    EACH("PixelCoverageMaskAfterA2CSampleMask", of->PixelCoverageMaskAfterA2CSampleMask, 4, note_unsigned(((const uint64_t *)of->PixelCoverageMaskAfterA2CSampleMask)[at]));
+    EACH("PixelCoverageMaskAfterA2CSampleMaskDepth", of->PixelCoverageMaskAfterA2CSampleMaskDepth, 4, note_unsigned(((const uint64_t *)of->PixelCoverageMaskAfterA2CSampleMaskDepth)[at]));
+    EACH("PixelCoverageMaskAfterA2CSampleMaskDepthStencil", of->PixelCoverageMaskAfterA2CSampleMaskDepthStencil, 4, note_unsigned(((const uint64_t *)of->PixelCoverageMaskAfterA2CSampleMaskDepthStencil)[at]));
     VALUE("PSOutputsDepth", note_signed(of->PSOutputsDepth));
     VALUE("PSOutputsMask", note_signed(of->PSOutputsMask));
     VALUE("GSInputPrimitive", note_signed(of->GSInputPrimitive));
     VALUE("GSInputsPrimitiveID", note_signed(of->GSInputsPrimitiveID));
-    EACH("HSOutputPatchConstantMask", of->HSOutputPatchConstantMask, 32, note_unsigned(of->HSOutputPatchConstantMask[at]));
-    EACH("DSInputPatchConstantMask", of->DSInputPatchConstantMask, 32, note_unsigned(of->DSInputPatchConstantMask[at]));
+    EACH("HSOutputPatchConstantMask", of->HSOutputPatchConstantMask, 32, note_unsigned(((const uint8_t *)of->HSOutputPatchConstantMask)[at]));
+    EACH("DSInputPatchConstantMask", of->DSInputPatchConstantMask, 32, note_unsigned(((const uint8_t *)of->DSInputPatchConstantMask)[at]));
 }
 #endif
 
@@ -657,8 +646,8 @@ static void read_D3D11_TRACE_STATS(const D3D11_TRACE_STATS *of) {
 #define READS_D3D11_TRACE_REGISTER
 static void read_D3D11_TRACE_REGISTER(const D3D11_TRACE_REGISTER *of) {
     VALUE("RegType", note_signed(of->RegType));
-    VALUE("|Index1D", note_unsigned(of->Index1D));
-    EACH("|Index2D", of->Index2D, 2, note_unsigned(of->Index2D[at]));
+    VALUE("Index1D", note_unsigned(of->Index1D));
+    EACH("Index2D", of->Index2D, 2, note_unsigned(((const uint16_t *)of->Index2D)[at]));
     VALUE("OperandIndex", note_unsigned(of->OperandIndex));
     VALUE("Flags", note_unsigned(of->Flags));
 }
@@ -667,7 +656,7 @@ static void read_D3D11_TRACE_REGISTER(const D3D11_TRACE_REGISTER *of) {
 #ifndef READS_D3D11_TRACE_VALUE
 #define READS_D3D11_TRACE_VALUE
 static void read_D3D11_TRACE_VALUE(const D3D11_TRACE_VALUE *of) {
-    EACH("Bits", of->Bits, 4, note_unsigned(of->Bits[at]));
+    EACH("Bits", of->Bits, 4, note_unsigned(((const uint32_t *)of->Bits)[at]));
     VALUE("ValidMask", note_unsigned(of->ValidMask));
 }
 #endif
@@ -730,7 +719,7 @@ static void read_D3D11_TEX2D_VDOV(const D3D11_TEX2D_VDOV *of) {
 static void read_D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC(const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *of) {
     VALUE("DecodeProfile", note_id(&of->DecodeProfile));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Texture2D", read_D3D11_TEX2D_VDOV(&of->Texture2D));
+    VALUE("Texture2D", read_D3D11_TEX2D_VDOV(&of->Texture2D));
 }
 #endif
 
@@ -747,7 +736,7 @@ static void read_D3D11_TEX2D_VPIV(const D3D11_TEX2D_VPIV *of) {
 static void read_D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC(const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *of) {
     VALUE("FourCC", note_unsigned(of->FourCC));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Texture2D", read_D3D11_TEX2D_VPIV(&of->Texture2D));
+    VALUE("Texture2D", read_D3D11_TEX2D_VPIV(&of->Texture2D));
 }
 #endif
 
@@ -771,8 +760,8 @@ static void read_D3D11_TEX2D_ARRAY_VPOV(const D3D11_TEX2D_ARRAY_VPOV *of) {
 #define READS_D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC
 static void read_D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC(const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *of) {
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Texture2D", read_D3D11_TEX2D_VPOV(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_VPOV(&of->Texture2DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_VPOV(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_VPOV(&of->Texture2DArray));
 }
 #endif
 
@@ -843,7 +832,7 @@ static void read_D3D11_RENDER_TARGET_BLEND_DESC1(const D3D11_RENDER_TARGET_BLEND
 static void read_D3D11_BLEND_DESC1(const D3D11_BLEND_DESC1 *of) {
     VALUE("AlphaToCoverageEnable", note_signed(of->AlphaToCoverageEnable));
     VALUE("IndependentBlendEnable", note_signed(of->IndependentBlendEnable));
-    EACH("RenderTarget", of->RenderTarget, 8, read_D3D11_RENDER_TARGET_BLEND_DESC1(&of->RenderTarget[at]));
+    EACH("RenderTarget", of->RenderTarget, 8, read_D3D11_RENDER_TARGET_BLEND_DESC1(&((const D3D11_RENDER_TARGET_BLEND_DESC1 *)of->RenderTarget)[at]));
 }
 #endif
 
@@ -981,8 +970,8 @@ static void read_D3D11_VIDEO_COLOR_RGBA(const D3D11_VIDEO_COLOR_RGBA *of) {
 #ifndef READS_D3D11_VIDEO_COLOR
 #define READS_D3D11_VIDEO_COLOR
 static void read_D3D11_VIDEO_COLOR(const D3D11_VIDEO_COLOR *of) {
-    VALUE("|YCbCr", read_D3D11_VIDEO_COLOR_YCbCrA(&of->YCbCr));
-    VALUE("|RGBA", read_D3D11_VIDEO_COLOR_RGBA(&of->RGBA));
+    VALUE("YCbCr", read_D3D11_VIDEO_COLOR_YCbCrA(&of->YCbCr));
+    VALUE("RGBA", read_D3D11_VIDEO_COLOR_RGBA(&of->RGBA));
 }
 #endif
 
@@ -1021,7 +1010,7 @@ static void read_D3D11_VIDEO_PROCESSOR_STREAM(const D3D11_VIDEO_PROCESSOR_STREAM
 #ifndef READS_D3D11_OMAC
 #define READS_D3D11_OMAC
 static void read_D3D11_OMAC(const D3D11_OMAC *of) {
-    EACH("Omac", of->Omac, 16, note_unsigned(of->Omac[at]));
+    EACH("Omac", of->Omac, 16, note_unsigned(((const uint8_t *)of->Omac)[at]));
 }
 #endif
 
@@ -1228,17 +1217,17 @@ static void read_D3D11_TEX2D_ARRAY_SRV1(const D3D11_TEX2D_ARRAY_SRV1 *of) {
 static void read_D3D11_SHADER_RESOURCE_VIEW_DESC1(const D3D11_SHADER_RESOURCE_VIEW_DESC1 *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_SRV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_SRV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_SRV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_SRV1(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_SRV1(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D11_TEX2DMS_SRV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_SRV(&of->Texture3D));
-    VALUE("|TextureCube", read_D3D11_TEXCUBE_SRV(&of->TextureCube));
-    VALUE("|TextureCubeArray", read_D3D11_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
-    VALUE("|BufferEx", read_D3D11_BUFFEREX_SRV(&of->BufferEx));
+    VALUE("Buffer", read_D3D11_BUFFER_SRV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_SRV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_SRV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_SRV1(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_SRV1(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_SRV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_SRV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_SRV(&of->Texture3D));
+    VALUE("TextureCube", read_D3D11_TEXCUBE_SRV(&of->TextureCube));
+    VALUE("TextureCubeArray", read_D3D11_TEXCUBE_ARRAY_SRV(&of->TextureCubeArray));
+    VALUE("BufferEx", read_D3D11_BUFFEREX_SRV(&of->BufferEx));
 }
 #endif
 
@@ -1265,12 +1254,12 @@ static void read_D3D11_TEX2D_ARRAY_UAV1(const D3D11_TEX2D_ARRAY_UAV1 *of) {
 static void read_D3D11_UNORDERED_ACCESS_VIEW_DESC1(const D3D11_UNORDERED_ACCESS_VIEW_DESC1 *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_UAV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_UAV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_UAV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_UAV1(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_UAV1(&of->Texture2DArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_UAV(&of->Texture3D));
+    VALUE("Buffer", read_D3D11_BUFFER_UAV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_UAV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_UAV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_UAV1(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_UAV1(&of->Texture2DArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_UAV(&of->Texture3D));
 }
 #endif
 
@@ -1297,14 +1286,14 @@ static void read_D3D11_TEX2D_ARRAY_RTV1(const D3D11_TEX2D_ARRAY_RTV1 *of) {
 static void read_D3D11_RENDER_TARGET_VIEW_DESC1(const D3D11_RENDER_TARGET_VIEW_DESC1 *of) {
     VALUE("Format", note_signed(of->Format));
     VALUE("ViewDimension", note_signed(of->ViewDimension));
-    VALUE("|Buffer", read_D3D11_BUFFER_RTV(&of->Buffer));
-    VALUE("|Texture1D", read_D3D11_TEX1D_RTV(&of->Texture1D));
-    VALUE("|Texture1DArray", read_D3D11_TEX1D_ARRAY_RTV(&of->Texture1DArray));
-    VALUE("|Texture2D", read_D3D11_TEX2D_RTV1(&of->Texture2D));
-    VALUE("|Texture2DArray", read_D3D11_TEX2D_ARRAY_RTV1(&of->Texture2DArray));
-    VALUE("|Texture2DMS", read_D3D11_TEX2DMS_RTV(&of->Texture2DMS));
-    VALUE("|Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
-    VALUE("|Texture3D", read_D3D11_TEX3D_RTV(&of->Texture3D));
+    VALUE("Buffer", read_D3D11_BUFFER_RTV(&of->Buffer));
+    VALUE("Texture1D", read_D3D11_TEX1D_RTV(&of->Texture1D));
+    VALUE("Texture1DArray", read_D3D11_TEX1D_ARRAY_RTV(&of->Texture1DArray));
+    VALUE("Texture2D", read_D3D11_TEX2D_RTV1(&of->Texture2D));
+    VALUE("Texture2DArray", read_D3D11_TEX2D_ARRAY_RTV1(&of->Texture2DArray));
+    VALUE("Texture2DMS", read_D3D11_TEX2DMS_RTV(&of->Texture2DMS));
+    VALUE("Texture2DMSArray", read_D3D11_TEX2DMS_ARRAY_RTV(&of->Texture2DMSArray));
+    VALUE("Texture3D", read_D3D11_TEX3D_RTV(&of->Texture3D));
 }
 #endif
 
@@ -2086,7 +2075,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetMessage(void *This, 
     handing_out("ID3D11InfoQueue::GetMessage");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), read_D3D11_MESSAGE(&((const D3D11_MESSAGE *)pMessage)[at]));
+    EACH("pMessage", pMessage, COUNT_AT(pMessageByteLength), note_unsigned(((const uint8_t *)pMessage)[at]));
     ONE("pMessageByteLength", pMessageByteLength, note_unsigned(((const uintptr_t *)pMessageByteLength)[0]));
     return answer;
 }
@@ -2165,7 +2154,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetStorageFilter(void *
     handing_out("ID3D11InfoQueue::GetStorageFilter");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), read_D3D11_INFO_QUEUE_FILTER(&((const D3D11_INFO_QUEUE_FILTER *)pFilter)[at]));
+    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
 }
@@ -2244,7 +2233,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11InfoQueue_GetRetrievalFilter(void
     handing_out("ID3D11InfoQueue::GetRetrievalFilter");
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
-    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), read_D3D11_INFO_QUEUE_FILTER(&((const D3D11_INFO_QUEUE_FILTER *)pFilter)[at]));
+    EACH("pFilter", pFilter, COUNT_AT(pFilterByteLength), note_unsigned(((const uint8_t *)pFilter)[at]));
     ONE("pFilterByteLength", pFilterByteLength, note_unsigned(((const uintptr_t *)pFilterByteLength)[0]));
     return answer;
 }
@@ -2669,7 +2658,7 @@ static int32_t STDMETHODCALLTYPE between_ID3D11VideoDevice_CreateCryptoSession(v
     VALUE("return", note_signed(answer));
     if (answer < 0) return answer;
     ONE("ppCryptoSession", ppCryptoSession, note_object(((void *const *)ppCryptoSession)[0]));
-    ADOPT(ppCryptoSession, 1, pCryptoType);
+    ADOPT(ppCryptoSession, 1, &IID_ID3D11CryptoSession);
     return answer;
 }
 
@@ -7310,526 +7299,5 @@ static void fill_ID3D11DeviceContext4(void *table) {
     ENTRY(entries, Signal, between_ID3D11DeviceContext4_Signal);
     ENTRY(entries, Wait, between_ID3D11DeviceContext4_Wait);
 }
-
-#define KNOWN_CALLS_DIRECT3D_11 \
-    {&IID_ID3D11Debug, fill_ID3D11Debug}, \
-    {&IID_ID3D11Device, fill_ID3D11Device}, \
-    {&IID_ID3D11DeviceChild, fill_ID3D11DeviceChild}, \
-    {&IID_ID3D11InfoQueue, fill_ID3D11InfoQueue}, \
-    {&IID_ID3D11Multithread, fill_ID3D11Multithread}, \
-    {&IID_ID3D11RefDefaultTrackingOptions, fill_ID3D11RefDefaultTrackingOptions}, \
-    {&IID_ID3D11RefTrackingOptions, fill_ID3D11RefTrackingOptions}, \
-    {&IID_ID3D11ShaderTrace, fill_ID3D11ShaderTrace}, \
-    {&IID_ID3D11ShaderTraceFactory, fill_ID3D11ShaderTraceFactory}, \
-    {&IID_ID3D11SwitchToRef, fill_ID3D11SwitchToRef}, \
-    {&IID_ID3D11TracingDevice, fill_ID3D11TracingDevice}, \
-    {&IID_ID3D11VideoDevice, fill_ID3D11VideoDevice}, \
-    {&IID_ID3DUserDefinedAnnotation, fill_ID3DUserDefinedAnnotation}, \
-    {&IID_ID3D11Asynchronous, fill_ID3D11Asynchronous}, \
-    {&IID_ID3D11AuthenticatedChannel, fill_ID3D11AuthenticatedChannel}, \
-    {&IID_ID3D11BlendState, fill_ID3D11BlendState}, \
-    {&IID_ID3D11ClassInstance, fill_ID3D11ClassInstance}, \
-    {&IID_ID3D11ClassLinkage, fill_ID3D11ClassLinkage}, \
-    {&IID_ID3D11CommandList, fill_ID3D11CommandList}, \
-    {&IID_ID3D11ComputeShader, fill_ID3D11ComputeShader}, \
-    {&IID_ID3D11CryptoSession, fill_ID3D11CryptoSession}, \
-    {&IID_ID3D11DepthStencilState, fill_ID3D11DepthStencilState}, \
-    {&IID_ID3D11Device1, fill_ID3D11Device1}, \
-    {&IID_ID3D11DeviceContext, fill_ID3D11DeviceContext}, \
-    {&IID_ID3D11DomainShader, fill_ID3D11DomainShader}, \
-    {&IID_ID3D11Fence, fill_ID3D11Fence}, \
-    {&IID_ID3D11GeometryShader, fill_ID3D11GeometryShader}, \
-    {&IID_ID3D11HullShader, fill_ID3D11HullShader}, \
-    {&IID_ID3D11InputLayout, fill_ID3D11InputLayout}, \
-    {&IID_ID3D11PixelShader, fill_ID3D11PixelShader}, \
-    {&IID_ID3D11RasterizerState, fill_ID3D11RasterizerState}, \
-    {&IID_ID3D11Resource, fill_ID3D11Resource}, \
-    {&IID_ID3D11SamplerState, fill_ID3D11SamplerState}, \
-    {&IID_ID3D11VertexShader, fill_ID3D11VertexShader}, \
-    {&IID_ID3D11VideoContext, fill_ID3D11VideoContext}, \
-    {&IID_ID3D11VideoDecoder, fill_ID3D11VideoDecoder}, \
-    {&IID_ID3D11VideoDevice1, fill_ID3D11VideoDevice1}, \
-    {&IID_ID3D11VideoProcessor, fill_ID3D11VideoProcessor}, \
-    {&IID_ID3D11VideoProcessorEnumerator, fill_ID3D11VideoProcessorEnumerator}, \
-    {&IID_ID3D11View, fill_ID3D11View}, \
-    {&IID_ID3DDeviceContextState, fill_ID3DDeviceContextState}, \
-    {&IID_ID3D11BlendState1, fill_ID3D11BlendState1}, \
-    {&IID_ID3D11Buffer, fill_ID3D11Buffer}, \
-    {&IID_ID3D11Counter, fill_ID3D11Counter}, \
-    {&IID_ID3D11DepthStencilView, fill_ID3D11DepthStencilView}, \
-    {&IID_ID3D11Device2, fill_ID3D11Device2}, \
-    {&IID_ID3D11DeviceContext1, fill_ID3D11DeviceContext1}, \
-    {&IID_ID3D11Query, fill_ID3D11Query}, \
-    {&IID_ID3D11RasterizerState1, fill_ID3D11RasterizerState1}, \
-    {&IID_ID3D11RenderTargetView, fill_ID3D11RenderTargetView}, \
-    {&IID_ID3D11ShaderResourceView, fill_ID3D11ShaderResourceView}, \
-    {&IID_ID3D11Texture1D, fill_ID3D11Texture1D}, \
-    {&IID_ID3D11Texture2D, fill_ID3D11Texture2D}, \
-    {&IID_ID3D11Texture3D, fill_ID3D11Texture3D}, \
-    {&IID_ID3D11UnorderedAccessView, fill_ID3D11UnorderedAccessView}, \
-    {&IID_ID3D11VideoContext1, fill_ID3D11VideoContext1}, \
-    {&IID_ID3D11VideoDecoderOutputView, fill_ID3D11VideoDecoderOutputView}, \
-    {&IID_ID3D11VideoDevice2, fill_ID3D11VideoDevice2}, \
-    {&IID_ID3D11VideoProcessorEnumerator1, fill_ID3D11VideoProcessorEnumerator1}, \
-    {&IID_ID3D11VideoProcessorInputView, fill_ID3D11VideoProcessorInputView}, \
-    {&IID_ID3D11VideoProcessorOutputView, fill_ID3D11VideoProcessorOutputView}, \
-    {&IID_ID3D11Device3, fill_ID3D11Device3}, \
-    {&IID_ID3D11DeviceContext2, fill_ID3D11DeviceContext2}, \
-    {&IID_ID3D11Predicate, fill_ID3D11Predicate}, \
-    {&IID_ID3D11Query1, fill_ID3D11Query1}, \
-    {&IID_ID3D11RasterizerState2, fill_ID3D11RasterizerState2}, \
-    {&IID_ID3D11RenderTargetView1, fill_ID3D11RenderTargetView1}, \
-    {&IID_ID3D11ShaderResourceView1, fill_ID3D11ShaderResourceView1}, \
-    {&IID_ID3D11Texture2D1, fill_ID3D11Texture2D1}, \
-    {&IID_ID3D11Texture3D1, fill_ID3D11Texture3D1}, \
-    {&IID_ID3D11UnorderedAccessView1, fill_ID3D11UnorderedAccessView1}, \
-    {&IID_ID3D11VideoContext2, fill_ID3D11VideoContext2}, \
-    {&IID_ID3D11Device4, fill_ID3D11Device4}, \
-    {&IID_ID3D11DeviceContext3, fill_ID3D11DeviceContext3}, \
-    {&IID_ID3D11VideoContext3, fill_ID3D11VideoContext3}, \
-    {&IID_ID3D11Device5, fill_ID3D11Device5}, \
-    {&IID_ID3D11DeviceContext4, fill_ID3D11DeviceContext4}, \
-
-#define ENTRIES_CALLS_DIRECT3D_11 \
-    {"ID3D11Debug::SetFeatureMask", offsetof(ID3D11DebugVtbl, SetFeatureMask)}, \
-    {"ID3D11Debug::GetFeatureMask", offsetof(ID3D11DebugVtbl, GetFeatureMask)}, \
-    {"ID3D11Debug::SetPresentPerRenderOpDelay", offsetof(ID3D11DebugVtbl, SetPresentPerRenderOpDelay)}, \
-    {"ID3D11Debug::GetPresentPerRenderOpDelay", offsetof(ID3D11DebugVtbl, GetPresentPerRenderOpDelay)}, \
-    {"ID3D11Debug::SetSwapChain", offsetof(ID3D11DebugVtbl, SetSwapChain)}, \
-    {"ID3D11Debug::GetSwapChain", offsetof(ID3D11DebugVtbl, GetSwapChain)}, \
-    {"ID3D11Debug::ValidateContext", offsetof(ID3D11DebugVtbl, ValidateContext)}, \
-    {"ID3D11Debug::ReportLiveDeviceObjects", offsetof(ID3D11DebugVtbl, ReportLiveDeviceObjects)}, \
-    {"ID3D11Debug::ValidateContextForDispatch", offsetof(ID3D11DebugVtbl, ValidateContextForDispatch)}, \
-    {"ID3D11Device::CreateBuffer", offsetof(ID3D11DeviceVtbl, CreateBuffer)}, \
-    {"ID3D11Device::CreateTexture1D", offsetof(ID3D11DeviceVtbl, CreateTexture1D)}, \
-    {"ID3D11Device::CreateTexture2D", offsetof(ID3D11DeviceVtbl, CreateTexture2D)}, \
-    {"ID3D11Device::CreateTexture3D", offsetof(ID3D11DeviceVtbl, CreateTexture3D)}, \
-    {"ID3D11Device::CreateShaderResourceView", offsetof(ID3D11DeviceVtbl, CreateShaderResourceView)}, \
-    {"ID3D11Device::CreateUnorderedAccessView", offsetof(ID3D11DeviceVtbl, CreateUnorderedAccessView)}, \
-    {"ID3D11Device::CreateRenderTargetView", offsetof(ID3D11DeviceVtbl, CreateRenderTargetView)}, \
-    {"ID3D11Device::CreateDepthStencilView", offsetof(ID3D11DeviceVtbl, CreateDepthStencilView)}, \
-    {"ID3D11Device::CreateInputLayout", offsetof(ID3D11DeviceVtbl, CreateInputLayout)}, \
-    {"ID3D11Device::CreateVertexShader", offsetof(ID3D11DeviceVtbl, CreateVertexShader)}, \
-    {"ID3D11Device::CreateGeometryShader", offsetof(ID3D11DeviceVtbl, CreateGeometryShader)}, \
-    {"ID3D11Device::CreateGeometryShaderWithStreamOutput", offsetof(ID3D11DeviceVtbl, CreateGeometryShaderWithStreamOutput)}, \
-    {"ID3D11Device::CreatePixelShader", offsetof(ID3D11DeviceVtbl, CreatePixelShader)}, \
-    {"ID3D11Device::CreateHullShader", offsetof(ID3D11DeviceVtbl, CreateHullShader)}, \
-    {"ID3D11Device::CreateDomainShader", offsetof(ID3D11DeviceVtbl, CreateDomainShader)}, \
-    {"ID3D11Device::CreateComputeShader", offsetof(ID3D11DeviceVtbl, CreateComputeShader)}, \
-    {"ID3D11Device::CreateClassLinkage", offsetof(ID3D11DeviceVtbl, CreateClassLinkage)}, \
-    {"ID3D11Device::CreateBlendState", offsetof(ID3D11DeviceVtbl, CreateBlendState)}, \
-    {"ID3D11Device::CreateDepthStencilState", offsetof(ID3D11DeviceVtbl, CreateDepthStencilState)}, \
-    {"ID3D11Device::CreateRasterizerState", offsetof(ID3D11DeviceVtbl, CreateRasterizerState)}, \
-    {"ID3D11Device::CreateSamplerState", offsetof(ID3D11DeviceVtbl, CreateSamplerState)}, \
-    {"ID3D11Device::CreateQuery", offsetof(ID3D11DeviceVtbl, CreateQuery)}, \
-    {"ID3D11Device::CreatePredicate", offsetof(ID3D11DeviceVtbl, CreatePredicate)}, \
-    {"ID3D11Device::CreateCounter", offsetof(ID3D11DeviceVtbl, CreateCounter)}, \
-    {"ID3D11Device::CreateDeferredContext", offsetof(ID3D11DeviceVtbl, CreateDeferredContext)}, \
-    {"ID3D11Device::OpenSharedResource", offsetof(ID3D11DeviceVtbl, OpenSharedResource)}, \
-    {"ID3D11Device::CheckFormatSupport", offsetof(ID3D11DeviceVtbl, CheckFormatSupport)}, \
-    {"ID3D11Device::CheckMultisampleQualityLevels", offsetof(ID3D11DeviceVtbl, CheckMultisampleQualityLevels)}, \
-    {"ID3D11Device::CheckCounterInfo", offsetof(ID3D11DeviceVtbl, CheckCounterInfo)}, \
-    {"ID3D11Device::CheckCounter", offsetof(ID3D11DeviceVtbl, CheckCounter)}, \
-    {"ID3D11Device::CheckFeatureSupport", offsetof(ID3D11DeviceVtbl, CheckFeatureSupport)}, \
-    {"ID3D11Device::GetPrivateData", offsetof(ID3D11DeviceVtbl, GetPrivateData)}, \
-    {"ID3D11Device::SetPrivateData", offsetof(ID3D11DeviceVtbl, SetPrivateData)}, \
-    {"ID3D11Device::SetPrivateDataInterface", offsetof(ID3D11DeviceVtbl, SetPrivateDataInterface)}, \
-    {"ID3D11Device::GetFeatureLevel", offsetof(ID3D11DeviceVtbl, GetFeatureLevel)}, \
-    {"ID3D11Device::GetCreationFlags", offsetof(ID3D11DeviceVtbl, GetCreationFlags)}, \
-    {"ID3D11Device::GetDeviceRemovedReason", offsetof(ID3D11DeviceVtbl, GetDeviceRemovedReason)}, \
-    {"ID3D11Device::GetImmediateContext", offsetof(ID3D11DeviceVtbl, GetImmediateContext)}, \
-    {"ID3D11Device::SetExceptionMode", offsetof(ID3D11DeviceVtbl, SetExceptionMode)}, \
-    {"ID3D11Device::GetExceptionMode", offsetof(ID3D11DeviceVtbl, GetExceptionMode)}, \
-    {"ID3D11DeviceChild::GetDevice", offsetof(ID3D11DeviceChildVtbl, GetDevice)}, \
-    {"ID3D11DeviceChild::GetPrivateData", offsetof(ID3D11DeviceChildVtbl, GetPrivateData)}, \
-    {"ID3D11DeviceChild::SetPrivateData", offsetof(ID3D11DeviceChildVtbl, SetPrivateData)}, \
-    {"ID3D11DeviceChild::SetPrivateDataInterface", offsetof(ID3D11DeviceChildVtbl, SetPrivateDataInterface)}, \
-    {"ID3D11InfoQueue::SetMessageCountLimit", offsetof(ID3D11InfoQueueVtbl, SetMessageCountLimit)}, \
-    {"ID3D11InfoQueue::ClearStoredMessages", offsetof(ID3D11InfoQueueVtbl, ClearStoredMessages)}, \
-    {"ID3D11InfoQueue::GetMessage", offsetof(ID3D11InfoQueueVtbl, GetMessage)}, \
-    {"ID3D11InfoQueue::GetNumMessagesAllowedByStorageFilter", offsetof(ID3D11InfoQueueVtbl, GetNumMessagesAllowedByStorageFilter)}, \
-    {"ID3D11InfoQueue::GetNumMessagesDeniedByStorageFilter", offsetof(ID3D11InfoQueueVtbl, GetNumMessagesDeniedByStorageFilter)}, \
-    {"ID3D11InfoQueue::GetNumStoredMessages", offsetof(ID3D11InfoQueueVtbl, GetNumStoredMessages)}, \
-    {"ID3D11InfoQueue::GetNumStoredMessagesAllowedByRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, GetNumStoredMessagesAllowedByRetrievalFilter)}, \
-    {"ID3D11InfoQueue::GetNumMessagesDiscardedByMessageCountLimit", offsetof(ID3D11InfoQueueVtbl, GetNumMessagesDiscardedByMessageCountLimit)}, \
-    {"ID3D11InfoQueue::GetMessageCountLimit", offsetof(ID3D11InfoQueueVtbl, GetMessageCountLimit)}, \
-    {"ID3D11InfoQueue::AddStorageFilterEntries", offsetof(ID3D11InfoQueueVtbl, AddStorageFilterEntries)}, \
-    {"ID3D11InfoQueue::GetStorageFilter", offsetof(ID3D11InfoQueueVtbl, GetStorageFilter)}, \
-    {"ID3D11InfoQueue::ClearStorageFilter", offsetof(ID3D11InfoQueueVtbl, ClearStorageFilter)}, \
-    {"ID3D11InfoQueue::PushEmptyStorageFilter", offsetof(ID3D11InfoQueueVtbl, PushEmptyStorageFilter)}, \
-    {"ID3D11InfoQueue::PushCopyOfStorageFilter", offsetof(ID3D11InfoQueueVtbl, PushCopyOfStorageFilter)}, \
-    {"ID3D11InfoQueue::PushStorageFilter", offsetof(ID3D11InfoQueueVtbl, PushStorageFilter)}, \
-    {"ID3D11InfoQueue::PopStorageFilter", offsetof(ID3D11InfoQueueVtbl, PopStorageFilter)}, \
-    {"ID3D11InfoQueue::GetStorageFilterStackSize", offsetof(ID3D11InfoQueueVtbl, GetStorageFilterStackSize)}, \
-    {"ID3D11InfoQueue::AddRetrievalFilterEntries", offsetof(ID3D11InfoQueueVtbl, AddRetrievalFilterEntries)}, \
-    {"ID3D11InfoQueue::GetRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, GetRetrievalFilter)}, \
-    {"ID3D11InfoQueue::ClearRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, ClearRetrievalFilter)}, \
-    {"ID3D11InfoQueue::PushEmptyRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, PushEmptyRetrievalFilter)}, \
-    {"ID3D11InfoQueue::PushCopyOfRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, PushCopyOfRetrievalFilter)}, \
-    {"ID3D11InfoQueue::PushRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, PushRetrievalFilter)}, \
-    {"ID3D11InfoQueue::PopRetrievalFilter", offsetof(ID3D11InfoQueueVtbl, PopRetrievalFilter)}, \
-    {"ID3D11InfoQueue::GetRetrievalFilterStackSize", offsetof(ID3D11InfoQueueVtbl, GetRetrievalFilterStackSize)}, \
-    {"ID3D11InfoQueue::AddMessage", offsetof(ID3D11InfoQueueVtbl, AddMessage)}, \
-    {"ID3D11InfoQueue::AddApplicationMessage", offsetof(ID3D11InfoQueueVtbl, AddApplicationMessage)}, \
-    {"ID3D11InfoQueue::SetBreakOnCategory", offsetof(ID3D11InfoQueueVtbl, SetBreakOnCategory)}, \
-    {"ID3D11InfoQueue::SetBreakOnSeverity", offsetof(ID3D11InfoQueueVtbl, SetBreakOnSeverity)}, \
-    {"ID3D11InfoQueue::SetBreakOnID", offsetof(ID3D11InfoQueueVtbl, SetBreakOnID)}, \
-    {"ID3D11InfoQueue::GetBreakOnCategory", offsetof(ID3D11InfoQueueVtbl, GetBreakOnCategory)}, \
-    {"ID3D11InfoQueue::GetBreakOnSeverity", offsetof(ID3D11InfoQueueVtbl, GetBreakOnSeverity)}, \
-    {"ID3D11InfoQueue::GetBreakOnID", offsetof(ID3D11InfoQueueVtbl, GetBreakOnID)}, \
-    {"ID3D11InfoQueue::SetMuteDebugOutput", offsetof(ID3D11InfoQueueVtbl, SetMuteDebugOutput)}, \
-    {"ID3D11InfoQueue::GetMuteDebugOutput", offsetof(ID3D11InfoQueueVtbl, GetMuteDebugOutput)}, \
-    {"ID3D11Multithread::Enter", offsetof(ID3D11MultithreadVtbl, Enter)}, \
-    {"ID3D11Multithread::Leave", offsetof(ID3D11MultithreadVtbl, Leave)}, \
-    {"ID3D11Multithread::SetMultithreadProtected", offsetof(ID3D11MultithreadVtbl, SetMultithreadProtected)}, \
-    {"ID3D11Multithread::GetMultithreadProtected", offsetof(ID3D11MultithreadVtbl, GetMultithreadProtected)}, \
-    {"ID3D11RefDefaultTrackingOptions::SetTrackingOptions", offsetof(ID3D11RefDefaultTrackingOptionsVtbl, SetTrackingOptions)}, \
-    {"ID3D11RefTrackingOptions::SetTrackingOptions", offsetof(ID3D11RefTrackingOptionsVtbl, SetTrackingOptions)}, \
-    {"ID3D11ShaderTrace::TraceReady", offsetof(ID3D11ShaderTraceVtbl, TraceReady)}, \
-    {"ID3D11ShaderTrace::ResetTrace", offsetof(ID3D11ShaderTraceVtbl, ResetTrace)}, \
-    {"ID3D11ShaderTrace::GetTraceStats", offsetof(ID3D11ShaderTraceVtbl, GetTraceStats)}, \
-    {"ID3D11ShaderTrace::PSSelectStamp", offsetof(ID3D11ShaderTraceVtbl, PSSelectStamp)}, \
-    {"ID3D11ShaderTrace::GetInitialRegisterContents", offsetof(ID3D11ShaderTraceVtbl, GetInitialRegisterContents)}, \
-    {"ID3D11ShaderTrace::GetStep", offsetof(ID3D11ShaderTraceVtbl, GetStep)}, \
-    {"ID3D11ShaderTrace::GetWrittenRegister", offsetof(ID3D11ShaderTraceVtbl, GetWrittenRegister)}, \
-    {"ID3D11ShaderTrace::GetReadRegister", offsetof(ID3D11ShaderTraceVtbl, GetReadRegister)}, \
-    {"ID3D11ShaderTraceFactory::CreateShaderTrace", offsetof(ID3D11ShaderTraceFactoryVtbl, CreateShaderTrace)}, \
-    {"ID3D11SwitchToRef::SetUseRef", offsetof(ID3D11SwitchToRefVtbl, SetUseRef)}, \
-    {"ID3D11SwitchToRef::GetUseRef", offsetof(ID3D11SwitchToRefVtbl, GetUseRef)}, \
-    {"ID3D11TracingDevice::SetShaderTrackingOptionsByType", offsetof(ID3D11TracingDeviceVtbl, SetShaderTrackingOptionsByType)}, \
-    {"ID3D11TracingDevice::SetShaderTrackingOptions", offsetof(ID3D11TracingDeviceVtbl, SetShaderTrackingOptions)}, \
-    {"ID3D11VideoDevice::CreateVideoDecoder", offsetof(ID3D11VideoDeviceVtbl, CreateVideoDecoder)}, \
-    {"ID3D11VideoDevice::CreateVideoProcessor", offsetof(ID3D11VideoDeviceVtbl, CreateVideoProcessor)}, \
-    {"ID3D11VideoDevice::CreateAuthenticatedChannel", offsetof(ID3D11VideoDeviceVtbl, CreateAuthenticatedChannel)}, \
-    {"ID3D11VideoDevice::CreateCryptoSession", offsetof(ID3D11VideoDeviceVtbl, CreateCryptoSession)}, \
-    {"ID3D11VideoDevice::CreateVideoDecoderOutputView", offsetof(ID3D11VideoDeviceVtbl, CreateVideoDecoderOutputView)}, \
-    {"ID3D11VideoDevice::CreateVideoProcessorInputView", offsetof(ID3D11VideoDeviceVtbl, CreateVideoProcessorInputView)}, \
-    {"ID3D11VideoDevice::CreateVideoProcessorOutputView", offsetof(ID3D11VideoDeviceVtbl, CreateVideoProcessorOutputView)}, \
-    {"ID3D11VideoDevice::CreateVideoProcessorEnumerator", offsetof(ID3D11VideoDeviceVtbl, CreateVideoProcessorEnumerator)}, \
-    {"ID3D11VideoDevice::GetVideoDecoderProfileCount", offsetof(ID3D11VideoDeviceVtbl, GetVideoDecoderProfileCount)}, \
-    {"ID3D11VideoDevice::GetVideoDecoderProfile", offsetof(ID3D11VideoDeviceVtbl, GetVideoDecoderProfile)}, \
-    {"ID3D11VideoDevice::CheckVideoDecoderFormat", offsetof(ID3D11VideoDeviceVtbl, CheckVideoDecoderFormat)}, \
-    {"ID3D11VideoDevice::GetVideoDecoderConfigCount", offsetof(ID3D11VideoDeviceVtbl, GetVideoDecoderConfigCount)}, \
-    {"ID3D11VideoDevice::GetVideoDecoderConfig", offsetof(ID3D11VideoDeviceVtbl, GetVideoDecoderConfig)}, \
-    {"ID3D11VideoDevice::GetContentProtectionCaps", offsetof(ID3D11VideoDeviceVtbl, GetContentProtectionCaps)}, \
-    {"ID3D11VideoDevice::CheckCryptoKeyExchange", offsetof(ID3D11VideoDeviceVtbl, CheckCryptoKeyExchange)}, \
-    {"ID3D11VideoDevice::SetPrivateData", offsetof(ID3D11VideoDeviceVtbl, SetPrivateData)}, \
-    {"ID3D11VideoDevice::SetPrivateDataInterface", offsetof(ID3D11VideoDeviceVtbl, SetPrivateDataInterface)}, \
-    {"ID3DUserDefinedAnnotation::BeginEvent", offsetof(ID3DUserDefinedAnnotationVtbl, BeginEvent)}, \
-    {"ID3DUserDefinedAnnotation::EndEvent", offsetof(ID3DUserDefinedAnnotationVtbl, EndEvent)}, \
-    {"ID3DUserDefinedAnnotation::SetMarker", offsetof(ID3DUserDefinedAnnotationVtbl, SetMarker)}, \
-    {"ID3DUserDefinedAnnotation::GetStatus", offsetof(ID3DUserDefinedAnnotationVtbl, GetStatus)}, \
-    {"ID3D11Asynchronous::GetDataSize", offsetof(ID3D11AsynchronousVtbl, GetDataSize)}, \
-    {"ID3D11AuthenticatedChannel::GetCertificateSize", offsetof(ID3D11AuthenticatedChannelVtbl, GetCertificateSize)}, \
-    {"ID3D11AuthenticatedChannel::GetCertificate", offsetof(ID3D11AuthenticatedChannelVtbl, GetCertificate)}, \
-    {"ID3D11AuthenticatedChannel::GetChannelHandle", offsetof(ID3D11AuthenticatedChannelVtbl, GetChannelHandle)}, \
-    {"ID3D11BlendState::GetDesc", offsetof(ID3D11BlendStateVtbl, GetDesc)}, \
-    {"ID3D11ClassInstance::GetClassLinkage", offsetof(ID3D11ClassInstanceVtbl, GetClassLinkage)}, \
-    {"ID3D11ClassInstance::GetDesc", offsetof(ID3D11ClassInstanceVtbl, GetDesc)}, \
-    {"ID3D11ClassInstance::GetInstanceName", offsetof(ID3D11ClassInstanceVtbl, GetInstanceName)}, \
-    {"ID3D11ClassInstance::GetTypeName", offsetof(ID3D11ClassInstanceVtbl, GetTypeName)}, \
-    {"ID3D11ClassLinkage::GetClassInstance", offsetof(ID3D11ClassLinkageVtbl, GetClassInstance)}, \
-    {"ID3D11ClassLinkage::CreateClassInstance", offsetof(ID3D11ClassLinkageVtbl, CreateClassInstance)}, \
-    {"ID3D11CommandList::GetContextFlags", offsetof(ID3D11CommandListVtbl, GetContextFlags)}, \
-    {"ID3D11CryptoSession::GetCryptoType", offsetof(ID3D11CryptoSessionVtbl, GetCryptoType)}, \
-    {"ID3D11CryptoSession::GetDecoderProfile", offsetof(ID3D11CryptoSessionVtbl, GetDecoderProfile)}, \
-    {"ID3D11CryptoSession::GetCertificateSize", offsetof(ID3D11CryptoSessionVtbl, GetCertificateSize)}, \
-    {"ID3D11CryptoSession::GetCertificate", offsetof(ID3D11CryptoSessionVtbl, GetCertificate)}, \
-    {"ID3D11CryptoSession::GetCryptoSessionHandle", offsetof(ID3D11CryptoSessionVtbl, GetCryptoSessionHandle)}, \
-    {"ID3D11DepthStencilState::GetDesc", offsetof(ID3D11DepthStencilStateVtbl, GetDesc)}, \
-    {"ID3D11Device1::GetImmediateContext1", offsetof(ID3D11Device1Vtbl, GetImmediateContext1)}, \
-    {"ID3D11Device1::CreateDeferredContext1", offsetof(ID3D11Device1Vtbl, CreateDeferredContext1)}, \
-    {"ID3D11Device1::CreateBlendState1", offsetof(ID3D11Device1Vtbl, CreateBlendState1)}, \
-    {"ID3D11Device1::CreateRasterizerState1", offsetof(ID3D11Device1Vtbl, CreateRasterizerState1)}, \
-    {"ID3D11Device1::CreateDeviceContextState", offsetof(ID3D11Device1Vtbl, CreateDeviceContextState)}, \
-    {"ID3D11Device1::OpenSharedResource1", offsetof(ID3D11Device1Vtbl, OpenSharedResource1)}, \
-    {"ID3D11Device1::OpenSharedResourceByName", offsetof(ID3D11Device1Vtbl, OpenSharedResourceByName)}, \
-    {"ID3D11DeviceContext::VSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, VSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::PSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, PSSetShaderResources)}, \
-    {"ID3D11DeviceContext::PSSetShader", offsetof(ID3D11DeviceContextVtbl, PSSetShader)}, \
-    {"ID3D11DeviceContext::PSSetSamplers", offsetof(ID3D11DeviceContextVtbl, PSSetSamplers)}, \
-    {"ID3D11DeviceContext::VSSetShader", offsetof(ID3D11DeviceContextVtbl, VSSetShader)}, \
-    {"ID3D11DeviceContext::DrawIndexed", offsetof(ID3D11DeviceContextVtbl, DrawIndexed)}, \
-    {"ID3D11DeviceContext::Draw", offsetof(ID3D11DeviceContextVtbl, Draw)}, \
-    {"ID3D11DeviceContext::Map", offsetof(ID3D11DeviceContextVtbl, Map)}, \
-    {"ID3D11DeviceContext::Unmap", offsetof(ID3D11DeviceContextVtbl, Unmap)}, \
-    {"ID3D11DeviceContext::PSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, PSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::IASetInputLayout", offsetof(ID3D11DeviceContextVtbl, IASetInputLayout)}, \
-    {"ID3D11DeviceContext::IASetVertexBuffers", offsetof(ID3D11DeviceContextVtbl, IASetVertexBuffers)}, \
-    {"ID3D11DeviceContext::IASetIndexBuffer", offsetof(ID3D11DeviceContextVtbl, IASetIndexBuffer)}, \
-    {"ID3D11DeviceContext::DrawIndexedInstanced", offsetof(ID3D11DeviceContextVtbl, DrawIndexedInstanced)}, \
-    {"ID3D11DeviceContext::DrawInstanced", offsetof(ID3D11DeviceContextVtbl, DrawInstanced)}, \
-    {"ID3D11DeviceContext::GSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, GSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::GSSetShader", offsetof(ID3D11DeviceContextVtbl, GSSetShader)}, \
-    {"ID3D11DeviceContext::IASetPrimitiveTopology", offsetof(ID3D11DeviceContextVtbl, IASetPrimitiveTopology)}, \
-    {"ID3D11DeviceContext::VSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, VSSetShaderResources)}, \
-    {"ID3D11DeviceContext::VSSetSamplers", offsetof(ID3D11DeviceContextVtbl, VSSetSamplers)}, \
-    {"ID3D11DeviceContext::Begin", offsetof(ID3D11DeviceContextVtbl, Begin)}, \
-    {"ID3D11DeviceContext::End", offsetof(ID3D11DeviceContextVtbl, End)}, \
-    {"ID3D11DeviceContext::GetData", offsetof(ID3D11DeviceContextVtbl, GetData)}, \
-    {"ID3D11DeviceContext::SetPredication", offsetof(ID3D11DeviceContextVtbl, SetPredication)}, \
-    {"ID3D11DeviceContext::GSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, GSSetShaderResources)}, \
-    {"ID3D11DeviceContext::GSSetSamplers", offsetof(ID3D11DeviceContextVtbl, GSSetSamplers)}, \
-    {"ID3D11DeviceContext::OMSetRenderTargets", offsetof(ID3D11DeviceContextVtbl, OMSetRenderTargets)}, \
-    {"ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", offsetof(ID3D11DeviceContextVtbl, OMSetRenderTargetsAndUnorderedAccessViews)}, \
-    {"ID3D11DeviceContext::OMSetBlendState", offsetof(ID3D11DeviceContextVtbl, OMSetBlendState)}, \
-    {"ID3D11DeviceContext::OMSetDepthStencilState", offsetof(ID3D11DeviceContextVtbl, OMSetDepthStencilState)}, \
-    {"ID3D11DeviceContext::SOSetTargets", offsetof(ID3D11DeviceContextVtbl, SOSetTargets)}, \
-    {"ID3D11DeviceContext::DrawAuto", offsetof(ID3D11DeviceContextVtbl, DrawAuto)}, \
-    {"ID3D11DeviceContext::DrawIndexedInstancedIndirect", offsetof(ID3D11DeviceContextVtbl, DrawIndexedInstancedIndirect)}, \
-    {"ID3D11DeviceContext::DrawInstancedIndirect", offsetof(ID3D11DeviceContextVtbl, DrawInstancedIndirect)}, \
-    {"ID3D11DeviceContext::Dispatch", offsetof(ID3D11DeviceContextVtbl, Dispatch)}, \
-    {"ID3D11DeviceContext::DispatchIndirect", offsetof(ID3D11DeviceContextVtbl, DispatchIndirect)}, \
-    {"ID3D11DeviceContext::RSSetState", offsetof(ID3D11DeviceContextVtbl, RSSetState)}, \
-    {"ID3D11DeviceContext::RSSetViewports", offsetof(ID3D11DeviceContextVtbl, RSSetViewports)}, \
-    {"ID3D11DeviceContext::RSSetScissorRects", offsetof(ID3D11DeviceContextVtbl, RSSetScissorRects)}, \
-    {"ID3D11DeviceContext::CopySubresourceRegion", offsetof(ID3D11DeviceContextVtbl, CopySubresourceRegion)}, \
-    {"ID3D11DeviceContext::CopyResource", offsetof(ID3D11DeviceContextVtbl, CopyResource)}, \
-    {"ID3D11DeviceContext::UpdateSubresource", offsetof(ID3D11DeviceContextVtbl, UpdateSubresource)}, \
-    {"ID3D11DeviceContext::CopyStructureCount", offsetof(ID3D11DeviceContextVtbl, CopyStructureCount)}, \
-    {"ID3D11DeviceContext::ClearRenderTargetView", offsetof(ID3D11DeviceContextVtbl, ClearRenderTargetView)}, \
-    {"ID3D11DeviceContext::ClearUnorderedAccessViewUint", offsetof(ID3D11DeviceContextVtbl, ClearUnorderedAccessViewUint)}, \
-    {"ID3D11DeviceContext::ClearUnorderedAccessViewFloat", offsetof(ID3D11DeviceContextVtbl, ClearUnorderedAccessViewFloat)}, \
-    {"ID3D11DeviceContext::ClearDepthStencilView", offsetof(ID3D11DeviceContextVtbl, ClearDepthStencilView)}, \
-    {"ID3D11DeviceContext::GenerateMips", offsetof(ID3D11DeviceContextVtbl, GenerateMips)}, \
-    {"ID3D11DeviceContext::SetResourceMinLOD", offsetof(ID3D11DeviceContextVtbl, SetResourceMinLOD)}, \
-    {"ID3D11DeviceContext::GetResourceMinLOD", offsetof(ID3D11DeviceContextVtbl, GetResourceMinLOD)}, \
-    {"ID3D11DeviceContext::ResolveSubresource", offsetof(ID3D11DeviceContextVtbl, ResolveSubresource)}, \
-    {"ID3D11DeviceContext::ExecuteCommandList", offsetof(ID3D11DeviceContextVtbl, ExecuteCommandList)}, \
-    {"ID3D11DeviceContext::HSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, HSSetShaderResources)}, \
-    {"ID3D11DeviceContext::HSSetShader", offsetof(ID3D11DeviceContextVtbl, HSSetShader)}, \
-    {"ID3D11DeviceContext::HSSetSamplers", offsetof(ID3D11DeviceContextVtbl, HSSetSamplers)}, \
-    {"ID3D11DeviceContext::HSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, HSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::DSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, DSSetShaderResources)}, \
-    {"ID3D11DeviceContext::DSSetShader", offsetof(ID3D11DeviceContextVtbl, DSSetShader)}, \
-    {"ID3D11DeviceContext::DSSetSamplers", offsetof(ID3D11DeviceContextVtbl, DSSetSamplers)}, \
-    {"ID3D11DeviceContext::DSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, DSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::CSSetShaderResources", offsetof(ID3D11DeviceContextVtbl, CSSetShaderResources)}, \
-    {"ID3D11DeviceContext::CSSetUnorderedAccessViews", offsetof(ID3D11DeviceContextVtbl, CSSetUnorderedAccessViews)}, \
-    {"ID3D11DeviceContext::CSSetShader", offsetof(ID3D11DeviceContextVtbl, CSSetShader)}, \
-    {"ID3D11DeviceContext::CSSetSamplers", offsetof(ID3D11DeviceContextVtbl, CSSetSamplers)}, \
-    {"ID3D11DeviceContext::CSSetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, CSSetConstantBuffers)}, \
-    {"ID3D11DeviceContext::VSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, VSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::PSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, PSGetShaderResources)}, \
-    {"ID3D11DeviceContext::PSGetShader", offsetof(ID3D11DeviceContextVtbl, PSGetShader)}, \
-    {"ID3D11DeviceContext::PSGetSamplers", offsetof(ID3D11DeviceContextVtbl, PSGetSamplers)}, \
-    {"ID3D11DeviceContext::VSGetShader", offsetof(ID3D11DeviceContextVtbl, VSGetShader)}, \
-    {"ID3D11DeviceContext::PSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, PSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::IAGetInputLayout", offsetof(ID3D11DeviceContextVtbl, IAGetInputLayout)}, \
-    {"ID3D11DeviceContext::IAGetVertexBuffers", offsetof(ID3D11DeviceContextVtbl, IAGetVertexBuffers)}, \
-    {"ID3D11DeviceContext::IAGetIndexBuffer", offsetof(ID3D11DeviceContextVtbl, IAGetIndexBuffer)}, \
-    {"ID3D11DeviceContext::GSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, GSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::GSGetShader", offsetof(ID3D11DeviceContextVtbl, GSGetShader)}, \
-    {"ID3D11DeviceContext::IAGetPrimitiveTopology", offsetof(ID3D11DeviceContextVtbl, IAGetPrimitiveTopology)}, \
-    {"ID3D11DeviceContext::VSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, VSGetShaderResources)}, \
-    {"ID3D11DeviceContext::VSGetSamplers", offsetof(ID3D11DeviceContextVtbl, VSGetSamplers)}, \
-    {"ID3D11DeviceContext::GetPredication", offsetof(ID3D11DeviceContextVtbl, GetPredication)}, \
-    {"ID3D11DeviceContext::GSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, GSGetShaderResources)}, \
-    {"ID3D11DeviceContext::GSGetSamplers", offsetof(ID3D11DeviceContextVtbl, GSGetSamplers)}, \
-    {"ID3D11DeviceContext::OMGetRenderTargets", offsetof(ID3D11DeviceContextVtbl, OMGetRenderTargets)}, \
-    {"ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews", offsetof(ID3D11DeviceContextVtbl, OMGetRenderTargetsAndUnorderedAccessViews)}, \
-    {"ID3D11DeviceContext::OMGetBlendState", offsetof(ID3D11DeviceContextVtbl, OMGetBlendState)}, \
-    {"ID3D11DeviceContext::OMGetDepthStencilState", offsetof(ID3D11DeviceContextVtbl, OMGetDepthStencilState)}, \
-    {"ID3D11DeviceContext::SOGetTargets", offsetof(ID3D11DeviceContextVtbl, SOGetTargets)}, \
-    {"ID3D11DeviceContext::RSGetState", offsetof(ID3D11DeviceContextVtbl, RSGetState)}, \
-    {"ID3D11DeviceContext::RSGetViewports", offsetof(ID3D11DeviceContextVtbl, RSGetViewports)}, \
-    {"ID3D11DeviceContext::RSGetScissorRects", offsetof(ID3D11DeviceContextVtbl, RSGetScissorRects)}, \
-    {"ID3D11DeviceContext::HSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, HSGetShaderResources)}, \
-    {"ID3D11DeviceContext::HSGetShader", offsetof(ID3D11DeviceContextVtbl, HSGetShader)}, \
-    {"ID3D11DeviceContext::HSGetSamplers", offsetof(ID3D11DeviceContextVtbl, HSGetSamplers)}, \
-    {"ID3D11DeviceContext::HSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, HSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::DSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, DSGetShaderResources)}, \
-    {"ID3D11DeviceContext::DSGetShader", offsetof(ID3D11DeviceContextVtbl, DSGetShader)}, \
-    {"ID3D11DeviceContext::DSGetSamplers", offsetof(ID3D11DeviceContextVtbl, DSGetSamplers)}, \
-    {"ID3D11DeviceContext::DSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, DSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::CSGetShaderResources", offsetof(ID3D11DeviceContextVtbl, CSGetShaderResources)}, \
-    {"ID3D11DeviceContext::CSGetUnorderedAccessViews", offsetof(ID3D11DeviceContextVtbl, CSGetUnorderedAccessViews)}, \
-    {"ID3D11DeviceContext::CSGetShader", offsetof(ID3D11DeviceContextVtbl, CSGetShader)}, \
-    {"ID3D11DeviceContext::CSGetSamplers", offsetof(ID3D11DeviceContextVtbl, CSGetSamplers)}, \
-    {"ID3D11DeviceContext::CSGetConstantBuffers", offsetof(ID3D11DeviceContextVtbl, CSGetConstantBuffers)}, \
-    {"ID3D11DeviceContext::ClearState", offsetof(ID3D11DeviceContextVtbl, ClearState)}, \
-    {"ID3D11DeviceContext::Flush", offsetof(ID3D11DeviceContextVtbl, Flush)}, \
-    {"ID3D11DeviceContext::GetType", offsetof(ID3D11DeviceContextVtbl, GetType)}, \
-    {"ID3D11DeviceContext::GetContextFlags", offsetof(ID3D11DeviceContextVtbl, GetContextFlags)}, \
-    {"ID3D11DeviceContext::FinishCommandList", offsetof(ID3D11DeviceContextVtbl, FinishCommandList)}, \
-    {"ID3D11Fence::CreateSharedHandle", offsetof(ID3D11FenceVtbl, CreateSharedHandle)}, \
-    {"ID3D11Fence::GetCompletedValue", offsetof(ID3D11FenceVtbl, GetCompletedValue)}, \
-    {"ID3D11Fence::SetEventOnCompletion", offsetof(ID3D11FenceVtbl, SetEventOnCompletion)}, \
-    {"ID3D11RasterizerState::GetDesc", offsetof(ID3D11RasterizerStateVtbl, GetDesc)}, \
-    {"ID3D11Resource::GetType", offsetof(ID3D11ResourceVtbl, GetType)}, \
-    {"ID3D11Resource::SetEvictionPriority", offsetof(ID3D11ResourceVtbl, SetEvictionPriority)}, \
-    {"ID3D11Resource::GetEvictionPriority", offsetof(ID3D11ResourceVtbl, GetEvictionPriority)}, \
-    {"ID3D11SamplerState::GetDesc", offsetof(ID3D11SamplerStateVtbl, GetDesc)}, \
-    {"ID3D11VideoContext::GetDecoderBuffer", offsetof(ID3D11VideoContextVtbl, GetDecoderBuffer)}, \
-    {"ID3D11VideoContext::ReleaseDecoderBuffer", offsetof(ID3D11VideoContextVtbl, ReleaseDecoderBuffer)}, \
-    {"ID3D11VideoContext::DecoderBeginFrame", offsetof(ID3D11VideoContextVtbl, DecoderBeginFrame)}, \
-    {"ID3D11VideoContext::DecoderEndFrame", offsetof(ID3D11VideoContextVtbl, DecoderEndFrame)}, \
-    {"ID3D11VideoContext::SubmitDecoderBuffers", offsetof(ID3D11VideoContextVtbl, SubmitDecoderBuffers)}, \
-    {"ID3D11VideoContext::DecoderExtension", offsetof(ID3D11VideoContextVtbl, DecoderExtension)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputTargetRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputTargetRect)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputBackgroundColor", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputBackgroundColor)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputColorSpace", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputColorSpace)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputAlphaFillMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputAlphaFillMode)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputConstriction", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputConstriction)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputStereoMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputStereoMode)}, \
-    {"ID3D11VideoContext::VideoProcessorSetOutputExtension", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetOutputExtension)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputTargetRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputTargetRect)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputBackgroundColor", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputBackgroundColor)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputColorSpace", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputColorSpace)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputAlphaFillMode)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputConstriction", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputConstriction)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputStereoMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputStereoMode)}, \
-    {"ID3D11VideoContext::VideoProcessorGetOutputExtension", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetOutputExtension)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamFrameFormat", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamFrameFormat)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamColorSpace", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamColorSpace)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamOutputRate", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamOutputRate)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamSourceRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamSourceRect)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamDestRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamDestRect)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamAlpha", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamAlpha)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamPalette", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamPalette)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamPixelAspectRatio", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamPixelAspectRatio)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamLumaKey", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamLumaKey)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamStereoFormat", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamStereoFormat)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamAutoProcessingMode)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamFilter", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamFilter)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamExtension", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamExtension)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamFrameFormat", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamFrameFormat)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamColorSpace", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamColorSpace)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamOutputRate", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamOutputRate)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamSourceRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamSourceRect)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamDestRect", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamDestRect)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamAlpha", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamAlpha)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamPalette", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamPalette)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamPixelAspectRatio", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamPixelAspectRatio)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamLumaKey", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamLumaKey)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamStereoFormat", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamStereoFormat)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamAutoProcessingMode", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamAutoProcessingMode)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamFilter", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamFilter)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamExtension", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamExtension)}, \
-    {"ID3D11VideoContext::VideoProcessorBlt", offsetof(ID3D11VideoContextVtbl, VideoProcessorBlt)}, \
-    {"ID3D11VideoContext::NegotiateCryptoSessionKeyExchange", offsetof(ID3D11VideoContextVtbl, NegotiateCryptoSessionKeyExchange)}, \
-    {"ID3D11VideoContext::EncryptionBlt", offsetof(ID3D11VideoContextVtbl, EncryptionBlt)}, \
-    {"ID3D11VideoContext::DecryptionBlt", offsetof(ID3D11VideoContextVtbl, DecryptionBlt)}, \
-    {"ID3D11VideoContext::StartSessionKeyRefresh", offsetof(ID3D11VideoContextVtbl, StartSessionKeyRefresh)}, \
-    {"ID3D11VideoContext::FinishSessionKeyRefresh", offsetof(ID3D11VideoContextVtbl, FinishSessionKeyRefresh)}, \
-    {"ID3D11VideoContext::GetEncryptionBltKey", offsetof(ID3D11VideoContextVtbl, GetEncryptionBltKey)}, \
-    {"ID3D11VideoContext::NegotiateAuthenticatedChannelKeyExchange", offsetof(ID3D11VideoContextVtbl, NegotiateAuthenticatedChannelKeyExchange)}, \
-    {"ID3D11VideoContext::QueryAuthenticatedChannel", offsetof(ID3D11VideoContextVtbl, QueryAuthenticatedChannel)}, \
-    {"ID3D11VideoContext::ConfigureAuthenticatedChannel", offsetof(ID3D11VideoContextVtbl, ConfigureAuthenticatedChannel)}, \
-    {"ID3D11VideoContext::VideoProcessorSetStreamRotation", offsetof(ID3D11VideoContextVtbl, VideoProcessorSetStreamRotation)}, \
-    {"ID3D11VideoContext::VideoProcessorGetStreamRotation", offsetof(ID3D11VideoContextVtbl, VideoProcessorGetStreamRotation)}, \
-    {"ID3D11VideoDecoder::GetCreationParameters", offsetof(ID3D11VideoDecoderVtbl, GetCreationParameters)}, \
-    {"ID3D11VideoDecoder::GetDriverHandle", offsetof(ID3D11VideoDecoderVtbl, GetDriverHandle)}, \
-    {"ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize", offsetof(ID3D11VideoDevice1Vtbl, GetCryptoSessionPrivateDataSize)}, \
-    {"ID3D11VideoDevice1::GetVideoDecoderCaps", offsetof(ID3D11VideoDevice1Vtbl, GetVideoDecoderCaps)}, \
-    {"ID3D11VideoDevice1::CheckVideoDecoderDownsampling", offsetof(ID3D11VideoDevice1Vtbl, CheckVideoDecoderDownsampling)}, \
-    {"ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters", offsetof(ID3D11VideoDevice1Vtbl, RecommendVideoDecoderDownsampleParameters)}, \
-    {"ID3D11VideoProcessor::GetContentDesc", offsetof(ID3D11VideoProcessorVtbl, GetContentDesc)}, \
-    {"ID3D11VideoProcessor::GetRateConversionCaps", offsetof(ID3D11VideoProcessorVtbl, GetRateConversionCaps)}, \
-    {"ID3D11VideoProcessorEnumerator::GetVideoProcessorContentDesc", offsetof(ID3D11VideoProcessorEnumeratorVtbl, GetVideoProcessorContentDesc)}, \
-    {"ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat", offsetof(ID3D11VideoProcessorEnumeratorVtbl, CheckVideoProcessorFormat)}, \
-    {"ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps", offsetof(ID3D11VideoProcessorEnumeratorVtbl, GetVideoProcessorCaps)}, \
-    {"ID3D11VideoProcessorEnumerator::GetVideoProcessorRateConversionCaps", offsetof(ID3D11VideoProcessorEnumeratorVtbl, GetVideoProcessorRateConversionCaps)}, \
-    {"ID3D11VideoProcessorEnumerator::GetVideoProcessorCustomRate", offsetof(ID3D11VideoProcessorEnumeratorVtbl, GetVideoProcessorCustomRate)}, \
-    {"ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange", offsetof(ID3D11VideoProcessorEnumeratorVtbl, GetVideoProcessorFilterRange)}, \
-    {"ID3D11View::GetResource", offsetof(ID3D11ViewVtbl, GetResource)}, \
-    {"ID3D11BlendState1::GetDesc1", offsetof(ID3D11BlendState1Vtbl, GetDesc1)}, \
-    {"ID3D11Buffer::GetDesc", offsetof(ID3D11BufferVtbl, GetDesc)}, \
-    {"ID3D11Counter::GetDesc", offsetof(ID3D11CounterVtbl, GetDesc)}, \
-    {"ID3D11DepthStencilView::GetDesc", offsetof(ID3D11DepthStencilViewVtbl, GetDesc)}, \
-    {"ID3D11Device2::GetImmediateContext2", offsetof(ID3D11Device2Vtbl, GetImmediateContext2)}, \
-    {"ID3D11Device2::CreateDeferredContext2", offsetof(ID3D11Device2Vtbl, CreateDeferredContext2)}, \
-    {"ID3D11Device2::GetResourceTiling", offsetof(ID3D11Device2Vtbl, GetResourceTiling)}, \
-    {"ID3D11Device2::CheckMultisampleQualityLevels1", offsetof(ID3D11Device2Vtbl, CheckMultisampleQualityLevels1)}, \
-    {"ID3D11DeviceContext1::CopySubresourceRegion1", offsetof(ID3D11DeviceContext1Vtbl, CopySubresourceRegion1)}, \
-    {"ID3D11DeviceContext1::UpdateSubresource1", offsetof(ID3D11DeviceContext1Vtbl, UpdateSubresource1)}, \
-    {"ID3D11DeviceContext1::DiscardResource", offsetof(ID3D11DeviceContext1Vtbl, DiscardResource)}, \
-    {"ID3D11DeviceContext1::DiscardView", offsetof(ID3D11DeviceContext1Vtbl, DiscardView)}, \
-    {"ID3D11DeviceContext1::VSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, VSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::HSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, HSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::DSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, DSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::GSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, GSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::PSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, PSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::CSSetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, CSSetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::VSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, VSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::HSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, HSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::DSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, DSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::GSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, GSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::PSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, PSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::CSGetConstantBuffers1", offsetof(ID3D11DeviceContext1Vtbl, CSGetConstantBuffers1)}, \
-    {"ID3D11DeviceContext1::SwapDeviceContextState", offsetof(ID3D11DeviceContext1Vtbl, SwapDeviceContextState)}, \
-    {"ID3D11DeviceContext1::ClearView", offsetof(ID3D11DeviceContext1Vtbl, ClearView)}, \
-    {"ID3D11DeviceContext1::DiscardView1", offsetof(ID3D11DeviceContext1Vtbl, DiscardView1)}, \
-    {"ID3D11Query::GetDesc", offsetof(ID3D11QueryVtbl, GetDesc)}, \
-    {"ID3D11RasterizerState1::GetDesc1", offsetof(ID3D11RasterizerState1Vtbl, GetDesc1)}, \
-    {"ID3D11RenderTargetView::GetDesc", offsetof(ID3D11RenderTargetViewVtbl, GetDesc)}, \
-    {"ID3D11ShaderResourceView::GetDesc", offsetof(ID3D11ShaderResourceViewVtbl, GetDesc)}, \
-    {"ID3D11Texture1D::GetDesc", offsetof(ID3D11Texture1DVtbl, GetDesc)}, \
-    {"ID3D11Texture2D::GetDesc", offsetof(ID3D11Texture2DVtbl, GetDesc)}, \
-    {"ID3D11Texture3D::GetDesc", offsetof(ID3D11Texture3DVtbl, GetDesc)}, \
-    {"ID3D11UnorderedAccessView::GetDesc", offsetof(ID3D11UnorderedAccessViewVtbl, GetDesc)}, \
-    {"ID3D11VideoContext1::SubmitDecoderBuffers1", offsetof(ID3D11VideoContext1Vtbl, SubmitDecoderBuffers1)}, \
-    {"ID3D11VideoContext1::GetDataForNewHardwareKey", offsetof(ID3D11VideoContext1Vtbl, GetDataForNewHardwareKey)}, \
-    {"ID3D11VideoContext1::CheckCryptoSessionStatus", offsetof(ID3D11VideoContext1Vtbl, CheckCryptoSessionStatus)}, \
-    {"ID3D11VideoContext1::DecoderEnableDownsampling", offsetof(ID3D11VideoContext1Vtbl, DecoderEnableDownsampling)}, \
-    {"ID3D11VideoContext1::DecoderUpdateDownsampling", offsetof(ID3D11VideoContext1Vtbl, DecoderUpdateDownsampling)}, \
-    {"ID3D11VideoContext1::VideoProcessorSetOutputColorSpace1", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorSetOutputColorSpace1)}, \
-    {"ID3D11VideoContext1::VideoProcessorSetOutputShaderUsage", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorSetOutputShaderUsage)}, \
-    {"ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorGetOutputColorSpace1)}, \
-    {"ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorGetOutputShaderUsage)}, \
-    {"ID3D11VideoContext1::VideoProcessorSetStreamColorSpace1", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorSetStreamColorSpace1)}, \
-    {"ID3D11VideoContext1::VideoProcessorSetStreamMirror", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorSetStreamMirror)}, \
-    {"ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorGetStreamColorSpace1)}, \
-    {"ID3D11VideoContext1::VideoProcessorGetStreamMirror", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorGetStreamMirror)}, \
-    {"ID3D11VideoContext1::VideoProcessorGetBehaviorHints", offsetof(ID3D11VideoContext1Vtbl, VideoProcessorGetBehaviorHints)}, \
-    {"ID3D11VideoDecoderOutputView::GetDesc", offsetof(ID3D11VideoDecoderOutputViewVtbl, GetDesc)}, \
-    {"ID3D11VideoDevice2::CheckFeatureSupport", offsetof(ID3D11VideoDevice2Vtbl, CheckFeatureSupport)}, \
-    {"ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT", offsetof(ID3D11VideoDevice2Vtbl, NegotiateCryptoSessionKeyExchangeMT)}, \
-    {"ID3D11VideoProcessorEnumerator1::CheckVideoProcessorFormatConversion", offsetof(ID3D11VideoProcessorEnumerator1Vtbl, CheckVideoProcessorFormatConversion)}, \
-    {"ID3D11VideoProcessorInputView::GetDesc", offsetof(ID3D11VideoProcessorInputViewVtbl, GetDesc)}, \
-    {"ID3D11VideoProcessorOutputView::GetDesc", offsetof(ID3D11VideoProcessorOutputViewVtbl, GetDesc)}, \
-    {"ID3D11Device3::CreateTexture2D1", offsetof(ID3D11Device3Vtbl, CreateTexture2D1)}, \
-    {"ID3D11Device3::CreateTexture3D1", offsetof(ID3D11Device3Vtbl, CreateTexture3D1)}, \
-    {"ID3D11Device3::CreateRasterizerState2", offsetof(ID3D11Device3Vtbl, CreateRasterizerState2)}, \
-    {"ID3D11Device3::CreateShaderResourceView1", offsetof(ID3D11Device3Vtbl, CreateShaderResourceView1)}, \
-    {"ID3D11Device3::CreateUnorderedAccessView1", offsetof(ID3D11Device3Vtbl, CreateUnorderedAccessView1)}, \
-    {"ID3D11Device3::CreateRenderTargetView1", offsetof(ID3D11Device3Vtbl, CreateRenderTargetView1)}, \
-    {"ID3D11Device3::CreateQuery1", offsetof(ID3D11Device3Vtbl, CreateQuery1)}, \
-    {"ID3D11Device3::GetImmediateContext3", offsetof(ID3D11Device3Vtbl, GetImmediateContext3)}, \
-    {"ID3D11Device3::CreateDeferredContext3", offsetof(ID3D11Device3Vtbl, CreateDeferredContext3)}, \
-    {"ID3D11Device3::WriteToSubresource", offsetof(ID3D11Device3Vtbl, WriteToSubresource)}, \
-    {"ID3D11Device3::ReadFromSubresource", offsetof(ID3D11Device3Vtbl, ReadFromSubresource)}, \
-    {"ID3D11DeviceContext2::UpdateTileMappings", offsetof(ID3D11DeviceContext2Vtbl, UpdateTileMappings)}, \
-    {"ID3D11DeviceContext2::CopyTileMappings", offsetof(ID3D11DeviceContext2Vtbl, CopyTileMappings)}, \
-    {"ID3D11DeviceContext2::CopyTiles", offsetof(ID3D11DeviceContext2Vtbl, CopyTiles)}, \
-    {"ID3D11DeviceContext2::UpdateTiles", offsetof(ID3D11DeviceContext2Vtbl, UpdateTiles)}, \
-    {"ID3D11DeviceContext2::ResizeTilePool", offsetof(ID3D11DeviceContext2Vtbl, ResizeTilePool)}, \
-    {"ID3D11DeviceContext2::TiledResourceBarrier", offsetof(ID3D11DeviceContext2Vtbl, TiledResourceBarrier)}, \
-    {"ID3D11DeviceContext2::IsAnnotationEnabled", offsetof(ID3D11DeviceContext2Vtbl, IsAnnotationEnabled)}, \
-    {"ID3D11DeviceContext2::SetMarkerInt", offsetof(ID3D11DeviceContext2Vtbl, SetMarkerInt)}, \
-    {"ID3D11DeviceContext2::BeginEventInt", offsetof(ID3D11DeviceContext2Vtbl, BeginEventInt)}, \
-    {"ID3D11DeviceContext2::EndEvent", offsetof(ID3D11DeviceContext2Vtbl, EndEvent)}, \
-    {"ID3D11Query1::GetDesc1", offsetof(ID3D11Query1Vtbl, GetDesc1)}, \
-    {"ID3D11RasterizerState2::GetDesc2", offsetof(ID3D11RasterizerState2Vtbl, GetDesc2)}, \
-    {"ID3D11RenderTargetView1::GetDesc1", offsetof(ID3D11RenderTargetView1Vtbl, GetDesc1)}, \
-    {"ID3D11ShaderResourceView1::GetDesc1", offsetof(ID3D11ShaderResourceView1Vtbl, GetDesc1)}, \
-    {"ID3D11Texture2D1::GetDesc1", offsetof(ID3D11Texture2D1Vtbl, GetDesc1)}, \
-    {"ID3D11Texture3D1::GetDesc1", offsetof(ID3D11Texture3D1Vtbl, GetDesc1)}, \
-    {"ID3D11UnorderedAccessView1::GetDesc1", offsetof(ID3D11UnorderedAccessView1Vtbl, GetDesc1)}, \
-    {"ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData", offsetof(ID3D11VideoContext2Vtbl, VideoProcessorSetOutputHDRMetaData)}, \
-    {"ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData", offsetof(ID3D11VideoContext2Vtbl, VideoProcessorGetOutputHDRMetaData)}, \
-    {"ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData", offsetof(ID3D11VideoContext2Vtbl, VideoProcessorSetStreamHDRMetaData)}, \
-    {"ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData", offsetof(ID3D11VideoContext2Vtbl, VideoProcessorGetStreamHDRMetaData)}, \
-    {"ID3D11Device4::RegisterDeviceRemovedEvent", offsetof(ID3D11Device4Vtbl, RegisterDeviceRemovedEvent)}, \
-    {"ID3D11Device4::UnregisterDeviceRemoved", offsetof(ID3D11Device4Vtbl, UnregisterDeviceRemoved)}, \
-    {"ID3D11DeviceContext3::Flush1", offsetof(ID3D11DeviceContext3Vtbl, Flush1)}, \
-    {"ID3D11DeviceContext3::SetHardwareProtectionState", offsetof(ID3D11DeviceContext3Vtbl, SetHardwareProtectionState)}, \
-    {"ID3D11DeviceContext3::GetHardwareProtectionState", offsetof(ID3D11DeviceContext3Vtbl, GetHardwareProtectionState)}, \
-    {"ID3D11VideoContext3::DecoderBeginFrame1", offsetof(ID3D11VideoContext3Vtbl, DecoderBeginFrame1)}, \
-    {"ID3D11VideoContext3::SubmitDecoderBuffers2", offsetof(ID3D11VideoContext3Vtbl, SubmitDecoderBuffers2)}, \
-    {"ID3D11Device5::OpenSharedFence", offsetof(ID3D11Device5Vtbl, OpenSharedFence)}, \
-    {"ID3D11Device5::CreateFence", offsetof(ID3D11Device5Vtbl, CreateFence)}, \
-    {"ID3D11DeviceContext4::Signal", offsetof(ID3D11DeviceContext4Vtbl, Signal)}, \
-    {"ID3D11DeviceContext4::Wait", offsetof(ID3D11DeviceContext4Vtbl, Wait)}, \
 
 #endif

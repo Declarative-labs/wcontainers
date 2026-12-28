@@ -71,7 +71,7 @@ pub(crate) struct Call<'a> {
     /// Whether every object element and optional list was passed none.
     nulled: bool,
     pub(crate) answer: Option<&'a str>,
-    wrote: Vec<&'a str>,
+    pub(crate) wrote: Vec<&'a str>,
     pub(crate) received: &'a str,
 }
 

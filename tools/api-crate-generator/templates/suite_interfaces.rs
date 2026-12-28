@@ -16,6 +16,42 @@ const SOURCES: &[(&str, [&str; 3])] = &[
     ("direct3d_12", [include_str!("../../direct3d-12/interface.rs"), include_str!("../../direct3d-12/structures.rs"), include_str!("../../direct3d-12/enumerations.rs")]),
 ];
 
+/// The text of the files of each API's crate that hold constants, by the name its code gives the crate.
+const CONSTANTS: &[(&str, &[&str])] = &[
+    ("component_object_model", &[include_str!("../constants.rs")]),
+    ("direct3d_common", &[include_str!("../../direct3d-common/constants.rs"), include_str!("../../direct3d-common/enumerations.rs")]),
+    ("directx_graphics_infrastructure", &[include_str!("../../directx-graphics-infrastructure/constants.rs"), include_str!("../../directx-graphics-infrastructure/enumerations.rs")]),
+    ("direct3d_11", &[include_str!("../../direct3d-11/constants.rs"), include_str!("../../direct3d-11/enumerations.rs")]),
+    ("direct3d_12", &[include_str!("../../direct3d-12/constants.rs"), include_str!("../../direct3d-12/enumerations.rs")]),
+];
+
+/// What the page of a declaration gives its documented name after, and what stands before a constant's own name.
+const DOCUMENTED: &str = "/// The header's `";
+const DECLARED_CONSTANT: &str = "\npub const ";
+
+/// A constant as its crate declares it: the name the headers give it, its type, and its value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Constant<'a> {
+    pub(crate) documented: &'a str,
+    pub(crate) ty: &'a str,
+    pub(crate) value: &'a str,
+}
+
+/// Returns the constants the file `text` declares, in order.
+pub(crate) fn constants_in(text: &str) -> impl Iterator<Item = Constant<'_>> {
+    text.split(DOCUMENTED).skip(1).filter_map(|page| {
+        let (documented, rest) = page.split_once('`')?;
+        let (_, declared) = rest.split_once(DECLARED_CONSTANT)?.1.split_once(COLON)?;
+        let (ty, value) = declared.split_once('=')?;
+        Some(Constant { documented, ty: ty.trim(), value: value.split(SEMICOLON).next()?.trim() })
+    })
+}
+
+/// Returns the constants of the crate of the API `alias`.
+pub(crate) fn constants_of(alias: &str) -> Vec<Constant<'static>> {
+    CONSTANTS.iter().filter(|(of, _)| *of == alias).flat_map(|(_, texts)| texts.iter().flat_map(|text| constants_in(text))).collect()
+}
+
 /// The start of the names an API's headers give its interfaces, before the trait's name.
 const INTERFACE_PREFIXES: &[(&str, &str)] = &[("direct3d_common", "ID3D"), ("directx_graphics_infrastructure", "IDXGI"), ("direct3d_11", "ID3D11"), ("direct3d_12", "ID3D12")];
 
@@ -455,6 +491,11 @@ pub(crate) fn interface_of(name: &str) -> String {
     let (alias, short) = name.split_once(PATH).unwrap_or_default();
     let prefix = INTERFACE_PREFIXES.iter().find(|(named, _)| *named == alias).map_or("", |(_, prefix)| prefix);
     format!("{prefix}{short}")
+}
+
+/// Returns the names of the functions the library of the API `alias` exports.
+pub(crate) fn exports_of(alias: &str) -> impl Iterator<Item = &'static str> {
+    EXPORTS.iter().filter(move |(method, _)| alias_of(method) == alias).map(|(_, export)| *export)
 }
 
 /// Returns the name of a library's export, by the method of the trait of the API `alias`; none for one not known.

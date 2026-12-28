@@ -22,6 +22,8 @@ pub struct Api {
     pub interface_prefixes: &'static [&'static str],
     /// Interfaces of these namespaces that belong to another library (another API), with the reason.
     pub left_out: &'static [&'static str],
+    /// What the names of the constants and structures of those interfaces' library start with, which are left out with them.
+    pub left_out_data: &'static [&'static str],
     /// Interfaces only ever met as the base of other interfaces: no object is of exactly this kind.
     pub abstract_bases: &'static [&'static str],
     /// The other crates of the set this crate's interface names.
@@ -419,6 +421,7 @@ pub const COMPONENT_OBJECT_MODEL: Api = Api {
     type_prefixes: &[],
     interface_prefixes: &["I"],
     left_out: &[],
+    left_out_data: &[],
     abstract_bases: &[],
     depends_on: &[],
     supertraits: &[],
@@ -444,6 +447,7 @@ pub const DIRECT3D_COMMON: Api = Api {
     interface_prefixes: &["ID3D"],
     // ID3DInclude is the shader compiler's callback (d3dcompiler_47.dll), and not a COM interface.
     left_out: &["ID3DInclude"],
+    left_out_data: &[],
     abstract_bases: &[],
     depends_on: &["component-object-model"],
     supertraits: &[],
@@ -468,6 +472,7 @@ pub const DIRECTX_GRAPHICS_INFRASTRUCTURE: Api = Api {
     type_prefixes: &["DXGI_"],
     interface_prefixes: &["IDXGI", "IDX"],
     left_out: &[],
+    left_out_data: &[],
     abstract_bases: &["IDXGIObject", "IDXGIDeviceSubObject"],
     depends_on: &["component-object-model"],
     supertraits: &[],
@@ -516,6 +521,7 @@ pub const DIRECT3D_11: Api = Api {
         "ID3DX11Scan",
         "ID3DX11SegmentedScan",
     ],
+    left_out_data: &["D3DX11_", "D3DCSX_"],
     abstract_bases: &["ID3D11DeviceChild", "ID3D11Resource", "ID3D11View", "ID3D11Asynchronous"],
     depends_on: &["component-object-model", "direct3d-common", "directx-graphics-infrastructure"],
     supertraits: &["direct3d-common", "directx-graphics-infrastructure"],
@@ -868,6 +874,7 @@ pub const DIRECT3D_12: Api = Api {
         "ID3D12ShaderReflectionType",
         "ID3D12ShaderReflectionVariable",
     ],
+    left_out_data: &[],
     abstract_bases: &["ID3D12Object", "ID3D12DeviceChild", "ID3D12Pageable", "ID3D12CommandList"],
     depends_on: &["component-object-model", "direct3d-common", "directx-graphics-infrastructure"],
     supertraits: &["direct3d-common"],

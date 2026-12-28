@@ -3064,6 +3064,50 @@ pub(crate) fn encode_windows_win32_graphics_dxgi_dxgi_frame_statistics_media(
     );
 }
 
+/// Writes down how each structure is laid out.
+macro_rules! layouts {
+    ($($mirror:ident of $structure:ident { $($field:ident at $($path:ident).+,)* })*) => {
+        &[$((stringify!($structure), [size_of::<$mirror>(), align_of::<$mirror>()], &[$((stringify!($field), offset_of!($mirror, $($path).+)),)*]),)*]
+    };
+}
+
+/// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+/// The C between the glues (tests/documented) says how the header lays out each.
+pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
+    WindowsWin32FoundationLuidLayout of LUID { LowPart at low_part, HighPart at high_part, }
+    WindowsWin32GraphicsDxgiDxgiAdapterDescLayout of DXGI_ADAPTER_DESC { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, }
+    WindowsWin32GraphicsDxgiDxgiAdapterDesc1Layout of DXGI_ADAPTER_DESC1 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, }
+    WindowsWin32GraphicsDxgiDxgiAdapterDesc2Layout of DXGI_ADAPTER_DESC2 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, GraphicsPreemptionGranularity at graphics_preemption_granularity, ComputePreemptionGranularity at compute_preemption_granularity, }
+    WindowsWin32GraphicsDxgiDxgiQueryVideoMemoryInfoLayout of DXGI_QUERY_VIDEO_MEMORY_INFO { Budget at budget, CurrentUsage at current_usage, AvailableForReservation at available_for_reservation, CurrentReservation at current_reservation, }
+    WindowsWin32GraphicsDxgiDxgiAdapterDesc3Layout of DXGI_ADAPTER_DESC3 { Description at description, VendorId at vendor_id, DeviceId at device_id, SubSysId at sub_sys_id, Revision at revision, DedicatedVideoMemory at dedicated_video_memory, DedicatedSystemMemory at dedicated_system_memory, SharedSystemMemory at shared_system_memory, AdapterLuid at adapter_luid, Flags at flags, GraphicsPreemptionGranularity at graphics_preemption_granularity, ComputePreemptionGranularity at compute_preemption_granularity, }
+    WindowsWin32FoundationRectLayout of RECT { left at left, top at top, right at right, bottom at bottom, }
+    WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout of DXGI_SAMPLE_DESC { Count at count, Quality at quality, }
+    WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout of DXGI_SURFACE_DESC { Width at width, Height at height, Format at format, SampleDesc at sample_desc, }
+    WindowsWin32GraphicsDxgiDxgiSharedResourceLayout of DXGI_SHARED_RESOURCE { Handle at handle, }
+    WindowsWin32GraphicsDxgiCommonDxgiRationalLayout of DXGI_RATIONAL { Numerator at numerator, Denominator at denominator, }
+    WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout of DXGI_MODE_DESC { Width at width, Height at height, RefreshRate at refresh_rate, Format at format, ScanlineOrdering at scanline_ordering, Scaling at scaling, }
+    WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout of DXGI_SWAP_CHAIN_DESC { BufferDesc at buffer_desc, SampleDesc at sample_desc, BufferUsage at buffer_usage, BufferCount at buffer_count, OutputWindow at output_window, Windowed at windowed, SwapEffect at swap_effect, Flags at flags, }
+    WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout of DXGI_SWAP_CHAIN_DESC1 { Width at width, Height at height, Format at format, Stereo at stereo, SampleDesc at sample_desc, BufferUsage at buffer_usage, BufferCount at buffer_count, Scaling at scaling, SwapEffect at swap_effect, AlphaMode at alpha_mode, Flags at flags, }
+    WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout of DXGI_SWAP_CHAIN_FULLSCREEN_DESC { RefreshRate at refresh_rate, ScanlineOrdering at scanline_ordering, Scaling at scaling, Windowed at windowed, }
+    WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout of DXGI_DECODE_SWAP_CHAIN_DESC { Flags at flags, }
+    WindowsWin32GraphicsDxgiDxgiOutputDescLayout of DXGI_OUTPUT_DESC { DeviceName at device_name, DesktopCoordinates at desktop_coordinates, AttachedToDesktop at attached_to_desktop, Rotation at rotation, Monitor at monitor, }
+    WindowsWin32GraphicsDxgiCommonDxgiGammaControlCapabilitiesLayout of DXGI_GAMMA_CONTROL_CAPABILITIES { ScaleAndOffsetSupported at scale_and_offset_supported, MaxConvertedValue at max_converted_value, MinConvertedValue at min_converted_value, NumGammaControlPoints at num_gamma_control_points, ControlPointPositions at control_point_positions, }
+    WindowsWin32GraphicsDxgiCommonDxgiRgbLayout of DXGI_RGB { Red at red, Green at green, Blue at blue, }
+    WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout of DXGI_GAMMA_CONTROL { Scale at scale, Offset at offset, GammaCurve at gamma_curve, }
+    WindowsWin32GraphicsDxgiDxgiFrameStatisticsLayout of DXGI_FRAME_STATISTICS { PresentCount at present_count, PresentRefreshCount at present_refresh_count, SyncRefreshCount at sync_refresh_count, SyncQPCTime at sync_qpc_time, SyncGPUTime at sync_gpu_time, }
+    WindowsWin32GraphicsDxgiDxgiModeDesc1Layout of DXGI_MODE_DESC1 { Width at width, Height at height, RefreshRate at refresh_rate, Format at format, ScanlineOrdering at scanline_ordering, Scaling at scaling, Stereo at stereo, }
+    WindowsWin32GraphicsDxgiDxgiOutputDesc1Layout of DXGI_OUTPUT_DESC1 { DeviceName at device_name, DesktopCoordinates at desktop_coordinates, AttachedToDesktop at attached_to_desktop, Rotation at rotation, Monitor at monitor, BitsPerColor at bits_per_color, ColorSpace at color_space, RedPrimary at red_primary, GreenPrimary at green_primary, BluePrimary at blue_primary, WhitePoint at white_point, MinLuminance at min_luminance, MaxLuminance at max_luminance, MaxFullFrameLuminance at max_full_frame_luminance, }
+    WindowsWin32GraphicsDxgiDxgiOutduplDescLayout of DXGI_OUTDUPL_DESC { ModeDesc at mode_desc, Rotation at rotation, DesktopImageInSystemMemory at desktop_image_in_system_memory, }
+    WindowsWin32FoundationPointLayout of POINT { x at x, y at y, }
+    WindowsWin32GraphicsDxgiDxgiOutduplPointerPositionLayout of DXGI_OUTDUPL_POINTER_POSITION { Position at position, Visible at visible, }
+    WindowsWin32GraphicsDxgiDxgiOutduplFrameInfoLayout of DXGI_OUTDUPL_FRAME_INFO { LastPresentTime at last_present_time, LastMouseUpdateTime at last_mouse_update_time, AccumulatedFrames at accumulated_frames, RectsCoalesced at rects_coalesced, ProtectedContentMaskedOut at protected_content_masked_out, PointerPosition at pointer_position, TotalMetadataBufferSize at total_metadata_buffer_size, PointerShapeBufferSize at pointer_shape_buffer_size, }
+    WindowsWin32GraphicsDxgiDxgiOutduplMoveRectLayout of DXGI_OUTDUPL_MOVE_RECT { SourcePoint at source_point, DestinationRect at destination_rect, }
+    WindowsWin32GraphicsDxgiDxgiOutduplPointerShapeInfoLayout of DXGI_OUTDUPL_POINTER_SHAPE_INFO { Type at type_, Width at width, Height at height, Pitch at pitch, HotSpot at hot_spot, }
+    WindowsWin32GraphicsDxgiDxgiRgbaLayout of DXGI_RGBA { r at r, g at g, b at b, a at a, }
+    WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout of DXGI_MATRIX_3X2_F { _11 at _11, _12 at _12, _21 at _21, _22 at _22, _31 at _31, _32 at _32, }
+    WindowsWin32GraphicsDxgiDxgiFrameStatisticsMediaLayout of DXGI_FRAME_STATISTICS_MEDIA { PresentCount at present_count, PresentRefreshCount at present_refresh_count, SyncRefreshCount at sync_refresh_count, SyncQPCTime at sync_qpc_time, SyncGPUTime at sync_gpu_time, CompositionMode at composition_mode, ApprovedPresentDuration at approved_present_duration, }
+};
+
 /// `LUID`: every byte of its layout is written, whatever the buffer held.
 #[cfg(test)]
 #[test]

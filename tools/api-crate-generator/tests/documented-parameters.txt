@@ -1,0 +1,771 @@
+# What Microsoft states of each parameter of the methods and exports the Direct3D crates carry: `in`, `out`, `optional` (it may be null), and
+# `of` how many elements, or bytes, the memory it points at is, by a parameter or a number. `-` stands where nothing is stated.
+#
+# Of Direct3D 12 it is what the annotations of Microsoft's own headers say (DirectX-Headers 1.619.1). Of the rest it is what the method's page says
+# in brackets (https://github.com/MicrosoftDocs/sdk-api at 656e9656bfae, the source of https://learn.microsoft.com/windows/win32/api), or in its text
+# where the brackets leave out that a parameter may be NULL; and a list's count is that of apitrace's specs (https://github.com/apitrace/apitrace at
+# 870cc99d4684, MIT, whose authors took it from the SDK's headers), or of the page's text on the parameter that has the size.
+ID3D11Asynchronous::GetDataSize:
+ID3D11AuthenticatedChannel::GetCertificate: CertificateSize in, pCertificate out of CertificateSize bytes
+ID3D11AuthenticatedChannel::GetCertificateSize: pCertificateSize out
+ID3D11AuthenticatedChannel::GetChannelHandle: pChannelHandle out
+ID3D11BlendState1::GetDesc1: pDesc out
+ID3D11BlendState::GetDesc: pDesc out
+ID3D11Buffer::GetDesc: pDesc out
+ID3D11ClassInstance::GetClassLinkage: ppLinkage out
+ID3D11ClassInstance::GetDesc: pDesc out
+ID3D11ClassInstance::GetInstanceName: pInstanceName out optional of pBufferLength, pBufferLength in out
+ID3D11ClassInstance::GetTypeName: pTypeName out optional of pBufferLength, pBufferLength in out
+ID3D11ClassLinkage::CreateClassInstance: pClassTypeName in, ConstantBufferOffset in, ConstantVectorOffset in, TextureOffset in, SamplerOffset in, ppInstance out
+ID3D11ClassLinkage::GetClassInstance: pClassInstanceName in, InstanceIndex in, ppInstance out
+ID3D11CommandList::GetContextFlags:
+ID3D11Counter::GetDesc: pDesc out
+ID3D11CryptoSession::GetCertificate: CertificateSize in, pCertificate out of CertificateSize bytes
+ID3D11CryptoSession::GetCertificateSize: pCertificateSize out
+ID3D11CryptoSession::GetCryptoSessionHandle: pCryptoSessionHandle out
+ID3D11CryptoSession::GetCryptoType: pCryptoType out
+ID3D11CryptoSession::GetDecoderProfile: pDecoderProfile out
+ID3D11Debug::GetFeatureMask:
+ID3D11Debug::GetPresentPerRenderOpDelay:
+ID3D11Debug::GetSwapChain: ppSwapChain out
+ID3D11Debug::ReportLiveDeviceObjects: Flags -
+ID3D11Debug::SetFeatureMask: Mask -
+ID3D11Debug::SetPresentPerRenderOpDelay: Milliseconds -
+ID3D11Debug::SetSwapChain: pSwapChain in optional
+ID3D11Debug::ValidateContext: pContext in
+ID3D11Debug::ValidateContextForDispatch: pContext in
+ID3D11DepthStencilState::GetDesc: pDesc out
+ID3D11DepthStencilView::GetDesc: pDesc out
+ID3D11Device1::CreateBlendState1: pBlendStateDesc in, ppBlendState out optional
+ID3D11Device1::CreateDeferredContext1: ContextFlags -, ppDeferredContext out optional
+ID3D11Device1::CreateDeviceContextState: Flags -, pFeatureLevels in of FeatureLevels, FeatureLevels -, SDKVersion -, EmulatedInterface -, pChosenFeatureLevel out optional, ppContextState out optional
+ID3D11Device1::CreateRasterizerState1: pRasterizerDesc in, ppRasterizerState out optional
+ID3D11Device1::GetImmediateContext1: ppImmediateContext out
+ID3D11Device1::OpenSharedResource1: hResource in, returnedInterface in, ppResource out
+ID3D11Device1::OpenSharedResourceByName: lpName in, dwDesiredAccess in, returnedInterface in, ppResource out
+ID3D11Device2::CheckMultisampleQualityLevels1: Format in, SampleCount in, Flags in, pNumQualityLevels out
+ID3D11Device2::CreateDeferredContext2: ContextFlags -, ppDeferredContext out optional
+ID3D11Device2::GetImmediateContext2: ppImmediateContext out
+ID3D11Device2::GetResourceTiling: pTiledResource in, pNumTilesForEntireResource out optional, pPackedMipDesc out optional, pStandardTileShapeForNonPackedMips out optional, pNumSubresourceTilings in out optional, FirstSubresourceTilingToGet in, pSubresourceTilingsForNonPackedMips out of pNumSubresourceTilings
+ID3D11Device3::CreateDeferredContext3: ContextFlags -, ppDeferredContext out optional
+ID3D11Device3::CreateQuery1: pQueryDesc1 in, ppQuery1 out optional
+ID3D11Device3::CreateRasterizerState2: pRasterizerDesc in, ppRasterizerState out optional
+ID3D11Device3::CreateRenderTargetView1: pResource in, pDesc1 in optional, ppRTView1 out optional
+ID3D11Device3::CreateShaderResourceView1: pResource in, pDesc1 in optional, ppSRView1 out optional
+ID3D11Device3::CreateTexture2D1: pDesc1 in, pInitialData in optional, ppTexture2D out optional
+ID3D11Device3::CreateTexture3D1: pDesc1 in, pInitialData in optional, ppTexture3D out optional
+ID3D11Device3::CreateUnorderedAccessView1: pResource in, pDesc1 in optional, ppUAView1 out optional
+ID3D11Device3::GetImmediateContext3: ppImmediateContext out
+ID3D11Device3::ReadFromSubresource: pDstData out, DstRowPitch in, DstDepthPitch in, pSrcResource in, SrcSubresource in, pSrcBox in optional
+ID3D11Device3::WriteToSubresource: pDstResource in, DstSubresource in, pDstBox in optional, pSrcData in, SrcRowPitch in, SrcDepthPitch in
+ID3D11Device4::RegisterDeviceRemovedEvent: hEvent in, pdwCookie out
+ID3D11Device4::UnregisterDeviceRemoved: dwCookie in
+ID3D11Device5::CreateFence: InitialValue -, Flags -, ReturnedInterface -, ppFence out
+ID3D11Device5::OpenSharedFence: hFence in, ReturnedInterface -, ppFence out optional
+ID3D11Device::CheckCounter: pDesc in, pType out, pActiveCounters out, szName out optional of pNameLength, pNameLength in out optional, szUnits out optional of pUnitsLength, pUnitsLength in out optional, szDescription out optional of pDescriptionLength, pDescriptionLength in out optional
+ID3D11Device::CheckCounterInfo: pCounterInfo out
+ID3D11Device::CheckFeatureSupport: Feature -, pFeatureSupportData out of FeatureSupportDataSize bytes, FeatureSupportDataSize -
+ID3D11Device::CheckFormatSupport: Format in, pFormatSupport out
+ID3D11Device::CheckMultisampleQualityLevels: Format in, SampleCount in, pNumQualityLevels out
+ID3D11Device::CreateBlendState: pBlendStateDesc in, ppBlendState out optional
+ID3D11Device::CreateBuffer: pDesc in, pInitialData in optional, ppBuffer out optional
+ID3D11Device::CreateClassLinkage: ppLinkage out
+ID3D11Device::CreateComputeShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppComputeShader out optional
+ID3D11Device::CreateCounter: pCounterDesc in, ppCounter out optional
+ID3D11Device::CreateDeferredContext: ContextFlags -, ppDeferredContext out optional
+ID3D11Device::CreateDepthStencilState: pDepthStencilDesc in, ppDepthStencilState out optional
+ID3D11Device::CreateDepthStencilView: pResource in, pDesc in optional, ppDepthStencilView out optional
+ID3D11Device::CreateDomainShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppDomainShader out optional
+ID3D11Device::CreateGeometryShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppGeometryShader out optional
+ID3D11Device::CreateGeometryShaderWithStreamOutput: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pSODeclaration in optional of NumEntries, NumEntries in, pBufferStrides in optional of NumStrides, NumStrides in, RasterizedStream in, pClassLinkage in optional, ppGeometryShader out optional
+ID3D11Device::CreateHullShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppHullShader out optional
+ID3D11Device::CreateInputLayout: pInputElementDescs in of NumElements, NumElements in, pShaderBytecodeWithInputSignature in of BytecodeLength bytes, BytecodeLength in, ppInputLayout out optional
+ID3D11Device::CreatePixelShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppPixelShader out optional
+ID3D11Device::CreatePredicate: pPredicateDesc in, ppPredicate out optional
+ID3D11Device::CreateQuery: pQueryDesc in, ppQuery out optional
+ID3D11Device::CreateRasterizerState: pRasterizerDesc in, ppRasterizerState out optional
+ID3D11Device::CreateRenderTargetView: pResource in, pDesc in optional, ppRTView out optional
+ID3D11Device::CreateSamplerState: pSamplerDesc in, ppSamplerState out optional
+ID3D11Device::CreateShaderResourceView: pResource in, pDesc in optional, ppSRView out optional
+ID3D11Device::CreateTexture1D: pDesc in, pInitialData in optional, ppTexture1D out optional
+ID3D11Device::CreateTexture2D: pDesc in, pInitialData in optional, ppTexture2D out optional
+ID3D11Device::CreateTexture3D: pDesc in, pInitialData in optional, ppTexture3D out optional
+ID3D11Device::CreateUnorderedAccessView: pResource in, pDesc in optional, ppUAView out optional
+ID3D11Device::CreateVertexShader: pShaderBytecode in of BytecodeLength bytes, BytecodeLength in, pClassLinkage in optional, ppVertexShader out optional
+ID3D11Device::GetCreationFlags:
+ID3D11Device::GetDeviceRemovedReason:
+ID3D11Device::GetExceptionMode:
+ID3D11Device::GetFeatureLevel:
+ID3D11Device::GetImmediateContext: ppImmediateContext out
+ID3D11Device::GetPrivateData: guid in, pDataSize in out, pData out optional of pDataSize bytes
+ID3D11Device::OpenSharedResource: hResource in, ReturnedInterface in, ppResource out optional
+ID3D11Device::SetExceptionMode: RaiseFlags -
+ID3D11Device::SetPrivateData: guid in, DataSize in, pData in optional of DataSize bytes
+ID3D11Device::SetPrivateDataInterface: guid in, pData in optional
+ID3D11DeviceChild::GetDevice: ppDevice out
+ID3D11DeviceChild::GetPrivateData: guid in, pDataSize in out, pData out optional of pDataSize bytes
+ID3D11DeviceChild::SetPrivateData: guid in, DataSize in, pData in optional of DataSize bytes
+ID3D11DeviceChild::SetPrivateDataInterface: guid in, pData in optional
+ID3D11DeviceContext1::CSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::CSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext1::ClearView: pView in, Color in of 4, pRect in optional of NumRects, NumRects -
+ID3D11DeviceContext1::CopySubresourceRegion1: pDstResource in, DstSubresource in, DstX in, DstY in, DstZ in, pSrcResource in, SrcSubresource in, pSrcBox in optional, CopyFlags in
+ID3D11DeviceContext1::DSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::DSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext1::DiscardResource: pResource in
+ID3D11DeviceContext1::DiscardView: pResourceView in
+ID3D11DeviceContext1::DiscardView1: pResourceView in, pRects in optional of NumRects, NumRects -
+ID3D11DeviceContext1::GSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::GSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext1::HSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::HSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext1::PSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::PSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext1::SwapDeviceContextState: pState in, ppPreviousState out optional
+ID3D11DeviceContext1::UpdateSubresource1: pDstResource in, DstSubresource in, pDstBox in optional, pSrcData in, SrcRowPitch in, SrcDepthPitch in, CopyFlags in
+ID3D11DeviceContext1::VSGetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers, pFirstConstant out optional of NumBuffers, pNumConstants out optional of NumBuffers
+ID3D11DeviceContext1::VSSetConstantBuffers1: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers, pFirstConstant in optional of NumBuffers, pNumConstants in optional of NumBuffers
+ID3D11DeviceContext2::BeginEventInt: pLabel in, Data -
+ID3D11DeviceContext2::CopyTileMappings: pDestTiledResource in, pDestRegionStartCoordinate in, pSourceTiledResource in, pSourceRegionStartCoordinate in, pTileRegionSize in, Flags in
+ID3D11DeviceContext2::CopyTiles: pTiledResource in, pTileRegionStartCoordinate in, pTileRegionSize in, pBuffer in, BufferStartOffsetInBytes in, Flags in
+ID3D11DeviceContext2::EndEvent:
+ID3D11DeviceContext2::IsAnnotationEnabled:
+ID3D11DeviceContext2::ResizeTilePool: pTilePool in, NewSizeInBytes in
+ID3D11DeviceContext2::SetMarkerInt: pLabel in, Data -
+ID3D11DeviceContext2::TiledResourceBarrier: pTiledResourceOrViewAccessBeforeBarrier in optional, pTiledResourceOrViewAccessAfterBarrier in optional
+ID3D11DeviceContext2::UpdateTileMappings: pTiledResource in, NumTiledResourceRegions in, pTiledResourceRegionStartCoordinates in optional of NumTiledResourceRegions, pTiledResourceRegionSizes in optional of NumTiledResourceRegions, pTilePool in optional, NumRanges in, pRangeFlags in optional of NumRanges, pTilePoolStartOffsets in optional of NumRanges, pRangeTileCounts in optional of NumRanges, Flags in
+ID3D11DeviceContext2::UpdateTiles: pDestTiledResource in, pDestTileRegionStartCoordinate in, pDestTileRegionSize in, pSourceTileData in, Flags in
+ID3D11DeviceContext3::Flush1: ContextType -, hEvent in optional
+ID3D11DeviceContext3::GetHardwareProtectionState: pHwProtectionEnable out
+ID3D11DeviceContext3::SetHardwareProtectionState: HwProtectionEnable in
+ID3D11DeviceContext4::Signal: pFence -, Value -
+ID3D11DeviceContext4::Wait: pFence -, Value -
+ID3D11DeviceContext::Begin: pAsync in
+ID3D11DeviceContext::CSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::CSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::CSGetShader: ppComputeShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::CSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::CSGetUnorderedAccessViews: StartSlot in, NumUAVs in, ppUnorderedAccessViews out optional of NumUAVs
+ID3D11DeviceContext::CSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::CSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::CSSetShader: pComputeShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::CSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11DeviceContext::CSSetUnorderedAccessViews: StartSlot in, NumUAVs in, ppUnorderedAccessViews in optional of NumUAVs, pUAVInitialCounts in optional of NumUAVs
+ID3D11DeviceContext::ClearDepthStencilView: pDepthStencilView in, ClearFlags in, Depth in, Stencil in
+ID3D11DeviceContext::ClearRenderTargetView: pRenderTargetView in, ColorRGBA in of 4
+ID3D11DeviceContext::ClearState:
+ID3D11DeviceContext::ClearUnorderedAccessViewFloat: pUnorderedAccessView in, Values in of 4
+ID3D11DeviceContext::ClearUnorderedAccessViewUint: pUnorderedAccessView in, Values in of 4
+ID3D11DeviceContext::CopyResource: pDstResource in, pSrcResource in
+ID3D11DeviceContext::CopyStructureCount: pDstBuffer in, DstAlignedByteOffset in, pSrcView in
+ID3D11DeviceContext::CopySubresourceRegion: pDstResource in, DstSubresource in, DstX in, DstY in, DstZ in, pSrcResource in, SrcSubresource in, pSrcBox in optional
+ID3D11DeviceContext::DSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::DSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::DSGetShader: ppDomainShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::DSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::DSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::DSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::DSSetShader: pDomainShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::DSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11DeviceContext::Dispatch: ThreadGroupCountX in, ThreadGroupCountY in, ThreadGroupCountZ in
+ID3D11DeviceContext::DispatchIndirect: pBufferForArgs in, AlignedByteOffsetForArgs in
+ID3D11DeviceContext::Draw: VertexCount in, StartVertexLocation in
+ID3D11DeviceContext::DrawAuto:
+ID3D11DeviceContext::DrawIndexed: IndexCount in, StartIndexLocation in, BaseVertexLocation in
+ID3D11DeviceContext::DrawIndexedInstanced: IndexCountPerInstance in, InstanceCount in, StartIndexLocation in, BaseVertexLocation in, StartInstanceLocation in
+ID3D11DeviceContext::DrawIndexedInstancedIndirect: pBufferForArgs in, AlignedByteOffsetForArgs in
+ID3D11DeviceContext::DrawInstanced: VertexCountPerInstance in, InstanceCount in, StartVertexLocation in, StartInstanceLocation in
+ID3D11DeviceContext::DrawInstancedIndirect: pBufferForArgs in, AlignedByteOffsetForArgs in
+ID3D11DeviceContext::End: pAsync in
+ID3D11DeviceContext::ExecuteCommandList: pCommandList in, RestoreContextState -
+ID3D11DeviceContext::FinishCommandList: RestoreDeferredContextState -, ppCommandList out optional
+ID3D11DeviceContext::Flush:
+ID3D11DeviceContext::GSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::GSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::GSGetShader: ppGeometryShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::GSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::GSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::GSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::GSSetShader: pShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::GSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11DeviceContext::GenerateMips: pShaderResourceView in
+ID3D11DeviceContext::GetContextFlags:
+ID3D11DeviceContext::GetData: pAsync in, pData out optional of DataSize bytes, DataSize in, GetDataFlags in
+ID3D11DeviceContext::GetPredication: ppPredicate out optional, pPredicateValue out optional
+ID3D11DeviceContext::GetResourceMinLOD: pResource in
+ID3D11DeviceContext::GetType:
+ID3D11DeviceContext::HSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::HSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::HSGetShader: ppHullShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::HSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::HSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::HSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::HSSetShader: pHullShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::HSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11DeviceContext::IAGetIndexBuffer: pIndexBuffer out optional, Format out optional, Offset out optional
+ID3D11DeviceContext::IAGetInputLayout: ppInputLayout out
+ID3D11DeviceContext::IAGetPrimitiveTopology: pTopology out
+ID3D11DeviceContext::IAGetVertexBuffers: StartSlot in, NumBuffers in, ppVertexBuffers out optional of NumBuffers, pStrides out optional of NumBuffers, pOffsets out optional of NumBuffers
+ID3D11DeviceContext::IASetIndexBuffer: pIndexBuffer in optional, Format in, Offset in
+ID3D11DeviceContext::IASetInputLayout: pInputLayout in optional
+ID3D11DeviceContext::IASetPrimitiveTopology: Topology in
+ID3D11DeviceContext::IASetVertexBuffers: StartSlot in, NumBuffers in, ppVertexBuffers in optional of NumBuffers, pStrides in optional of NumBuffers, pOffsets in optional of NumBuffers
+ID3D11DeviceContext::Map: pResource in, Subresource in, MapType in, MapFlags in, pMappedResource out optional
+ID3D11DeviceContext::OMGetBlendState: ppBlendState out optional, BlendFactor out optional of 4, pSampleMask out optional
+ID3D11DeviceContext::OMGetDepthStencilState: ppDepthStencilState out optional, pStencilRef out optional
+ID3D11DeviceContext::OMGetRenderTargets: NumViews in, ppRenderTargetViews out optional of NumViews, ppDepthStencilView out optional
+ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews: NumRTVs in, ppRenderTargetViews out optional of NumRTVs, ppDepthStencilView out optional, UAVStartSlot in, NumUAVs in, ppUnorderedAccessViews out optional of NumUAVs
+ID3D11DeviceContext::OMSetBlendState: pBlendState in optional, BlendFactor in optional of 4, SampleMask in
+ID3D11DeviceContext::OMSetDepthStencilState: pDepthStencilState in optional, StencilRef in
+ID3D11DeviceContext::OMSetRenderTargets: NumViews in, ppRenderTargetViews in optional of NumViews, pDepthStencilView in optional
+ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews: NumRTVs in, ppRenderTargetViews in optional of NumRTVs, pDepthStencilView in optional, UAVStartSlot in, NumUAVs in, ppUnorderedAccessViews in optional of NumUAVs, pUAVInitialCounts in optional of NumUAVs
+ID3D11DeviceContext::PSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::PSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::PSGetShader: ppPixelShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::PSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::PSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::PSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::PSSetShader: pPixelShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::PSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11DeviceContext::RSGetScissorRects: pNumRects in out, pRects out optional of pNumRects
+ID3D11DeviceContext::RSGetState: ppRasterizerState out
+ID3D11DeviceContext::RSGetViewports: pNumViewports in out, pViewports out optional of pNumViewports
+ID3D11DeviceContext::RSSetScissorRects: NumRects in, pRects in optional of NumRects
+ID3D11DeviceContext::RSSetState: pRasterizerState in optional
+ID3D11DeviceContext::RSSetViewports: NumViewports in, pViewports in optional of NumViewports
+ID3D11DeviceContext::ResolveSubresource: pDstResource in, DstSubresource in, pSrcResource in, SrcSubresource in, Format in
+ID3D11DeviceContext::SOGetTargets: NumBuffers in, ppSOTargets out optional of NumBuffers
+ID3D11DeviceContext::SOSetTargets: NumBuffers in, ppSOTargets in optional of NumBuffers, pOffsets in optional of NumBuffers
+ID3D11DeviceContext::SetPredication: pPredicate in optional, PredicateValue in
+ID3D11DeviceContext::SetResourceMinLOD: pResource in, MinLOD -
+ID3D11DeviceContext::Unmap: pResource in, Subresource in
+ID3D11DeviceContext::UpdateSubresource: pDstResource in, DstSubresource in, pDstBox in optional, pSrcData in, SrcRowPitch in, SrcDepthPitch in
+ID3D11DeviceContext::VSGetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers out optional of NumBuffers
+ID3D11DeviceContext::VSGetSamplers: StartSlot in, NumSamplers in, ppSamplers out optional of NumSamplers
+ID3D11DeviceContext::VSGetShader: ppVertexShader out, ppClassInstances out optional of pNumClassInstances, pNumClassInstances in out optional
+ID3D11DeviceContext::VSGetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews out optional of NumViews
+ID3D11DeviceContext::VSSetConstantBuffers: StartSlot in, NumBuffers in, ppConstantBuffers in optional of NumBuffers
+ID3D11DeviceContext::VSSetSamplers: StartSlot in, NumSamplers in, ppSamplers in optional of NumSamplers
+ID3D11DeviceContext::VSSetShader: pVertexShader in optional, ppClassInstances in optional of NumClassInstances, NumClassInstances -
+ID3D11DeviceContext::VSSetShaderResources: StartSlot in, NumViews in, ppShaderResourceViews in optional of NumViews
+ID3D11Fence::CreateSharedHandle: pAttributes in optional, dwAccess -, lpName in optional, pHandle out
+ID3D11Fence::GetCompletedValue:
+ID3D11Fence::SetEventOnCompletion: Value -, hEvent -
+ID3D11InfoQueue::AddApplicationMessage: Severity in, pDescription in
+ID3D11InfoQueue::AddMessage: Category in, Severity in, ID in, pDescription in
+ID3D11InfoQueue::AddRetrievalFilterEntries: pFilter in
+ID3D11InfoQueue::AddStorageFilterEntries: pFilter in
+ID3D11InfoQueue::ClearRetrievalFilter:
+ID3D11InfoQueue::ClearStorageFilter:
+ID3D11InfoQueue::ClearStoredMessages:
+ID3D11InfoQueue::GetBreakOnCategory: Category in
+ID3D11InfoQueue::GetBreakOnID: ID in
+ID3D11InfoQueue::GetBreakOnSeverity: Severity in
+ID3D11InfoQueue::GetMessage: MessageIndex in, pMessage out optional of pMessageByteLength bytes, pMessageByteLength in out
+ID3D11InfoQueue::GetMessageCountLimit:
+ID3D11InfoQueue::GetMuteDebugOutput:
+ID3D11InfoQueue::GetNumMessagesAllowedByStorageFilter:
+ID3D11InfoQueue::GetNumMessagesDeniedByStorageFilter:
+ID3D11InfoQueue::GetNumMessagesDiscardedByMessageCountLimit:
+ID3D11InfoQueue::GetNumStoredMessages:
+ID3D11InfoQueue::GetNumStoredMessagesAllowedByRetrievalFilter:
+ID3D11InfoQueue::GetRetrievalFilter: pFilter out optional of pFilterByteLength bytes, pFilterByteLength in out
+ID3D11InfoQueue::GetRetrievalFilterStackSize:
+ID3D11InfoQueue::GetStorageFilter: pFilter out optional of pFilterByteLength bytes, pFilterByteLength in out
+ID3D11InfoQueue::GetStorageFilterStackSize:
+ID3D11InfoQueue::PopRetrievalFilter:
+ID3D11InfoQueue::PopStorageFilter:
+ID3D11InfoQueue::PushCopyOfRetrievalFilter:
+ID3D11InfoQueue::PushCopyOfStorageFilter:
+ID3D11InfoQueue::PushEmptyRetrievalFilter:
+ID3D11InfoQueue::PushEmptyStorageFilter:
+ID3D11InfoQueue::PushRetrievalFilter: pFilter in
+ID3D11InfoQueue::PushStorageFilter: pFilter in
+ID3D11InfoQueue::SetBreakOnCategory: Category in, bEnable in
+ID3D11InfoQueue::SetBreakOnID: ID in, bEnable in
+ID3D11InfoQueue::SetBreakOnSeverity: Severity in, bEnable in
+ID3D11InfoQueue::SetMessageCountLimit: MessageCountLimit in
+ID3D11InfoQueue::SetMuteDebugOutput: bMute in
+ID3D11Multithread::Enter:
+ID3D11Multithread::GetMultithreadProtected:
+ID3D11Multithread::Leave:
+ID3D11Multithread::SetMultithreadProtected: bMTProtect in
+ID3D11Query1::GetDesc1: pDesc1 out
+ID3D11Query::GetDesc: pDesc out
+ID3D11RasterizerState1::GetDesc1: pDesc out
+ID3D11RasterizerState2::GetDesc2: pDesc out
+ID3D11RasterizerState::GetDesc: pDesc out
+ID3D11RefDefaultTrackingOptions::SetTrackingOptions: ResourceTypeFlags -, Options -
+ID3D11RefTrackingOptions::SetTrackingOptions: uOptions -
+ID3D11RenderTargetView1::GetDesc1: pDesc1 out
+ID3D11RenderTargetView::GetDesc: pDesc out
+ID3D11Resource::GetEvictionPriority:
+ID3D11Resource::GetType: pResourceDimension out
+ID3D11Resource::SetEvictionPriority: EvictionPriority in
+ID3D11SamplerState::GetDesc: pDesc out
+ID3D11ShaderResourceView1::GetDesc1: pDesc1 out
+ID3D11ShaderResourceView::GetDesc: pDesc out
+ID3D11ShaderTrace::GetInitialRegisterContents: pRegister in, pValue out
+ID3D11ShaderTrace::GetReadRegister: stepIndex in, readRegisterIndex in, pRegister out, pValue out
+ID3D11ShaderTrace::GetStep: stepIndex in, pTraceStep out
+ID3D11ShaderTrace::GetTraceStats: pTraceStats out
+ID3D11ShaderTrace::GetWrittenRegister: stepIndex in, writtenRegisterIndex in, pRegister out, pValue out
+ID3D11ShaderTrace::PSSelectStamp: stampIndex in
+ID3D11ShaderTrace::ResetTrace:
+ID3D11ShaderTrace::TraceReady: pTestCount out optional
+ID3D11ShaderTraceFactory::CreateShaderTrace: pShader in, pTraceDesc in, ppShaderTrace out
+ID3D11SwitchToRef::GetUseRef:
+ID3D11SwitchToRef::SetUseRef: UseRef -
+ID3D11Texture1D::GetDesc: pDesc out
+ID3D11Texture2D1::GetDesc1: pDesc out
+ID3D11Texture2D::GetDesc: pDesc out
+ID3D11Texture3D1::GetDesc1: pDesc out
+ID3D11Texture3D::GetDesc: pDesc out
+ID3D11TracingDevice::SetShaderTrackingOptions: pShader in, Options in
+ID3D11TracingDevice::SetShaderTrackingOptionsByType: ResourceTypeFlags in, Options in
+ID3D11UnorderedAccessView1::GetDesc1: pDesc1 out
+ID3D11UnorderedAccessView::GetDesc: pDesc out
+ID3D11VideoContext1::CheckCryptoSessionStatus: pCryptoSession in, pStatus out
+ID3D11VideoContext1::DecoderEnableDownsampling: pDecoder in, InputColorSpace in, pOutputDesc in, ReferenceFrameCount in
+ID3D11VideoContext1::DecoderUpdateDownsampling: pDecoder in, pOutputDesc in
+ID3D11VideoContext1::GetDataForNewHardwareKey: pCryptoSession in, PrivateInputSize in, pPrivatInputData in of PrivateInputSize bytes, pPrivateOutputData out
+ID3D11VideoContext1::SubmitDecoderBuffers1: pDecoder in, NumBuffers in, pBufferDesc in of NumBuffers
+ID3D11VideoContext1::VideoProcessorGetBehaviorHints: pVideoProcessor in, OutputWidth in, OutputHeight in, OutputFormat in, StreamCount in, pStreams in of StreamCount, pBehaviorHints out
+ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1: pVideoProcessor in, pColorSpace out
+ID3D11VideoContext1::VideoProcessorGetOutputShaderUsage: pVideoProcessor in, pShaderUsage out
+ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1: pVideoProcessor in, StreamIndex in, pColorSpace out
+ID3D11VideoContext1::VideoProcessorGetStreamMirror: pVideoProcessor in, StreamIndex in, pEnable out, pFlipHorizontal out, pFlipVertical out
+ID3D11VideoContext1::VideoProcessorSetOutputColorSpace1: pVideoProcessor in, ColorSpace in
+ID3D11VideoContext1::VideoProcessorSetOutputShaderUsage: pVideoProcessor in, ShaderUsage in
+ID3D11VideoContext1::VideoProcessorSetStreamColorSpace1: pVideoProcessor in, StreamIndex in, ColorSpace in
+ID3D11VideoContext1::VideoProcessorSetStreamMirror: pVideoProcessor in, StreamIndex in, Enable in, FlipHorizontal in, FlipVertical in
+ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData: pVideoProcessor in, pType out, Size in, pMetaData out optional of Size bytes
+ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData: pVideoProcessor in, StreamIndex in, pType out, Size in, pMetaData out optional of Size bytes
+ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData: pVideoProcessor in, Type in, Size in, pHDRMetaData in optional of Size bytes
+ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData: pVideoProcessor in, StreamIndex in, Type in, Size in, pHDRMetaData in optional of Size bytes
+ID3D11VideoContext3::DecoderBeginFrame1: pDecoder -, pView -, ContentKeySize -, pContentKey in optional of ContentKeySize bytes, NumComponentHistograms -, pHistogramOffsets - of NumComponentHistograms, ppHistogramBuffers - of NumComponentHistograms
+ID3D11VideoContext3::SubmitDecoderBuffers2: pDecoder -, NumBuffers -, pBufferDesc -
+ID3D11VideoContext::ConfigureAuthenticatedChannel: pChannel in, InputSize in, pInput in of InputSize bytes, pOutput out
+ID3D11VideoContext::DecoderBeginFrame: pDecoder in, pView in, ContentKeySize in, pContentKey in optional of ContentKeySize bytes
+ID3D11VideoContext::DecoderEndFrame: pDecoder in
+ID3D11VideoContext::DecoderExtension: pDecoder in, pExtensionData in
+ID3D11VideoContext::DecryptionBlt: pCryptoSession in, pSrcSurface in, pDstSurface in, pEncryptedBlockInfo in optional, ContentKeySize in, pContentKey in optional of ContentKeySize bytes, IVSize in, pIV in of IVSize bytes
+ID3D11VideoContext::EncryptionBlt: pCryptoSession in, pSrcSurface in, pDstSurface in, IVSize in, pIV in of IVSize bytes
+ID3D11VideoContext::FinishSessionKeyRefresh: pCryptoSession in
+ID3D11VideoContext::GetDecoderBuffer: pDecoder in, Type in, pBufferSize out, ppBuffer out
+ID3D11VideoContext::GetEncryptionBltKey: pCryptoSession in, KeySize in, pReadbackKey out of KeySize bytes
+ID3D11VideoContext::NegotiateAuthenticatedChannelKeyExchange: pChannel in, DataSize in, pData in out of DataSize bytes
+ID3D11VideoContext::NegotiateCryptoSessionKeyExchange: pCryptoSession in, DataSize in, pData in out of DataSize bytes
+ID3D11VideoContext::QueryAuthenticatedChannel: pChannel in, InputSize in, pInput in of InputSize bytes, OutputSize in, pOutput out of OutputSize bytes
+ID3D11VideoContext::ReleaseDecoderBuffer: pDecoder in, Type in
+ID3D11VideoContext::StartSessionKeyRefresh: pCryptoSession in, RandomNumberSize in, pRandomNumber out of RandomNumberSize bytes
+ID3D11VideoContext::SubmitDecoderBuffers: pDecoder in, NumBuffers in, pBufferDesc in of NumBuffers
+ID3D11VideoContext::VideoProcessorBlt: pVideoProcessor in, pView in, OutputFrame in, StreamCount in, pStreams in of StreamCount
+ID3D11VideoContext::VideoProcessorGetOutputAlphaFillMode: pVideoProcessor in, pAlphaFillMode out, pStreamIndex out
+ID3D11VideoContext::VideoProcessorGetOutputBackgroundColor: pVideoProcessor in, pYCbCr out, pColor out
+ID3D11VideoContext::VideoProcessorGetOutputColorSpace: pVideoProcessor in, pColorSpace out
+ID3D11VideoContext::VideoProcessorGetOutputConstriction: pVideoProcessor in, pEnabled out, pSize out
+ID3D11VideoContext::VideoProcessorGetOutputExtension: pVideoProcessor in, pExtensionGuid in, DataSize in, pData out of DataSize bytes
+ID3D11VideoContext::VideoProcessorGetOutputStereoMode: pVideoProcessor in, pEnabled out
+ID3D11VideoContext::VideoProcessorGetOutputTargetRect: pVideoProcessor in, Enabled out, pRect out
+ID3D11VideoContext::VideoProcessorGetStreamAlpha: pVideoProcessor in, StreamIndex in, pEnabled out, pAlpha out
+ID3D11VideoContext::VideoProcessorGetStreamAutoProcessingMode: pVideoProcessor in, StreamIndex in, pEnabled out
+ID3D11VideoContext::VideoProcessorGetStreamColorSpace: pVideoProcessor in, StreamIndex -, pColorSpace out
+ID3D11VideoContext::VideoProcessorGetStreamDestRect: pVideoProcessor in, StreamIndex in, pEnabled out, pRect out
+ID3D11VideoContext::VideoProcessorGetStreamExtension: pVideoProcessor in, StreamIndex in, pExtensionGuid in, DataSize in, pData out of DataSize bytes
+ID3D11VideoContext::VideoProcessorGetStreamFilter: pVideoProcessor in, StreamIndex in, Filter in, pEnabled out, pLevel out
+ID3D11VideoContext::VideoProcessorGetStreamFrameFormat: pVideoProcessor in, StreamIndex in, pFrameFormat out
+ID3D11VideoContext::VideoProcessorGetStreamLumaKey: pVideoProcessor in, StreamIndex in, pEnabled out, pLower out, pUpper out
+ID3D11VideoContext::VideoProcessorGetStreamOutputRate: pVideoProcessor in, StreamIndex in, pOutputRate out, pRepeatFrame out, pCustomRate out
+ID3D11VideoContext::VideoProcessorGetStreamPalette: pVideoProcessor in, StreamIndex in, Count in, pEntries out of Count
+ID3D11VideoContext::VideoProcessorGetStreamPixelAspectRatio: pVideoProcessor in, StreamIndex in, pEnabled out, pSourceAspectRatio out, pDestinationAspectRatio out
+ID3D11VideoContext::VideoProcessorGetStreamRotation: pVideoProcessor -, StreamIndex -, pEnable -, pRotation -
+ID3D11VideoContext::VideoProcessorGetStreamSourceRect: pVideoProcessor in, StreamIndex in, pEnabled out, pRect out
+ID3D11VideoContext::VideoProcessorGetStreamStereoFormat: pVideoProcessor in, StreamIndex in, pEnable out, pFormat out, pLeftViewFrame0 out, pBaseViewFrame0 out, pFlipMode out, MonoOffset out
+ID3D11VideoContext::VideoProcessorSetOutputAlphaFillMode: pVideoProcessor in, AlphaFillMode in, StreamIndex in
+ID3D11VideoContext::VideoProcessorSetOutputBackgroundColor: pVideoProcessor in, YCbCr in, pColor in
+ID3D11VideoContext::VideoProcessorSetOutputColorSpace: pVideoProcessor in, pColorSpace in
+ID3D11VideoContext::VideoProcessorSetOutputConstriction: pVideoProcessor in, Enable -, Size -
+ID3D11VideoContext::VideoProcessorSetOutputExtension: pVideoProcessor in, pExtensionGuid in, DataSize in, pData in of DataSize bytes
+ID3D11VideoContext::VideoProcessorSetOutputStereoMode: pVideoProcessor in, Enable -
+ID3D11VideoContext::VideoProcessorSetOutputTargetRect: pVideoProcessor in, Enable in, pRect in
+ID3D11VideoContext::VideoProcessorSetStreamAlpha: pVideoProcessor in, StreamIndex in, Enable in, Alpha in
+ID3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode: pVideoProcessor in, StreamIndex in, Enable in
+ID3D11VideoContext::VideoProcessorSetStreamColorSpace: pVideoProcessor in, StreamIndex in, pColorSpace in
+ID3D11VideoContext::VideoProcessorSetStreamDestRect: pVideoProcessor in, StreamIndex in, Enable in, pRect in
+ID3D11VideoContext::VideoProcessorSetStreamExtension: pVideoProcessor in, StreamIndex in, pExtensionGuid in, DataSize in, pData in of DataSize bytes
+ID3D11VideoContext::VideoProcessorSetStreamFilter: pVideoProcessor in, StreamIndex in, Filter in, Enable in, Level in
+ID3D11VideoContext::VideoProcessorSetStreamFrameFormat: pVideoProcessor in, StreamIndex in, FrameFormat -
+ID3D11VideoContext::VideoProcessorSetStreamLumaKey: pVideoProcessor in, StreamIndex in, Enable in, Lower in, Upper in
+ID3D11VideoContext::VideoProcessorSetStreamOutputRate: pVideoProcessor in, StreamIndex in, OutputRate in, RepeatFrame in, pCustomRate in optional
+ID3D11VideoContext::VideoProcessorSetStreamPalette: pVideoProcessor in, StreamIndex in, Count in, pEntries in of Count
+ID3D11VideoContext::VideoProcessorSetStreamPixelAspectRatio: pVideoProcessor in, StreamIndex in, Enable in, pSourceAspectRatio in optional, pDestinationAspectRatio in optional
+ID3D11VideoContext::VideoProcessorSetStreamRotation: pVideoProcessor -, StreamIndex -, Enable -, Rotation -
+ID3D11VideoContext::VideoProcessorSetStreamSourceRect: pVideoProcessor in, StreamIndex in, Enable in, pRect in
+ID3D11VideoContext::VideoProcessorSetStreamStereoFormat: pVideoProcessor in, StreamIndex in, Enable in, Format in, LeftViewFrame0 in, BaseViewFrame0 in, FlipMode in, MonoOffset in
+ID3D11VideoDecoder::GetCreationParameters: pVideoDesc out, pConfig out
+ID3D11VideoDecoder::GetDriverHandle: pDriverHandle out
+ID3D11VideoDecoderOutputView::GetDesc: pDesc out
+ID3D11VideoDevice1::CheckVideoDecoderDownsampling: pInputDesc in, InputColorSpace in, pInputConfig in, pFrameRate in, pOutputDesc in, pSupported out, pRealTimeHint out
+ID3D11VideoDevice1::GetCryptoSessionPrivateDataSize: pCryptoType in, pDecoderProfile in optional, pKeyExchangeType in, pPrivateInputSize out, pPrivateOutputSize out
+ID3D11VideoDevice1::GetVideoDecoderCaps: pDecoderProfile in, SampleWidth in, SampleHeight in, pFrameRate in, BitRate in, pCryptoType in optional, pDecoderCaps out
+ID3D11VideoDevice1::RecommendVideoDecoderDownsampleParameters: pInputDesc in, InputColorSpace in, pInputConfig in, pFrameRate in, pRecommendedOutputDesc out
+ID3D11VideoDevice2::CheckFeatureSupport: Feature -, pFeatureSupportData - of FeatureSupportDataSize bytes, FeatureSupportDataSize -
+ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT: pCryptoSession in, flags in, DataSize in, pData in out of DataSize bytes
+ID3D11VideoDevice::CheckCryptoKeyExchange: pCryptoType in, pDecoderProfile in optional, Index in, pKeyExchangeType out
+ID3D11VideoDevice::CheckVideoDecoderFormat: pDecoderProfile in, Format in, pSupported out
+ID3D11VideoDevice::CreateAuthenticatedChannel: ChannelType in, ppAuthenticatedChannel out
+ID3D11VideoDevice::CreateCryptoSession: pCryptoType in, pDecoderProfile in optional, pKeyExchangeType in, ppCryptoSession out
+ID3D11VideoDevice::CreateVideoDecoder: pVideoDesc in, pConfig in, ppDecoder out
+ID3D11VideoDevice::CreateVideoDecoderOutputView: pResource in, pDesc in, ppVDOVView out optional
+ID3D11VideoDevice::CreateVideoProcessor: pEnum in, RateConversionIndex in, ppVideoProcessor out
+ID3D11VideoDevice::CreateVideoProcessorEnumerator: pDesc in, ppEnum out
+ID3D11VideoDevice::CreateVideoProcessorInputView: pResource in, pEnum in, pDesc in, ppVPIView out optional
+ID3D11VideoDevice::CreateVideoProcessorOutputView: pResource in, pEnum in, pDesc in, ppVPOView out optional
+ID3D11VideoDevice::GetContentProtectionCaps: pCryptoType in optional, pDecoderProfile in optional, pCaps out
+ID3D11VideoDevice::GetVideoDecoderConfig: pDesc in, Index in, pConfig out
+ID3D11VideoDevice::GetVideoDecoderConfigCount: pDesc in, pCount out
+ID3D11VideoDevice::GetVideoDecoderProfile: Index in, pDecoderProfile out
+ID3D11VideoDevice::GetVideoDecoderProfileCount:
+ID3D11VideoDevice::SetPrivateData: guid in, DataSize in, pData in of DataSize bytes
+ID3D11VideoDevice::SetPrivateDataInterface: guid in, pData in
+ID3D11VideoProcessor::GetContentDesc: pDesc out
+ID3D11VideoProcessor::GetRateConversionCaps: pCaps out
+ID3D11VideoProcessorEnumerator1::CheckVideoProcessorFormatConversion: InputFormat in, InputColorSpace in, OutputFormat in, OutputColorSpace in, pSupported out
+ID3D11VideoProcessorEnumerator::CheckVideoProcessorFormat: Format in, pFlags out
+ID3D11VideoProcessorEnumerator::GetVideoProcessorCaps: pCaps out
+ID3D11VideoProcessorEnumerator::GetVideoProcessorContentDesc: pContentDesc out
+ID3D11VideoProcessorEnumerator::GetVideoProcessorCustomRate: TypeIndex in, CustomRateIndex in, pRate out
+ID3D11VideoProcessorEnumerator::GetVideoProcessorFilterRange: Filter in, pRange out
+ID3D11VideoProcessorEnumerator::GetVideoProcessorRateConversionCaps: TypeIndex in, pCaps out
+ID3D11VideoProcessorInputView::GetDesc: pDesc out
+ID3D11VideoProcessorOutputView::GetDesc: pDesc out
+ID3D11View::GetResource: ppResource out
+ID3D12CommandAllocator::Reset:
+ID3D12CommandList::GetType:
+ID3D12CommandQueue::BeginEvent: Metadata -, pData in optional of Size bytes, Size -
+ID3D12CommandQueue::CopyTileMappings: pDstResource in, pDstRegionStartCoordinate in, pSrcResource in, pSrcRegionStartCoordinate in, pRegionSize in, Flags -
+ID3D12CommandQueue::EndEvent:
+ID3D12CommandQueue::ExecuteCommandLists: NumCommandLists in, ppCommandLists in of NumCommandLists
+ID3D12CommandQueue::GetClockCalibration: pGpuTimestamp out, pCpuTimestamp out
+ID3D12CommandQueue::GetDesc:
+ID3D12CommandQueue::GetTimestampFrequency: pFrequency out
+ID3D12CommandQueue::SetMarker: Metadata -, pData in optional of Size bytes, Size -
+ID3D12CommandQueue::Signal: pFence -, Value -
+ID3D12CommandQueue::UpdateTileMappings: pResource in, NumResourceRegions -, pResourceRegionStartCoordinates in optional of NumResourceRegions, pResourceRegionSizes in optional of NumResourceRegions, pHeap in optional, NumRanges -, pRangeFlags in optional of NumRanges, pHeapRangeStartOffsets in optional of NumRanges, pRangeTileCounts in optional of NumRanges, Flags -
+ID3D12CommandQueue::Wait: pFence -, Value -
+ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart:
+ID3D12DescriptorHeap::GetDesc:
+ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart:
+ID3D12Device::CheckFeatureSupport: Feature -, pFeatureSupportData in out of FeatureSupportDataSize bytes, FeatureSupportDataSize -
+ID3D12Device::CopyDescriptors: NumDestDescriptorRanges in, pDestDescriptorRangeStarts in of NumDestDescriptorRanges, pDestDescriptorRangeSizes in optional of NumDestDescriptorRanges, NumSrcDescriptorRanges in, pSrcDescriptorRangeStarts in of NumSrcDescriptorRanges, pSrcDescriptorRangeSizes in optional of NumSrcDescriptorRanges, DescriptorHeapsType in
+ID3D12Device::CopyDescriptorsSimple: NumDescriptors in, DestDescriptorRangeStart in, SrcDescriptorRangeStart in, DescriptorHeapsType in
+ID3D12Device::CreateCommandAllocator: type in, riid -, ppCommandAllocator out
+ID3D12Device::CreateCommandList: nodeMask in, type in, pCommandAllocator in, pInitialState in optional, riid -, ppCommandList out
+ID3D12Device::CreateCommandQueue: pDesc in, riid -, ppCommandQueue out
+ID3D12Device::CreateCommandSignature: pDesc in, pRootSignature in optional, riid -, ppvCommandSignature out optional
+ID3D12Device::CreateCommittedResource: pHeapProperties in, HeapFlags -, pDesc in, InitialResourceState -, pOptimizedClearValue in optional, riidResource -, ppvResource out optional
+ID3D12Device::CreateComputePipelineState: pDesc in, riid -, ppPipelineState out
+ID3D12Device::CreateConstantBufferView: pDesc in optional, DestDescriptor in
+ID3D12Device::CreateDepthStencilView: pResource in optional, pDesc in optional, DestDescriptor in
+ID3D12Device::CreateDescriptorHeap: pDescriptorHeapDesc in, riid -, ppvHeap out
+ID3D12Device::CreateFence: InitialValue -, Flags -, riid -, ppFence out
+ID3D12Device::CreateGraphicsPipelineState: pDesc in, riid -, ppPipelineState out
+ID3D12Device::CreateHeap: pDesc in, riid -, ppvHeap out optional
+ID3D12Device::CreatePlacedResource: pHeap in, HeapOffset -, pDesc in, InitialState -, pOptimizedClearValue in optional, riid -, ppvResource out optional
+ID3D12Device::CreateQueryHeap: pDesc in, riid -, ppvHeap out optional
+ID3D12Device::CreateRenderTargetView: pResource in optional, pDesc in optional, DestDescriptor in
+ID3D12Device::CreateReservedResource: pDesc in, InitialState -, pOptimizedClearValue in optional, riid -, ppvResource out optional
+ID3D12Device::CreateRootSignature: nodeMask in, pBlobWithRootSignature in of blobLengthInBytes bytes, blobLengthInBytes in, riid -, ppvRootSignature out
+ID3D12Device::CreateSampler: pDesc in, DestDescriptor in
+ID3D12Device::CreateShaderResourceView: pResource in optional, pDesc in optional, DestDescriptor in
+ID3D12Device::CreateSharedHandle: pObject in, pAttributes in optional, Access -, Name in optional, pHandle out
+ID3D12Device::CreateUnorderedAccessView: pResource in optional, pCounterResource in optional, pDesc in optional, DestDescriptor in
+ID3D12Device::Evict: NumObjects -, ppObjects in of NumObjects
+ID3D12Device::GetAdapterLuid:
+ID3D12Device::GetCopyableFootprints: pResourceDesc in, FirstSubresource in, NumSubresources in, BaseOffset -, pLayouts out optional of NumSubresources, pNumRows out optional of NumSubresources, pRowSizeInBytes out optional of NumSubresources, pTotalBytes out optional
+ID3D12Device::GetCustomHeapProperties: nodeMask in, heapType -
+ID3D12Device::GetDescriptorHandleIncrementSize: DescriptorHeapType in
+ID3D12Device::GetDeviceRemovedReason:
+ID3D12Device::GetNodeCount:
+ID3D12Device::GetResourceAllocationInfo: visibleMask in, numResourceDescs in, pResourceDescs in of numResourceDescs
+ID3D12Device::GetResourceTiling: pTiledResource in, pNumTilesForEntireResource out optional, pPackedMipDesc out optional, pStandardTileShapeForNonPackedMips out optional, pNumSubresourceTilings in out optional, FirstSubresourceTilingToGet in, pSubresourceTilingsForNonPackedMips out
+ID3D12Device::MakeResident: NumObjects -, ppObjects in of NumObjects
+ID3D12Device::OpenSharedHandle: NTHandle in, riid -, ppvObj out optional
+ID3D12Device::OpenSharedHandleByName: Name in, Access -, pNTHandle out
+ID3D12Device::SetStablePowerState: Enable -
+ID3D12DeviceChild::GetDevice: riid -, ppvDevice out optional
+ID3D12Fence::GetCompletedValue:
+ID3D12Fence::SetEventOnCompletion: Value -, hEvent -
+ID3D12Fence::Signal: Value -
+ID3D12GraphicsCommandList::BeginEvent: Metadata -, pData in optional of Size bytes, Size -
+ID3D12GraphicsCommandList::BeginQuery: pQueryHeap in, Type in, Index in
+ID3D12GraphicsCommandList::ClearDepthStencilView: DepthStencilView in, ClearFlags in, Depth in, Stencil in, NumRects in, pRects in optional of NumRects
+ID3D12GraphicsCommandList::ClearRenderTargetView: RenderTargetView in, ColorRGBA in, NumRects in, pRects in optional of NumRects
+ID3D12GraphicsCommandList::ClearState: pPipelineState in optional
+ID3D12GraphicsCommandList::ClearUnorderedAccessViewFloat: ViewGPUHandleInCurrentHeap in, ViewCPUHandle in, pResource in, Values in, NumRects in, pRects in of NumRects
+ID3D12GraphicsCommandList::ClearUnorderedAccessViewUint: ViewGPUHandleInCurrentHeap in, ViewCPUHandle in, pResource in, Values in, NumRects in, pRects in of NumRects
+ID3D12GraphicsCommandList::Close:
+ID3D12GraphicsCommandList::CopyBufferRegion: pDstBuffer in, DstOffset -, pSrcBuffer in, SrcOffset -, NumBytes -
+ID3D12GraphicsCommandList::CopyResource: pDstResource in, pSrcResource in
+ID3D12GraphicsCommandList::CopyTextureRegion: pDst in, DstX -, DstY -, DstZ -, pSrc in, pSrcBox in optional
+ID3D12GraphicsCommandList::CopyTiles: pTiledResource in, pTileRegionStartCoordinate in, pTileRegionSize in, pBuffer in, BufferStartOffsetInBytes -, Flags -
+ID3D12GraphicsCommandList::DiscardResource: pResource in, pRegion in optional
+ID3D12GraphicsCommandList::Dispatch: ThreadGroupCountX in, ThreadGroupCountY in, ThreadGroupCountZ in
+ID3D12GraphicsCommandList::DrawIndexedInstanced: IndexCountPerInstance in, InstanceCount in, StartIndexLocation in, BaseVertexLocation in, StartInstanceLocation in
+ID3D12GraphicsCommandList::DrawInstanced: VertexCountPerInstance in, InstanceCount in, StartVertexLocation in, StartInstanceLocation in
+ID3D12GraphicsCommandList::EndEvent:
+ID3D12GraphicsCommandList::EndQuery: pQueryHeap in, Type in, Index in
+ID3D12GraphicsCommandList::ExecuteBundle: pCommandList in
+ID3D12GraphicsCommandList::ExecuteIndirect: pCommandSignature in, MaxCommandCount in, pArgumentBuffer in, ArgumentBufferOffset in, pCountBuffer in optional, CountBufferOffset in
+ID3D12GraphicsCommandList::IASetIndexBuffer: pView in optional
+ID3D12GraphicsCommandList::IASetPrimitiveTopology: PrimitiveTopology in
+ID3D12GraphicsCommandList::IASetVertexBuffers: StartSlot in, NumViews in, pViews in optional of NumViews
+ID3D12GraphicsCommandList::OMSetBlendFactor: BlendFactor in optional of 4
+ID3D12GraphicsCommandList::OMSetRenderTargets: NumRenderTargetDescriptors in, pRenderTargetDescriptors in optional, RTsSingleHandleToDescriptorRange in, pDepthStencilDescriptor in optional
+ID3D12GraphicsCommandList::OMSetStencilRef: StencilRef in
+ID3D12GraphicsCommandList::RSSetScissorRects: NumRects in, pRects in
+ID3D12GraphicsCommandList::RSSetViewports: NumViewports in, pViewports in
+ID3D12GraphicsCommandList::Reset: pAllocator in, pInitialState in optional
+ID3D12GraphicsCommandList::ResolveQueryData: pQueryHeap in, Type in, StartIndex in, NumQueries in, pDestinationBuffer in, AlignedDestinationBufferOffset in
+ID3D12GraphicsCommandList::ResolveSubresource: pDstResource in, DstSubresource in, pSrcResource in, SrcSubresource in, Format in
+ID3D12GraphicsCommandList::ResourceBarrier: NumBarriers in, pBarriers in of NumBarriers
+ID3D12GraphicsCommandList::SOSetTargets: StartSlot in, NumViews in, pViews in optional of NumViews
+ID3D12GraphicsCommandList::SetComputeRoot32BitConstant: RootParameterIndex in, SrcData in, DestOffsetIn32BitValues in
+ID3D12GraphicsCommandList::SetComputeRoot32BitConstants: RootParameterIndex in, Num32BitValuesToSet in, pSrcData in, DestOffsetIn32BitValues in
+ID3D12GraphicsCommandList::SetComputeRootConstantBufferView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetComputeRootDescriptorTable: RootParameterIndex in, BaseDescriptor in
+ID3D12GraphicsCommandList::SetComputeRootShaderResourceView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetComputeRootSignature: pRootSignature in optional
+ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetDescriptorHeaps: NumDescriptorHeaps in, ppDescriptorHeaps in of NumDescriptorHeaps
+ID3D12GraphicsCommandList::SetGraphicsRoot32BitConstant: RootParameterIndex in, SrcData in, DestOffsetIn32BitValues in
+ID3D12GraphicsCommandList::SetGraphicsRoot32BitConstants: RootParameterIndex in, Num32BitValuesToSet in, pSrcData in, DestOffsetIn32BitValues in
+ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable: RootParameterIndex in, BaseDescriptor in
+ID3D12GraphicsCommandList::SetGraphicsRootShaderResourceView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetGraphicsRootSignature: pRootSignature in optional
+ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView: RootParameterIndex in, BufferLocation in
+ID3D12GraphicsCommandList::SetMarker: Metadata -, pData in optional of Size bytes, Size -
+ID3D12GraphicsCommandList::SetPipelineState: pPipelineState in
+ID3D12GraphicsCommandList::SetPredication: pBuffer in optional, AlignedBufferOffset in, Operation in
+ID3D12Object::GetPrivateData: guid in, pDataSize in out, pData out optional
+ID3D12Object::SetName: Name in
+ID3D12Object::SetPrivateData: guid in, DataSize in, pData in optional
+ID3D12Object::SetPrivateDataInterface: guid in, pData in optional
+ID3D12PipelineState::GetCachedBlob: ppBlob out
+ID3D12Resource::GetDesc:
+ID3D12Resource::GetGPUVirtualAddress:
+ID3D12Resource::GetHeapProperties: pHeapProperties out optional, pHeapFlags out optional
+ID3D12Resource::Map: Subresource -, pReadRange in optional, ppData out optional
+ID3D12Resource::ReadFromSubresource: pDstData out, DstRowPitch -, DstDepthPitch -, SrcSubresource -, pSrcBox in optional
+ID3D12Resource::Unmap: Subresource -, pWrittenRange in optional
+ID3D12Resource::WriteToSubresource: DstSubresource -, pDstBox in optional, pSrcData in, SrcRowPitch -, SrcDepthPitch -
+ID3DBlob::GetBufferPointer:
+ID3DBlob::GetBufferSize:
+ID3DDestructionNotifier::RegisterDestructionCallback: callbackFn in, pData in, pCallbackID out
+ID3DDestructionNotifier::UnregisterDestructionCallback: callbackID in
+ID3DUserDefinedAnnotation::BeginEvent: Name in
+ID3DUserDefinedAnnotation::EndEvent:
+ID3DUserDefinedAnnotation::GetStatus:
+ID3DUserDefinedAnnotation::SetMarker: Name in
+IDXGIAdapter1::GetDesc1: pDesc out
+IDXGIAdapter2::GetDesc2: pDesc out
+IDXGIAdapter3::QueryVideoMemoryInfo: NodeIndex in, MemorySegmentGroup in, pVideoMemoryInfo out
+IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent: hEvent in, pdwCookie out
+IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent: hEvent in, pdwCookie out
+IDXGIAdapter3::SetVideoMemoryReservation: NodeIndex in, MemorySegmentGroup in, Reservation in
+IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus: dwCookie in
+IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification: dwCookie in
+IDXGIAdapter4::GetDesc3: pDesc out
+IDXGIAdapter::CheckInterfaceSupport: InterfaceName in, pUMDVersion out
+IDXGIAdapter::EnumOutputs: Output -, ppOutput out
+IDXGIAdapter::GetDesc: pDesc out
+IDXGIDebug1::DisableLeakTrackingForThread:
+IDXGIDebug1::EnableLeakTrackingForThread:
+IDXGIDebug1::IsLeakTrackingEnabledForThread:
+IDXGIDebug::ReportLiveObjects: apiid -, flags -
+IDXGIDecodeSwapChain::GetColorSpace:
+IDXGIDecodeSwapChain::GetDestSize: pWidth out, pHeight out
+IDXGIDecodeSwapChain::GetSourceRect: pRect out
+IDXGIDecodeSwapChain::GetTargetRect: pRect out
+IDXGIDecodeSwapChain::PresentBuffer: BufferToPresent -, SyncInterval -, Flags -
+IDXGIDecodeSwapChain::SetColorSpace: ColorSpace -
+IDXGIDecodeSwapChain::SetDestSize: Width -, Height -
+IDXGIDecodeSwapChain::SetSourceRect: pRect -
+IDXGIDecodeSwapChain::SetTargetRect: pRect -
+IDXGIDevice1::GetMaximumFrameLatency: pMaxLatency out
+IDXGIDevice1::SetMaximumFrameLatency: MaxLatency -
+IDXGIDevice2::EnqueueSetEvent: hEvent in
+IDXGIDevice2::OfferResources: NumResources in, ppResources in of NumResources, Priority in
+IDXGIDevice2::ReclaimResources: NumResources in, ppResources in of NumResources, pDiscarded out optional of NumResources
+IDXGIDevice3::Trim:
+IDXGIDevice4::OfferResources1: NumResources in, ppResources in of NumResources, Priority in, Flags in
+IDXGIDevice4::ReclaimResources1: NumResources in, ppResources in of NumResources, pResults out of NumResources
+IDXGIDevice::CreateSurface: pDesc in, NumSurfaces -, Usage -, pSharedResource in optional, ppSurface out of NumSurfaces
+IDXGIDevice::GetAdapter: pAdapter out
+IDXGIDevice::GetGPUThreadPriority: pPriority out
+IDXGIDevice::QueryResourceResidency: ppResources in of NumResources, pResidencyStatus out of NumResources, NumResources -
+IDXGIDevice::SetGPUThreadPriority: Priority -
+IDXGIDeviceSubObject::GetDevice: riid in, ppDevice out
+IDXGIDisplayControl::IsStereoEnabled:
+IDXGIDisplayControl::SetStereoEnabled: enabled -
+IDXGIFactory1::EnumAdapters1: Adapter -, ppAdapter out
+IDXGIFactory1::IsCurrent:
+IDXGIFactory2::CreateSwapChainForComposition: pDevice in, pDesc in, pRestrictToOutput in optional, ppSwapChain out
+IDXGIFactory2::CreateSwapChainForCoreWindow: pDevice in, pWindow in, pDesc in, pRestrictToOutput in optional, ppSwapChain out
+IDXGIFactory2::CreateSwapChainForHwnd: pDevice in, hWnd in, pDesc in, pFullscreenDesc in optional, pRestrictToOutput in optional, ppSwapChain out
+IDXGIFactory2::GetSharedResourceAdapterLuid: hResource in, pLuid out
+IDXGIFactory2::IsWindowedStereoEnabled:
+IDXGIFactory2::RegisterOcclusionStatusEvent: hEvent in, pdwCookie out
+IDXGIFactory2::RegisterOcclusionStatusWindow: WindowHandle in, wMsg in, pdwCookie out
+IDXGIFactory2::RegisterStereoStatusEvent: hEvent in, pdwCookie out
+IDXGIFactory2::RegisterStereoStatusWindow: WindowHandle in, wMsg in, pdwCookie out
+IDXGIFactory2::UnregisterOcclusionStatus: dwCookie in
+IDXGIFactory2::UnregisterStereoStatus: dwCookie in
+IDXGIFactory3::GetCreationFlags:
+IDXGIFactory4::EnumAdapterByLuid: AdapterLuid in, riid in, ppvAdapter out
+IDXGIFactory4::EnumWarpAdapter: riid in, ppvAdapter out
+IDXGIFactory5::CheckFeatureSupport: Feature -, pFeatureSupportData in out of FeatureSupportDataSize bytes, FeatureSupportDataSize -
+IDXGIFactory6::EnumAdapterByGpuPreference: Adapter in, GpuPreference in, riid in, ppvAdapter out
+IDXGIFactory7::RegisterAdaptersChangedEvent: hEvent in, pdwCookie in out
+IDXGIFactory7::UnregisterAdaptersChangedEvent: dwCookie in
+IDXGIFactory::CreateSoftwareAdapter: Module -, ppAdapter out
+IDXGIFactory::CreateSwapChain: pDevice in, pDesc in, ppSwapChain out
+IDXGIFactory::EnumAdapters: Adapter -, ppAdapter out
+IDXGIFactory::GetWindowAssociation: pWindowHandle out
+IDXGIFactory::MakeWindowAssociation: WindowHandle -, Flags -
+IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle: pDevice in, hSurface in optional, pDesc in, pYuvDecodeBuffers in, pRestrictToOutput in optional, ppSwapChain out
+IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle: pDevice in, hSurface in optional, pDesc in, pRestrictToOutput in optional, ppSwapChain out
+IDXGIInfoQueue::AddApplicationMessage: Severity in, pDescription in
+IDXGIInfoQueue::AddMessage: Producer in, Category in, Severity in, ID in, pDescription in
+IDXGIInfoQueue::AddRetrievalFilterEntries: Producer in, pFilter in
+IDXGIInfoQueue::AddStorageFilterEntries: Producer in, pFilter in
+IDXGIInfoQueue::ClearRetrievalFilter: Producer in
+IDXGIInfoQueue::ClearStorageFilter: Producer in
+IDXGIInfoQueue::ClearStoredMessages: Producer in
+IDXGIInfoQueue::GetBreakOnCategory: Producer in, Category in
+IDXGIInfoQueue::GetBreakOnID: Producer in, ID in
+IDXGIInfoQueue::GetBreakOnSeverity: Producer in, Severity in
+IDXGIInfoQueue::GetMessage: Producer in, MessageIndex in, pMessage out optional of pMessageByteLength bytes, pMessageByteLength in out
+IDXGIInfoQueue::GetMessageCountLimit: Producer in
+IDXGIInfoQueue::GetMuteDebugOutput: Producer in
+IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter: Producer in
+IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter: Producer in
+IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit: Producer in
+IDXGIInfoQueue::GetNumStoredMessages: Producer in
+IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters: Producer in
+IDXGIInfoQueue::GetRetrievalFilter: Producer in, pFilter out optional of pFilterByteLength bytes, pFilterByteLength in out
+IDXGIInfoQueue::GetRetrievalFilterStackSize: Producer in
+IDXGIInfoQueue::GetStorageFilter: Producer in, pFilter out optional of pFilterByteLength bytes, pFilterByteLength in out
+IDXGIInfoQueue::GetStorageFilterStackSize: Producer in
+IDXGIInfoQueue::PopRetrievalFilter: Producer in
+IDXGIInfoQueue::PopStorageFilter: Producer in
+IDXGIInfoQueue::PushCopyOfRetrievalFilter: Producer in
+IDXGIInfoQueue::PushCopyOfStorageFilter: Producer in
+IDXGIInfoQueue::PushDenyAllRetrievalFilter: Producer in
+IDXGIInfoQueue::PushDenyAllStorageFilter: Producer in
+IDXGIInfoQueue::PushEmptyRetrievalFilter: Producer in
+IDXGIInfoQueue::PushEmptyStorageFilter: Producer in
+IDXGIInfoQueue::PushRetrievalFilter: Producer in, pFilter in
+IDXGIInfoQueue::PushStorageFilter: Producer in, pFilter in
+IDXGIInfoQueue::SetBreakOnCategory: Producer in, Category in, bEnable in
+IDXGIInfoQueue::SetBreakOnID: Producer in, ID in, bEnable in
+IDXGIInfoQueue::SetBreakOnSeverity: Producer in, Severity in, bEnable in
+IDXGIInfoQueue::SetMessageCountLimit: Producer in, MessageCountLimit in
+IDXGIInfoQueue::SetMuteDebugOutput: Producer in, bMute in
+IDXGIKeyedMutex::AcquireSync: Key -, dwMilliseconds -
+IDXGIKeyedMutex::ReleaseSync: Key -
+IDXGIObject::GetParent: riid in, ppParent out
+IDXGIObject::GetPrivateData: Name in, pDataSize in out, pData out of pDataSize bytes
+IDXGIObject::SetPrivateData: Name in, DataSize -, pData in of DataSize bytes
+IDXGIObject::SetPrivateDataInterface: Name in, pUnknown in
+IDXGIOutput1::DuplicateOutput: pDevice in, ppOutputDuplication out
+IDXGIOutput1::FindClosestMatchingMode1: pModeToMatch in, pClosestMatch out, pConcernedDevice in optional
+IDXGIOutput1::GetDisplayModeList1: EnumFormat -, Flags -, pNumModes in out, pDesc out optional of pNumModes
+IDXGIOutput1::GetDisplaySurfaceData1: pDestination in
+IDXGIOutput2::SupportsOverlays:
+IDXGIOutput3::CheckOverlaySupport: EnumFormat in, pConcernedDevice in, pFlags out
+IDXGIOutput4::CheckOverlayColorSpaceSupport: Format in, ColorSpace in, pConcernedDevice in, pFlags out
+IDXGIOutput5::DuplicateOutput1: pDevice in, Flags -, SupportedFormatsCount in, pSupportedFormats in of SupportedFormatsCount, ppOutputDuplication out
+IDXGIOutput6::CheckHardwareCompositionSupport: pFlags out
+IDXGIOutput6::GetDesc1: pDesc out
+IDXGIOutput::FindClosestMatchingMode: pModeToMatch in, pClosestMatch out, pConcernedDevice in optional
+IDXGIOutput::GetDesc: pDesc out
+IDXGIOutput::GetDisplayModeList: EnumFormat -, Flags -, pNumModes in out, pDesc out optional of pNumModes
+IDXGIOutput::GetDisplaySurfaceData: pDestination in
+IDXGIOutput::GetFrameStatistics: pStats out
+IDXGIOutput::GetGammaControl: pArray out
+IDXGIOutput::GetGammaControlCapabilities: pGammaCaps out
+IDXGIOutput::ReleaseOwnership:
+IDXGIOutput::SetDisplaySurface: pScanoutSurface in
+IDXGIOutput::SetGammaControl: pArray in
+IDXGIOutput::TakeOwnership: pDevice in, Exclusive -
+IDXGIOutput::WaitForVBlank:
+IDXGIOutputDuplication::AcquireNextFrame: TimeoutInMilliseconds in, pFrameInfo out, ppDesktopResource out
+IDXGIOutputDuplication::GetDesc: pDesc out
+IDXGIOutputDuplication::GetFrameDirtyRects: DirtyRectsBufferSize in, pDirtyRectsBuffer out of DirtyRectsBufferSize bytes, pDirtyRectsBufferSizeRequired out
+IDXGIOutputDuplication::GetFrameMoveRects: MoveRectsBufferSize in, pMoveRectBuffer out of MoveRectsBufferSize bytes, pMoveRectsBufferSizeRequired out
+IDXGIOutputDuplication::GetFramePointerShape: PointerShapeBufferSize in, pPointerShapeBuffer out of PointerShapeBufferSize bytes, pPointerShapeBufferSizeRequired out, pPointerShapeInfo out
+IDXGIOutputDuplication::MapDesktopSurface: pLockedRect out
+IDXGIOutputDuplication::ReleaseFrame:
+IDXGIOutputDuplication::UnMapDesktopSurface:
+IDXGIResource1::CreateSharedHandle: pAttributes in optional, dwAccess in, lpName in optional, pHandle out
+IDXGIResource1::CreateSubresourceSurface: index -, ppSurface out
+IDXGIResource::GetEvictionPriority: pEvictionPriority out
+IDXGIResource::GetSharedHandle: pSharedHandle out
+IDXGIResource::GetUsage: pUsage -
+IDXGIResource::SetEvictionPriority: EvictionPriority -
+IDXGISurface1::GetDC: Discard -, phdc out
+IDXGISurface1::ReleaseDC: pDirtyRect in optional
+IDXGISurface2::GetResource: riid in, ppParentResource out, pSubresourceIndex out
+IDXGISurface::GetDesc: pDesc out
+IDXGISurface::Map: pLockedRect out, MapFlags -
+IDXGISurface::Unmap:
+IDXGISwapChain1::GetBackgroundColor: pColor out
+IDXGISwapChain1::GetCoreWindow: refiid in, ppUnk out
+IDXGISwapChain1::GetDesc1: pDesc out
+IDXGISwapChain1::GetFullscreenDesc: pDesc out
+IDXGISwapChain1::GetHwnd: pHwnd out
+IDXGISwapChain1::GetRestrictToOutput: ppRestrictToOutput out
+IDXGISwapChain1::GetRotation: pRotation out
+IDXGISwapChain1::IsTemporaryMonoSupported:
+IDXGISwapChain1::Present1: SyncInterval -, PresentFlags -, pPresentParameters in
+IDXGISwapChain1::SetBackgroundColor: pColor in
+IDXGISwapChain1::SetRotation: Rotation in
+IDXGISwapChain2::GetFrameLatencyWaitableObject:
+IDXGISwapChain2::GetMatrixTransform: pMatrix out
+IDXGISwapChain2::GetMaximumFrameLatency: pMaxLatency out
+IDXGISwapChain2::GetSourceSize: pWidth out, pHeight out
+IDXGISwapChain2::SetMatrixTransform: pMatrix -
+IDXGISwapChain2::SetMaximumFrameLatency: MaxLatency -
+IDXGISwapChain2::SetSourceSize: Width -, Height -
+IDXGISwapChain3::CheckColorSpaceSupport: ColorSpace in, pColorSpaceSupport out
+IDXGISwapChain3::GetCurrentBackBufferIndex:
+IDXGISwapChain3::ResizeBuffers1: BufferCount in, Width in, Height in, Format in, SwapChainFlags in, pCreationNodeMask in of BufferCount, ppPresentQueue in of BufferCount
+IDXGISwapChain3::SetColorSpace1: ColorSpace in
+IDXGISwapChain4::SetHDRMetaData: Type in, Size in, pMetaData in optional of Size bytes
+IDXGISwapChain::GetBuffer: Buffer -, riid in, ppSurface out
+IDXGISwapChain::GetContainingOutput: ppOutput out
+IDXGISwapChain::GetDesc: pDesc out
+IDXGISwapChain::GetFrameStatistics: pStats out
+IDXGISwapChain::GetFullscreenState: pFullscreen out optional, ppTarget out optional
+IDXGISwapChain::GetLastPresentCount: pLastPresentCount out
+IDXGISwapChain::Present: SyncInterval -, Flags -
+IDXGISwapChain::ResizeBuffers: BufferCount -, Width -, Height -, NewFormat -, SwapChainFlags -
+IDXGISwapChain::ResizeTarget: pNewTargetParameters in
+IDXGISwapChain::SetFullscreenState: Fullscreen -, pTarget in optional
+IDXGISwapChainMedia::CheckPresentDurationSupport: DesiredPresentDuration -, pClosestSmallerPresentDuration out, pClosestLargerPresentDuration out
+IDXGISwapChainMedia::GetFrameStatisticsMedia: pStats out
+IDXGISwapChainMedia::SetPresentDuration: Duration -
+IDXGraphicsAnalysis::BeginCapture:
+IDXGraphicsAnalysis::EndCapture:
+CreateDXGIFactory: riid -, ppFactory out
+CreateDXGIFactory1: riid -, ppFactory out
+CreateDXGIFactory2: Flags -, riid -, ppFactory out
+D3D11CreateDevice: pAdapter in optional, DriverType -, Software -, Flags -, pFeatureLevels in optional of FeatureLevels, FeatureLevels -, SDKVersion -, ppDevice out optional, pFeatureLevel out optional, ppImmediateContext out optional
+D3D11CreateDeviceAndSwapChain: pAdapter in optional, DriverType -, Software -, Flags -, pFeatureLevels in optional of FeatureLevels, FeatureLevels -, SDKVersion -, pSwapChainDesc in optional, ppSwapChain out optional, ppDevice out optional, pFeatureLevel out optional, ppImmediateContext out optional
+D3D12CreateDevice: pAdapter in optional, MinimumFeatureLevel -, riid in, ppDevice out optional
+DXGIDeclareAdapterRemovalSupport:
+DXGIDisableVBlankVirtualization:
+DXGIGetDebugInterface1: Flags -, riid -, pDebug out

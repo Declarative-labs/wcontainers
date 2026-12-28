@@ -138,6 +138,9 @@ struct Generator<'a> {
     asked: RefCell<crate::trust::Ledger>,
     /// The path of the constant of each text of every API's `names` module, by the text, once worked out (`text_path`).
     text_paths: std::cell::OnceCell<HashMap<String, String>>,
+    /// The documented name of each constant, and of each id, written into each API's crate.
+    constants: RefCell<BTreeMap<usize, Vec<String>>>,
+    ids: RefCell<BTreeMap<usize, Vec<String>>>,
 }
 
 fn alias(api: &Api) -> String {
@@ -485,6 +488,11 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     read
 }
 
+/// Returns whether the crate of `api` holds the constant or structure of that namespace and name: not one of a library it leaves out.
+fn holds_data(api: &Api, (namespace, name): &Key) -> bool {
+    api.namespaces.contains(&namespace.as_str()) && !api.left_out_data.iter().any(|start| name.starts_with(start))
+}
+
 /// Returns each API's supertraits as positions in `apis`, in its order.
 ///
 /// It fails where one names an API not among them, names itself, or names one API twice: each supertrait is another
@@ -554,7 +562,7 @@ impl<'a> Generator<'a> {
                 }
             }
             for (record_key, record) in &read.records {
-                if api.namespaces.contains(&record.namespace.as_str()) && record.kind != RecordKind::Delegate {
+                if holds_data(api, record_key) && record.kind != RecordKind::Delegate {
                     record_api.insert(record_key.clone(), position);
                 }
             }
@@ -590,6 +598,8 @@ impl<'a> Generator<'a> {
             classified: RefCell::new(None),
             asked: RefCell::new(crate::trust::Ledger::default()),
             text_paths: std::cell::OnceCell::new(),
+            constants: RefCell::default(),
+            ids: RefCell::default(),
         };
         generator.find_kinds()?;
         Ok(generator)
@@ -1968,7 +1978,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn enumeration_text(&self, record: &Record, name: &str, out: &mut String) {
+    fn enumeration_text(&self, record: &Record, name: &str, api: usize, out: &mut String) {
         let underlying = enum_integer(record);
         let link = documentation(&record.attributes);
         out.push_str(&doc_line("", &record.name, link.as_deref()));
@@ -1978,6 +1988,7 @@ impl<'a> Generator<'a> {
             let Some(value) = &field.constant else { continue };
             out.push_str(&doc_line("", &field.name, link.as_deref()));
             let _ = writeln!(out, "pub const {}: {name} = {name}({});", field.name.to_ascii_uppercase(), literal_text(value, underlying));
+            self.constants.borrow_mut().entry(api).or_default().push(field.name.clone());
         }
         out.push(LINE_END);
     }
@@ -1988,6 +1999,8 @@ impl<'a> Generator<'a> {
         if !text.is_empty() {
             out.push_str(&doc_line("", &field.name, documentation(&field.attributes).as_deref()));
             out.push_str(&text);
+            let written = if metadata::guid_of(&field.attributes).is_some() { &self.ids } else { &self.constants };
+            written.borrow_mut().entry(api).or_default().push(field.name.clone());
         }
     }
 
@@ -2191,9 +2204,21 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
     generate_over(read_of(index, apis), apis, out, writes_glue)
 }
 
+/// Gives `test` the generator of the trait layer of the APIs `apis`, once it has written that to `out`.
+#[cfg(test)]
+fn generated(index: &TypeIndex, apis: &[&Api], out: &Path, test: impl FnOnce(&Generator<'_>)) {
+    let generator = Generator::over(read_of(index, apis), apis).expect("a generator of the APIs");
+    write_over(&generator, apis, out, false).expect("the trait layer");
+    test(&generator);
+}
+
 /// Returns `generate` over the metadata `read` of the APIs `apis` (`read_of`).
 fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
-    let generator = Generator::over(read, apis)?;
+    write_over(&Generator::over(read, apis)?, apis, out, writes_glue)
+}
+
+/// Writes what `generator` generates of the APIs `apis` to `out`, and returns its report.
+fn write_over(generator: &Generator<'_>, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
     let mut report = String::new();
     // Traits first: they decide which enums and which records of other namespaces the data files hold.
     let mut trait_texts: BTreeMap<Key, String> = BTreeMap::new();
@@ -2244,7 +2269,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             let Some(record) = generator.read.records.get(&record_key) else { continue };
             let name = generator.record_name(&record_key);
             match record.kind {
-                RecordKind::Enum => generator.enumeration_text(record, &name, &mut enumerations[api]),
+                RecordKind::Enum => generator.enumeration_text(record, &name, api, &mut enumerations[api]),
                 RecordKind::Typedef => {
                     if let Typedef::Newtype = generator.typedef_form(&record_key) {
                         generator.typedef_text(record, &name, &mut structures[api]);
@@ -2256,12 +2281,10 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
     }
     let mut constants: Vec<String> = vec![String::new(); apis.len()];
-    for ((namespace, name), field) in &generator.read.constants {
-        if namespace == FOUNDATION && STATUS_CODES.contains(&name.as_str()) {
-            generator.constant_text(field, 0, &mut constants[0]);
-            continue;
-        }
-        if let Some(api) = apis.iter().position(|a| a.namespaces.contains(&namespace.as_str())) {
+    for (constant_key, field) in &generator.read.constants {
+        let is_a_status = constant_key.0 == FOUNDATION && STATUS_CODES.contains(&constant_key.1.as_str());
+        let api = if is_a_status { Some(0) } else { apis.iter().position(|api| holds_data(api, constant_key)) };
+        if let Some(api) = api {
             generator.constant_text(field, api, &mut constants[api]);
         }
     }
@@ -2271,8 +2294,10 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             let prefix = spec.interface_prefixes.iter().find(|p| interface_key.1.starts_with(**p)).copied().unwrap_or("");
             let rest = &interface_key.1[prefix.len()..];
             let path = generator.guid_path(api);
-            constants[api].push_str(&doc_line("", &format!("IID_{}", interface_key.1), documentation(&generator.read.interfaces[interface_key].attributes).as_deref()));
+            let documented = format!("IID_{}", interface_key.1);
+            constants[api].push_str(&doc_line("", &documented, documentation(&generator.read.interfaces[interface_key].attributes).as_deref()));
             let _ = writeln!(constants[api], "pub const {}: {path} = {};", names::interface_id_name(prefix, rest), guid_text(guid, &path));
+            generator.ids.borrow_mut().entry(api).or_default().push(documented);
         }
     }
     for (api, lengths) in generator.lengths.borrow().iter() {
@@ -2365,13 +2390,13 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         let _ = writeln!(report, "CRATE {}: interfaces {interfaces} methods {methods} object kinds {kinds}", spec.folder);
     }
     // Default deny: every method's parameters and returns classified by kind, before any glue is written.
-    let classified = kinds::classify(&generator)?;
+    let classified = kinds::classify(generator)?;
     let kinds_report = classified.report.clone();
     *generator.classified.borrow_mut() = Some(classified);
     // The glue: each API's direct crate (AC3); Direct3D 12 is cut to what its users call.
     let mut failures: Vec<String> = Vec::new();
     if writes_glue {
-        let writer = glue::Writer::new(&generator);
+        let writer = glue::Writer::new(generator);
         // The plain data's shapes, which every glue reads (a value that holds nothing is written as literals).
         glue::read_shapes(&writer, &out.join(CRATES_FOLDER));
         for (api, spec) in apis.iter().enumerate().skip(1) {
