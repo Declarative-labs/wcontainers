@@ -284,7 +284,8 @@ void main() { colour = told; }",
 }
 
 /// A program that gives a blend two colours has the one weighed by the other (OpenGL 4.6, 17.3.6.2), of however many numbers each
-/// is: the ones a colour has not are those of an attribute that has them not, noughts and an alpha of one.
+/// is: the ones a colour has not are those of an attribute that has them not, noughts and an alpha of one. A colour of whole numbers is
+/// the one its bits are, whichever of the two it is.
 fn a_second_source_of_any_width_weighs_a_blend<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -302,18 +303,28 @@ fn a_second_source_of_any_width_weighs_a_blend<B: HostWindows>(gl: &Gl<B>) {
     let (colour, weight) = ([1.0f32, 0.8, 0.6, 0.5], [0.2f32, 0.5, 1.0, 0.4]);
     let held = 100.0f32 / 255.0;
     // With no first the program leaves it open, which the driver gives as noughts.
-    for (first, second) in (0..=4usize).flat_map(|a| (1..=4usize).map(move |b| (a, b))) {
+    let widths = (0..=4usize).flat_map(|a| (1..=4usize).map(move |b| ((a, ""), (b, ""))));
+    let kinds = [("i", "i"), ("u", ""), ("", "i"), ("u", "u")].map(|(a, b)| ((4, a), (4, b)));
+    for ((first, first_kind), (second, second_kind)) in widths.chain(kinds) {
         filled(gl, &target, [100, 100, 100, 0]);
         let kind = |width: usize| ["float", "vec2", "vec3", "vec4"][width - 1];
-        let of = |value: [f32; 4], width: usize| {
+        let of = |value: [f32; 4], width: usize, of: &str| {
             let numbers: Vec<_> = value[..width].iter().map(|v| format!("{v:?}")).collect();
-            format!("{}({})", kind(width), numbers.join(", "))
+            let value = format!("{}({})", kind(width), numbers.join(", "));
+            match of {
+                "i" => format!("floatBitsToInt({value})"),
+                "u" => format!("floatBitsToUint({value})"),
+                _ => value,
+            }
         };
         let (declared, given) = match first {
             0 => Default::default(),
             _ => (
-                format!("layout(location = 0, index = 0) out {} first;", kind(first)),
-                format!("first = {};", of(colour, first)),
+                format!(
+                    "layout(location = 0, index = 0) out {first_kind}{} first;",
+                    kind(first)
+                ),
+                format!("first = {};", of(colour, first, first_kind)),
             ),
         };
         over(
@@ -322,10 +333,10 @@ fn a_second_source_of_any_width_weighs_a_blend<B: HostWindows>(gl: &Gl<B>) {
             &format!(
                 "#version 330
 {declared}
-layout(location = 0, index = 1) out {} second;
+layout(location = 0, index = 1) out {second_kind}{} second;
 void main() {{ {given} second = {}; }}",
                 kind(second),
-                of(weight, second)
+                of(weight, second, second_kind)
             ),
         );
         square(gl);
@@ -339,8 +350,41 @@ void main() {{ {given} second = {}; }}",
             _ => a[c] * b[c] + held * (1.0 - b[c]),
         });
         let want = want.map(|v| (v * 255.0).round() as u8).repeat(16);
-        let what = format!("{first} and {second}");
+        let what = format!("{first} {first_kind} and {second} {second_kind}");
         near(&gl.texels(&target, 0, 0, 4), &want, &what);
+    }
+    // A target of whole numbers takes the first colour's bits, and no blend.
+    let words = gl.texture(
+        PIPE_TEXTURE_2D,
+        PIPE_FORMAT_R32G32B32A32_UINT,
+        [4, 4, 1],
+        1,
+        0,
+    );
+    gl.framebuffer(&[&words], None);
+    for (kind, given) in [
+        ("vec4", colour.map(f32::to_bits)),
+        ("uvec4", [7, 8, 9, u32::MAX]),
+    ] {
+        gl.write(&words, 0, [0, 0, 0, 4, 4, 1], &[1; 256], 64);
+        let numbers = match kind {
+            "vec4" => colour.map(|v| format!("{v:?}")),
+            _ => given.map(|v| format!("{v}u")),
+        };
+        over(
+            gl,
+            "0.0",
+            &format!(
+                "#version 330
+layout(location = 0, index = 0) out {kind} first;
+layout(location = 0, index = 1) out {kind} second;
+void main() {{ first = {kind}({}); second = {kind}(5); }}",
+                numbers.join(", ")
+            ),
+        );
+        square(gl);
+        let want = given.map(u32::to_le_bytes).concat().repeat(16);
+        assert_eq!(gl.texels(&words, 0, 0, 16), want, "{kind}");
     }
     gl.ok();
 }

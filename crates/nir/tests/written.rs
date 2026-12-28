@@ -664,6 +664,7 @@ fn each_operation_gives_what_nir_defines() {
     let sources = asked.iter().flat_map(|(case, _)| case.of.iter().flatten());
     let mut result = sources.count() as u32;
     let first_result = result as usize;
+    let [yes, nought] = [(1, 1), (0, 32)].map(|(v, bits)| words.of.constant(&[v], bits));
     for (case, parts) in &asked {
         let mut read = Vec::new();
         for source in &case.of {
@@ -690,6 +691,9 @@ fn each_operation_gives_what_nir_defines() {
             let truths = [(value, WHOLE)];
             value = words.of.instr(op("b2b32"), (count, 32), &truths, |_| {});
         }
+        // Chosen beside a known number, which is then of the kind the operation gives.
+        let chosen = [(yes, [0; 4]), (value, WHOLE), (nought, [0; 4])];
+        value = words.of.instr(op("bcsel"), (count, 32), &chosen, |_| {});
         words.write(result, value, count);
         result += count;
     }
@@ -953,14 +957,14 @@ fn what_is_not_taken_is_refused_by_name() {
         });
         assert_eq!(refusal(of.0), name);
     }
-    let of_mode = |mode| {
+    // Mesa leaves the names of variables nothing uses: one of another mode is refused where it is used.
+    for mode in [c::VAR_OTHER, c::VAR_IMMEDIATE] {
         let mut of = compute();
         let ty = of.ty(c::SCALAR_FLOAT, 1, |_| {});
-        of.var(mode, ty, |_| {});
-        of.0
-    };
-    for mode in [c::VAR_OTHER, c::VAR_IMMEDIATE] {
-        assert_eq!(refusal(of_mode(mode)), "a variable of another mode");
+        let var = of.var(mode, ty, |_| {});
+        assert!(route(of.0.clone()).is_ok(), "{mode}");
+        of.deref(c::DEREF_VAR, &[], var, ty);
+        assert_eq!(refusal(of.0), "a variable of another mode");
     }
     let picture = |t: &mut FlatType| (t.kind, t.dim) = (c::TYPE_TEXTURE, c::DIM_2D);
     let mut of = compute();
@@ -2317,6 +2321,100 @@ fn a_control_program_waits_for_its_points_and_reads_none_after() {
     let why = "a control program reading outputs after barrier(), whose control points the stage helper runs one after another";
     let read = "barrier(); held[0] = uint(told[(gl_InvocationID + 1) % 3]);";
     assert_eq!(refusal(controlled(&text(read)).flat), why);
+}
+
+/// The points of a patch are told a control program by its draw, and an evaluation program are those its control program makes; a geometry
+/// program has no patch.
+#[test]
+fn a_patchs_points_are_told_by_its_stage() {
+    use wcontainers_shaders::staged::{BuiltIn as S, Place};
+    let evaluation = "#version 450
+layout(triangles) in;
+void main() { gl_Position = vec4(gl_PatchVerticesIn); }";
+    let geometry = "#version 450
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() { gl_Position = vec4(gl_PrimitiveIDIn); EmitVertex(); }";
+    let control = CONTROLLED.replace("= 1.0;", "= float(gl_PatchVerticesIn);");
+    // No control program is linked with it, so that the compiler does not know the points.
+    let apart = [(Stage::Vertex, PLACED), (Stage::TessEvaluation, evaluation)];
+    let evaluated = drawn_of(&apart, Stage::TessEvaluation).flat;
+    let points = |flat: Flat| {
+        let routed = route(flat).expect("it is taken");
+        let values = match routed.staged.expect("a staged program") {
+            wcontainers_nir::direct::StagedProgram::Geometry(p) => p.values,
+            wcontainers_nir::direct::StagedProgram::Control(p) => p.values,
+            wcontainers_nir::direct::StagedProgram::Evaluation(p) => p.values,
+        };
+        let told = |v: &&wcontainers_shaders::staged::StageVariable| {
+            matches!(v.place, Place::BuiltIn(S::ControlPointCount))
+        };
+        let expressions = routed.module.entry_points.iter().flat_map(|e| {
+            let literal = |(_, e): (_, &Expression)| match e {
+                Expression::Literal(naga::Literal::I32(v)) => Some(*v),
+                _ => None,
+            };
+            e.function.expressions.iter().filter_map(literal)
+        });
+        (values.iter().filter(told).count(), expressions.collect())
+    };
+    assert_eq!(points(controlled(&control).flat), (1, Vec::new()));
+    assert_eq!(points(evaluated), (0, vec![3]));
+    // One linked with a control program is told its points by the compiler.
+    let sources = [
+        (Stage::Vertex, PLACED),
+        (Stage::TessControl, control.as_str()),
+        (Stage::TessEvaluation, evaluation),
+        (Stage::Fragment, WHITE),
+    ];
+    let linked = drawn_of(&sources, Stage::TessEvaluation).flat;
+    assert!(!linked.instrs.iter().any(is("LOAD_PATCH_VERTICES_IN")));
+    assert_eq!(points(linked).0, 0);
+    let sources = [
+        (Stage::Vertex, PLACED),
+        (Stage::Geometry, geometry),
+        (Stage::Fragment, WHITE),
+    ];
+    let mut flat = drawn_of(&sources, Stage::Geometry).flat;
+    let asked = found(&mut flat, is("LOAD_PRIMITIVE_ID"));
+    asked.op = intrinsic("LOAD_PATCH_VERTICES_IN");
+    asked.name = Some(b"the points of a patch".to_vec());
+    assert_eq!(refusal(flat), "the points of a patch");
+}
+
+/// The numbers of an output a program writes are stored where its value lies in it, those its mask leaves out not.
+#[test]
+fn the_numbers_an_output_is_given_are_stored_in_their_places() {
+    let source = "#version 450
+layout(location = 0) in vec4 at;
+layout(location = 0) out vec4 o;
+void main() { o = at.wzyx; }";
+    for (first, components, mask, want) in [
+        (0, 4, 0b1111, vec![0, 1, 2, 3]),
+        (0, 4, 0b1010, vec![1, 3]),
+        (1, 3, 0b101, vec![1, 3]),
+        (2, 2, 0b10, vec![3]),
+    ] {
+        let mut flat = drawn(Stage::Fragment, source).flat;
+        let store = found(&mut flat, is("STORE_STAGE"));
+        (store.component, store.value[2]) = (first, mask);
+        let value = store.src[0].def;
+        found(&mut flat, |i| i.def == value).components = components;
+        let made = module(flat).expect("it is taken");
+        validate(&made).unwrap_or_else(|e| panic!("{first}, {components}: {e}"));
+        let function = &made.entry_points[0].function;
+        let stored: Vec<_> = statements(&function.body)
+            .into_iter()
+            .filter_map(|s| match s {
+                naga::Statement::Store { pointer, .. } => match function.expressions[*pointer] {
+                    Expression::AccessIndex { index, .. } => Some(index),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stored, want, "{first}, {components}, {mask:#b}");
+    }
 }
 
 /// What a geometry, a control or an evaluation program gives and takes beside its own values is each what the stage has, or refused.

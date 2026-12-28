@@ -1980,9 +1980,9 @@ impl Builder<'_> {
                     }
                     self.add(Expression::LocalVariable(local))
                 }
-                VarMode::Immediate | VarMode::Other => {
-                    return Err(unsupported(format_args!("a variable of another mode")));
-                }
+                // Mesa leaves some that nothing names, as `gl_PatchVerticesIn` once it knows the points: one that
+                // is named is refused there.
+                VarMode::Immediate | VarMode::Other => continue,
                 _ => {
                     let space = match var.mode {
                         VarMode::UniformBuffer => AddressSpace::Uniform,
@@ -2988,7 +2988,7 @@ impl Builder<'_> {
         })?;
         let e = match kind {
             Deref::Var => self.places[i.value[0] as usize]
-                .ok_or_else(|| unsupported(format_args!("a variable the module does not have")))?,
+                .ok_or_else(|| unsupported(format_args!("a variable of another mode")))?,
             Deref::Array => {
                 let (base, _) = self.pointer(i.src[0].def)?;
                 match self.value(i.src[1].def)? {
@@ -3024,11 +3024,12 @@ impl Builder<'_> {
                 self.flip_y(pointer);
             }
             let part = self.add(Expression::Load { pointer });
-            // The host blends by two sources of one type, each as wide as the texel it goes into.
+            // The host blends by two sources of one type, each as wide as the texel it goes into: a colour is its bits
+            // there, whatever its numbers are.
             let (part, ty) = match binding {
                 Binding::Location {
                     blend_src: Some(_), ..
-                } => self.four_wide(part, ty),
+                } => self.four_floats(part, ty),
                 _ => (part, ty),
             };
             given.push((part, ty, binding));
@@ -3081,32 +3082,42 @@ impl Builder<'_> {
         Some((self.add(Expression::ZeroValue(ty)), ty, first))
     }
 
-    /// `value`, of a type `ty` of one to four numbers, as four: those it has not are an attribute's, (0, 0, 0, 1).
-    fn four_wide(
+    /// `value`, of a type `ty` of one to four numbers, as four floats of the same bits: those it has not are an attribute's of its kind,
+    /// (0, 0, 0, 1).
+    fn four_floats(
         &mut self,
         value: Handle<Expression>,
         ty: Handle<Type>,
     ) -> (Handle<Expression>, Handle<Type>) {
-        let (count, scalar) = match self.module.types[ty].inner {
-            TypeInner::Scalar(scalar) => (1, scalar),
-            TypeInner::Vector { size, scalar } => (size as u32, scalar),
-            _ => return (value, ty),
-        };
-        let size = VectorSize::Quad;
-        if count == size as u32 {
+        let inner = self.module.types[ty].inner.vector_size_and_scalar();
+        let Some((count, scalar)) = inner else {
             return (value, ty);
-        }
+        };
+        let mut parts = vec![value];
         let one = match scalar.kind {
             ScalarKind::Float => 1.0f32.to_bits(),
             _ => 1,
         };
-        let mut components = vec![value];
-        for component in count..size as u32 {
-            let bits = if component + 1 == size as u32 { one } else { 0 };
-            components.push(self.scalar_constant(scalar.kind, bits));
+        for part in count.map_or(1, |count| count as u32)..VectorSize::Quad as u32 {
+            let bits = if part == VectorSize::Tri as u32 {
+                one
+            } else {
+                0
+            };
+            parts.push(self.scalar_constant(scalar.kind, bits));
         }
-        let ty = self.add_type(TypeInner::Vector { size, scalar });
-        (self.add(Expression::Compose { ty, components }), ty)
+        let (size, kind) = (VectorSize::Quad, scalar.kind);
+        let mut whole = value;
+        if parts.len() > 1 {
+            let ty = self.add_type(TypeInner::Vector { size, scalar });
+            whole = self.add(Expression::Compose {
+                ty,
+                components: parts,
+            });
+        }
+        let scalar = Scalar::F32;
+        let floats = self.add_type(TypeInner::Vector { size, scalar });
+        (self.convert(whole, kind, ScalarKind::Float), floats)
     }
 
     /// The common form's clip space has y upwards (WGSL's), Vulkan's downwards: the position's y
