@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use wcontainers_gpu::{
     Gpu, Object, format::FORMAT_FACTS, format::Format, format::FormatKind, passes::PassTracker,
-    resource::BufferDesc, resource::BufferUsage, resource::CUBE_FACES, resource::CopyBufferTexture,
-    resource::Extent, resource::MapIntent, resource::Origin, resource::TextureDesc,
-    resource::TextureDimension, resource::TextureRegion, resource::TextureUsage,
-    resource::TextureViewDesc, resource::ViewDimension, resource::WriteMode, slow::SlowPath,
+    reflect::SLOT_KINDS, reflect::SlotKind, resource::BufferDesc, resource::BufferUsage,
+    resource::CUBE_FACES, resource::CopyBufferTexture, resource::Extent, resource::MapIntent,
+    resource::Origin, resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode, slow::SlowPath,
 };
 
 use crate::bound::Image;
@@ -211,9 +212,6 @@ pub struct Images<B: Gpu> {
     /// Buffers of zeros made for the work, in place of what its programs declare more of than is
     /// bound ([`Images::zeros`]).
     pub buffers: Vec<B::Buffer>,
-    /// Samplers bound beside texel buffers, which programs load and never sample: Gallium binds
-    /// none there, the converted program declares one.
-    pub samplers: Vec<B::Sampler>,
     /// The view of a copy of the first target, which a fragment program that fetches its target's
     /// texels reads at [`FETCHED_UNIT`].
     pub fetched: Option<B::TextureView>,
@@ -224,6 +222,8 @@ pub struct Images<B: Gpu> {
 /// The texture unit a fragment program reads its first target's copy at: one Mesa never binds
 /// (its units are fewer than `PIPE_MAX_SAMPLERS`).
 pub const FETCHED_UNIT: u32 = PIPE_MAX_SHADER_SAMPLER_VIEWS - 1;
+// Its binding is a texture's: past those it would be an image's.
+const _: () = assert!(FETCHED_UNIT < SLOT_KINDS[SlotKind::Texture as usize].slots);
 
 impl<B: Gpu> Images<B> {
     pub fn new(retired: &Retired<B>) -> Self {
@@ -233,7 +233,6 @@ impl<B: Gpu> Images<B> {
             twins: Vec::new(),
             texels: Vec::new(),
             buffers: Vec::new(),
-            samplers: Vec::new(),
             fetched: None,
             stand_ins: Vec::new(),
         }

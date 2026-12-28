@@ -389,13 +389,13 @@ fn texture_view<B: Gpu>(
 }
 
 /// The interface's views of the layers a Gallium sampler view of a multisampled array sees, a
-/// texture each, first first, or why there are none.
+/// texture each: the first, and those after it; or why there are none.
 fn layer_views<B: Gpu>(
     backend: &mut B,
     retired: &Retired<B>,
     resource: &Resource<B>,
     template: &SamplerViewTemplate,
-) -> Result<Vec<B::TextureView>, &'static str> {
+) -> Result<(B::TextureView, Vec<B::TextureView>), &'static str> {
     let (_, desc) = resource
         .layer(0)
         .0
@@ -427,7 +427,9 @@ fn layer_views<B: Gpu>(
         views.push(passing.keep(made, Object::TextureView));
     }
     passing.leave();
-    Ok(views)
+    let mut views = views.into_iter();
+    let first = views.next().ok_or("a view of no layers")?;
+    Ok((first, views.collect()))
 }
 
 /// A texel buffer view's texture and the interface's view of it, or why there are none.
@@ -491,12 +493,10 @@ pub fn create<B: Gpu>(
     let mut layers = None;
     let (view, texels, twin) = if !resource.layers().is_empty() {
         match layer_views::<B>(backend, retired, resource, template) {
-            Ok(mut views) if !views.is_empty() => {
-                let first = views.remove(0);
-                layers = Some(views);
+            Ok((first, after)) => {
+                layers = Some(after);
                 (Ok(first), None, None)
             }
-            Ok(_) => (Err("a view of no layers"), None, None),
             Err(why) => (Err(why), None, None),
         }
     } else if resource.buffer().is_some() {

@@ -25,6 +25,7 @@ on_each_device! {
     each_face_keeps_to_its_own_bits_of_the_stencil
     each_face_compares_its_own_bits_of_the_stencil
     a_long_buffer_of_texels_is_read_to_its_last
+    each_stage_reads_three_buffers_of_texels
     integers_are_wrapped_and_levelled_as_their_sampler_says
     an_image_without_a_format_is_written_in_its_own
     a_target_a_pixel_wide_is_fetched
@@ -972,6 +973,73 @@ void main() {{
     square(gl);
     let want = places.map(u32::to_le_bytes).concat().repeat(2);
     assert_eq!(gl.texels(&target, 0, 0, 4), want);
+    gl.ok();
+}
+
+/// Each stage reads three buffers of texels, each its own, beside a texture it samples.
+fn each_stage_reads_three_buffers_of_texels<B: HostWindows>(gl: &Gl<B>) {
+    let target = gl.target();
+    gl.framebuffer(&[&target], None);
+    gl.vertices(&[], &[]);
+    let format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    gl.program(&Sources {
+        vertex: Some(
+            "#version 330
+uniform samplerBuffer one, two, three;
+uniform sampler2D picture;
+out vec2 pixel;
+flat out vec4 told;
+void main() {
+    vec2 at = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+    pixel = at * 2.0 + 2.0;
+    told = vec4(texelFetch(one, 2).x, texelFetch(two, 2).x, texelFetch(three, 2).x, textureLod(picture, vec2(0.5), 0.0).x);
+    gl_Position = vec4(at, 0.0, 1.0);
+}",
+        ),
+        fragment: Some(
+            "#version 330
+uniform samplerBuffer four, five, six;
+uniform sampler2D picture;
+in vec2 pixel;
+flat in vec4 told;
+layout(location = 0) out vec4 colour;
+void main() {
+    vec4 own = vec4(texelFetch(four, 2).x, texelFetch(five, 2).x, texelFetch(six, 2).x, texture(picture, vec2(0.5)).x);
+    colour = pixel.x < 2.0 ? told : own;
+}",
+        ),
+        ..Sources::default()
+    });
+    let sampler = gl.context.create_sampler_state(&plain_sampler());
+    let sampler = sampler.expect("a sampler");
+    let mut want = Vec::new();
+    for (stage, own) in [(S::MESA_SHADER_VERTEX, 0u8), (S::MESA_SHADER_FRAGMENT, 100)] {
+        // Texel n of buffer k of a stage is of 10 k + n + its own number, and the texture of 40 and that.
+        let mut views: Vec<_> = (0..3u8)
+            .map(|k| {
+                let texels: Vec<u8> = (0..4).flat_map(|n| [10 * k + n + own; 4]).collect();
+                let held = gl.buffer(&texels);
+                view_of(gl, &held, (PIPE_BUFFER, format), [0, 0], [0, 0], PLAIN)
+            })
+            .collect();
+        let picture = gl.target();
+        filled(gl, &picture, [40 + own; 4]);
+        views.push(view_of(
+            gl,
+            &picture,
+            (PIPE_TEXTURE_2D, format),
+            [0, 0],
+            [0, 0],
+            PLAIN,
+        ));
+        gl.context
+            .bind_sampler_states(stage, 0, &[None, None, None, Some(&sampler)]);
+        let views: Vec<_> = views.iter().map(Some).collect();
+        gl.context.set_sampler_views(stage, 0, 4, 0, Some(&views));
+        want.extend([2 + own, 12 + own, 22 + own, 40 + own].repeat(2));
+    }
+    square(gl);
+    assert_eq!(gl.texels(&target, 0, 0, 4), want.repeat(4));
     gl.ok();
 }
 

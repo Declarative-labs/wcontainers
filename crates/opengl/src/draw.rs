@@ -1731,7 +1731,8 @@ pub(crate) fn binding_sets<B: Gpu>(
         let visible = visibility(stage);
         let beside = |image: &Image<B>| beside_written(stages, all, image);
         let images = image_views(backend, bound, built, made, beside)?;
-        // A sampler beside each texel buffer, where Gallium binds none.
+        // Programs load texel buffers and never sample them: Gallium binds no sampler beside one, and
+        // the converted program declares one. All of a stage's are the same.
         let beside_texels: Vec<u32> = built
             .bindings
             .iter()
@@ -1741,14 +1742,15 @@ pub(crate) fn binding_sets<B: Gpu>(
             .map(|b| b.binding)
             .collect();
         let stand_ins = stand_ins(backend, bound, built, made)?;
-        let first_beside = made.samplers.len();
-        for _ in &beside_texels {
-            let sampler = backend
-                .create_sampler(&TEXEL_SAMPLER)
-                .map_err(|e| format!("a texel buffer's sampler: {e:?}"))?;
-            made.samplers
-                .push(made.passing.keep(sampler, Object::Sampler));
-        }
+        let texel_sampler = match beside_texels.is_empty() {
+            true => None,
+            false => {
+                let sampler = backend
+                    .create_sampler(&TEXEL_SAMPLER)
+                    .map_err(|e| format!("a texel buffer's sampler: {e:?}"))?;
+                Some(made.passing.keep(sampler, Object::Sampler))
+            }
+        };
         // Uniform blocks the program reads that the frontend handed as bytes go through the
         // ring first, each as long as the program declares it.
         let mut copies: Vec<Vec<u8>> = Vec::new();
@@ -1916,14 +1918,16 @@ pub(crate) fn binding_sets<B: Gpu>(
                     }
                 }
                 SlotKind::Sampler => {
-                    if let Some(i) = beside_texels.iter().position(|&at| at == b.binding) {
-                        BindingResource::Sampler(&made.samplers[first_beside + i])
-                    } else {
-                        let sampler = bound
-                            .sampler(b.register)
-                            .ok_or("a sampler the program reads is not bound")?;
-                        BindingResource::Sampler(&sampler.sampler)
-                    }
+                    let beside = beside_texels.contains(&b.binding);
+                    BindingResource::Sampler(match texel_sampler.as_ref().filter(|_| beside) {
+                        Some(sampler) => sampler,
+                        None => {
+                            let bound = bound.sampler(b.register);
+                            &bound
+                                .ok_or("a sampler the program reads is not bound")?
+                                .sampler
+                        }
+                    })
                 }
                 SlotKind::Storage => match stored.iter().find(|(at, ..)| *at == b.binding) {
                     Some((_, range, zeros)) => BindingResource::StorageBuffer {
