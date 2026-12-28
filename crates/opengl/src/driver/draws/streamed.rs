@@ -9,7 +9,7 @@ use crate::stream::declaration;
 use values::MesaPrim as P;
 use values::QueryType as Q;
 use wcontainers_gpu::slow::SlowPath;
-use wcontainers_nir::mesa::StreamedOutput;
+use wcontainers_nir::mesa::{StreamedOutput, StreamedOutputs};
 
 on_each_device! {
     ;
@@ -84,7 +84,10 @@ pub(super) fn streaming<B: HostWindows>(
         panic!("held elsewhere");
     };
     set.shaders[at] = Some(Rc::new(Shader {
-        streamed: Ok(Some(declaration(outputs, strides))),
+        streamed: Ok(Some(declaration(&StreamedOutputs {
+            outputs: outputs.to_vec(),
+            strides,
+        }))),
         ..shader
     }));
 }

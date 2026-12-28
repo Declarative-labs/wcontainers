@@ -174,6 +174,14 @@ pub struct StreamedOutput {
     pub components: u8,
 }
 
+/// All a program streams (its transform feedback).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamedOutputs {
+    pub outputs: Vec<StreamedOutput>,
+    /// Each stream buffer's bytes a vertex.
+    pub strides: [u32; constants::STREAM_BUFFERS as usize],
+}
+
 /// The compiler's named layer for a program naming no layer.
 const NO_NAMED_LAYER: u32 = u32::MAX;
 
@@ -437,11 +445,9 @@ pub struct Prepared<M: MesaCompiler> {
     shader: PreparedShader<M>,
     /// The cache's key of the prepared program.
     pub key: [u8; blake3::OUT_LEN],
-    /// The outputs it streams (its transform feedback, none without it); `None` when one is a value
-    /// the route places neither at a location nor as the position.
-    pub streamed: Option<Vec<StreamedOutput>>,
-    /// Each stream buffer's bytes a vertex.
-    pub strides: [u32; constants::STREAM_BUFFERS as usize],
+    /// The outputs it streams (none without transform feedback); `None` when one is a value the route
+    /// places neither at a location nor as the position.
+    pub streamed: Option<StreamedOutputs>,
     /// Whether a fragment program reads where its samples are (`gl_SamplePosition`,
     /// `interpolateAtSample`, `interpolateAtOffset` of a value read per sample), which depends on
     /// the targets' sample count.
@@ -669,8 +675,9 @@ fn prepared<M: MesaCompiler + Clone, P>(
     place: fn(P) -> PreparedShader<M>,
 ) -> Result<Prepared<M>, ConvertError> {
     let shader = place(form.shader.ok_or(ConvertError::Mesa(NIR_SERIALIZE))?);
-    let streamed = (!form.streams_elsewhere).then(|| {
-        form.streamed
+    let streamed = (!form.streams_elsewhere).then(|| StreamedOutputs {
+        outputs: form
+            .streamed
             .iter()
             .map(|o| StreamedOutput {
                 buffer: o.buffer,
@@ -680,7 +687,8 @@ fn prepared<M: MesaCompiler + Clone, P>(
                 first_component: o.first_component,
                 components: o.components,
             })
-            .collect()
+            .collect(),
+        strides: form.strides,
     });
     let owned = |shader: M::Made| Made {
         compiler: compiler.clone(),
@@ -692,7 +700,6 @@ fn prepared<M: MesaCompiler + Clone, P>(
     Ok(Prepared {
         key: keyed(&form.key),
         streamed,
-        strides: form.strides,
         reads_sample_positions: form.reads_sample_positions,
         writes_sample_mask: form.writes_sample_mask,
         fetches_target: form.fetches_target,

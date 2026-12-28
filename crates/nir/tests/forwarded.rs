@@ -19,7 +19,7 @@ use wcontainers_nir::direct::FLATTEN;
 use wcontainers_nir::mesa::{
     CONVERTER_VERSION, DrawSettings, GLSL_INTERPOLATION, GLSL_NAME_KIND, GlslName, GlslNameKind,
     Interpolation, NIR_SERIALIZE, SLOT_KIND, SPIRV_TO_NIR, SQUARES_KIND, Stage, StreamedOutput,
-    Swizzle, VARIANT_RESULT, Wrap,
+    StreamedOutputs, Swizzle, VARIANT_RESULT, Wrap,
 };
 
 /// The stand-in's programs: a number naming each, so a record says which program a call was given.
@@ -1016,26 +1016,28 @@ fn a_prepared_program_carries_every_field_of_the_compilers_form() {
         assert_eq!(prepared.key, key_of(&[4, 5, 6]));
         assert_eq!(
             prepared.streamed,
-            Some(vec![
-                StreamedOutput {
-                    buffer: 1,
-                    offset: 8,
-                    location: 3,
-                    position: true,
-                    first_component: 2,
-                    components: 3
-                },
-                StreamedOutput {
-                    buffer: 2,
-                    offset: 20,
-                    location: 6,
-                    position: false,
-                    first_component: 1,
-                    components: 4
-                },
-            ])
+            Some(StreamedOutputs {
+                outputs: vec![
+                    StreamedOutput {
+                        buffer: 1,
+                        offset: 8,
+                        location: 3,
+                        position: true,
+                        first_component: 2,
+                        components: 3
+                    },
+                    StreamedOutput {
+                        buffer: 2,
+                        offset: 20,
+                        location: 6,
+                        position: false,
+                        first_component: 1,
+                        components: 4
+                    },
+                ],
+                strides: [12, 16, 24, 36],
+            })
         );
-        assert_eq!(prepared.strides, [12, 16, 24, 36]);
         assert_eq!(prepared.reads_sample_positions, on);
         assert_eq!(prepared.writes_sample_mask, on);
         assert_eq!(prepared.fetches_target, on);

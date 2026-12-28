@@ -3630,7 +3630,10 @@ fn run_stages<B: Gpu>(
         .tracker
         .close(backend)
         .map_err(|e| format!("{e:?}"))?;
-    let (variant, locations) = streamed_variant(vertex, elements, geometry.is_none());
+    let (mut variant, locations) = streamed_variant(vertex, elements);
+    if geometry.is_none() {
+        variant.transform = recorded_transform(vertex.transform);
+    }
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &variant)?;
     let vertex_key = (vs.id(), variant);
@@ -3810,7 +3813,7 @@ fn run_tessellated<B: Gpu>(
         .tracker
         .close(backend)
         .map_err(|e| format!("{e:?}"))?;
-    let (variant, locations) = streamed_variant(vertex, elements, false);
+    let (variant, locations) = streamed_variant(vertex, elements);
     let programs = &mut *context.programs;
     programs.built_for(backend, vs, &variant)?;
     let tessellator = programs
@@ -4012,13 +4015,8 @@ fn domain_read<B: Gpu>(binding: u32, range: &BufferRange<B::Buffer>) -> BindingE
 }
 
 /// The variant of a vertex program the stage helper runs, and the locations of its inputs: every
-/// input fetched in it, its position as a stage after it takes it, or as written where it is
-/// streamed itself (`last`).
-fn streamed_variant<B: Gpu>(
-    vertex: &Variant,
-    elements: &Elements<B>,
-    last: bool,
-) -> (Variant, Vec<u32>) {
+/// input fetched in it, its position as a stage after it takes it.
+fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Variant, Vec<u32>) {
     let attributes = elements.desc.attributes.iter().flatten();
     let locations: Vec<u32> = attributes.map(|a| a.location).collect();
     let variant = Variant {
@@ -4027,11 +4025,7 @@ fn streamed_variant<B: Gpu>(
             .filter_map(|&l| Some((l, elements.format(l)?)))
             .collect(),
         streamed: true,
-        transform: if last {
-            recorded_transform(vertex.transform)
-        } else {
-            streamed_transform(vertex.transform)
-        },
+        transform: streamed_transform(vertex.transform),
         ..vertex.clone()
     };
     (variant, locations)

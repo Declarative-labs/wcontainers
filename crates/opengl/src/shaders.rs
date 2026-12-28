@@ -10,7 +10,7 @@ use wcontainers_mesa_compiler_direct::Bridge;
 use wcontainers_nir::ConvertError;
 use wcontainers_nir::mesa::{
     Assembled, DrawSettings, Made, NearestSampler, Prepared, Received, ReceivedShader,
-    StreamedOutput, TextureSwizzle, Variant,
+    StreamedOutputs, TextureSwizzle, Variant,
 };
 use wcontainers_shaders::stage::{STREAM_BUFFERS, StreamOutput};
 
@@ -149,21 +149,17 @@ impl Drawn {
     }
 }
 
-/// What a program of `stage` streams of its `outputs`, a vertex every so many bytes of each buffer: only the last stage before the
-/// rasterizer streams any, and the compiler gives none it could not place.
-fn streamed(
-    stage: Stage,
-    outputs: Option<&[StreamedOutput]>,
-    strides: [u32; STREAM_BUFFERS],
-) -> Streamed {
+/// What a program of `stage` streams of its `outputs`: only the last stage before the rasterizer streams any, and the compiler
+/// gives none it could not place.
+fn streamed(stage: Stage, outputs: Option<&StreamedOutputs>) -> Streamed {
     let last = matches!(
         stage,
         Stage::Vertex | Stage::Geometry | Stage::TessEvaluation
     );
     match outputs {
         _ if !last => Ok(None),
-        Some([]) => Ok(None),
-        Some(outputs) => Ok(Some(stream::declaration(outputs, strides))),
+        Some(streamed) if streamed.outputs.is_empty() => Ok(None),
+        Some(streamed) => Ok(Some(stream::declaration(streamed))),
         None => Err("a streamed value that is neither at a location nor the position"),
     }
 }
@@ -181,7 +177,7 @@ pub fn create(shader: ReceivedShader<Bridge>) -> Rc<Shader> {
         wcontainers_nir::mesa::Stage::TessControl => Stage::TessControl,
         wcontainers_nir::mesa::Stage::TessEvaluation => Stage::TessEvaluation,
     };
-    let streamed = streamed(stage, prepared.streamed.as_deref(), prepared.strides);
+    let streamed = streamed(stage, prepared.streamed.as_ref());
     let pass_through = prepared.pass_through.take().map(|made| {
         let points = Assembled::Points as usize;
         let mut taken = 0;
@@ -249,20 +245,27 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wcontainers_nir::mesa::StreamedOutput;
 
     /// The last stages before the rasterizer stream what is declared, or nothing where nothing is; one the compiler could not
     /// place says why, of those stages alone.
     #[test]
     fn only_a_last_stage_streams_and_only_what_is_declared() {
-        let one = [StreamedOutput {
-            buffer: 1,
-            offset: 4,
-            location: 3,
-            position: false,
-            first_component: 0,
-            components: 2,
-        }];
-        let strides = [0, 12, 0, 0];
+        let one = StreamedOutputs {
+            outputs: vec![StreamedOutput {
+                buffer: 1,
+                offset: 4,
+                location: 3,
+                position: false,
+                first_component: 0,
+                components: 2,
+            }],
+            strides: [0, 12, 0, 0],
+        };
+        let none = StreamedOutputs {
+            outputs: Vec::new(),
+            ..one.clone()
+        };
         for (stage, last) in [
             (Stage::Vertex, true),
             (Stage::TessEvaluation, true),
@@ -271,11 +274,10 @@ mod tests {
             (Stage::Fragment, false),
             (Stage::Compute, false),
         ] {
-            let declared = streamed(stage, Some(&one), strides);
-            let want = last.then(|| stream::declaration(&one, strides));
-            assert_eq!(declared, Ok(want));
-            assert_eq!(streamed(stage, Some(&[]), strides), Ok(None));
-            assert_eq!(streamed(stage, None, strides).is_err(), last);
+            let want = last.then(|| stream::declaration(&one));
+            assert_eq!(streamed(stage, Some(&one)), Ok(want));
+            assert_eq!(streamed(stage, Some(&none)), Ok(None));
+            assert_eq!(streamed(stage, None).is_err(), last);
         }
     }
 }

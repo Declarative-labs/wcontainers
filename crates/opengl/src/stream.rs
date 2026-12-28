@@ -6,7 +6,7 @@ use wcontainers_gpu::{
     STORAGE_WORD, reflect::Interpolation, reflect::ScalarKind, reflect::StageValue,
     reflect::SystemValue,
 };
-use wcontainers_nir::mesa::StreamedOutput;
+use wcontainers_nir::mesa::StreamedOutputs;
 use wcontainers_shaders::stage::{STREAM_BUFFERS, StreamOutput, StreamOutputEntry};
 
 /// The semantics the driver names a vertex program's outputs by in the stage helper's terms: a
@@ -18,8 +18,8 @@ const LOCATION_COMPONENTS: u32 = naga::VectorSize::Quad as u32;
 
 /// The stage helper's declaration of the outputs st/mesa streams, each buffer's elements in
 /// offset order with the gaps between them named as gaps.
-pub fn declaration(outputs: &[StreamedOutput], strides: [u32; STREAM_BUFFERS]) -> StreamOutput {
-    let mut sorted = outputs.to_vec();
+pub fn declaration(streamed: &StreamedOutputs) -> StreamOutput {
+    let mut sorted = streamed.outputs.clone();
     sorted.sort_unstable_by_key(|o| (o.buffer, o.offset));
     let mut entries = Vec::new();
     let mut ends = [0u32; STREAM_BUFFERS];
@@ -54,7 +54,10 @@ pub fn declaration(outputs: &[StreamedOutput], strides: [u32; STREAM_BUFFERS]) -
         });
         ends[slot] = o.offset + u32::from(o.components) * word;
     }
-    StreamOutput { entries, strides }
+    StreamOutput {
+        entries,
+        strides: streamed.strides,
+    }
 }
 
 /// A geometry program's outputs, as the shaders crate reflects them, named as [`declaration`]
@@ -120,6 +123,7 @@ pub fn outputs(module: &naga::Module) -> Vec<StageValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wcontainers_nir::mesa::StreamedOutput;
 
     /// What is streamed is declared buffer by buffer in the order of its place there, whatever order it is given in, each gap
     /// before it four components at most at a time.
@@ -134,13 +138,14 @@ mod tests {
                 first_component,
                 components,
             };
-        let given = [
+        let outputs = vec![
             of(1, 40, Some(3), 1, 2),
             of(0, 28, Some(5), 0, 4),
             of(1, 4, None, 0, 3),
             of(0, 0, Some(2), 2, 1),
         ];
-        let made = declaration(&given, [44, 48, 0, 0]);
+        let strides = [44, 48, 0, 0];
+        let made = declaration(&StreamedOutputs { outputs, strides });
         assert_eq!(made.strides, [44, 48, 0, 0]);
         let entry = |e: &StreamOutputEntry| {
             let named = e.semantic.as_ref().map(ToString::to_string);
