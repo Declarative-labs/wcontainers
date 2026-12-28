@@ -75,18 +75,18 @@ fn values_of_one_register_are_parts_of_one_argument() {
 /// The outputs' struct ends on a multiple of the largest alignment among its members, however small the last is.
 #[test]
 fn a_struct_of_outputs_ends_on_its_largest_alignment() {
-    let p = pixel(
+    let built = |name: &str, size: u8, which: u64| {
+        let ty = ty(F32, size);
+        op(name, code::DCL_OUTPUT_BUILT_IN, ty, &["main"], &[which])
+    };
+    // Four floats, then the one distance.
+    let p = program(
+        ir::stage::VERTEX,
         &[
-            output("o", ty(F32, 4), 0),
-            op(
-                "d",
-                code::DCL_OUTPUT_BUILT_IN,
-                ty(F32, 1),
-                &["main"],
-                &[builtin::DEPTH],
-            ),
+            built("p", 4, builtin::POSITION),
+            built("c", 1, builtin::CLIP_DISTANCE),
         ],
-        &[write("o", "1f,2f,3f,4f"), write("d", "0.5f"), returns()],
+        &[write("p", "1f,2f,3f,4f"), write("c", "0.5f"), returns()],
     );
     let (m, _) = p.lowered(&VariantKey::default());
     let result = m.entry_points[0].function.result.as_ref().expect("outputs");
@@ -97,8 +97,8 @@ fn a_struct_of_outputs_ends_on_its_largest_alignment() {
     assert_eq!((offsets, *span), (vec![0, 16], 32));
 }
 
-/// A value made in one block is there in the next, and one made in a loop after it, whichever operand of an instruction it
-/// is beside one the block made itself.
+/// A value made in one block is there in the next, and one made in a loop after it, whatever is stored since where it was
+/// loaded from, and whichever operand of an instruction it is beside one the block made itself.
 #[test]
 fn a_value_of_the_block_before_is_any_operand() {
     for order in [["x", "y"], ["y", "x"]] {
@@ -107,6 +107,7 @@ fn a_value_of_the_block_before_is_any_operand() {
             branch("loop"),
             loops("loop", "done", "loop"),
             load("x", ty(F32, 1), "a", ""),
+            store("a", "", "9f"),
             load("again", ty(BOOL, 1), "more", ""),
             either("again", "loop", "done"),
             label("done"),
