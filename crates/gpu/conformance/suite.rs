@@ -13179,25 +13179,34 @@ struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec3<f32> }
 
 /// A uniform block of no bytes is none: it is never what its buffer holds from there on, nor the block bound before it.
 pub fn a_uniform_block_of_no_bytes_is_refused<B: Gpu>(b: B) {
-    refuses_blocks(b, |_| [(0, 0)]);
+    refuses_blocks(b, |_, _| [(0, 0)], false);
 }
 
-/// A uniform block that goes on past its buffer's end, or starts past it, or at no place a block starts, is none: it is never what a
-/// block bound before it holds.
-pub fn a_uniform_block_no_device_binds_is_refused<B: Gpu>(b: B) {
-    refuses_blocks(b, |align| {
-        [
-            (align, align + 16),
-            (2 * align, 16),
-            (u64::MAX - align + 1, align),
-            (align / 2, 16),
-        ]
-    });
+/// A uniform block that goes on past its buffer's end, or starts there or past it, is none: it is never what the block bound before it
+/// holds.
+pub fn a_uniform_block_past_its_buffers_end_is_refused<B: Gpu>(b: B) {
+    let ranges = |align: u64, size| [(0, size + 16), (size, 16), (u64::MAX - align + 1, align)];
+    refuses_blocks(b, ranges, false);
 }
 
-/// A program that reads a uniform block reads the one bound, of a buffer that holds two places a block starts at; the set of each of
-/// `ranges` is refused, or the draw that reads it, by a device that is then lost and asked no more.
-fn refuses_blocks<B: Gpu, const N: usize>(mut b: B, ranges: impl Fn(u64) -> [(u64, u64); N]) {
+/// A uniform block at a place none is said to start at is what is there, where the device binds it all the same, or is refused: it is
+/// never what the block bound before it holds.
+pub fn a_uniform_block_at_no_place_for_one_is_itself_or_none<B: Gpu>(b: B) {
+    let ranges = |align: u64, _| [(BLOCK.next_multiple_of(align) + align / 2, BLOCK)];
+    refuses_blocks(b, ranges, true);
+}
+
+/// The bytes of the block [`refuses_blocks`] reads.
+const BLOCK: u64 = 16;
+
+/// A program that reads a uniform block reads the one bound, of a buffer whose first is of ones and whose others are of fifths; of each
+/// of `ranges`, named by where blocks start and by the buffer's size, the set is refused, or the draw that reads it, by a device that is
+/// then lost and asked no more. Where it `may` be bound it is of fifths.
+fn refuses_blocks<B: Gpu, const N: usize>(
+    mut b: B,
+    ranges: impl Fn(u64, u64) -> [(u64, u64); N],
+    may: bool,
+) {
     const TEXT: &str = "
 @group(0) @binding(0) var<uniform> held: vec4<f32>;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -13205,14 +13214,17 @@ fn refuses_blocks<B: Gpu, const N: usize>(mut b: B, ranges: impl Fn(u64) -> [(u6
 }
 @fragment fn fs() -> @location(0) vec4<f32> { return held; }";
     let align = u64::from(b.caps().limits.min_uniform_offset_alignment);
+    let size = 4 * BLOCK.next_multiple_of(align);
     let desc = BufferDesc {
-        size: 2 * align,
+        size,
         usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
         intent: MapIntent::Often,
     };
     let ub = b.create_buffer(&desc).expect("create_buffer");
-    let ones = vec![1.0; desc.size as usize / size_of::<f32>()];
-    b.write_buffer(&ub, 0, &floats(&ones), WriteMode::Discard);
+    let words = size as usize / size_of::<f32>();
+    let ones = BLOCK as usize / size_of::<f32>();
+    let held: Vec<f32> = (0..words).map(|n| if n < ones { 1.0 } else { 0.2 }).collect();
+    b.write_buffer(&ub, 0, &floats(&held), WriteMode::Discard);
     let bound = |b: &mut B, (offset, size)| {
         b.create_binding_set(&[BindingEntry {
             binding: 0,
@@ -13257,19 +13269,27 @@ fn refuses_blocks<B: Gpu, const N: usize>(mut b: B, ranges: impl Fn(u64) -> [(u6
         };
         pass_of(b, &pass_with::<B>(&v, None), &[drawn]);
     };
-    let whole = bound(&mut b, (0, 16)).expect("create_binding_set");
-    draw(&mut b, &whole);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
-    assert_eq!(got, [255; 16]);
+    let shown = |b: &mut B| read_texture(b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    for (offset, texel) in [(BLOCK.next_multiple_of(align), 51), (0, 255)] {
+        let whole = bound(&mut b, (offset, BLOCK)).expect("create_binding_set");
+        draw(&mut b, &whole);
+        assert_eq!(shown(&mut b), [texel; 16], "from {offset}");
+    }
     ok(&mut b);
-    for range in ranges(align) {
+    for range in ranges(align, size) {
         match bound(&mut b, range) {
             Err(why) => assert!(matches!(why, GpuError::Invalid(_)), "{range:?}: {why:?}"),
             Ok(none) => {
                 draw(&mut b, &none);
-                let lost = DeviceStatus::Lost(LossReason::Error);
-                assert_eq!(b.status(), lost, "{range:?}");
-                return;
+                // A device may see what it was asked only as the work is submitted.
+                b.submit();
+                match b.status() {
+                    DeviceStatus::Ok if may => assert_eq!(shown(&mut b), [51; 16], "{range:?}"),
+                    status => {
+                        let lost = DeviceStatus::Lost(LossReason::Error);
+                        return assert_eq!(status, lost, "{range:?}");
+                    }
+                }
             }
         }
     }
@@ -21758,8 +21778,13 @@ macro_rules! tests {
         }
 
         #[test]
-        fn a_uniform_block_no_device_binds_is_refused() {
-            $crate::a_uniform_block_no_device_binds_is_refused($value);
+        fn a_uniform_block_past_its_buffers_end_is_refused() {
+            $crate::a_uniform_block_past_its_buffers_end_is_refused($value);
+        }
+
+        #[test]
+        fn a_uniform_block_at_no_place_for_one_is_itself_or_none() {
+            $crate::a_uniform_block_at_no_place_for_one_is_itself_or_none($value);
         }
 
         #[test]
