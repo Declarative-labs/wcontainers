@@ -18,7 +18,7 @@ use wcontainers_gpu::state::{
     BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, ProvokingVertex,
     RasterDesc, RenderTargetBlend, Topology, VertexLayoutDesc,
 };
-use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, StandaloneGpu};
+use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, RingKind, StandaloneGpu};
 use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 use wcontainers_gpu_trace::{Traced, TracedConfig};
 
@@ -794,4 +794,253 @@ fn a_released_counter_gives_back_every_object() {
     released(&mut b, color);
     assert_eq!(b.held(), held);
     healthy(b);
+}
+
+/// The targets put back are the front's, the clears asked of the others forgotten, whether or not the pass into those could be
+/// closed: what is drawn after goes into its own.
+#[test]
+fn targets_put_back_are_the_fronts_though_the_pass_was_refused() {
+    let one = [1.0f32.to_bits(); 4];
+    for refused in [false, true] {
+        let mut b = device(|_| {});
+        // Two of unlike sizes, drawn through temporaries, which closing copies back.
+        let sizes = [(4, 4), (2, 2)];
+        let others = sizes.map(|size| target(&mut b, size, Format::Rgba8Unorm, 1));
+        let own = target(&mut b, (4, 4), Format::Rgba8Unorm, 1);
+        let mut passes = PassTracker::default();
+        let into = targets(&[&others[0], &others[1]], None);
+        passes.set_targets(&mut b, into).expect("the targets");
+        passes.clear_color(&mut b, 0, one).expect("a clear");
+        b.refuse_after(refused.then_some(0));
+        let closed = passes.put_back(&mut b, Some(targets(&[&own], None)));
+        b.refuse_after(None);
+        let said = if refused {
+            Err(GpuError::OutOfMemory)
+        } else {
+            Ok(())
+        };
+        assert_eq!(closed, said);
+        passes.before_draw(&mut b, &[]).expect("a pass");
+        passes.close(&mut b).expect("a pass");
+        assert_eq!(read(&mut b, &own), [0; 64], "no clear of the others");
+        passes.clear_color(&mut b, 0, one).expect("a clear");
+        passes.close(&mut b).expect("a pass");
+        assert_eq!(read(&mut b, &own), [255; 64], "refused {refused}");
+        let first = if refused { [0; 64] } else { [255; 64] };
+        assert_eq!(read(&mut b, &others[0]), first, "refused {refused}");
+        assert_eq!(read(&mut b, &others[1]), [0; 16]);
+        healthy(b);
+    }
+}
+
+type Asked<'a> = (
+    &'a str,
+    Box<dyn Fn(&mut Device) -> Result<(), GpuError> + 'a>,
+);
+
+/// Each call a device out of memory may refuse is refused past those let through, by the one count, and does nothing: no object is
+/// made, no texel changed and no workgroup run. One let through does what it does.
+#[test]
+fn each_fallible_call_past_those_let_through_is_refused() {
+    let mut b = device(|_| {});
+    let own = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
+    let made = pipeline(&mut b);
+    let text = "@compute @workgroup_size(1) fn main() {}";
+    let module = ShaderModule::from_wgsl(text, "main", ShaderStage::Compute).expect("a module");
+    let shader = b.create_shader(&module).expect("a shader");
+    let program = b.create_program(&Program::Compute(&shader));
+    let program = program.expect("a program");
+    let desc = BufferDesc {
+        size: 64,
+        usage: BufferUsage::UNIFORM | BufferUsage::COPY_SRC | BufferUsage::READ_BACK,
+        intent: MapIntent::Rarely,
+    };
+    let buffer = b.create_buffer(&desc).expect("a buffer");
+    let queries = b.create_query_set(QueryKind::OcclusionAny, 2);
+    let queries = queries.expect("a query set");
+    let surface = b.create_surface(1).expect("a surface");
+    b.configure_surface(&surface, Format::Rgba8Unorm, 2, 2, false)
+        .expect("a surface");
+    let source = || ReadSource::Buffer {
+        buffer: &buffer,
+        offset: 0,
+        size: 16,
+    };
+    let sampler = wcontainers_gpu::resource::SamplerDesc {
+        min: wcontainers_gpu::resource::Filter::Nearest,
+        mag: wcontainers_gpu::resource::Filter::Nearest,
+        mip: wcontainers_gpu::resource::Filter::Nearest,
+        address: [wcontainers_gpu::resource::AddressMode::Clamp; 3],
+        lod_range: [0; 2],
+        anisotropy: 1,
+        compare: None,
+        border: wcontainers_gpu::resource::BorderColor::TransparentBlack,
+    };
+    let entry = wcontainers_gpu::resource::BindingEntry {
+        binding: 0,
+        stages: wcontainers_gpu::shader::StageSet::FRAGMENT,
+        resource: wcontainers_gpu::resource::BindingResource::UniformBuffer(
+            wcontainers_gpu::resource::BufferRange {
+                buffer: &buffer,
+                offset: 0,
+                size: 16,
+            },
+        ),
+    };
+    let whole = [wcontainers_gpu::draw::ScissorRect {
+        x: 0,
+        y: 0,
+        width: 2,
+        height: 2,
+    }];
+    let white = wcontainers_gpu::ClearValue::Color([1.0f32.to_bits(); 4]);
+    let texture = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::RENDER,
+        cube: false,
+        reinterpret: false,
+    };
+    let view = TextureViewDesc {
+        format: Format::Rgba8Unorm,
+        dimension: ViewDimension::D2,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    let done = |r: Result<_, GpuError>| r.map(|_: <Device as Gpu>::Buffer| ());
+    let blend = BlendDesc {
+        targets: [RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::all(),
+        }; MAX_COLOR_TARGETS],
+        same_for_all: true,
+        alpha_to_coverage: false,
+        logic_op: None,
+    };
+    let depth = DepthStencilDesc {
+        depth_compare: None,
+        depth_write: false,
+        stencil: None,
+        stencil_read_mask: [0xff; 2],
+        stencil_write_mask: [0xff; 2],
+        depth_bounds: None,
+    };
+    let raster = RasterDesc {
+        fill: FillMode::Solid,
+        cull: CullMode::None,
+        front: FrontFace::CounterClockwise,
+        depth_bias: 0,
+        depth_bias_slope: 0,
+        depth_bias_clamp: 0,
+        depth_clip: true,
+        scissor: false,
+        line_width: 1.0f32.to_bits(),
+        provoking: ProvokingVertex::First,
+        depth_minus_one: false,
+        sample_mask: !0,
+    };
+    let layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let bindings = [None; 4];
+    let dispatch = wcontainers_gpu::draw::DispatchCall {
+        program: &program,
+        bindings,
+        immediates: &[],
+        groups: wcontainers_gpu::draw::DispatchGroups::Direct([2, 1, 1]),
+    };
+    let viewport = [Viewport {
+        x: 0,
+        y: 0,
+        width: 2.0f32.to_bits(),
+        height: 2.0f32.to_bits(),
+        min_depth: 0,
+        max_depth: 1.0f32.to_bits(),
+    }];
+    let call = made.call(&viewport);
+    let calls: [Asked<'_>; 21] = [
+        ("a buffer", Box::new(|b| done(b.create_buffer(&desc)))),
+        ("a texture", Box::new(|b| done(b.create_texture(&texture)))),
+        (
+            "a view",
+            Box::new(|b| done(b.create_view(&own.texture, &view))),
+        ),
+        ("a sampler", Box::new(|b| done(b.create_sampler(&sampler)))),
+        ("a shader", Box::new(|b| done(b.create_shader(&module)))),
+        (
+            "a program",
+            Box::new(|b| done(b.create_program(&Program::Compute(&shader)))),
+        ),
+        ("a blend", Box::new(|b| done(b.create_blend(&blend)))),
+        (
+            "a depth state",
+            Box::new(|b| done(b.create_depth_stencil(&depth))),
+        ),
+        (
+            "a raster state",
+            Box::new(|b| done(b.create_raster(&raster))),
+        ),
+        (
+            "a layout",
+            Box::new(|b| done(b.create_vertex_layout(&layout))),
+        ),
+        (
+            "a binding set",
+            Box::new(|b| done(b.create_binding_set(std::slice::from_ref(&entry)))),
+        ),
+        (
+            "a query set",
+            Box::new(|b| done(b.create_query_set(QueryKind::OcclusionAny, 1))),
+        ),
+        ("a surface", Box::new(|b| done(b.create_surface(2)))),
+        ("a frame", Box::new(|b| done(b.current_texture(&surface)))),
+        ("a read back", Box::new(|b| done(b.read_back(&source())))),
+        (
+            "a read of queries",
+            Box::new(|b| done(b.read_queries(&queries, 0, 1))),
+        ),
+        (
+            "a read back now",
+            Box::new(|b| b.read_back_now(&source(), &mut [0; 16])),
+        ),
+        (
+            "a clear of boxes",
+            Box::new(|b| b.clear_rects(&own.view, Format::Rgba8Unorm, white, &whole)),
+        ),
+        (
+            "a ring write",
+            Box::new(|b| {
+                let mut at = [0];
+                done(b.write_buffer_ring(RingKind::Data, &[&[1; 16]], 16, &mut at))
+            }),
+        ),
+        ("a dispatch", Box::new(|b| b.dispatch(&dispatch))),
+        (
+            "a capture",
+            Box::new(|b| b.capture_vertices(&call, &[], false)),
+        ),
+    ];
+    for (what, call) in &calls {
+        let (held, ran) = (b.held(), b.workgroups());
+        b.refuse_after(Some(0));
+        assert_eq!(call(&mut b), Err(GpuError::OutOfMemory), "{what}");
+        assert_eq!((b.held(), b.workgroups()), (held, ran), "{what}");
+        assert_eq!(b.refuse_after(None), Some(0), "{what}");
+        assert_eq!(read(&mut b, &own), [0; 16], "{what}");
+    }
+    for (what, call) in &calls {
+        b.refuse_after(Some(1));
+        let _ = call(&mut b);
+        assert_eq!(b.refuse_after(None), Some(0), "{what} is one call");
+    }
+    assert_eq!((read(&mut b, &own), b.workgroups()), (vec![255; 16], 2));
 }
