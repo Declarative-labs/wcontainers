@@ -177,6 +177,12 @@ fn memory_nothing_reaches_is_told() {
         // SAFETY: a plain call of our own C function.
         let checked = unsafe { wc_caller_leaks_checked() } != 0;
         assert!(!leaks_now(), "nothing is left before");
+        let program = program_of(wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_VERTEX.0);
+        assert!(leaks_now(), "a program not freed is told in every build");
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_free gives back a program of its own no driver took")]
+        // SAFETY: the program was made just now, and no driver was given it.
+        unsafe { wc_caller_program_free(program) };
+        assert!(!leaks_now(), "and no more once it is freed");
         std::thread::spawn(|| std::mem::forget(std::hint::black_box(vec![7_u8; 4096]))).join().expect("the thread ends");
         assert_eq!(leaks_now(), checked, "a vector forgotten is told where leaks are checked");
         println!("{mark}");

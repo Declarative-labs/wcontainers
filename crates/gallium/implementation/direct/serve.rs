@@ -2116,16 +2116,16 @@ mod tests {
 
     /// A program given on a screen not served or a context not held is refused and given back, by every maker.
     ///
-    /// `taking` comes first, so the program's drop gives it back: nothing reaches the implementation and nothing is left
-    /// (LeakSanitizer's check, in a build with it).
+    /// `taking` comes first, so the program's drop gives it back: nothing reaches the implementation and every program
+    /// is freed.
     #[cfg(all(mesa, feature = "hostile"))]
     #[test]
     fn programs_on_keys_not_held_are_given_back() {
         use wcontainers_gallium::values::MesaShaderStage;
-        #[expect(unsafe_code, reason = "caller.c defines wc_caller_program and wc_caller_leaks_now as declared here")]
+        #[expect(unsafe_code, reason = "caller.c defines wc_caller_program and wc_caller_programs_left as declared here")]
         unsafe extern "C" {
             fn wc_caller_program(stage: i32) -> *mut core::ffi::c_void;
-            fn wc_caller_leaks_now() -> i32;
+            fn wc_caller_programs_left() -> i32;
         }
         /// A maker of a program of a stage with streamed outputs.
         type Maker = extern "C" fn(usize, usize, *mut core::ffi::c_void, crate::flat::FlatShaderState) -> usize;
@@ -2155,10 +2155,10 @@ mod tests {
             assert_eq!(super::create_compute_state::<Recording>(screen, given, program(MesaShaderStage::MESA_SHADER_COMPUTE), compute), 0, "compute: a program on a screen or a context not held");
         }
         assert_eq!(log.calls().len(), 1, "nothing reached the implementation after the context: {:?}", log.calls());
-        #[expect(unsafe_code, reason = "caller.c: wc_caller_leaks_now reads nothing of ours and returns a number")]
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_programs_left reads nothing of ours and returns a number")]
         // SAFETY: a plain call of our own C function.
-        let leaks = unsafe { wc_caller_leaks_now() };
-        assert_eq!(leaks, 0, "the programs refused were given back");
+        let left = unsafe { wc_caller_programs_left() };
+        assert_eq!(left, 0, "the programs refused were given back");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }

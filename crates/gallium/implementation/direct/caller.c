@@ -3,6 +3,7 @@
  * Mesa never would (a key never handed out, a key of another kind, a state given back twice, no template, lists past
  * their bound). Each case returns 0 when what C sees holds; the Rust test (tests/served.rs) checks what reached the
  * implementation. Built with the direct crate's `hostile` feature only. */
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@ int wc_caller_two_screens(uintptr_t first, uintptr_t second);
 int wc_caller_refused_context(uintptr_t address);
 int wc_caller_left_behind(uintptr_t address);
 int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, const char *device_vendor, int supported, uint64_t timestamp, int status);
+int wc_caller_programs_left(void);
 int wc_caller_leaks_now(void);
 int wc_caller_leaks_checked(void);
 int wc_caller_resources(uintptr_t address);
@@ -3990,11 +3992,23 @@ int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, c
 /* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */
 extern int __lsan_do_recoverable_leak_check(void) __attribute__((weak));
 
-/* 1 when memory nothing reaches is left now (LeakSanitizer's report printed), 0 when none is or the program is built
- * without LeakSanitizer. */
+/* How many programs made here (wc_caller_program) are not yet freed. */
+static atomic_int wc_caller_programs;
+static void wc_caller_program_freed(void *program)
+{
+    atomic_fetch_sub(&wc_caller_programs, 1);
+}
+
+int wc_caller_programs_left(void)
+{
+    return atomic_load(&wc_caller_programs);
+}
+
+/* 1 when a program made here was not freed, or memory nothing reaches is left now (LeakSanitizer's report printed), 0
+ * when neither is: a program is told in every build, other memory in one with LeakSanitizer. */
 int wc_caller_leaks_now(void)
 {
-    return __lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check() ? 1 : 0;
+    return wc_caller_programs_left() || (__lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check()) ? 1 : 0;
 }
 
 /* Whether this build checks for leaks (LeakSanitizer's check is linked): 1, else 0. */
@@ -18743,11 +18757,14 @@ static void filled_compute_state(struct pipe_compute_state *state)
 
 
 /* A program of the stage `stage` (a mesa_shader_stage) as st/mesa gives a driver one: a nir_shader of its own, with no
- * parent, as an address. */
+ * parent, as an address. It is counted until it is freed. */
 uintptr_t wc_caller_program(int32_t stage)
 {
     static const nir_shader_compiler_options options;
-    return (uintptr_t)nir_shader_create(NULL, (mesa_shader_stage)stage, &options);
+    nir_shader *program = nir_shader_create(NULL, (mesa_shader_stage)stage, &options);
+    ralloc_set_destructor(program, wc_caller_program_freed);
+    atomic_fetch_add(&wc_caller_programs, 1);
+    return (uintptr_t)program;
 }
 
 /* A program no driver took given back by its maker. */
