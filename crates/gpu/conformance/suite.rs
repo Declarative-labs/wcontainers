@@ -13110,6 +13110,171 @@ pub fn each_draw_takes_its_own_scissor<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Draws of one pass read one buffer from one place by layouts that take turns, each of a format of three bytes, which a device may
+/// have to convert, at a place of its own in the element: each reads its own bytes.
+pub fn layouts_that_take_turns_over_one_stream_read_each_its_own<B: Gpu>(mut b: B) {
+    const TEXT: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec3<f32> }
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) c: vec3<f32>) -> V {
+    return V(vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0), c);
+}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.c, 1.0); }";
+    let element = f32::from_le_bytes([255, 0, 51, 102]);
+    let vb = vertex_buffer(&mut b, &[element; 4]);
+    let layouts = [0u32, 1].map(|offset| {
+        let mut desc = VertexLayoutDesc {
+            streams: [None; MAX_VERTEX_STREAMS],
+            attributes: [None; MAX_VERTEX_STREAMS],
+        };
+        desc.streams[0] = Some(VertexStream {
+            stride: 4,
+            step: StepMode::Vertex,
+        });
+        desc.attributes[0] = Some(VertexAttribute {
+            location: 0,
+            stream: 0,
+            offset,
+            format: VertexFormat::Unorm8x3,
+        });
+        b.create_vertex_layout(&desc).expect("create_vertex_layout")
+    });
+    let p = program(&mut b, TEXT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 4;
+    let (t, v) = rgba8_target(&mut b, n);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let columns = [0.0f32, 1.0, 2.0, 3.0].map(|x| {
+        [Viewport {
+            x: x.to_bits(),
+            width: 1.0f32.to_bits(),
+            ..viewport(n, n)[0]
+        }]
+    });
+    let draws = [0, 1, 2, 3].map(|column: usize| {
+        call(
+            &p,
+            &bl,
+            &ds,
+            &rs,
+            &layouts[column % 2],
+            &streams,
+            &columns[column],
+            Topology::TriangleList,
+            vertices(0, 3),
+        )
+    });
+    pass_of(&mut b, &pass_with::<B>(&v, None), &draws);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    let want = picture(n, |x, _| {
+        [[255, 0, 51, 255], [0, 51, 102, 255]][x as usize % 2]
+    });
+    assert_close(&got, &want, 0, 4, n as usize);
+    ok(&mut b);
+}
+
+/// A uniform block of no bytes is none: it is never what its buffer holds from there on, nor the block bound before it.
+pub fn a_uniform_block_of_no_bytes_is_refused<B: Gpu>(b: B) {
+    refuses_blocks(b, |_| [(0, 0)]);
+}
+
+/// A uniform block that goes on past its buffer's end, or starts past it, or at no place a block starts, is none: it is never what a
+/// block bound before it holds.
+pub fn a_uniform_block_no_device_binds_is_refused<B: Gpu>(b: B) {
+    refuses_blocks(b, |align| {
+        [
+            (align, align + 16),
+            (2 * align, 16),
+            (u64::MAX - align + 1, align),
+            (align / 2, 16),
+        ]
+    });
+}
+
+/// A program that reads a uniform block reads the one bound, of a buffer that holds two places a block starts at; the set of each of
+/// `ranges` is refused, or the draw that reads it, by a device that is then lost and asked no more.
+fn refuses_blocks<B: Gpu, const N: usize>(mut b: B, ranges: impl Fn(u64) -> [(u64, u64); N]) {
+    const TEXT: &str = "
+@group(0) @binding(0) var<uniform> held: vec4<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return held; }";
+    let align = u64::from(b.caps().limits.min_uniform_offset_alignment);
+    let desc = BufferDesc {
+        size: 2 * align,
+        usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+        intent: MapIntent::Often,
+    };
+    let ub = b.create_buffer(&desc).expect("create_buffer");
+    let ones = vec![1.0; desc.size as usize / size_of::<f32>()];
+    b.write_buffer(&ub, 0, &floats(&ones), WriteMode::Discard);
+    let bound = |b: &mut B, (offset, size)| {
+        b.create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &ub,
+                offset,
+                size,
+            }),
+        }])
+    };
+    let layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let vl = b
+        .create_vertex_layout(&layout)
+        .expect("create_vertex_layout");
+    let p = program(&mut b, TEXT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let n = 2;
+    let (t, v) = rgba8_target(&mut b, n);
+    let vp = viewport(n, n);
+    let draw = |b: &mut B, set: &B::BindingSet| {
+        let mut bindings = [None; MAX_BINDING_SETS];
+        bindings[0] = Some(set);
+        let drawn = DrawCall {
+            bindings,
+            ..call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &[],
+                &vp,
+                Topology::TriangleList,
+                vertices(0, 3),
+            )
+        };
+        pass_of(b, &pass_with::<B>(&v, None), &[drawn]);
+    };
+    let whole = bound(&mut b, (0, 16)).expect("create_binding_set");
+    draw(&mut b, &whole);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+    assert_eq!(got, [255; 16]);
+    ok(&mut b);
+    for range in ranges(align) {
+        match bound(&mut b, range) {
+            Err(why) => assert!(matches!(why, GpuError::Invalid(_)), "{range:?}: {why:?}"),
+            Ok(none) => {
+                draw(&mut b, &none);
+                let lost = DeviceStatus::Lost(LossReason::Error);
+                assert_eq!(b.status(), lost, "{range:?}");
+                return;
+            }
+        }
+    }
+}
+
 /// Draws through two viewports with two depth ranges in one pass, then through a third, and states both pictures.
 pub fn each_draw_takes_its_own_viewport_and_depth_range<B: Gpu>(mut b: B) {
     // Each draw takes its own viewport and depth range: the full quad at depth 0.5, writing its window depth
@@ -21580,6 +21745,21 @@ macro_rules! tests {
         #[test]
         fn a_stream_of_stride_zero_reads_its_first_element() {
             $crate::a_stream_of_stride_zero_reads_its_first_element($value);
+        }
+
+        #[test]
+        fn layouts_that_take_turns_over_one_stream_read_each_its_own() {
+            $crate::layouts_that_take_turns_over_one_stream_read_each_its_own($value);
+        }
+
+        #[test]
+        fn a_uniform_block_of_no_bytes_is_refused() {
+            $crate::a_uniform_block_of_no_bytes_is_refused($value);
+        }
+
+        #[test]
+        fn a_uniform_block_no_device_binds_is_refused() {
+            $crate::a_uniform_block_no_device_binds_is_refused($value);
         }
 
         #[test]

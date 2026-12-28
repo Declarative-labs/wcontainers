@@ -4411,12 +4411,20 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let mut bound = Vec::with_capacity(entries.len());
         for e in entries {
             let r = match &e.resource {
-                BindingResource::UniformBuffer(r) => Bound::Uniform(
-                    held(&self.objects.buffers, r.buffer.0)
-                        .ok_or(GpuError::Invalid(GpuError::GONE))?,
-                    r.offset,
-                    r.size,
-                ),
+                BindingResource::UniformBuffer(r) => {
+                    let buffer = held(&self.objects.buffers, r.buffer.0)
+                        .ok_or(GpuError::Invalid(GpuError::GONE))?;
+                    // GL would refuse the range as it is bound, and leave the block bound before it.
+                    let align = self.caps.limits.min_uniform_offset_alignment;
+                    let end = r.offset.checked_add(r.size);
+                    let within = end.is_some_and(|end| end <= buffer.size);
+                    if r.size == 0 || !within || !r.offset.is_multiple_of(align.into()) {
+                        return Err(GpuError::Invalid(
+                            "a uniform block of no bytes, past its buffer's end or at no place a block is bound",
+                        ));
+                    }
+                    Bound::Uniform(buffer, r.offset, r.size)
+                }
                 BindingResource::Texture(v) => {
                     let v =
                         held(&self.objects.views, v.0).ok_or(GpuError::Invalid(GpuError::GONE))?;

@@ -2136,3 +2136,50 @@ fn a_draw_without_one_of_its_sets_is_refused_by_name() {
         assert!(b.last_log().contains(&named), "{named}: {}", b.last_log());
     }
 }
+
+/// A draw has one scissor at the most and one viewport: with more, or with no viewport, the device is lost by the name of what there
+/// is too much or too little of, and nothing is drawn.
+#[test]
+fn a_draw_of_two_scissors_or_viewports_is_refused() {
+    let one = ScissorRect {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+    };
+    let other = ScissorRect { x: 1, y: 1, ..one };
+    let two = [VIEWPORT[0]; 2];
+    let cases: [(&[ScissorRect], &[Viewport], Option<&str>); 6] = [
+        (&[], &VIEWPORT, None),
+        (&[one], &VIEWPORT, None),
+        (&[one, other], &VIEWPORT, Some("2 scissors in one draw")),
+        (&[one, one, one], &VIEWPORT, Some("3 scissors in one draw")),
+        (&[], &two, Some("2 viewports in one draw")),
+        (&[], &[], Some("0 viewports in one draw")),
+    ];
+    for (scissors, viewports, refused) in cases {
+        let mut b = recorded();
+        let (_t, tv) = target(&mut b, Format::Rgba8Unorm);
+        let p = made(&mut b, COVER, "red");
+        let blocks = blocks(&mut b);
+        let layout = layout(&mut b, 8, &[]);
+        b.begin_pass(&colour_pass(&tv, None));
+        let calls = calls_of(&mut b, |b| {
+            b.draw(&DrawCall {
+                scissors,
+                viewports,
+                ..triangle(&p, &blocks, &layout)
+            });
+        });
+        let drawn = count(&calls, "draw_");
+        let status = b.status();
+        match refused {
+            None => assert_eq!((status, drawn), (DeviceStatus::Ok, 1)),
+            Some(why) => {
+                assert_eq!(status, DeviceStatus::Lost(LossReason::Error), "{why}");
+                assert!(b.last_log().contains(why), "{why}: {}", b.last_log());
+                assert_eq!(drawn, 0, "{why}");
+            }
+        }
+    }
+}
