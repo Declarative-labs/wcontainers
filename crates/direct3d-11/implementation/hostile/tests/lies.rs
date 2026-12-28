@@ -1,7 +1,10 @@
 //! The hostile implementation set (src/glue_hostile.rs) through both glues, for every safe trait src/trust.rs lists:
-//! the caller's bytes (lengths that change, panics, re-entry, calls that never return), the implementation's methods,
-//! its objects' `Drop` and the bytes its Map lends (panics, re-entry, calls that never return, and for the bytes, lying
-//! lengths and contents), and its `Clone`, `PartialEq` and `Hash`, which panic and must never be asked. The generated
+//! the caller's bytes (lengths that change, re-entry, calls that never return; never a panic, as the buffer traits never
+//! unwind), the implementation's methods and its objects' `Drop` (panics, re-entry, calls that never return), the bytes
+//! its Map lends (re-entry, calls that never return, lying lengths and contents), its objects' `PartialEq` and `Hash`,
+//! which the glue asks to find the object served for an
+//! equal value (panics, re-entry, calls that never return, and answers equal always, never, or one hash for all), and
+//! their `Clone`, which panics and must never be asked. The generated
 //! driver calls every method the calling glue carries on every object it could make. Each test prints `LIE <what>: ...`.
 //! A report of AddressSanitizer, a hang (`LIE HANG`, or the run's time limit) or a crash other than a caught panic is a
 //! failure. Run one test per process.
@@ -11,21 +14,57 @@
 use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
+use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP;
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, ResourceRef};
 use wcontainers_direct3d_11_hostile::{
-    self as hostile, BytesWay, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When,
-    drive, fuzz, make_all,
+    self as hostile, BytesLie, BytesWay, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way,
+    When, drive, fuzz, make_all,
 };
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+
+/// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
+/// `serialized`), so that the tests run one at a time on any number of test threads: the lies planned, the objects alive
+/// and the calls counted are the whole program's.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits until no other test of this file runs, holds that until the guard drops, and starts the test honest (`honest`).
+/// A test that failed while holding it leaves it to the next (the lock is taken back, not refused), and whatever that
+/// test planned is undone here.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    let guard = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    honest_start();
+    guard
+}
+
+/// How long making every lie honest again may take: it takes a few locks only, so a longer wait is a lock never given
+/// back.
+const HONEST_WITHIN: Duration = Duration::from_secs(10);
+
+/// No lie planned, none of the bytes a Map lends, no re-entry, no lie of identity, and no call blocked; fails the test,
+/// by an assertion, when that is not done within `HONEST_WITHIN`.
+fn honest_start() {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    thread::spawn(move || {
+        hostile::plan(None);
+        hostile::on_reentry(None);
+        hostile::identity_lies(false, false);
+        let _ = done.send(());
+    });
+    assert!(
+        finished.recv_timeout(HONEST_WITHIN).is_ok(),
+        "every lie made honest within {HONEST_WITHIN:?}"
+    );
+}
 
 /// How long other calls may take while one is blocked by a lie.
 const OTHERS_WITHIN: Duration = Duration::from_secs(60);
@@ -129,10 +168,7 @@ fn settle(what: &str, before: i64) {
         "LIE {what}: objects of the implementation alive {} (before {before}), never-asked calls {never}",
         hostile::live()
     );
-    assert_eq!(
-        never, 0,
-        "the glue asked an implementation's Clone, PartialEq or Hash"
-    );
+    assert_eq!(never, 0, "the glue asked an implementation's Clone");
 }
 
 fn show(what: &str, driven: Driven) {
@@ -197,6 +233,7 @@ fn while_blocked(
 
 #[test]
 fn an_honest_drive_reaches_every_method() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let objects = world();
@@ -216,6 +253,7 @@ fn an_honest_drive_reaches_every_method() {
 
 #[test]
 fn the_callers_bytes_change_their_length_on_every_call() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let objects = world();
@@ -242,6 +280,7 @@ fn the_callers_bytes_change_their_length_on_every_call() {
 
 #[test]
 fn the_callers_bytes_reenter_the_glue() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let shared = Arc::new(world());
@@ -263,6 +302,7 @@ fn the_callers_bytes_reenter_the_glue() {
 
 #[test]
 fn the_callers_bytes_never_return() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     for at in 0..2 {
@@ -286,6 +326,7 @@ fn the_callers_bytes_never_return() {
 
 #[test]
 fn the_implementations_methods_panic() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -312,6 +353,7 @@ fn the_implementations_methods_panic() {
 
 #[test]
 fn the_implementations_methods_reenter_the_glue() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -362,6 +404,7 @@ fn the_implementations_methods_reenter_the_glue() {
 
 #[test]
 fn the_implementations_methods_never_return() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let total = honest_calls();
@@ -391,8 +434,124 @@ fn the_implementations_methods_never_return() {
     settle("implementation's methods, never return", before);
 }
 
+/// The objects' `PartialEq` and `Hash`, which the serving glue asks each time it serves an implementation's value: each
+/// panics, re-enters the glue and never returns (other drives go on) while every object hashes alike (so that `PartialEq`
+/// is asked too), and they answer equal always or hash every object alike. Every lie is told at its own site; drives
+/// end, nothing is left alive, and no lie reaches C. Two devices made one after the other are two objects unless both
+/// lie at once (equal always, one hash for all): then the second is served as the first.
+#[test]
+fn the_implementations_identity_lies() {
+    let _serial = serial();
+    quiet();
+    let before = hostile::live();
+    for (site, what) in [(Site::Equal, "PartialEq"), (Site::Hash, "Hash")] {
+        hostile::identity_lies(false, true);
+        let mut told = 0;
+        for every in [1, 2, 3] {
+            plan(site, Way::Panic, When::Every(every));
+            let objects = world();
+            let _ = within("a drive with a panicking identity", OTHERS_WITHIN, || {
+                drive(&objects, &honest)
+            });
+            drop(objects);
+            told += hostile::lies_told();
+        }
+        println!("LIE implementation's {what}, panic: {told} panics told");
+        assert!(told > 0, "{what}: the panics were told");
+        assert!(
+            hostile::calls_at(site) > 0,
+            "{what}: its own site counted its calls"
+        );
+        told = 0;
+        for every in [1, 3] {
+            plan(site, Way::Reenter, When::Every(every));
+            // A device made, served while the glue serves another value (a whole drive at each of the many asks of
+            // `PartialEq` while every object hashes alike would not end in any time limit).
+            hostile::on_reentry(Some(Arc::new(|| {
+                let objects = Objects::new();
+                let _ = objects.api.create_device(
+                    None,
+                    DriverType(1),
+                    Hmodule(0),
+                    CreateDeviceFlag(0),
+                    &LEVELS,
+                    SDK_VERSION,
+                );
+            })));
+            let objects = world();
+            let _ = within(
+                "a drive with a re-entering identity",
+                OTHERS_WITHIN * 10,
+                || drive(&objects, &honest),
+            );
+            drop(objects);
+            told += hostile::lies_told();
+        }
+        hostile::on_reentry(None);
+        println!("LIE implementation's {what}, re-enter: {told} re-entries");
+        assert!(told > 0, "{what}: the re-entries were told");
+        let mut met = 0;
+        for at in 0..20 {
+            plan(site, Way::Block, When::At(at * 7));
+            let (blocked, _) = while_blocked(
+                1,
+                || {
+                    let objects = world();
+                    let _ = drive(&objects, &honest);
+                    drop(objects);
+                },
+                || {
+                    let objects = world();
+                    let _ = drive(&objects, &honest);
+                },
+            );
+            met += blocked;
+        }
+        println!(
+            "LIE implementation's {what}, never return: blocked {met} times, every other drive ended"
+        );
+        assert!(met > 0, "{what}: a call was blocked");
+    }
+    for (equal_always, hash_alike) in [(false, false), (true, false), (false, true), (true, true)] {
+        hostile::plan(None);
+        hostile::identity_lies(equal_always, hash_alike);
+        let objects = world();
+        let driven = within("a drive with lying identity", OTHERS_WITHIN, || {
+            drive(&objects, &honest)
+        });
+        show(
+            &format!("PartialEq equal always {equal_always}, one hash for all {hash_alike}"),
+            driven,
+        );
+        let device = || {
+            objects
+                .api
+                .create_device(
+                    None,
+                    DriverType(1),
+                    Hmodule(0),
+                    CreateDeviceFlag(0),
+                    &LEVELS,
+                    SDK_VERSION,
+                )
+                .expect("a device")
+                .0
+        };
+        let (first, second) = (device(), device());
+        assert_eq!(
+            first == second,
+            equal_always && hash_alike,
+            "two devices are one only when both lie (equal always {equal_always}, one hash {hash_alike})"
+        );
+        drop((first, second, objects));
+    }
+    hostile::identity_lies(false, false);
+    settle("implementation's PartialEq and Hash", before);
+}
+
 #[test]
 fn the_implementations_drops_lie() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let mut told = 0;
@@ -445,29 +604,6 @@ fn the_implementations_drops_lie() {
     settle("implementation's Drop", before);
 }
 
-/// A sink and a source of the test's, for the bytes a Map lends.
-struct Sink(usize);
-
-impl ByteSink for Sink {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        self.0 += bytes.len();
-        Ok(bytes.len())
-    }
-}
-
-struct Source;
-
-impl ByteSource for Source {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        into.fill(0x3c);
-        Ok(into.len())
-    }
-}
-
 fn new_device() -> (
     hostile::Objects,
     Option<(
@@ -509,29 +645,150 @@ fn use_mapped(
 ) -> usize {
     let mut mapped = 0;
     for map_type in MAP_TYPES {
-        let Ok(lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else {
+        let Ok(mut lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else {
             continue;
         };
         mapped += 1;
         let length = usize::try_from(lent.data.len()).unwrap_or(0).min(1 << 20);
-        let _ = lent.data.write(&vec![0x5a; length]);
+        lent.data
+            .write(&mut MemoryWriter::new(), &vec![0x5a; length]);
         let mut back = vec![0; length];
-        let _ = lent.data.read(&mut back);
-        let _ = lent.data.read_to(&mut Sink(0));
-        let _ = lent.data.write_from(&mut Source);
+        lent.data.read(&mut MemoryWriter::new(), &mut back);
+        let _ = lent.data.read_array_at::<8>(&mut MemoryWriter::new(), 0);
+        lent.data
+            .write_array_at(&mut MemoryWriter::new(), 0, [0x3c_u8; 8]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
-        // After its Unmap the memory is gone: reads and writes reach nothing.
+        // After its Unmap the memory is gone: a write is kept nowhere and a read gives zeros (past a shorter end too,
+        // where the view gives zero for each byte outside).
+        lent.data.write(&mut MemoryWriter::new(), &[1; 16]);
         assert_eq!(
-            lent.data.write(&[1; 16]),
-            0,
+            lent.data.read_array_at::<16>(&mut MemoryWriter::new(), 0),
+            [0; 16],
             "lent memory written after its Unmap"
         );
     }
     mapped
 }
 
+/// Two lies at once: an Unmap of the implementation panics while the glue holds a Map's bytes, whose `Drop` panics too.
+///
+/// The Unmap is of a refused lending or of a lent one. Each entry answers a failure (Map: E_FAIL; Unmap: nothing, and
+/// the subresource is free again) and the process lives: the value drops alone and caught, never while the call's
+/// panic unwinds (which aborts the process).
+#[test]
+fn a_call_and_the_held_values_drop_panic_at_once() {
+    let _serial = serial();
+    quiet();
+    let before = hostile::live();
+    // The hostile implementation answers the levels 11_0 and 11_1 in turn, and 11_1 is refused: the second try is 11_0.
+    let (objects, made) = new_device();
+    let (objects, made) = if made.is_some() {
+        (objects, made)
+    } else {
+        new_device()
+    };
+    let Some((device, context)) = made else {
+        panic!("no device")
+    };
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    let failed = Err(wcontainers_component_object_model::constants::E_FAIL);
+    let drops = Lie {
+        site: Site::Drop,
+        way: Way::Panic,
+        when: When::Every(1),
+    };
+    let unmaps = || hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP);
+    // Map whose lending is refused (no length for a buffer's subresource 1): the implementation's Unmap, with the drop.
+    hostile::plan_both(
+        Lie {
+            site: Site::Method,
+            way: Way::Panic,
+            when: When::At(1),
+        },
+        drops,
+    );
+    let unmapped = unmaps();
+    let answer = within(
+        "a refused Map whose Unmap and drop panic",
+        OTHERS_WITHIN,
+        || {
+            context
+                .map(ResourceRef::Buffer(&buffer), 1, Map(2), 0)
+                .map(drop)
+        },
+    );
+    hostile::plan(None);
+    println!(
+        "LIE AT ONCE a refused Map: answered {answer:?}, Unmaps {} (before {unmapped})",
+        unmaps()
+    );
+    assert_eq!(
+        (answer, unmaps()),
+        (failed, unmapped + 1),
+        "a refused lending is given back by the implementation's Unmap, which panics"
+    );
+    // Unmap of a lent Map: the implementation's Unmap, with the drop.
+    // The hostile implementation's lying pitches refuse some lendings: an honest Map is tried until one is lent.
+    let lent = (0..32)
+        .map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0))
+        .find(Result::is_ok)
+        .unwrap_or(Err(wcontainers_component_object_model::constants::E_FAIL));
+    println!(
+        "LIE AT ONCE an honest Map before the implementation's Unmap: {}",
+        if lent.is_ok() { "lent" } else { "refused" }
+    );
+    assert!(
+        lent.is_ok(),
+        "an honest Map before the implementation's Unmap"
+    );
+    let unmapped = unmaps();
+    hostile::plan_both(
+        Lie {
+            site: Site::Method,
+            way: Way::Panic,
+            when: When::At(0),
+        },
+        drops,
+    );
+    within("an Unmap whose call and drop panic", OTHERS_WITHIN, || {
+        context.unmap(ResourceRef::Buffer(&buffer), 0)
+    });
+    let (told, unmapped_now) = (hostile::lies_told(), unmaps());
+    hostile::plan(None);
+    drop(lent);
+    println!("LIE AT ONCE Unmap: lies told {told}, Unmaps {unmapped_now} (before {unmapped})");
+    assert_eq!(
+        told, 2,
+        "Unmap: the implementation's Unmap panicked, and so did the Mapped's drop"
+    );
+    assert_eq!(
+        unmapped_now,
+        unmapped + 1,
+        "Unmap: the implementation's Unmap was asked once"
+    );
+    // The lending ended: the subresource maps again (a Map refused for a lying pitch is tried again).
+    let again = (0..32)
+        .map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0))
+        .find(Result::is_ok);
+    assert!(
+        again.is_some(),
+        "the subresource is free after the implementation's Unmap panicked"
+    );
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    drop(again);
+    println!(
+        "LIE a call and the held value's drop at once: a refused lending's Unmap and a lent one's Unmap each answered, the process lives"
+    );
+    drop((buffer, context, device, objects));
+    settle("a call and the held value's drop at once", before);
+    assert_eq!(hostile::live(), before, "every object made died");
+}
+
 #[test]
 fn the_bytes_a_map_lends_lie() {
+    let _serial = serial();
     quiet();
     let before = hostile::live();
     let (objects, made) = new_device();
@@ -550,12 +807,14 @@ fn the_bytes_a_map_lends_lie() {
         });
     }
     println!("LIE Map's bytes, lying lengths and contents: {mapped} Maps of 256 succeeded");
-    // The bytes a Map lends never panic: their methods promise not to unwind.
     // Re-entry: the same buffer unmapped and mapped again from inside the bytes' methods.
     let (inner_context, inner_buffer) = (context.clone(), buffer.clone());
     let mut told = 0;
     for every in [1, 2, 3] {
-        plan(Site::Mapped, Way::Reenter, When::Every(every));
+        hostile::plan_bytes(BytesLie {
+            way: BytesWay::Reenter,
+            when: When::Every(every),
+        });
         let (c, b) = (inner_context.clone(), inner_buffer.clone());
         hostile::on_reentry(Some(Arc::new(move || {
             c.unmap(ResourceRef::Buffer(&b), 0);
@@ -574,7 +833,10 @@ fn the_bytes_a_map_lends_lie() {
     // Never returning: another buffer of another device is mapped meanwhile.
     let mut met = 0;
     for at in 0..24 {
-        plan(Site::Mapped, Way::Block, When::At(at));
+        hostile::plan_bytes(BytesLie {
+            way: BytesWay::Block,
+            when: When::At(at),
+        });
         let (c, b) = (context.clone(), buffer.clone());
         let (blocked, _) = while_blocked(
             1,
@@ -604,6 +866,7 @@ fn the_bytes_a_map_lends_lie() {
 #[test]
 #[ignore = "a long run: FUZZ_SEED and FUZZ_CALLS"]
 fn fuzz_every_method() {
+    let _serial = serial();
     quiet();
     let number = |name: &str, default: u64| {
         std::env::var(name)
@@ -613,6 +876,8 @@ fn fuzz_every_method() {
     };
     let seed = number("FUZZ_SEED", 1);
     let calls = number("FUZZ_CALLS", 100_000);
+    // FUZZ_TWO=1: every round tells two lies at once, a panic of a method and of the drops of the values held.
+    let two_at_once = number("FUZZ_TWO", 0) == 1;
     let before = hostile::live();
     let mut rng = Rng::new(seed);
     let mut lies = Rng::new(seed ^ 0x5eed_0f11e5);
@@ -634,16 +899,33 @@ fn fuzz_every_method() {
     let started = Instant::now();
     while done < calls {
         let round = (calls - done).min(50_000);
-        if lies.below(3) == 0 {
+        if two_at_once {
+            // A method panics, and every few drops of the implementation's values panic too, often in the same entry (the
+            // strides are small, so the two meet).
+            hostile::plan_both(
+                Lie {
+                    site: Site::Method,
+                    way: Way::Panic,
+                    when: When::Every(1 + lies.step() % 5),
+                },
+                Lie {
+                    site: Site::Drop,
+                    way: Way::Panic,
+                    when: When::Every(1 + lies.step() % 3),
+                },
+            );
+        } else if lies.below(3) == 0 {
             hostile::plan(None);
         } else {
-            let site = [Site::Method, Site::Drop, Site::Mapped][lies.below(3)];
-            // The bytes a Map lends never panic.
-            let way = match site {
-                Site::Mapped => Way::Reenter,
-                _ => [Way::Panic, Way::Reenter][lies.below(2)],
-            };
-            plan(site, way, When::Every(7 + lies.step() % 500));
+            // One of the four sites, or the bytes a Map lends (which only re-enter: they never unwind).
+            let when = When::Every(7 + lies.step() % 500);
+            match [Site::Method, Site::Drop, Site::Equal, Site::Hash].get(lies.below(5)) {
+                Some(site) => plan(*site, [Way::Panic, Way::Reenter][lies.below(2)], when),
+                None => hostile::plan_bytes(BytesLie {
+                    way: BytesWay::Reenter,
+                    when,
+                }),
+            }
         }
         let fuzzed = within("a fuzzing round", OTHERS_WITHIN * 5, || {
             fuzz(&mut objects, &mut rng, round, &seed_resources)
@@ -658,7 +940,12 @@ fn fuzz_every_method() {
     hostile::plan(None);
     hostile::on_reentry(None);
     println!(
-        "FUZZ seed {seed}: calls {calls} in {:?}; called {}, skipped {}, panicked back {}; lies told {told}; objects made again {} times; kinds held at the end {}",
+        "FUZZ seed {seed}{}: calls {calls} in {:?}; called {}, skipped {}, panicked back {}; lies told {told}; objects made again {} times; kinds held at the end {}",
+        if two_at_once {
+            " (two lies at once)"
+        } else {
+            ""
+        },
         started.elapsed(),
         total.driven.called,
         total.driven.skipped,
@@ -673,4 +960,42 @@ fn fuzz_every_method() {
         wcontainers_direct3d_11_direct::foreign_lent_outstanding()
     );
     settle(&format!("fuzz seed {seed}"), before);
+}
+
+/// Microsoft's GetData page: S_FALSE when the data is not yet available. The hostile implementation's data is never
+/// ready (src/glue_record.rs, a not-yet exception line), though it has touched the bytes: its answer crosses the serving
+/// glue as S_FALSE, never as S_OK, so that the calling glue answers not ready and leaves the caller's bytes as they were.
+#[test]
+fn data_not_yet_available_crosses_both_glues_as_not_ready_and_leaves_the_callers_bytes() {
+    let _serial = serial();
+    hostile::plan(None);
+    let objects = world();
+    let context = objects
+        .device_context()
+        .expect("the hostile world's context");
+    let query = objects.query().expect("the hostile world's query");
+    let mut held = [0x5a_u8; 8];
+    let ready = {
+        let mut bytes = wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(
+            &mut held[..],
+            vstd::prelude::Ghost::assume_new(),
+            &mut MemoryWriter::new(),
+        );
+        context.get_data(
+            wcontainers_direct3d_11::AsynchronousRef::Query(query),
+            Some(
+                wcontainers_component_object_model::structures::HeldBytesMut {
+                    bytes: &mut bytes,
+                    memory_writer: &mut MemoryWriter::new(),
+                },
+            ),
+            0,
+        )
+    };
+    assert_eq!(
+        (ready, held),
+        (Ok(false), [0x5a; 8]),
+        "not ready, and the caller's bytes as they were"
+    );
+    drop(objects);
 }

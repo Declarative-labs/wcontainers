@@ -187,7 +187,7 @@ fn yuy2_compared(args: &[&str]) {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn nv12_planes_view_write_copy_and_map_as_direct3d_does() {
     // The WebGL 2 build's device is 10_0's, so both are made at 10_0 there.
@@ -273,7 +273,7 @@ fn level10(name: &str) {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn targets_blended_and_masked_each_their_own_way_at_10_0_as_direct3d_does() {
     level10("targets");
@@ -282,7 +282,7 @@ fn targets_blended_and_masked_each_their_own_way_at_10_0_as_direct3d_does() {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn view_sizes_and_level_counts_at_10_0_as_direct3d_does() {
     level10("resinfo");
@@ -291,7 +291,7 @@ fn view_sizes_and_level_counts_at_10_0_as_direct3d_does() {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn an_empty_slots_size_and_level_count_at_10_0_as_direct3d_does() {
     level10("resinfo_empty");
@@ -300,7 +300,7 @@ fn an_empty_slots_size_and_level_count_at_10_0_as_direct3d_does() {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn stream_output_of_a_vertex_shader_alone_at_10_0_as_direct3d_does() {
     level10("stream");
@@ -431,7 +431,7 @@ fn case_either_real(name: &str) {
 /// A colour map sampled bilinearly and clamped at a coordinate just below 1 worked out by the
 /// program as atg-simplecomputepc does, and at fixed coordinates around its edges; and that
 /// program's own compute shader run as it runs it, inside the Mandelbrot set; as the RTX 3080 or
-/// WARP gives them (they differ by the last bit of 1200 / 300, Gap list).
+/// WARP gives them (they differ by the last bit of 1200 / 300).
 #[cfg(not(feature = "webgl"))]
 #[test]
 fn colour_map_sampled_at_its_edges_as_direct3d_samples_it() {
@@ -506,7 +506,7 @@ fn typed_storage_loads_as_direct3d_does() {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn small_formats_read_and_drawn_at_10_0_as_direct3d_does() {
     case_args(&["small_formats", "10_0"], "ours", &[]);
@@ -685,7 +685,7 @@ fn every_format_requirement_of_levels_10_0_to_11_0_met_where_direct3d_meets_it()
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn format_support_as_direct3d_reports_it_but_the_named_shortfalls() {
     format_support_compared("11_0", "ours", &[], &[]);
@@ -724,7 +724,7 @@ fn format_support_and_creations_below_10_0_as_direct3d_reports_them() {
 }
 
 /// What a device of `level` makes and refuses, line by line, on a back end that reports no
-/// multisampling (the WebGL 2 build without a sample mask route, Gap list): a multisampled
+/// multisampling (the WebGL 2 build without a sample mask route): a multisampled
 /// texture real Direct3D makes is refused with `E_INVALIDARG`, as on a device without it, and
 /// only where ours reports no quality level at 4 samples of `R8G8B8A8_UNORM`.
 fn creations_without_multisampling(level: &str) {
@@ -899,7 +899,7 @@ fn normalised_targets_through_integer_twins_as_direct3d_draws_them() {
 #[test]
 #[cfg_attr(
     feature = "webgl",
-    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views (Gap list)"
+    ignore = "the WebGL 2 build is 9_3: its stages read 16 texture units, where 10_0 reads 128 shader resource views"
 )]
 fn no_multisampling_without_a_sample_mask_route_at_10_0() {
     let (code, got) = run_with(

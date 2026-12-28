@@ -1,6 +1,6 @@
 [submodule "crates/wcontainers-shaders/dxbc-spirv"]
-	path = crates/shader-converters/implementation/linked/dxbc-spirv
+	path = crates/shader-converters/implementation/direct/dxbc-spirv
 	url = https://github.com/doitsujin/dxbc-spirv.git
 [submodule "crates/wcontainers-shaders/dxil-spirv"]
-	path = crates/shader-converters/implementation/linked/dxil-spirv
+	path = crates/shader-converters/implementation/direct/dxil-spirv
 	url = https://github.com/HansKristian-Work/dxil-spirv.git

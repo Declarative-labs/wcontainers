@@ -547,8 +547,7 @@ void main() {{ colour = uvec4(texelFetch(one, {at}{level}).x, 0u, 0u, 1u); }}"
             square(gl);
             let more = words.map(|w| (w + 10).to_le_bytes()).concat();
             gl.write(&texture, 0, [0, 0, 0, 4, 1, 1], &more, 16);
-            gl.context
-                .buffer_subdata(&buffer, write_flag(0), 0, 16, &more);
+            gl.context.buffer_subdata(&buffer, write_flag(0), 0, &more);
         }
         let got = gl.texels(&target, 0, 0, 16);
         for (y, word) in words.into_iter().enumerate() {
@@ -557,8 +556,7 @@ void main() {{ colour = uvec4(texelFetch(one, {at}{level}).x, 0u, 0u, 1u); }}"
                 assert_eq!(texel, (word + more).to_le_bytes(), "{kind} ({x}, {y})");
             }
         }
-        gl.context
-            .buffer_subdata(&buffer, write_flag(0), 0, 16, &bytes);
+        gl.context.buffer_subdata(&buffer, write_flag(0), 0, &bytes);
         gl.raster(false);
     }
     gl.ok();
@@ -686,7 +684,7 @@ fn the_pass_goes_on_across_what_needs_no_other<B: HostWindows>(gl: &Gl<B>) {
         }),
         ("a buffer's bytes written", 0, &|| {
             gl.context
-                .buffer_subdata(&buffer, write_flag(0), 0, 4, &[5; 4]);
+                .buffer_subdata(&buffer, write_flag(0), 0, &[5; 4]);
         }),
         ("a texture mapped for writing", 0, &|| {
             drop(of_texture(write_flag(PIPE_MAP_FLUSH_EXPLICIT)));

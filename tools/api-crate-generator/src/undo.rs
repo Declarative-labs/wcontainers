@@ -5,9 +5,32 @@
 //! return of every method by its type (default deny), and judges every interface's effects and every enumeration's
 //! values; the rows of src/api.rs name, for an exact method, the fact they hold.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
+
+use crate::tree::{CRATES_FOLDER, RUST_EXTENSION};
+
+/// The report's statement of [`Reliance::Layout`].
+const LAYOUT_STATEMENT: &str = "a table's or record's layout is the one the metadata declares";
+/// The report's statement of [`Reliance::LiveObject`].
+const LIVE_OBJECT_STATEMENT: &str = "an object we hold a counted reference to stays live; Release gives back exactly ours";
+/// The report's statement of [`Reliance::FreeThreaded`].
+const FREE_THREADED_STATEMENT: &str = "the system's objects may be called and released from any thread (Send and Sync)";
+/// The report's statement of [`Reliance::ReturnsNormally`].
+const RETURNS_NORMALLY_STATEMENT: &str = "a call into the system returns: no exception is raised through our frames";
+/// The report's statement of [`Reliance::LentUntilEnd`].
+const LENT_UNTIL_END_STATEMENT: &str = "memory the system lends stays valid until the glue's own call of its end";
+/// The report's statement of [`Reliance::NoCallback`].
+const NO_CALLBACK_STATEMENT: &str = "the system runs no code of ours except through the COM objects we handed it";
+/// The report's statement of [`Reliance::CallerPromise`].
+const CALLER_PROMISE_STATEMENT: &str = "the C caller's pointers, as the header declares them";
+/// The report's statement of [`Reliance::LibraryExport`].
+const LIBRARY_EXPORT_STATEMENT: &str = "the calling glue's functions are the library's exports, loaded while it lives";
+/// The report's statement of [`Reliance::GlueKey`].
+const GLUE_KEY_STATEMENT: &str = "the glue's key is held only by the glue";
+/// The report's statement of [`Reliance::StandIn`].
+const STAND_IN_STATEMENT: &str = "the harness's own C stand-ins, which are no API";
 
 /// A fact a marked `unsafe` relies on.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -48,19 +71,19 @@ impl Reliance {
         Reliance::StandIn,
     ];
 
-    /// What is relied on.
+    /// Returns what is relied on.
     pub fn statement(self) -> &'static str {
         match self {
-            Reliance::Layout => "a table's or record's layout is the one the metadata declares",
-            Reliance::LiveObject => "an object we hold a counted reference to stays live; Release gives back exactly ours",
-            Reliance::FreeThreaded => "the system's objects may be called and released from any thread (Send and Sync)",
-            Reliance::ReturnsNormally => "a call into the system returns: no exception is raised through our frames",
-            Reliance::LentUntilEnd => "memory the system lends stays valid until the glue's own call of its end",
-            Reliance::NoCallback => "the system runs no code of ours except through the COM objects we handed it",
-            Reliance::CallerPromise => "the C caller's pointers, as the header declares them",
-            Reliance::LibraryExport => "the calling glue's functions are the library's exports, loaded while it lives",
-            Reliance::GlueKey => "the glue's key is held only by the glue",
-            Reliance::StandIn => "the harness's own C stand-ins, which are no API",
+            Reliance::Layout => LAYOUT_STATEMENT,
+            Reliance::LiveObject => LIVE_OBJECT_STATEMENT,
+            Reliance::FreeThreaded => FREE_THREADED_STATEMENT,
+            Reliance::ReturnsNormally => RETURNS_NORMALLY_STATEMENT,
+            Reliance::LentUntilEnd => LENT_UNTIL_END_STATEMENT,
+            Reliance::NoCallback => NO_CALLBACK_STATEMENT,
+            Reliance::CallerPromise => CALLER_PROMISE_STATEMENT,
+            Reliance::LibraryExport => LIBRARY_EXPORT_STATEMENT,
+            Reliance::GlueKey => GLUE_KEY_STATEMENT,
+            Reliance::StandIn => STAND_IN_STATEMENT,
         }
     }
 }
@@ -73,8 +96,9 @@ enum Match {
     Contains(&'static str),
 }
 
-/// Every mark reason the generator and its templates write, each with what it relies on; the first line that matches
-/// decides.
+/// Every mark reason the generator and its templates write, each with what it relies on.
+///
+/// The first line that matches decides.
 const REASONS: &[(Match, &[Reliance])] = &[
     (Match::Ends(", the library's export, called out"), &[Reliance::LibraryExport, Reliance::Layout, Reliance::ReturnsNormally, Reliance::NoCallback, Reliance::FreeThreaded]),
     (Match::Ends(", called out"), &[Reliance::Layout, Reliance::LiveObject, Reliance::FreeThreaded, Reliance::ReturnsNormally, Reliance::NoCallback]),
@@ -105,6 +129,9 @@ const REASONS: &[(Match, &[Reliance])] = &[
     (Match::Contains("IUnknown::QueryInterface's"), &[Reliance::CallerPromise, Reliance::Layout]),
     (Match::Contains("the promise that each entry is the library's export"), &[Reliance::LibraryExport]),
     (Match::Contains("exports that take what the metadata gives"), &[Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("own exports, declared with the parameters the metadata gives"), &[Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("own exports, linked by name above"), &[Reliance::LibraryExport]),
+    (Match::Contains("looked up by name in the loaded library"), &[Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("the glue's key"), &[Reliance::GlueKey]),
     (Match::Contains("the key to the glue's bookkeeping"), &[Reliance::GlueKey]),
     (Match::Contains("a block of ours whose Box was given up"), &[Reliance::LentUntilEnd]),
@@ -119,6 +146,10 @@ const REASONS: &[(Match, &[Reliance])] = &[
     (Match::Contains("the hostile C caller's"), &[Reliance::StandIn, Reliance::Layout]),
     (Match::Contains("the calling glue over exact.c's stand-in"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("exact.c"), &[Reliance::StandIn, Reliance::Layout]),
+    (Match::Contains("the calling glue over descriptors.c's stand-in"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("descriptors.c's stand-in D3D12CreateDevice"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("descriptors.c"), &[Reliance::StandIn, Reliance::Layout]),
+    (Match::Contains("the C between the glues"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("our own serving glue's exports"), &[Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("an older interface of the kind"), &[Reliance::Layout, Reliance::LiveObject]),
 ];
@@ -134,7 +165,18 @@ fn reliances_of(reason: &str) -> Option<&'static [Reliance]> {
     })
 }
 
-/// Every mark reason in the Rust files under `folder`, with the file it is in.
+/// The lint a mark names before its reason (`#[expect(unsafe_code, reason = "...")]`).
+const MARK_LINT: &str = "unsafe_code,";
+/// The start of a mark in the text written, before it is formatted.
+pub(crate) const MARK: &str = "expect(unsafe_code";
+/// The text that opens a mark's reason.
+const REASON_START: &str = "reason = \"";
+/// The quote that closes a mark's reason.
+const REASON_END: char = '"';
+/// The text between two failures of the check.
+pub(crate) const FAILURE_SEPARATOR: &str = "\n  ";
+
+/// Adds to `marks` every mark reason in the Rust files under `folder`, with the file it is in.
 fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
     let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
@@ -142,16 +184,13 @@ fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), S
     for path in paths {
         if path.is_dir() {
             marks_under(&path, marks)?;
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
+        } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) {
             let text = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-            let mut rest = text.as_str();
-            while let Some(at) = rest.find("unsafe_code,") {
-                rest = &rest[at + "unsafe_code,".len()..];
-                let trimmed = rest.trim_start();
-                let Some(after) = trimmed.strip_prefix("reason = \"") else { continue };
-                let Some(end) = after.find('"') else { continue };
+            // The text after each `unsafe_code,`: a mark when its reason follows.
+            for after_lint in text.split(MARK_LINT).skip(1) {
+                let Some(after) = after_lint.trim_start().strip_prefix(REASON_START) else { continue };
+                let Some(end) = after.find(REASON_END) else { continue };
                 marks.push((after[..end].to_string(), path.display().to_string()));
-                rest = &after[end..];
             }
         }
     }
@@ -161,12 +200,12 @@ fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), S
 /// Checks every mark of the direct crates written under `out` against `REASONS`, and returns the report's section.
 pub fn check(out: &Path) -> Result<String, String> {
     let mut marks = Vec::new();
-    marks_under(&out.join("crates"), &mut marks)?;
+    marks_under(&out.join(CRATES_FOLDER), &mut marks)?;
     let mut failures: Vec<String> = Vec::new();
     let mut by_reliance: BTreeMap<Reliance, usize> = BTreeMap::new();
-    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut reasons: BTreeSet<&str> = BTreeSet::new();
     for (reason, file) in &marks {
-        *reasons.entry(reason.clone()).or_default() += 1;
+        reasons.insert(reason.as_str());
         match reliances_of(reason) {
             Some(reliances) => reliances.iter().for_each(|reliance| *by_reliance.entry(*reliance).or_default() += 1),
             None => failures.push(format!("UNMATCHED MARK: \"{reason}\" ({file}): no line of src/undo.rs's REASONS says what it relies on")),
@@ -176,12 +215,69 @@ pub fn check(out: &Path) -> Result<String, String> {
     let _ = writeln!(report, "RELIANCES (what each mark relies on):");
     let _ = writeln!(report, "  marks {} with {} distinct reasons", marks.len(), reasons.len());
     for reliance in Reliance::ALL {
-        let count = by_reliance.get(&reliance).copied().unwrap_or(0);
+        let count = by_reliance.get(&reliance).copied().unwrap_or_default();
         let _ = writeln!(report, "  {reliance:?}: {count} marks rely on it: {}", reliance.statement());
     }
     if failures.is_empty() {
         Ok(report)
     } else {
-        Err(format!("{report}\nthe marks' reasons are not all matched:\n  {}", failures.join("\n  ")))
+        Err(format!("{report}\nthe marks' reasons are not all matched:\n  {}", failures.join(FAILURE_SEPARATOR)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checks that each fact a mark may rely on is stated, and no two alike.
+    #[test]
+    fn each_reliance_states_a_fact_of_its_own() {
+        let stated: std::collections::BTreeSet<&str> = Reliance::ALL.iter().map(|reliance| reliance.statement()).collect();
+        assert_eq!(stated.len(), Reliance::ALL.len());
+        assert!(stated.iter().all(|fact| fact.contains(' ')), "{stated:?}");
+    }
+
+    /// Checks that each mark whose reason no line matches fails the check, named with its file, after the report.
+    ///
+    /// A mark outside a Rust file, and a lint with no reason after it, is no mark.
+    #[test]
+    fn an_unmatched_reason_fails_the_check_with_each_mark_named() {
+        let out = std::env::temp_dir().join(format!("gac-undo-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let folder = out.join(CRATES_FOLDER).join("made");
+        std::fs::create_dir_all(&folder).expect("a made-up tree");
+        let marks = "#[expect(unsafe_code, reason = \"IUnknown's table\")]\n#[expect(unsafe_code, reason = \"no fact\")]\n\
+            #[expect(unsafe_code, dead_code)]\n#[expect(unsafe_code, reason = \"nothing either\")]\n";
+        std::fs::write(folder.join("a.rs"), marks).expect("written");
+        std::fs::write(folder.join("a.txt"), marks).expect("written");
+        let answer = check(&out);
+        let _ = std::fs::remove_dir_all(&out);
+        let file = folder.join("a.rs").display().to_string();
+        let mut report = String::from("RELIANCES (what each mark relies on):\n  marks 3 with 3 distinct reasons\n");
+        for reliance in Reliance::ALL {
+            let count = usize::from(matches!(reliance, Reliance::Layout | Reliance::FreeThreaded));
+            report.push_str(&format!("  {reliance:?}: {count} marks rely on it: {}\n", reliance.statement()));
+        }
+        assert_eq!(
+            answer,
+            Err(format!(
+                "{report}\nthe marks' reasons are not all matched:\n  \
+                UNMATCHED MARK: \"no fact\" ({file}): no line of src/undo.rs's REASONS says what it relies on\n  \
+                UNMATCHED MARK: \"nothing either\" ({file}): no line of src/undo.rs's REASONS says what it relies on"
+            ))
+        );
+    }
+
+    /// Checks that one mark whose reason no line matches fails the check alone, named with its file.
+    #[test]
+    fn one_unmatched_reason_fails_the_check() {
+        let out = std::env::temp_dir().join(format!("gac-undo-one-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let folder = out.join(CRATES_FOLDER).join("made");
+        std::fs::create_dir_all(&folder).expect("a made-up tree");
+        std::fs::write(folder.join("a.rs"), "#[expect(unsafe_code, reason = \"IUnknown's table\")]\n#[expect(unsafe_code, reason = \"no fact\")]\n").expect("written");
+        let answer = check(&out);
+        let _ = std::fs::remove_dir_all(&out);
+        let file = folder.join("a.rs").display().to_string();
+        let unmatched = format!("\nthe marks' reasons are not all matched:\n  UNMATCHED MARK: \"no fact\" ({file}): no line of src/undo.rs's REASONS says what it relies on");
+        assert!(answer.as_ref().is_err_and(|failure| failure.ends_with(&unmatched)), "{answer:?}");
     }
 }

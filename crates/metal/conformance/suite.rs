@@ -4155,7 +4155,7 @@ fn spin<M: Metal>(subject: &mut M, command_buffer: &M::CommandBuffer, words: &M:
 
 /// The steps of `SPIN` that keep one GPU thread busy for tens of milliseconds.
 ///
-/// https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpustarttime
+/// <https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpustarttime>
 pub const SPIN_STEPS: u32 = 1 << 23;
 
 /// The words `spin` reads: the seed it starts from, then the steps it takes, then the words it writes.

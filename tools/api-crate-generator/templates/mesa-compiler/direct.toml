@@ -31,6 +31,11 @@ wcontainers-mesa-compiler-conformance = { path = "../../conformance" }
 name = "conformance"
 path = "conformance_run.rs"
 
+# Each operation's number by its name (bridge/operations.c builds each operation's program).
+[[test]]
+name = "operations"
+path = "operations_run.rs"
+
 [build-dependencies]
 cc = "1"
 serde = { version = "1", features = ["derive"] }

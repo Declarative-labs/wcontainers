@@ -447,7 +447,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
         level: u32,
         layer: u32,
         winsys_drawable_handle: u64,
-        _: Option<&PipeBox>,
+        _: &[PipeBox],
     ) {
         screen_call((), || {
             let Some(context) = ctx else {
@@ -685,18 +685,11 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         resource: &Arc<Resource<B>>,
         usage: values::MapFlags,
         offset: u32,
-        size: u32,
         data: &[u8],
     ) {
         self.call((), || {
             let Some(buffer) = resource.buffer() else {
                 return;
-            };
-            let Some(data) = data.get(..size as usize) else {
-                refuse(format_args!(
-                    "buffer_subdata of {size} bytes from {} given",
-                    data.len()
-                ));
             };
             self.shared.backend().write_buffer(
                 buffer,

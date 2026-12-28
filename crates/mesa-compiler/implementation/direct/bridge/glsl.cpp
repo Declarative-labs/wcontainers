@@ -49,6 +49,11 @@
 /* One vertex stream; OpenGL's minimum of transform feedback buffers. */
 #define WC_GL_VERTEX_STREAMS 1
 #define WC_GL_TRANSFORM_FEEDBACK_BUFFERS 4
+/* OpenGL 4.6's minimums (table 23.71): the components streamed to the interleaved buffer, to each separate buffer,
+ * and the draw buffers of dual-source blending. */
+#define WC_GL_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS 64
+#define WC_GL_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS 4
+#define WC_GL_DUAL_SOURCE_DRAW_BUFFERS 1
 /* The common form's fragment coordinates: origin at the upper left, pixel centres at half. */
 #define WC_GL_FRAG_COORD_UPPER_LEFT true
 #define WC_GL_FRAG_COORD_HALF_INTEGER true
@@ -95,6 +100,9 @@ report_capabilities(struct gl_context *ctx)
    ctx->Const.MaxClipPlanes = WC_GL_CLIP_PLANES;
    ctx->Const.MaxVertexStreams = WC_GL_VERTEX_STREAMS;
    ctx->Const.MaxTransformFeedbackBuffers = WC_GL_TRANSFORM_FEEDBACK_BUFFERS;
+   ctx->Const.MaxTransformFeedbackInterleavedComponents = WC_GL_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS;
+   ctx->Const.MaxTransformFeedbackSeparateComponents = WC_GL_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS;
+   ctx->Const.MaxDualSourceDrawBuffers = WC_GL_DUAL_SOURCE_DRAW_BUFFERS;
    ctx->Const.MinProgramTexelOffset = WC_GL_TEXEL_OFFSET_MIN;
    ctx->Const.MaxProgramTexelOffset = WC_GL_TEXEL_OFFSET_MAX;
    ctx->Const.MaxTextureCoordUnits = WC_GL_DRAW_BUFFERS;
@@ -464,7 +472,9 @@ after_link(struct gl_shader_program *whole, struct gl_linked_shader *linked, uin
 {
    struct gl_program *prog = linked->Program;
    nir_shader *nir = prog->nir;
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, NULL);
+   nir_remove_dead_variables_options removable = {};
+   removable.can_remove_var = wc_removable_variable;
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, &removable);
    NIR_PASS(_, nir, gl_nir_lower_buffers, whole);
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       nir_lower_wpos_ytransform_options wpos = {};
@@ -606,8 +616,12 @@ wc_glsl_to_nir(const char *const sources[WC_STAGES], struct wc_glsl_program *out
          linked = false;
          break;
       }
-      wc_nir_buffers_as_words(nir, sizes, count, count);
+      const bool as_words = wc_nir_buffers_as_words(nir, sizes, count, count);
       free(sizes);
+      if (!as_words) {
+         linked = false;
+         break;
+      }
       nir_shader *received = nir_shader_clone(NULL, nir);
       if (received)
          wc_optimize(received);
@@ -624,6 +638,24 @@ wc_glsl_to_nir(const char *const sources[WC_STAGES], struct wc_glsl_program *out
       out->log = log;
    }
    return linked;
+}
+
+extern "C" uint32_t
+wc_glsl_stream_limits(uint32_t *out, uint32_t room)
+{
+   if (room < WC_GLSL_STREAM_LIMITS)
+      return 0;
+   struct gl_context *ctx = (struct gl_context *)calloc(1, sizeof(*ctx));
+   if (!ctx)
+      return 0;
+   report_capabilities(ctx);
+   out[0] = ctx->Const.MaxTransformFeedbackInterleavedComponents;
+   out[1] = ctx->Const.MaxTransformFeedbackSeparateComponents;
+   out[2] = ctx->Const.MaxDualSourceDrawBuffers;
+   free(ctx->screen);
+   free(ctx);
+   _mesa_glsl_builtin_functions_decref();
+   return WC_GLSL_STREAM_LIMITS;
 }
 
 extern "C" void

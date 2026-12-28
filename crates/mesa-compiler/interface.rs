@@ -80,7 +80,7 @@ pub struct FlatVar {
     pub blend_source: u32,
     /// One value for the patch: a control program's patch output, an evaluation program's patch input.
     pub patch: u32,
-    /// An output made exactly (GLSL's `invariant` or `precise`): every value stored to it comes from instructions the compiler may not reorder.
+    /// An output whose value is to be computed alike by every program computing it alike: one the program declares invariant (GLSL's `invariant`, SPIR-V's Invariant decoration); of a program whose outputs' own variables are gone, as st/mesa hands every program over, one a value of which is made exactly, which GLSL's linker marks what an `invariant` or `precise` output is made from.
     pub invariant: u32,
 }
 
@@ -290,7 +290,7 @@ pub struct PreparedForm<Prepared, Made> {
     pub shader: Option<Prepared>,
     /// The cache's key: NIR's serialised form (a prepared stage's after every step, state.rs:1178 to 1180; a variant's as the settings say, draw.rs:807 to 815).
     pub key: Vec<u8>,
-    /// The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value the route places neither at a location nor as the position (`streams_elsewhere`).
+    /// The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured variables may name (gl_Layer, a clip distance).
     pub streamed: Vec<StreamOutput>,
     /// The bridge's `strides`.
     pub strides: [u32; 4],

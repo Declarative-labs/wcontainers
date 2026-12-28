@@ -285,7 +285,7 @@ pub const BACK_BUFFER_FORMATS: [u32; 7] = [
 
 /// The interface format a back buffer of DXGI format `value` is held in: its own, and for the
 /// extended-range format the bits of `R10G10B10A2_UNORM`, which the present copy decodes.
-pub fn back_buffer_format(value: u32) -> Option<Format> {
+pub(crate) fn back_buffer_format(value: u32) -> Option<Format> {
     if value == dxgi::R10G10B10_XR_BIAS_A2_UNORM {
         return Some(Format::Rgb10a2Unorm);
     }

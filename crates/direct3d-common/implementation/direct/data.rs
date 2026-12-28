@@ -16,14 +16,14 @@ use core::mem::offset_of;
 macro_rules! primitive_bytes {
     ($($get:ident $put:ident $type:ty;)*) => {$(
         /// Reads the value at this offset, as C lays it out (little-endian).
-        pub fn $get(bytes: &[u8], at: usize) -> $type {
+        pub(crate) fn $get(bytes: &[u8], at: usize) -> $type {
             let mut value = [u8::MIN; size_of::<$type>()];
             value.copy_from_slice(&bytes[at..at + size_of::<$type>()]);
             <$type>::from_le_bytes(value)
         }
 
         /// Writes the value at this offset, as C lays it out (little-endian).
-        pub fn $put(bytes: &mut [u8], at: usize, value: $type) {
+        pub(crate) fn $put(bytes: &mut [u8], at: usize, value: $type) {
             bytes[at..at + size_of::<$type>()].copy_from_slice(&value.to_le_bytes());
         }
     )*};
@@ -62,19 +62,6 @@ pub(crate) fn put_guid(
 ) {
     let value = wcontainers_component_object_model_direct::guid_bytes(value);
     bytes[at..at + value.len()].copy_from_slice(&value);
-}
-
-/// Reads a GUID from its 16 bytes.
-pub(crate) fn decode_guid(bytes: &[u8]) -> wcontainers_component_object_model::structures::Guid {
-    get_guid(bytes, usize::MIN)
-}
-
-/// Writes a GUID as its 16 bytes.
-pub(crate) fn encode_guid(
-    value: &wcontainers_component_object_model::structures::Guid,
-    bytes: &mut [u8],
-) {
-    put_guid(bytes, usize::MIN, value);
 }
 
 /// A GUID as C lays it out: its 16 bytes, aligned as its first field (a 32-bit word).

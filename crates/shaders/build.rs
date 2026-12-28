@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 /// The folder of the converters' sources.
-const CONVERTERS: &str = "../shader-converters/implementation/linked";
+const CONVERTERS: &str = "../shader-converters/implementation/direct";
 
 /// An enum of a C++ header: the header, the enum's name, the Rust module its constants go in and their
 /// type.

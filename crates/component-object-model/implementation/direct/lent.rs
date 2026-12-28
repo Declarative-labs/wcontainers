@@ -4,9 +4,11 @@
 //!
 //! `ForeignLent` is the system's memory, which the calling glue receives from Map: it holds the objects the memory
 //! depends on, so it cannot die while any clone lives, and the calling glue revokes it before the system's Unmap. A
-//! revoke waits only for a copy under way, never for code of either side: `read_to` copies the bytes out before the
-//! sink runs, and `write_from` lets the source fill a buffer of ours before the bytes are copied in. (The spike's
-//! form held its lock while the sink or source ran, so a sink that called Unmap hung.)
+//! revoke waits only for a copy under way, never for code of either side: only memcpy runs under the view's lock. Once
+//! revoked, the view keeps its length and stands for memory of nobody's: a read gives zeros and a write goes nowhere,
+//! so that the owner's `VolatileBytes` promises (a length that never changes) still hold for a clone kept past the
+//! Unmap. Every request is cut to the bytes that lie inside (`BoundedBytes`), so that no request of the program's
+//! reaches past the memory lent.
 //!
 //! `Shadow` is memory of ours the serving glue lends the C side from Map to Unmap, from a pool Rust's allocator never
 //! gets back: the C side writes it at any moment, also after its Unmap, and only ever through its address. Blocks
@@ -16,22 +18,25 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use vstd::prelude::Ghost;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
+use crate::bounded::{BoundedBytes, inside};
 use crate::key::GlueKey;
 
 /// The smallest block of the pool.
+#[cfg(not(feature = "exact-shadow"))]
 const SMALLEST: usize = 64;
 
-/// The system's lent memory, shared by its clones; reached only through `VolatileBytes`, and empty once revoked.
+/// The system's lent memory, shared by its clones; reached only through `VolatileBytes`, and nobody's once revoked.
 #[derive(Clone)]
 pub struct ForeignLent(Arc<ForeignBlock>);
 
 struct ForeignBlock {
-    view: RwLock<Option<PointerBytes>>,
+    view: RwLock<Option<BoundedBytes<PointerBytes>>>,
     length: usize,
     /// The objects the memory belongs to, released when the last clone drops, under no lock.
     #[expect(dead_code, reason = "held only to keep the objects alive")]
@@ -56,9 +61,14 @@ impl ForeignLent {
             let pointer = core::ptr::with_exposed_provenance_mut::<u8>(address);
             #[expect(unsafe_code, reason = "memory the system lends us")]
             // SAFETY: the caller's promise; `keep` goes into the block, so the objects live as long as any clone.
-            let config = unsafe { PointerAndLength::new(pointer, length) };
+            let config = unsafe { PointerAndLength::new(pointer, length, Ghost::assume_new()) };
+            let view = BoundedBytes::new(PointerBytes::new(
+                config,
+                Ghost::assume_new(),
+                &mut MemoryWriter::new(),
+            ));
             ForeignLent(Arc::new(ForeignBlock {
-                view: RwLock::new(Some(PointerBytes::new(config))),
+                view: RwLock::new(Some(view)),
                 length,
                 keep,
             }))
@@ -71,19 +81,37 @@ impl ForeignLent {
         self.0.length
     }
 
-    /// Empties the view of every clone, waiting only for a copy under way.
+    /// Takes the system's memory from the view of every clone, waiting only for a copy under way.
     pub fn revoke(&self, _key: GlueKey) {
         *self.0.view.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// Runs `body` on the view under the lock: only copies by memcpy run there.
-    fn with_view<R>(&self, empty: R, body: impl FnOnce(&PointerBytes) -> R) -> R {
+    /// Runs `body` on the view under the read lock, or `revoked` once revoked: only copies by memcpy run there.
+    fn with_view<R>(
+        &self,
+        revoked: impl FnOnce() -> R,
+        body: impl FnOnce(&BoundedBytes<PointerBytes>) -> R,
+    ) -> R {
         self.0
             .view
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map_or(empty, body)
+            .map_or_else(revoked, body)
+    }
+
+    /// Runs `body` on the view under the write lock, or `revoked` once revoked: only copies by memcpy run there.
+    fn with_view_mut<R>(
+        &mut self,
+        revoked: impl FnOnce() -> R,
+        body: impl FnOnce(&mut BoundedBytes<PointerBytes>) -> R,
+    ) -> R {
+        self.0
+            .view
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .map_or_else(revoked, body)
     }
 }
 
@@ -95,45 +123,80 @@ fn buffer(length: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The length is the one lent, also after a revoke; a revoked view reads zeros. A request past the end moves only the
+/// bytes inside, as `BoundedBytes` says.
 impl VolatileBytes for ForeignLent {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
-        self.with_view(0, VolatileBytes::len)
+        self.0.length as u64
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        self.with_view(0, |view| view.read(into))
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(memory_writer, offset, &mut bytes);
+        bytes
     }
 
-    fn write(&self, bytes: &[u8]) -> usize {
-        self.with_view(0, |view| view.write(bytes))
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        // The bytes are copied out under the lock and the sink runs after it: a sink may revoke.
-        let copied = self.with_view(None, |view| {
-            let mut bytes = buffer(usize::try_from(view.len()).ok()?)?;
-            let read = view.read(&mut bytes);
-            bytes.truncate(read);
-            Some(bytes)
-        });
-        match copied {
-            Some(bytes) => sink.write(&bytes),
-            None => Ok(0),
+    fn read_at(&self, memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
+        let read = self.with_view(
+            || false,
+            |view| {
+                view.read_at(memory_writer, offset, &mut *into);
+                true
+            },
+        );
+        if !read {
+            let count = inside(self.len(), offset, into.len());
+            into[..count].fill(u8::MIN);
         }
     }
+}
 
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        // The source fills a buffer of ours under no lock; the bytes are copied in after it, unless revoked meanwhile.
-        let Some(mut bytes) = buffer(self.0.length) else {
-            return Ok(0);
-        };
-        let filled = source.read(&mut bytes)?.min(bytes.len());
-        Ok(self.with_view(0, |view| view.write(&bytes[..filled])))
+/// A revoked view takes a write and keeps none of it.
+impl VolatileBytesMut for ForeignLent {
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        self.write_at(memory_writer, offset, &bytes);
+    }
+
+    fn write_at(&mut self, memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
+        self.with_view_mut(|| (), |view| view.write_at(memory_writer, offset, bytes));
+    }
+
+    /// Reads into a buffer of ours, then writes it, so that no view's lock is held while another's is taken: a clone
+    /// shares its view.
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
+        let mut moved = vec![u8::MIN; inside(source.len(), source_offset, length)];
+        source.read_at(memory_writer, source_offset, &mut moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 
 /// Memory of ours lent to the C side from Map to Unmap.
-pub struct Shadow(Option<PoolBlock>, usize);
+pub struct Shadow {
+    block: Option<PoolBlock>,
+    /// The length lent to the C side.
+    length: usize,
+    /// How many of its first bytes stand for the implementation's bytes: the shorter of the length lent and the one
+    /// length the implementation answered, so that no read or write of them reaches past the implementation's end.
+    implementation: usize,
+}
 
 /// A block of ours: its whole view, address and size class.
 struct PoolBlock {
@@ -174,10 +237,15 @@ thread_local! {
 }
 
 impl Shadow {
-    /// Returns memory of this many bytes, from the pool or new; what it holds at first is unspecified. None when the
+    /// Returns memory of `length` bytes, from the pool or new, standing for the implementation's bytes of
+    /// `implementation_length` (the one length it answered); what it holds at first is unspecified. None when the
     /// allocator cannot give it.
-    pub fn allocate(length: usize) -> Option<Shadow> {
+    pub fn allocate(length: usize, implementation_length: u64) -> Option<Shadow> {
+        #[cfg(not(feature = "exact-shadow"))]
         let class = length.max(SMALLEST).checked_next_power_of_two()?;
+        // Exactly the length lent (at least one byte), so that a touch past it lands outside the block.
+        #[cfg(feature = "exact-shadow")]
+        let class = length.max(1);
         let spare = SPARE
             .try_with(|spare| {
                 let mut spare = spare.try_borrow_mut().ok()?;
@@ -202,84 +270,86 @@ impl Shadow {
                     reason = "a block of ours whose Box was given up, never to be freed"
                 )]
                 // SAFETY: `Box::into_raw` gave up the block, so no reference covers it; the pool keeps it for life.
-                let config = unsafe { PointerAndLength::new(block, class) };
+                let config = unsafe { PointerAndLength::new(block, class, Ghost::assume_new()) };
                 PoolBlock {
-                    view: PointerBytes::new(config),
+                    view: PointerBytes::new(config, Ghost::assume_new(), &mut MemoryWriter::new()),
                     address: block.expose_provenance(),
                     class,
                 }
             }
         };
-        Some(Shadow(Some(block), length))
+        Some(Shadow {
+            block: Some(block),
+            length,
+            implementation: inside(implementation_length, 0, length),
+        })
     }
 
     /// Returns the address of the first byte, its provenance exposed for C to use.
     pub fn address(&self) -> usize {
-        self.0.as_ref().map_or(0, |block| block.address)
+        self.block.as_ref().map_or(0, |block| block.address)
     }
 
-    /// Returns the length lent.
-    pub fn length(&self) -> usize {
-        self.1
-    }
-
-    /// Copies the bytes in from `source`'s `read_to`, with no copy of ours between, as many as both hold.
-    pub fn fill_from(&self, source: &impl VolatileBytes) {
-        let Some(block) = self.0.as_ref() else { return };
-        let Some(view) = block.view.part(0..self.1 as u64) else {
+    /// Copies the implementation's bytes in by `source`'s one `read` with `memory_writer`, of as many bytes as both
+    /// hold: no more than the one length the implementation answered, so the read's requirement holds.
+    pub fn fill_from<Writer>(
+        &mut self,
+        source: &impl VolatileBytes<MemoryWriter = Writer>,
+        memory_writer: &mut Writer,
+    ) {
+        let Some(mut bytes) = buffer(self.implementation) else {
             return;
         };
-        let mut writer = Filling { view, at: 0 };
-        let _ = source.read_to(&mut writer);
+        source.read(memory_writer, &mut bytes);
+        self.fill(&bytes);
     }
 
-    /// Copies the bytes the C side left out to `target`'s `write_from`, with no copy of ours between.
-    pub fn empty_into(&self, target: &impl VolatileBytes) {
-        let Some(block) = self.0.as_ref() else { return };
-        let Some(view) = block.view.part(0..self.1 as u64) else {
-            return;
-        };
-        let mut reader = Emptying { view, at: 0 };
-        let _ = target.write_from(&mut reader);
+    /// Copies the bytes the C side left out to `target` by its one `write` with `memory_writer`, from a copy of ours: as
+    /// many as both hold, no more than the one length the implementation answered, so the write's requirement holds.
+    pub fn empty_into<Writer>(
+        &self,
+        target: &mut impl VolatileBytesMut<MemoryWriter = Writer>,
+        memory_writer: &mut Writer,
+    ) {
+        let Some(bytes) = self.contents() else { return };
+        target.write(memory_writer, &bytes[..self.implementation]);
     }
 
     /// Writes zeros over the bytes lent, so that memory whose contents the API leaves undefined (a discarding Map)
     /// shows nothing of an earlier lending, with no read of the implementation's bytes.
-    pub fn clear(&self) {
+    pub fn clear(&mut self) {
         const ZEROS: [u8; 4096] = [0; 4096];
-        let Some(block) = self.0.as_ref() else { return };
-        let mut at = 0_u64;
-        let end = self.1 as u64;
-        while at < end {
-            let written = block
+        let Some(block) = self.block.as_mut() else {
+            return;
+        };
+        let end = self.length as u64;
+        // One run from every multiple of 4096 below the length lent, each inside it (no longer than the block's view).
+        for at in (0..end).step_by(ZEROS.len()) {
+            let run = inside(end, at, ZEROS.len());
+            block
                 .view
-                .part(at..end)
-                .map_or(0, |rest| rest.write(&ZEROS));
-            if written == 0 {
-                return;
-            }
-            at += written as u64;
+                .write_at(&mut MemoryWriter::new(), at, &ZEROS[..run]);
         }
     }
 
     /// Copies the bytes in from `bytes`, as many as both hold, and returns how many.
-    pub fn fill(&self, bytes: &[u8]) -> usize {
-        self.0.as_ref().map_or(0, |block| {
-            block
-                .view
-                .part(0..self.1 as u64)
-                .map_or(0, |view| view.write(bytes))
-        })
+    pub fn fill(&mut self, bytes: &[u8]) -> usize {
+        let count = inside(self.length as u64, 0, bytes.len());
+        let Some(block) = self.block.as_mut() else {
+            return 0;
+        };
+        // The count lies inside the length lent, which is no longer than the block's view.
+        block.view.write(&mut MemoryWriter::new(), &bytes[..count]);
+        count
     }
 
-    /// Returns a copy of the bytes the C side left, or none when the allocator cannot give it.
+    /// Returns a copy of the bytes the C side left, or none when the allocator cannot give it (none either once the
+    /// block is gone, which only `give_back` and `Drop` take).
     pub fn contents(&self) -> Option<Vec<u8>> {
-        let mut bytes = buffer(self.1)?;
-        let read = self
-            .0
-            .as_ref()
-            .map_or(0, |block| block.view.read(&mut bytes));
-        bytes.truncate(read);
+        let block = self.block.as_ref()?;
+        let mut bytes = buffer(self.length)?;
+        // The length lent is no longer than the block's view.
+        block.view.read(&mut MemoryWriter::new(), &mut bytes);
         Some(bytes)
     }
 }
@@ -287,7 +357,7 @@ impl Shadow {
 impl Shadow {
     /// Gives the block back to the pool, at the Unmap that ends the lending.
     pub fn give_back(mut self) {
-        let mut held = self.0.take();
+        let mut held = self.block.take();
         let _ = SPARE.try_with(|spare| {
             if let Ok(mut spare) = spare.try_borrow_mut()
                 && spare.0.len() < SPARE_BLOCKS
@@ -306,7 +376,9 @@ impl Shadow {
 
 impl Drop for Shadow {
     fn drop(&mut self) {
-        let Some(block) = self.0.take() else { return };
+        let Some(block) = self.block.take() else {
+            return;
+        };
         let released: Vec<PoolBlock> = {
             let mut abandoned = ABANDONED.lock().unwrap_or_else(PoisonError::into_inner);
             abandoned.push_back(block);
@@ -330,41 +402,3 @@ impl Drop for Shadow {
 #[cfg(test)]
 #[path = "lent_tests.rs"]
 mod tests;
-
-/// A sink writing a shadow's bytes in order, as many as it holds; past its end it takes nothing.
-struct Filling {
-    view: PointerBytes,
-    at: u64,
-}
-
-impl ByteSink for Filling {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        let written = self
-            .view
-            .part(self.at..self.view.len())
-            .map_or(0, |rest| rest.write(bytes));
-        self.at += written as u64;
-        Ok(written)
-    }
-}
-
-/// A source reading a shadow's bytes in order; past its end it gives nothing.
-struct Emptying {
-    view: PointerBytes,
-    at: u64,
-}
-
-impl ByteSource for Emptying {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        let read = self
-            .view
-            .part(self.at..self.view.len())
-            .map_or(0, |rest| rest.read(into));
-        self.at += read as u64;
-        Ok(read)
-    }
-}

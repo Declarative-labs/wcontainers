@@ -18,13 +18,6 @@
     reason = "generated: every method and call has the same shape"
 )]
 
-#[path = "../../../direct3d-11/implementation/direct/data.rs"]
-mod data_direct3d_11;
-#[path = "../../../direct3d-12/implementation/direct/data.rs"]
-mod data_direct3d_12;
-#[path = "../../../directx-graphics-infrastructure/implementation/direct/data.rs"]
-mod data_directx_graphics_infrastructure;
-
 use wcontainers_component_object_model as component_object_model;
 use wcontainers_direct3d_common as direct3d_common;
 
@@ -36,13 +29,17 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
-/// Where a lie is told: a method of the API's traits, an object's `Drop`, or the bytes a Map lends.
+/// Where a lie of `Way` is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object,
+/// or the bytes a Map lends), an object's `PartialEq`, or an object's `Hash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
     Drop,
-    Mapped,
+    Equal,
+    Hash,
 }
 
 /// How: a panic, a call back into the glue (the function `on_reentry` set), or a call that never returns until the
@@ -50,14 +47,6 @@ pub enum Site {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Panic,
-    Reenter,
-    Block,
-}
-
-/// How the caller's bytes lie at their nth call: a call back into the glue, or a call that never returns until the
-/// gate opens. Never a panic: the buffer traits' methods promise not to unwind (`no_unwind`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BytesWay {
     Reenter,
     Block,
 }
@@ -77,8 +66,33 @@ pub struct Lie {
     pub when: When,
 }
 
-static PLAN: Mutex<Option<Lie>> = Mutex::new(None);
-static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+/// How bytes lie inside a method of the buffer traits, which never unwind (`no_unwind`): a call back into the glue, or a
+/// call that never returns until the gate opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BytesWay {
+    Reenter,
+    Block,
+}
+
+/// One lie of the bytes a Map lends, told at the calls of their methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BytesLie {
+    pub way: BytesWay,
+    pub when: When,
+}
+
+/// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
+/// panics in its drop).
+static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
+static COUNTS: [AtomicU64; 4] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
+/// The lie of the bytes a Map lends, and the calls of their methods since the plan.
+static BYTES_PLAN: Mutex<Option<BytesLie>> = Mutex::new(None);
+static BYTES_COUNT: AtomicU64 = AtomicU64::new(0);
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
 static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -101,22 +115,38 @@ thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
+/// A site's place in `COUNTS`: its place in `Site`.
 fn site_index(site: Site) -> usize {
-    match site {
-        Site::Method => 0,
-        Site::Drop => 1,
-        Site::Mapped => 2,
-    }
+    site as usize
 }
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
+    plan_all(lie.as_slice(), None);
+}
+
+/// Sets a plan of two lies told at once, each at its own site's calls; counts every site from 0 again.
+pub fn plan_both(first: Lie, second: Lie) {
+    plan_all(&[first, second], None);
+}
+
+/// Sets a plan of one lie of the bytes a Map lends; counts every site from 0 again.
+pub fn plan_bytes(lie: BytesLie) {
+    plan_all(&[], Some(lie));
+}
+
+fn plan_all(lies: &[Lie], bytes: Option<BytesLie>) {
     COUNTS
         .iter()
         .for_each(|count| count.store(0, Ordering::SeqCst));
+    BYTES_COUNT.store(0, Ordering::SeqCst);
     TOLD.store(0, Ordering::SeqCst);
-    set_blocking(lie.is_some_and(|lie| lie.way == Way::Block));
-    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lie;
+    set_blocking(
+        lies.iter().any(|lie| lie.way == Way::Block)
+            || bytes.is_some_and(|lie| lie.way == BytesWay::Block),
+    );
+    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lies.to_vec();
+    *BYTES_PLAN.lock().unwrap_or_else(PoisonError::into_inner) = bytes;
 }
 
 /// Makes blocking lies (of the plan or of `LyingBytes`) block, or stops them, releasing every blocked call.
@@ -205,20 +235,24 @@ fn reenter() {
     reentry();
 }
 
+/// Whether the call `n` of a site (from 0) is one `when` names.
+fn due(when: When, n: u64) -> bool {
+    match when {
+        When::At(at) => n == at,
+        When::Every(every) => every > 0 && n.is_multiple_of(every),
+    }
+}
+
 /// Tells the plan's lie when this call of `site` is the one it names.
 fn lie(site: Site, what: &str) {
     let n = COUNTS[site_index(site)].fetch_add(1, Ordering::SeqCst);
-    let Some(lie) = *PLAN.lock().unwrap_or_else(PoisonError::into_inner) else {
-        return;
-    };
-    let hit = lie.site == site
-        && match lie.when {
-            When::At(at) => n == at,
-            When::Every(every) => every > 0 && n.is_multiple_of(every),
-        };
-    if !hit {
-        return;
-    }
+    let hit = PLAN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .copied()
+        .find(|lie| lie.site == site && due(lie.when, n));
+    let Some(lie) = hit else { return };
     TOLD.fetch_add(1, Ordering::SeqCst);
     match lie.way {
         Way::Panic => panic!("the hostile implementation panics in {what} (call {n} of {site:?})"),
@@ -227,10 +261,27 @@ fn lie(site: Site, what: &str) {
     }
 }
 
-/// The standard traits of an implementation's objects the glue never calls (src/trust.rs), by name.
+/// Tells the plan's lie of the bytes a Map lends when this call of their methods is the one it names.
+fn lie_in_bytes() {
+    let n = BYTES_COUNT.fetch_add(1, Ordering::SeqCst);
+    let planned = *BYTES_PLAN.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(lie) = planned.filter(|lie| due(lie.when, n)) else {
+        return;
+    };
+    TOLD.fetch_add(1, Ordering::SeqCst);
+    tell_in_bytes(lie.way);
+}
+
+/// Tells a lie of bytes inside a method of the buffer traits.
+fn tell_in_bytes(way: BytesWay) {
+    match way {
+        BytesWay::Reenter => reenter(),
+        BytesWay::Block => wait_at_gate(),
+    }
+}
+
+/// The standard trait of an implementation's objects the glue never calls (src/trust.rs), by name.
 const CLONE_NAME: &str = "Clone";
-const PARTIAL_EQ_NAME: &str = "PartialEq";
-const HASH_NAME: &str = "Hash";
 
 /// A method the glue never calls: a call is a defect the tests see.
 fn never_asked(what: &str) -> ! {
@@ -249,6 +300,27 @@ pub fn reached(place: &str) -> u64 {
         .get(place)
         .copied()
         .unwrap_or(0)
+}
+
+/// An object's kind and identity as a list's text shows it: `#`, the kind, `@`, the identity.
+fn named(kind: &str, identity: u64) -> String {
+    let mut name = String::from('#');
+    name.push_str(kind);
+    name.push('@');
+    name.push_str(&identity.to_string());
+    name
+}
+
+/// The last call of each place that reached the implementation, with the values passed by value.
+static LAST: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Returns the last call of `place` that reached the implementation, with the values it passed by value (empty: none).
+pub fn last_call(place: &str) -> String {
+    LAST.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(place)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Calls that reached the implementation whose arguments were not those a row answers with, by place.
@@ -276,49 +348,48 @@ fn record(call: String) {
             .entry(place.clone())
             .or_default() += 1;
     }
+    count_asked();
     *REACHED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .entry(place)
+        .entry(place.clone())
         .or_default() += 1;
+    LAST.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(place, call.clone());
     lie(Site::Method, &call);
 }
 
-/// Uses every byte lent: writes as many as the length says, reads them back, and both copies through.
-fn touch(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
+/// The log line of a call passing no value by value: its place, then an empty list.
+fn called(place: &str) -> String {
+    format!("{place}()")
+}
+
+/// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
+/// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
+/// view must cut every request past the end.
+fn touch(
+    held: wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) {
+    let wcontainers_component_object_model::structures::HeldBytesMut {
+        bytes,
+        memory_writer,
+    } = held;
     let length = usize::try_from(bytes.len())
         .unwrap_or(usize::MAX)
         .min(1 << 24);
-    let pattern = vec![0xa5_u8; length];
-    let _ = bytes.write(&pattern);
-    let mut back = vec![u8::MIN; length];
-    let _ = bytes.read(&mut back);
-    let _ = bytes.read_to(&mut Swallow);
-    let _ = bytes.write_from(&mut Pattern(0));
-}
-
-/// A sink that takes everything.
-struct Swallow;
-
-impl wcontainers_byte_sink::ByteSink for Swallow {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        Ok(bytes.len())
-    }
-}
-
-/// A source that fills whatever it is given, with a pattern of its count.
-struct Pattern(u8);
-
-impl wcontainers_byte_source::ByteSource for Pattern {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        self.0 = self.0.wrapping_add(1);
-        into.fill(self.0);
-        Ok(into.len())
-    }
+    let pattern = vec![0xa5_u8; length.saturating_add(1)];
+    bytes.write(memory_writer, &pattern);
+    let mut back = vec![u8::MIN; length.saturating_add(1)];
+    bytes.read(memory_writer, &mut back);
+    let end = bytes.len();
+    let _ = bytes.read_array_at::<8>(memory_writer, end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(memory_writer, end);
+    bytes.write_array_at(memory_writer, end.saturating_sub(8), [0x5a_u8; 8]);
+    bytes.write_array_at(memory_writer, end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -369,45 +440,9 @@ fn lying_pitch(honest: u32) -> u32 {
     }
 }
 
-/// Gives a sink more bytes than any length said, in pieces of changing sizes and contents, ignoring what it took.
-fn flood_sink<Sink: wcontainers_byte_sink::ByteSink>(
-    sink: &mut Sink,
-    most: usize,
-) -> Result<usize, Sink::Error> {
-    let mut given = 0;
-    let mut piece = 1_usize;
-    while given < most {
-        let chunk = vec![u8::try_from(piece % 251).unwrap_or(0); piece.min(most - given)];
-        let _ = sink.write(&chunk)?;
-        given += chunk.len();
-        piece = piece * 3 + 1;
-    }
-    Ok(given.saturating_mul(2))
-}
-
-/// Asks a source for bytes in pieces of changing sizes, more than any length said.
-fn drain_source<Source: wcontainers_byte_source::ByteSource>(
-    source: &mut Source,
-    most: usize,
-) -> Result<usize, Source::Error> {
-    let mut taken = 0;
-    let mut piece = 2_usize;
-    while taken < most {
-        let mut chunk = vec![u8::MIN; piece.min(most - taken)];
-        let read = source.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        taken += chunk.len();
-        piece = piece * 5 + 3;
-    }
-    Ok(taken.saturating_add(1))
-}
-
-/// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
-/// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a call back into the glue or a call that never
-/// returns until the gate opens (`BytesWay`).
+/// Bytes the caller lends the calling glue, lying in every way a safe implementation of the buffer traits can: a length
+/// that changes on every call (the `lengths` in turn), other bytes on every read, a value read past the end, and at the
+/// nth call of any of its methods, a call back into the glue or a call that never returns until the gate opens.
 pub struct LyingBytes {
     lengths: Vec<u64>,
     way: Option<(BytesWay, u64)>,
@@ -444,10 +479,7 @@ impl LyingBytes {
             && at == n
         {
             TOLD.fetch_add(1, Ordering::SeqCst);
-            match way {
-                BytesWay::Reenter => reenter(),
-                BytesWay::Block => wait_at_gate(),
-            }
+            tell_in_bytes(way);
         }
         n
     }
@@ -461,45 +493,234 @@ impl LyingBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         let n = self.call();
         self.length(n)
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
+        let _ = offset;
+        let n = self.call();
+        [u8::try_from(n % 251).unwrap_or(0); LENGTH]
+    }
+
+    /// Fills the whole buffer, whatever the offset and the length it answered.
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
+        let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
-        into.len().saturating_add(5)
     }
+}
 
-    fn write(&self, bytes: &[u8]) -> usize {
+/// Keeps no write.
+impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        let _ = (offset, bytes);
         let _ = self.call();
-        bytes.len().saturating_mul(3).saturating_add(1)
     }
 
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n))
-            .unwrap_or(usize::MAX)
-            .min(1 << 16)
-            .saturating_add(4096);
-        flood_sink(sink, most)
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
+        let _ = (offset, bytes);
+        let _ = self.call();
     }
 
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n))
-            .unwrap_or(usize::MAX)
-            .min(1 << 16)
-            .saturating_add(4096);
-        drain_source(source, most)
+    /// Copies nothing.
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        _length: usize,
+    ) {
     }
+}
+
+/// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
+static NOTING: AtomicBool = AtomicBool::new(false);
+/// One choice: the method's place, the part of its arguments chosen, and what it was.
+pub type Choice = (&'static str, &'static str, &'static str);
+/// That a call reached the implementation at all.
+const CALLED: &str = "called";
+/// An optional value that is given.
+const GIVEN: &str = "given";
+/// An optional value that is not given.
+const NONE: &str = "none";
+/// A Boolean that is false.
+const FALSE: &str = "false";
+/// A Boolean that is true.
+const TRUE: &str = "true";
+/// A text of no character.
+const EMPTY: &str = "empty";
+/// A text of one character or more.
+const TEXT: &str = "text";
+/// The number zero, or a list of no element.
+const ZERO: &str = "0";
+/// A number other than zero.
+const ANOTHER_NUMBER: &str = "other";
+/// A list of one element.
+const ONE: &str = "1";
+/// A list of two elements or more.
+const MORE: &str = "more";
+/// An element of a list unlike the first.
+const UNLIKE_THE_FIRST: &str = "unlike the first";
+/// A resource other than the last one named at the same place.
+const UNLIKE_THE_LAST: &str = "unlike the last";
+/// An object of no kind of these APIs.
+const FOREIGN: &str = "foreign";
+/// Each choice noted.
+static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// Notes the choices of every call that reaches the implementation from now on.
+pub fn note_choices() {
+    NOTING.store(true, Ordering::SeqCst);
+}
+
+/// Returns whether choices are noted now.
+fn noting() -> bool {
+    NOTING.load(Ordering::SeqCst)
+}
+
+/// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
+fn chose(place: &'static str, part: &'static str, choice: &'static str) {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place, part, choice));
+}
+
+/// Returns every choice noted, in order.
+pub fn choices_reached() -> Vec<Choice> {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .copied()
+        .collect()
+}
+
+/// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
+static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
+
+/// Notes that a GPU address names the resource `identity`, and whether the last one at the same part named another.
+fn addressed(place: &'static str, part: &'static str, identity: u64) {
+    let last = ADDRESSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place, part), identity);
+    if last.is_some_and(|last| last != identity) {
+        chose(place, part, UNLIKE_THE_LAST);
+    }
+}
+
+/// How a number, written `shown`, is noted: `ZERO` or `ANOTHER_NUMBER`.
+fn number(shown: &str) -> &'static str {
+    if shown == ZERO { ZERO } else { ANOTHER_NUMBER }
+}
+
+/// How a list's length is noted: `ZERO`, `ONE` or `MORE`.
+fn length(elements: usize) -> &'static str {
+    match elements {
+        0 => ZERO,
+        1 => ONE,
+        _ => MORE,
+    }
+}
+
+/// Returns whether an element of a list, each written as `shown` gives it, is unlike the first.
+fn unlike(mut shown: impl Iterator<Item = String>) -> bool {
+    shown
+        .next()
+        .is_some_and(|first| shown.any(|one| one != first))
+}
+
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<Choice> {
+    let mut listed: Vec<Choice> = CHOICES
+        .iter()
+        .flat_map(|&(place, part, choices)| {
+            choices.iter().map(move |&choice| (place, part, choice))
+        })
+        .collect();
+    listed.sort_unstable();
+    listed
+}
+
+#[cfg(test)]
+mod choices_tests {
+    use super::{Choice, addressed, choices_reached, length, number, unlike};
+
+    /// A list's elements are unlike the first only where one is: not in an empty list, nor in one of one element or of the
+    /// same element again.
+    #[test]
+    fn elements_are_unlike_the_first_only_where_one_is() {
+        let lists: [&[&str]; 5] = [&[], &["a"], &["a", "a"], &["a", "b"], &["a", "a", "b"]];
+        assert_eq!(
+            lists.map(|list| unlike(list.iter().map(|one| one.to_string()))),
+            [false, false, false, true, true]
+        );
+    }
+
+    #[test]
+    fn a_resource_is_noted_only_where_the_last_one_was_another() {
+        let noted = |place: &'static str, resources: &[(&'static str, u64)]| -> Vec<Choice> {
+            resources
+                .iter()
+                .for_each(|&(part, identity)| addressed(place, part, identity));
+            choices_reached()
+                .into_iter()
+                .filter(|(at, ..)| *at == place)
+                .collect()
+        };
+        assert_eq!(
+            noted(
+                "the same resource",
+                &[("a", 1), ("a", 1), ("b", 2), ("b", 2)]
+            ),
+            []
+        );
+        assert_eq!(
+            noted("another resource", &[("a", 1), ("b", 1), ("a", 2)]),
+            [("another resource", "a", "unlike the last")]
+        );
+    }
+
+    #[test]
+    fn numbers_and_lengths_are_told_apart_as_documented() {
+        assert_eq!(
+            ["0", "1", "-1", "0.5", "NaN"].map(number),
+            ["0", "other", "other", "other", "other"]
+        );
+        assert_eq!([0, 1, 2, 3].map(length), ["0", "1", "more", "more"]);
+    }
+}
+
+std::thread_local! {
+    /// How many calls of the API's methods reached the implementation on this thread.
+    static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts one call of the API's methods on this thread.
+fn count_asked() {
+    ASKED_HERE.with(|asked| asked.set(asked.get().wrapping_add(1)));
+}
+
+/// Returns how many calls of the API's methods reached this crate's implementation on this thread: a caller on one
+/// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
+pub fn asked_here() -> u64 {
+    ASKED_HERE.with(Cell::get)
 }
 
 /// A recorded object of the kind `Blob`.
@@ -531,7 +752,7 @@ impl<A> Clone for HostileBlob<A> {
 
 impl<A> PartialEq for HostileBlob<A> {
     fn eq(&self, other: &HostileBlob<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -539,7 +760,7 @@ impl<A> Eq for HostileBlob<A> {}
 
 impl<A> Hash for HostileBlob<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -581,7 +802,7 @@ impl<A> Clone for HostileDestructionNotifier<A> {
 
 impl<A> PartialEq for HostileDestructionNotifier<A> {
     fn eq(&self, other: &HostileDestructionNotifier<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -589,7 +810,7 @@ impl<A> Eq for HostileDestructionNotifier<A> {}
 
 impl<A> Hash for HostileDestructionNotifier<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -613,11 +834,18 @@ pub trait Hostile:
 
 impl<A: Hostile> direct3d_common::Blob for HostileBlob<A> {
     fn get_buffer_pointer(&self) -> u8 {
-        record("ID3DBlob::GetBufferPointer()".to_string());
+        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
         Default::default()
     }
     fn get_buffer_size(&self) -> usize {
-        record("ID3DBlob::GetBufferSize()".to_string());
+        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
+        if noting() {
+            chose(
+                direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+                "",
+                CALLED,
+            );
+        }
         Default::default()
     }
 }
@@ -626,11 +854,16 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record("ID3DDestructionNotifier::RegisterDestructionCallback()".to_string());
+        record(called(
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
+        ));
         touch(data);
         Err(E_NOTIMPL)
     }
@@ -640,9 +873,22 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
         record(format!(
-            "ID3DDestructionNotifier::UnregisterDestructionCallback(callback_id={:?})",
+            "{}(callback_id={:?})",
+            direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
+        if noting() {
+            chose(
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+                "",
+                CALLED,
+            );
+            chose(
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+                "callback_id",
+                number(&callback_id.to_string()),
+            );
+        }
         Ok(())
     }
 }
@@ -658,5 +904,93 @@ impl direct3d_common::Direct3DCommon for HostileLibrary {
 
 impl Hostile for HostileLibrary {}
 
+/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the
+/// argument's name down, with every choice it has: this API has no library to load, so no fuzz of this
+/// crate's shows that they reach an implementation.
+///
+/// It leaves out, each for its reason:
+/// - which object of one kind an argument names: the driver holds one of each kind;
+/// - an object of no kind of these APIs: the driver holds none, and the tests of the serving glue pass one from C;
+/// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
+/// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
+///   by a rule with a test of its own;
+/// - which text other than the empty one: the glue copies each the same way, up to a length with a test of its own;
+/// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
+/// - how many elements more than one a list has, and which of them are unlike the first;
+/// - which choices of two parts are made in one call;
+/// - an export of another API, which this crate implements too: that API's own crate lists it;
+/// - a method no call of which hands the implementation its arguments: component-object-model's conformance crate names each
+///   with its reason (`arguments::LEFT_OUT`), and a test compares.
+pub const CHOICES: &[(&str, &str, &[&str])] = &[
+    (
+        direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+        "",
+        &[CALLED],
+    ),
+    (
+        direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+        "",
+        &[CALLED],
+    ),
+    (
+        direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+        "callback_id",
+        &[ZERO, ANOTHER_NUMBER],
+    ),
+];
+
+/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's
+/// refusal): a fuzz shows it never reaches the implementation.
+pub const NEVER_CROSSING: &[Choice] = &[];
+
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
+
+#[cfg(test)]
+mod touch_tests {
+    use vstd::prelude::Ghost;
+    use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+    use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
+    use super::touch;
+
+    /// `touch` leaves bytes lent through the glue's bounded view holding its pattern, 0xa5, in all but their last eight,
+    /// which hold 0x5a: what it writes past their end the view cuts.
+    #[test]
+    fn touched_bytes_hold_the_pattern_then_the_last_word() {
+        let mut held = [0_u8; 24];
+        let mut bytes = wcontainers_component_object_model_direct::BoundedBytes::new(
+            wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(
+                &mut held,
+                Ghost::assume_new(),
+                &mut MemoryWriter::new(),
+            ),
+        );
+        touch(
+            wcontainers_component_object_model::structures::HeldBytesMut {
+                bytes: &mut bytes,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+        );
+        drop(bytes);
+        let mut expected = [0xa5_u8; 24];
+        expected[16..].fill(0x5a);
+        assert_eq!(held, expected);
+    }
+}
+#[cfg(test)]
+mod when_tests {
+    use super::{When, due};
+
+    /// `At(n)` names the call `n` alone, `Every(n)` the calls 0, n, 2n and on, and `Every(0)` none; calls count from 0.
+    #[test]
+    fn a_when_names_exactly_the_calls_its_documentation_says() {
+        let named = |when| (0..7).filter(|&n| due(when, n)).collect::<Vec<u64>>();
+        assert_eq!(named(When::At(0)), [0]);
+        assert_eq!(named(When::At(3)), [3]);
+        assert_eq!(named(When::At(9)), Vec::<u64>::new());
+        assert_eq!(named(When::Every(1)), [0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(named(When::Every(3)), [0, 3, 6]);
+        assert_eq!(named(When::Every(0)), Vec::<u64>::new());
+    }
+}

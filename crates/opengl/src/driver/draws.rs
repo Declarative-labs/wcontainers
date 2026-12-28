@@ -440,8 +440,7 @@ impl<B: HostWindows> Gl<B> {
         template.bind = PIPE_BIND_VERTEX_BUFFER | PIPE_BIND_INDEX_BUFFER | PIPE_BIND_SHADER_BUFFER;
         let made = Arc::new(self.driver.resource_create(&template).expect("a buffer"));
         let usage = values::MapFlags(PIPE_MAP_WRITE);
-        self.context
-            .buffer_subdata(&made, usage, 0, data.len() as u32, data);
+        self.context.buffer_subdata(&made, usage, 0, data);
         made
     }
 

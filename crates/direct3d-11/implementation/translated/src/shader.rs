@@ -121,7 +121,7 @@ impl TypedView {
     /// The format the shader's plain program is converted with, of the view's kind: one 32-bit
     /// channel for unordered access (which WebGPU reads and writes in one view), four for a typed
     /// buffer read, so that an empty slot reads zero in every component as Direct3D's does.
-    pub fn placeholder(self) -> Format {
+    pub(crate) fn placeholder(self) -> Format {
         match (self.kind, self.storage) {
             (FormatKind::Uint, true) => Format::R32Uint,
             (FormatKind::Sint, true) => Format::R32Sint,
@@ -204,7 +204,7 @@ fn program(bytecode: &[u8]) -> Result<&[u8]> {
 }
 
 /// The typed views a DXBC container's program declares.
-pub fn typed_views(bytecode: &[u8]) -> Result<Vec<TypedView>> {
+pub(crate) fn typed_views(bytecode: &[u8]) -> Result<Vec<TypedView>> {
     let mut views = Vec::new();
     let loads = loads_typed_storage(bytecode)?;
     for d in declarations(bytecode)? {
@@ -234,7 +234,7 @@ pub fn typed_views(bytecode: &[u8]) -> Result<Vec<TypedView>> {
 
 /// The location past every value `outputs` and `inputs` (of the next stage) list, where the values
 /// the programs add for each other pass (`VariantKey::linked`).
-pub fn linked_location<'a>(values: impl IntoIterator<Item = &'a StageValue>) -> u32 {
+pub(crate) fn linked_location<'a>(values: impl IntoIterator<Item = &'a StageValue>) -> u32 {
     values
         .into_iter()
         .map(|v| v.location + 1)
@@ -244,14 +244,14 @@ pub fn linked_location<'a>(values: impl IntoIterator<Item = &'a StageValue>) -> 
 }
 
 /// `outputs` name the layer each primitive is drawn into.
-pub fn names_layer(outputs: &[StageValue]) -> bool {
+pub(crate) fn names_layer(outputs: &[StageValue]) -> bool {
     outputs
         .iter()
         .any(|v| v.system == Some(SystemValue::RenderTargetArrayIndex))
 }
 
 /// The clip distances `outputs` write.
-pub fn clip_distances(outputs: &[StageValue]) -> u8 {
+pub(crate) fn clip_distances(outputs: &[StageValue]) -> u8 {
     outputs
         .iter()
         .filter(|v| v.system == Some(SystemValue::ClipDistance))
@@ -274,7 +274,7 @@ fn between_stages(values: &[StageValue]) -> Vec<u32> {
 /// Where a pixel program's `inputs` move (from, to) when one lies past the back end's `slots`
 /// inter-stage locations: the registers Direct3D numbers to 31, one of them the position, taken in
 /// order from location 0. Nothing moves otherwise; none when they are more than `slots`.
-pub fn input_moves(inputs: &[StageValue], slots: u32) -> Option<Vec<(u32, u32)>> {
+pub(crate) fn input_moves(inputs: &[StageValue], slots: u32) -> Option<Vec<(u32, u32)>> {
     let at = between_stages(inputs);
     if at.last().is_none_or(|&l| l < slots) {
         return Some(Vec::new());
@@ -288,7 +288,7 @@ pub fn input_moves(inputs: &[StageValue], slots: u32) -> Option<Vec<(u32, u32)>>
 /// Where a vertex program's `outputs` move to meet the pixel program reading `inputs` (moved by
 /// [`input_moves`]): each value it reads where it reads it, each other at its own location when
 /// that is inside `slots` and free, or else at the first free one; none when they do not fit.
-pub fn output_moves(
+pub(crate) fn output_moves(
     outputs: &[StageValue],
     inputs: &[StageValue],
     slots: u32,
@@ -321,7 +321,7 @@ pub fn output_moves(
 /// Moves the values `c`'s program passes between stages (a vertex program's outputs, a pixel
 /// program's inputs) from and to the locations `moves` names, in its module and its reflection.
 /// The module's content key becomes one of its key and the moves.
-pub fn relocate(c: &mut Converted, moves: &[(u32, u32)]) -> Result<()> {
+pub(crate) fn relocate(c: &mut Converted, moves: &[(u32, u32)]) -> Result<()> {
     use naga::{Binding, TypeInner};
     if moves.is_empty() {
         return Ok(());
@@ -396,7 +396,7 @@ pub fn relocate(c: &mut Converted, moves: &[(u32, u32)]) -> Result<()> {
 }
 
 /// The constant buffer slots a DXBC container's program indexes at run time, a bit each.
-pub fn indexed_constants(bytecode: &[u8]) -> Result<u16> {
+pub(crate) fn indexed_constants(bytecode: &[u8]) -> Result<u16> {
     Ok(declarations(bytecode)?
         .iter()
         .filter(|d| {
@@ -408,7 +408,7 @@ pub fn indexed_constants(bytecode: &[u8]) -> Result<u16> {
 }
 
 /// The texture slots a DXBC container's program declares as multisampled arrays, a bit each.
-pub fn multisampled_arrays(bytecode: &[u8]) -> Result<u128> {
+pub(crate) fn multisampled_arrays(bytecode: &[u8]) -> Result<u128> {
     Ok(declarations(bytecode)?
         .iter()
         .filter(|d| {
@@ -451,12 +451,12 @@ impl From<container::Element> for SignatureElement {
 
 /// The input signature (`ISGN`, or `ISG1` of shader model 5.1) of a DXBC container; empty where it
 /// has none. An error if the bytes are not such a container or the chunk is malformed.
-pub fn input_signature(bytecode: &[u8]) -> Result<Vec<SignatureElement>> {
+pub(crate) fn input_signature(bytecode: &[u8]) -> Result<Vec<SignatureElement>> {
     signature(bytecode, true)
 }
 
 /// The output signature (`OSGN`, `OSG5` of geometry shaders with streams, or `OSG1`).
-pub fn output_signature(bytecode: &[u8]) -> Result<Vec<SignatureElement>> {
+pub(crate) fn output_signature(bytecode: &[u8]) -> Result<Vec<SignatureElement>> {
     signature(bytecode, false)
 }
 
@@ -488,7 +488,7 @@ const VIEWPORT_ARRAY_INDEX: u32 = 5;
 
 /// Whether the shader writes the layer or viewport a primitive is drawn into, which only a geometry
 /// shader may on a device not offering it from every stage feeding the rasteriser (this one).
-pub fn writes_layer_or_viewport(bytecode: &[u8]) -> Result<bool> {
+pub(crate) fn writes_layer_or_viewport(bytecode: &[u8]) -> Result<bool> {
     Ok(output_signature(bytecode)?
         .iter()
         .any(|e| matches!(e.system, RENDER_TARGET_ARRAY_INDEX | VIEWPORT_ARRAY_INDEX)))
@@ -588,7 +588,7 @@ pub struct StageVariant {
 /// `elsewhere`) past `limit` uniform buffers, the highest first, keeping one for the helper
 /// constants where the program has them (`helpers`): its program reads them through textures
 /// (`ConstantsAsTexture`).
-pub fn constants_past_limit(
+pub(crate) fn constants_past_limit(
     reflection: &Reflection,
     set: u32,
     elsewhere: u16,
@@ -779,7 +779,7 @@ impl Helpers {
     /// The helper constants of the vertex program `passthrough` drawing a geometry stage that
     /// chooses a layer or viewport: the run it keeps (`stage::PASSTHROUGH_HELPERS`), in the block
     /// its module declares at the vertex stage's helper binding.
-    pub fn of_passthrough(passthrough: &ShaderModule, layer_from_stage: bool) -> Self {
+    pub(crate) fn of_passthrough(passthrough: &ShaderModule, layer_from_stage: bool) -> Self {
         let module = &passthrough.module;
         let binding = wcontainers_gpu::shader::ShaderStage::helper_binding(ShaderStage::Vertex);
         let size = module
@@ -846,7 +846,7 @@ pub fn convert(
 /// The key of a geometry shader declaring `typed`, whose pass-through passes `clip`'s clip
 /// distances at its location (`ClipDistanceInShader`); its form `replayed` by a vertex program
 /// where the back end has no compute programs (`GeometryAsReplay`).
-pub fn geometry_key(
+pub(crate) fn geometry_key(
     typed: &[TypedView],
     layered: u128,
     clip: Option<(u32, u8)>,
@@ -871,7 +871,7 @@ pub fn geometry_key(
 /// block); typed views take their placeholders, typed buffers read through storage buffers
 /// (`TexelBufferAsStorage`) or texture copies (`TexelBufferAsTexture`); a multisampled array is one layer, the only kind made
 /// (`multisampled_arrays`).
-pub fn base_key(stage: SourceStage, typed: &[TypedView], layered: u128) -> VariantKey {
+pub(crate) fn base_key(stage: SourceStage, typed: &[TypedView], layered: u128) -> VariantKey {
     let formats = |storage: bool| {
         typed
             .iter()
@@ -906,7 +906,7 @@ pub fn base_key(stage: SourceStage, typed: &[TypedView], layered: u128) -> Varia
 }
 
 /// The sampler slots a converted program reads, one bit each.
-pub fn sampler_slots(c: &Converted) -> u16 {
+pub(crate) fn sampler_slots(c: &Converted) -> u16 {
     c.reflection
         .bindings
         .iter()
@@ -916,7 +916,7 @@ pub fn sampler_slots(c: &Converted) -> u16 {
 
 /// The sampler slots a converted program gathers, compares or offsets through, one bit each: the
 /// program can mirror once only around plain samples, so through these it filters itself.
-pub fn mirror_filtered_slots(c: &Converted) -> u16 {
+pub(crate) fn mirror_filtered_slots(c: &Converted) -> u16 {
     let mut slots = 0;
     for m in &c.modules {
         let module = &m.module;
@@ -960,7 +960,7 @@ pub fn mirror_filtered_slots(c: &Converted) -> u16 {
 
 /// The texture slots a converted program reads as single-sampled depth textures (those it compares
 /// through), one bit each.
-pub fn depth_slots(c: &Converted) -> u128 {
+pub(crate) fn depth_slots(c: &Converted) -> u128 {
     let mut slots = 0;
     for m in &c.modules {
         for (_, g) in m.module.global_variables.iter() {
@@ -989,7 +989,7 @@ pub fn depth_slots(c: &Converted) -> u128 {
 }
 
 /// The texture slots a converted program reads, one bit each.
-pub fn texture_slots(c: &Converted) -> u128 {
+pub(crate) fn texture_slots(c: &Converted) -> u128 {
     c.reflection
         .bindings
         .iter()
@@ -1002,7 +1002,7 @@ pub fn texture_slots(c: &Converted) -> u128 {
 }
 
 /// Converts a shader of `expected` stage as the variant `key` asks.
-pub fn convert_variant(
+pub(crate) fn convert_variant(
     bytecode: &[u8],
     expected: SourceStage,
     key: &VariantKey,
@@ -1011,7 +1011,7 @@ pub fn convert_variant(
 }
 
 /// The pixel program of a draw without a pixel shader whose variant `key` needs one.
-pub fn pixel_program_for_variant(key: &VariantKey) -> Result<Converted> {
+pub(crate) fn pixel_program_for_variant(key: &VariantKey) -> Result<Converted> {
     answer(
         wcontainers_shaders::builtin::pixel_program_for_variant(key),
         1,
@@ -1020,7 +1020,7 @@ pub fn pixel_program_for_variant(key: &VariantKey) -> Result<Converted> {
 
 /// Converts a geometry shader as `key` asks: its compute form, which the stage helper runs, and the
 /// vertex program drawing what it made.
-pub fn convert_geometry(bytecode: &[u8], key: &VariantKey) -> Result<Converted> {
+pub(crate) fn convert_geometry(bytecode: &[u8], key: &VariantKey) -> Result<Converted> {
     answer(raw(bytecode, SourceStage::Geometry, key)?, 2)
 }
 
@@ -1042,7 +1042,7 @@ fn raw(
 /// The pass-through vertex program of a vertex shader writing cull distances, converted as `key`
 /// asks (`CullDistanceAsGeometry`). It depends only on the outputs, so each input is fetched as
 /// four 32-bit components of its declared kind.
-pub fn cull_passthrough(
+pub(crate) fn cull_passthrough(
     bytecode: &[u8],
     key: VariantKey,
     inputs: &[StageValue],

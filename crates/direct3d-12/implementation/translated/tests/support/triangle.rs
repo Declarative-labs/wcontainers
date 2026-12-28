@@ -13,8 +13,10 @@ use wcontainers_direct3d_12_translated::{Device, Error, GraphicsPipelineDesc, Pi
 use wcontainers_directx_graphics_infrastructure::dxgi;
 use wcontainers_gpu::{Gpu, state::ColorWrites};
 
-pub const VS: &[u8] = include_bytes!("../../../../../graphics-test/shaders/dxil/triangle.vs.dxil");
-pub const PS: &[u8] = include_bytes!("../../../../../graphics-test/shaders/dxil/triangle.ps.dxil");
+pub const VS: &[u8] =
+    include_bytes!("../../../../../graphics-test/shaders/dxil/triangle.vs.dxil");
+pub const PS: &[u8] =
+    include_bytes!("../../../../../graphics-test/shaders/dxil/triangle.ps.dxil");
 pub const RGBA8: u32 = dxgi::R8G8B8A8_UNORM;
 pub const SIZE: u32 = 256;
 /// The scene's clear colour and vertices (crates/graphics-test/src/scene.rs).

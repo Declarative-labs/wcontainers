@@ -3,6 +3,7 @@
 use core::fmt::Debug;
 
 use raw_window_handle::HasWindowHandle;
+use thiserror::Error;
 
 /// One Metal device and its command queue, whose objects are handles that a clone names again.
 ///
@@ -35,7 +36,7 @@ pub trait Metal {
     fn max_buffer_length(&self) -> u64;
     /// Returns whether passes take [`RenderCommand::SetDepthTestBounds`], which Metal has from macOS 26.
     ///
-    /// https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setdepthtestbounds(_:)
+    /// <https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setdepthtestbounds(_:)>
     fn supports_depth_test_bounds(&self) -> bool;
     /// Makes a buffer of `length` bytes, all zero.
     fn make_buffer(&mut self, length: u64) -> Result<Self::Buffer, MakeBufferError>;
@@ -85,7 +86,7 @@ pub trait Metal {
     ///
     /// A pipeline made of it waits for the compile, and a compile Metal refuses refuses that pipeline.
     ///
-    /// https://developer.apple.com/documentation/metal/mtldevice/makelibrary(source:options:completionhandler:)
+    /// <https://developer.apple.com/documentation/metal/mtldevice/makelibrary(source:options:completionhandler:)>
     fn make_function_in_background(
         &mut self,
         source: &FunctionSource<'_>,
@@ -94,7 +95,7 @@ pub trait Metal {
     ///
     /// Metal builds it on a thread of its own once its functions are compiled.
     ///
-    /// https://developer.apple.com/documentation/metal/mtldevice/makerenderpipelinestate(descriptor:completionhandler:)
+    /// <https://developer.apple.com/documentation/metal/mtldevice/makerenderpipelinestate(descriptor:completionhandler:)>
     fn make_render_pipeline_state_in_background(
         &mut self,
         descriptor: &RenderPipelineDescriptor<'_, Self>,
@@ -182,62 +183,76 @@ pub trait Metal {
 
 /// The most places of one timestamp buffer, WebGPU's most queries of a set.
 ///
-/// https://www.w3.org/TR/webgpu/#dom-gpudevice-createqueryset
+/// <https://www.w3.org/TR/webgpu/#dom-gpudevice-createqueryset>
 pub const MAX_TIMESTAMPS: u32 = 4096;
 
 /// Why a timestamp buffer was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeTimestampBufferError {
     /// No places, or more than `MAX_TIMESTAMPS`.
+    #[error("no places were asked for, or more than `MAX_TIMESTAMPS`")]
     Count,
     /// The GPU writes no timestamps where passes end.
+    #[error("the GPU writes no timestamps where passes end")]
     Unsupported,
 }
 
 /// Why timestamps were not read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ReadTimestampsError {
     /// Places past the buffer's last.
+    #[error("the places reach past the buffer's last")]
     OutOfRange,
     /// A command buffer not committed writes them, so they would never be written.
+    #[error("a command buffer not yet committed writes the places, so they would never be written")]
     UsedByUncommittedWork,
     /// Metal gave no values.
+    #[error("Metal gave no values")]
     Refused,
 }
 
 /// Why a timestamp was not encoded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum EncodeTimestampError {
     /// The command buffer was already committed.
+    #[error("the command buffer was already committed")]
     Committed,
     /// A place past the buffer's last.
+    #[error("the place is past the buffer's last")]
     OutOfRange,
     /// Metal made no pass for it.
+    #[error("Metal made no pass for the timestamp")]
     Refused,
 }
 
 /// Why a buffer was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeBufferError {
     /// Longer than the device's longest buffer.
+    #[error("the buffer is longer than the device's longest buffer")]
     TooLong,
     /// Metal made none.
+    #[error("Metal made no buffer")]
     Refused,
 }
 
 /// Why bytes were not written into a buffer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum WriteContentsError {
+    #[error("the bytes reach past the buffer's end")]
     OutOfRange,
     /// A command buffer not yet committed uses the buffer, so waiting for it would never end.
+    #[error("a command buffer not yet committed uses the buffer, so waiting for it would never end")]
     UsedByUncommittedWork,
 }
 
 /// Why bytes were not read from a buffer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ReadContentsError {
+    #[error("the bytes reach past the buffer's end")]
     OutOfRange,
     /// A command buffer not yet committed uses the buffer, so waiting for it would never end.
+    #[error("a command buffer not yet committed uses the buffer, so waiting for it would never end")]
     UsedByUncommittedWork,
 }
 
@@ -357,10 +372,12 @@ pub struct TextureUsage {
 }
 
 /// Why a texture was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeTextureError {
     /// A size, level count, sample count or array length the type and format do not take.
+    #[error("the type and format do not take the texture asked for: {0}")]
     Invalid(&'static str),
+    #[error("Metal made no texture")]
     Refused,
 }
 
@@ -383,7 +400,7 @@ pub struct TextureViewDescriptor {
 
 /// What one channel of a view's reads holds: one of the texel's channels, or a constant.
 ///
-/// https://developer.apple.com/documentation/metal/mtltextureswizzle
+/// <https://developer.apple.com/documentation/metal/mtltextureswizzle>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureSwizzle {
     Zero,
@@ -396,7 +413,7 @@ pub enum TextureSwizzle {
 
 /// What the red, green, blue and alpha channels of a view's reads hold.
 ///
-/// https://developer.apple.com/documentation/metal/mtltextureswizzlechannels
+/// <https://developer.apple.com/documentation/metal/mtltextureswizzlechannels>
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextureSwizzleChannels {
     pub red: TextureSwizzle,
@@ -416,12 +433,15 @@ impl TextureSwizzleChannels {
 }
 
 /// Why a texture view was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeTextureViewError {
     /// Levels or slices outside the texture.
+    #[error("the levels or slices are outside the texture")]
     OutOfRange,
     /// A format or type the texture cannot be seen as.
+    #[error("the texture cannot be seen with this format or type")]
     Incompatible,
+    #[error("Metal made no texture view")]
     Refused,
 }
 
@@ -491,9 +511,11 @@ pub enum CompareFunction {
 }
 
 /// Why a sampler state was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeSamplerStateError {
+    #[error("the sampler asked for is not valid: {0}")]
     Invalid(&'static str),
+    #[error("Metal made no sampler state")]
     Refused,
 }
 
@@ -531,8 +553,9 @@ pub enum StencilOperation {
 }
 
 /// Why a depth and stencil state was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeDepthStencilStateError {
+    #[error("Metal made no depth and stencil state")]
     Refused,
 }
 
@@ -573,7 +596,7 @@ pub struct VertexBufferLayout {
     ///
     /// Zero reads the base instance's element for every instance. Read only for `PerInstance`.
     ///
-    /// https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/steprate
+    /// <https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/steprate>
     pub step_rate: u32,
     pub attributes: Vec<VertexAttribute>,
 }
@@ -643,13 +666,16 @@ pub enum VertexFormat {
 }
 
 /// Why a function was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeFunctionError {
     /// A stage, binding or type this crate does not check, such as a texture the function writes.
+    #[error("the function holds what this crate does not check: {0}")]
     Unchecked(&'static str),
     /// The module could not be written as Metal Shading Language.
+    #[error("the module could not be written as Metal Shading Language: {0}")]
     Translation(String),
     /// Metal's compiler refused the written function.
+    #[error("Metal's compiler refused the written function: {0}")]
     Compilation(String),
 }
 
@@ -733,7 +759,7 @@ pub struct ColorWriteMask {
 
 /// The most color attachments a pass or a render pipeline has.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_COLOR_ATTACHMENTS: usize = 8;
 
 /// The kind of primitive a render pipeline draws.
@@ -745,26 +771,32 @@ pub enum PrimitiveTopologyClass {
 }
 
 /// Why a render pipeline was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeRenderPipelineStateError {
     /// A function of the wrong stage, or attachments the functions do not fit.
+    #[error("the functions or attachments do not fit a render pipeline: {0}")]
     Invalid(&'static str),
+    #[error("Metal made no render pipeline state: {0}")]
     Refused(String),
 }
 
 /// Why a compute pipeline was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeComputePipelineStateError {
     /// The function is not a compute function.
+    #[error("the function is not a compute function")]
     NotCompute,
     /// A workgroup larger than the pipeline runs, or workgroup variables larger than the device holds.
+    #[error("the pipeline does not hold the workgroup: {0}")]
     TooLarge(&'static str),
+    #[error("Metal made no compute pipeline state: {0}")]
     Refused(String),
 }
 
 /// Why a command buffer was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeCommandBufferError {
+    #[error("Metal made no command buffer")]
     Refused,
 }
 
@@ -812,7 +844,7 @@ pub enum StoreAction {
 
 /// The channels of a clear color and a blend color: red, green, blue and alpha.
 ///
-/// https://developer.apple.com/documentation/metal/mtlclearcolor
+/// <https://developer.apple.com/documentation/metal/mtlclearcolor>
 pub const CHANNELS: usize = 4;
 
 /// The texture a multisampled attachment is resolved into when its pass ends.
@@ -900,7 +932,7 @@ pub enum RenderCommand<M: Metal + ?Sized> {
     /// Zero and one test nothing. Both within zero to one, the low at most the high, in a pass with depth, where
     /// [`Metal::supports_depth_test_bounds`].
     ///
-    /// https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setdepthtestbounds(_:)
+    /// <https://developer.apple.com/documentation/metal/mtlrendercommandencoder/setdepthtestbounds(_:)>
     SetDepthTestBounds {
         min_bound: f32,
         max_bound: f32,
@@ -952,22 +984,22 @@ pub enum RenderCommand<M: Metal + ?Sized> {
 
 /// The bytes of an indirect draw's arguments: four `u32`s.
 ///
-/// https://developer.apple.com/documentation/metal/mtldrawprimitivesindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldrawprimitivesindirectarguments>
 pub const DRAW_ARGUMENTS_BYTES: u64 = 16;
 
 /// The bytes of an indirect indexed draw's arguments: five 32-bit integers.
 ///
-/// https://developer.apple.com/documentation/metal/mtldrawindexedprimitivesindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldrawindexedprimitivesindirectarguments>
 pub const DRAW_INDEXED_ARGUMENTS_BYTES: u64 = 20;
 
 /// The bytes of an indirect dispatch's arguments: three `u32` threadgroup counts.
 ///
-/// https://developer.apple.com/documentation/metal/mtldispatchthreadgroupsindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldispatchthreadgroupsindirectarguments>
 pub const DISPATCH_ARGUMENTS_BYTES: u64 = 12;
 
 /// The arguments of an indirect draw, as the GPU reads them from `DRAW_ARGUMENTS_BYTES`.
 ///
-/// https://developer.apple.com/documentation/metal/mtldrawprimitivesindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldrawprimitivesindirectarguments>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DrawPrimitivesIndirectArguments {
     pub vertex_count: u32,
@@ -978,7 +1010,7 @@ pub struct DrawPrimitivesIndirectArguments {
 
 /// The arguments of an indirect indexed draw, as the GPU reads them from `DRAW_INDEXED_ARGUMENTS_BYTES`.
 ///
-/// https://developer.apple.com/documentation/metal/mtldrawindexedprimitivesindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldrawindexedprimitivesindirectarguments>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DrawIndexedPrimitivesIndirectArguments {
     pub index_count: u32,
@@ -990,7 +1022,7 @@ pub struct DrawIndexedPrimitivesIndirectArguments {
 
 /// The arguments of an indirect dispatch, as the GPU reads them from `DISPATCH_ARGUMENTS_BYTES`.
 ///
-/// https://developer.apple.com/documentation/metal/mtldispatchthreadgroupsindirectarguments
+/// <https://developer.apple.com/documentation/metal/mtldispatchthreadgroupsindirectarguments>
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct DispatchThreadgroupsIndirectArguments {
     /// The threadgroups on each axis: width, height and depth.
@@ -999,7 +1031,7 @@ pub struct DispatchThreadgroupsIndirectArguments {
 
 /// What the offset of indirect arguments in their buffer is a multiple of.
 ///
-/// https://developer.apple.com/documentation/metal/mtlrendercommandencoder/drawprimitives(type:indirectbuffer:indirectbufferoffset:)
+/// <https://developer.apple.com/documentation/metal/mtlrendercommandencoder/drawprimitives(type:indirectbuffer:indirectbufferoffset:)>
 pub const INDIRECT_ARGUMENTS_ALIGNMENT: u64 = 4;
 
 /// A viewport, in pixels and depth.
@@ -1079,15 +1111,19 @@ pub enum IndexType {
 }
 
 /// Why a render pass was not encoded; nothing of it is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum EncodeRenderCommandsError {
     /// The command buffer was already committed.
+    #[error("the command buffer was already committed")]
     Committed,
     /// An attachment that does not fit the pass, or a command that breaks a rule of the pass.
+    #[error("a command breaks a rule of the render pass: {0}")]
     Invalid(&'static str),
     /// A range outside its resource.
+    #[error("a range is outside its resource: {0}")]
     OutOfRange(&'static str),
     /// A draw whose functions read a slot no command filled, or filled with the wrong kind of resource.
+    #[error("a draw reads a slot no command filled with its kind of resource: {0}")]
     Unbound(&'static str),
 }
 
@@ -1173,13 +1209,16 @@ pub enum BlitOption {
 }
 
 /// Why copies and fills were not encoded; none of them is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum EncodeBlitCommandsError {
     /// The command buffer was already committed.
+    #[error("the command buffer was already committed")]
     Committed,
     /// A copy between formats or aspects Metal does not copy, or between overlapping ranges.
+    #[error("Metal does not make this copy: {0}")]
     Invalid(&'static str),
     /// A range outside its resource.
+    #[error("a range is outside its resource: {0}")]
     OutOfRange(&'static str),
 }
 
@@ -1219,26 +1258,32 @@ pub enum ComputeCommand<M: Metal + ?Sized> {
 }
 
 /// Why dispatches were not encoded; none of them is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum EncodeComputeCommandsError {
     /// The command buffer was already committed.
+    #[error("the command buffer was already committed")]
     Committed,
+    #[error("a command breaks a rule of the compute pass: {0}")]
     Invalid(&'static str),
+    #[error("a range is outside its resource: {0}")]
     OutOfRange(&'static str),
     /// A dispatch whose function reads a slot no command filled, or filled with the wrong kind of resource.
+    #[error("a dispatch reads a slot no command filled with its kind of resource: {0}")]
     Unbound(&'static str),
 }
 
 /// Why a command buffer was not committed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum CommitError {
+    #[error("the command buffer was already committed")]
     AlreadyCommitted,
 }
 
 /// Why a command buffer was not waited for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum WaitUntilCompletedError {
     /// Waiting for a command buffer not committed would never end.
+    #[error("the command buffer is not committed, so waiting for it would never end")]
     NotCommitted,
 }
 
@@ -1254,11 +1299,13 @@ pub enum CommandBufferStatus {
 }
 
 /// Why a layer was not made.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum MakeLayerError {
     /// A window whose handle is not an AppKit view's.
+    #[error("the window's handle is not an AppKit view's")]
     NotAppKit,
     /// A call off the main thread, where AppKit's views are not reached.
+    #[error("the call is off the main thread, where AppKit's views are not reached")]
     NotMainThread,
 }
 
@@ -1273,27 +1320,32 @@ pub struct LayerDescriptor {
 }
 
 /// Why a layer was not configured.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ConfigureLayerError {
     /// A format no layer takes, or an empty size.
+    #[error("the layer cannot be configured so: {0}")]
     Invalid(&'static str),
 }
 
 /// Why no drawable was given.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum NextDrawableError {
     /// The layer was never configured.
+    #[error("the layer was never configured")]
     NotConfigured,
     /// None was free before Metal's wait ended.
+    #[error("no drawable was free before Metal's wait ended")]
     TimedOut,
 }
 
 /// Why a drawable was not presented.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum PresentDrawableError {
     /// The command buffer was already committed.
+    #[error("the command buffer was already committed")]
     Committed,
     /// The drawable was presented before.
+    #[error("the drawable was presented before")]
     AlreadyPresented,
 }
 
@@ -1306,50 +1358,50 @@ pub trait StandaloneMetal: Metal {
 
 /// The largest anisotropy a sampler takes.
 ///
-/// https://developer.apple.com/documentation/metal/mtlsamplerdescriptor/maxanisotropy
+/// <https://developer.apple.com/documentation/metal/mtlsamplerdescriptor/maxanisotropy>
 pub const MAX_ANISOTROPY: u32 = 16;
 
 /// The most buffer, texture and sampler slots one stage reads, each kind counted apart, buffers first.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_BUFFER_SLOTS: u32 = 31;
 
 /// The most sampler slots one stage reads.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_SAMPLER_SLOTS: u32 = 16;
 
 /// The longest side of a 2D, cube or multisampled texture on the GPUs that make the longest, those of the Apple10 family.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_TEXTURE_SIDE: u32 = 32_768;
 
 /// The most texture slots one stage reads.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_TEXTURE_SLOTS: u32 = 128;
 
 /// The most bytes between the elements of one vertex buffer, WebGPU's most and so the interface's.
 ///
-/// https://www.w3.org/TR/webgpu/#dom-supported-limits-maxvertexbufferarraystride
+/// <https://www.w3.org/TR/webgpu/#dom-supported-limits-maxvertexbufferarraystride>
 pub const MAX_VERTEX_STRIDE: u32 = 2048;
 
 /// The step rate Metal gives a vertex buffer unless told otherwise: every instance, read only `PerInstance`.
 ///
-/// https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/steprate
+/// <https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/steprate>
 pub const DEFAULT_STEP_RATE: u32 = 1;
 
 /// The multiple every vertex buffer's stride is.
 ///
-/// https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/stride
+/// <https://developer.apple.com/documentation/metal/mtlvertexbufferlayoutdescriptor/stride>
 pub const VERTEX_STRIDE_MULTIPLE: u32 = 4;
 
 /// The most viewports and scissor rectangles one draw has.
 ///
-/// https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+/// <https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf>
 pub const MAX_VIEWPORTS: usize = 16;
 
 /// The bytes of one occlusion count in a visibility result buffer.
 ///
-/// https://developer.apple.com/documentation/metal/mtlvisibilityresultmode/counting
+/// <https://developer.apple.com/documentation/metal/mtlvisibilityresultmode/counting>
 pub const VISIBILITY_RESULT_BYTES: u64 = 8;

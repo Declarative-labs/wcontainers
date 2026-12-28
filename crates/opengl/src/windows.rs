@@ -237,7 +237,7 @@ mod tests {
             (1, 2, 2, 9, 1),
             (1, 1, 0, 9, 1),
         ] {
-            driver.flush_frontbuffer(Some(&context), &held[of], level, layer, handle, None);
+            driver.flush_frontbuffer(Some(&context), &held[of], level, layer, handle, &[]);
             let size = [wide, high][of].map(|n| (n >> level).max(1));
             let texels = part(level, layer, size[0] * size[1]);
             want.push((window, own, size, texels));
@@ -265,7 +265,7 @@ mod tests {
             let (driver, context) = context(presenting(&presents));
             let held = of(&driver, &context, [4, 2], picture);
             crate::driver::tests::cleared(&context, &held, [0.2, 0.4, 0.6, 1.0]);
-            driver.flush_frontbuffer(Some(&context), &held, 0, 0, 3, None);
+            driver.flush_frontbuffer(Some(&context), &held, 0, 0, 3, &[]);
             let texel = if format == Some(turned) {
                 [153, 102, 51, 255]
             } else {
@@ -287,11 +287,11 @@ mod tests {
         let buffer = Arc::new(device.buffer(&[1; 64]));
         let (driver, context) = context(device);
         let held = picture(&driver, &context);
-        driver.flush_frontbuffer(None, &held, 0, 0, 7, None);
-        driver.flush_frontbuffer(Some(&context), &buffer, 0, 0, 7, None);
-        driver.flush_frontbuffer(Some(&context), &held, 0, 0, 0, None);
+        driver.flush_frontbuffer(None, &held, 0, 0, 7, &[]);
+        driver.flush_frontbuffer(Some(&context), &buffer, 0, 0, 7, &[]);
+        driver.flush_frontbuffer(Some(&context), &held, 0, 0, 0, &[]);
         assert_eq!(shown(&driver), []);
-        driver.flush_frontbuffer(Some(&context), &held, 1, 1, 7, None);
+        driver.flush_frontbuffer(Some(&context), &held, 1, 1, 7, &[]);
         let texels = part(1, 1, 2);
         assert_eq!(shown(&driver), [(0, Format::Rgba8Unorm, [2, 1], texels)]);
         assert_eq!(driver.backend().status(), DeviceStatus::Ok);

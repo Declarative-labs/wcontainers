@@ -3478,15 +3478,29 @@ dependencies = [
 [[package]]
 name = "wcontainers-component-object-model"
 version = "0.1.0"
+dependencies = [
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-component-object-model-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+]
 
 [[package]]
 name = "wcontainers-component-object-model-direct"
 version = "0.1.0"
 dependencies = [
  "libc",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
+ "vstd",
  "wcontainers-component-object-model",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-pointer",
 ]
@@ -3606,13 +3620,13 @@ dependencies = [
 name = "wcontainers-direct3d-11-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-volatile-bytes",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
 ]
 
 [[package]]
@@ -3621,17 +3635,25 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
+ "wcontainers-direct3d-11-conformance",
  "wcontainers-direct3d-11-hostile",
  "wcontainers-direct3d-11-recorder",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-12-hostile",
+ "wcontainers-direct3d-12-recorder",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
+ "wcontainers-direct3d-common-hostile",
+ "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-directx-graphics-infrastructure-hostile",
+ "wcontainers-directx-graphics-infrastructure-recorder",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3639,31 +3661,31 @@ dependencies = [
 name = "wcontainers-direct3d-11-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
+ "vstd",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-conformance",
  "wcontainers-direct3d-11-direct",
- "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-hostile",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-directx-graphics-infrastructure-hostile",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
 name = "wcontainers-direct3d-11-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-conformance",
@@ -3671,11 +3693,23 @@ dependencies = [
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-directx-graphics-infrastructure-recorder",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-direct3d-11-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3688,9 +3722,19 @@ dependencies = [
  "serde",
  "thiserror",
  "wcontainers-abi",
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
+ "wcontainers-direct3d-11-conformance",
+ "wcontainers-direct3d-11-served",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shaders",
+ "wcontainers-volatile-bytes",
  "zerocopy",
 ]
 
@@ -3708,24 +3752,31 @@ dependencies = [
 name = "wcontainers-direct3d-12-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
- "wcontainers-volatile-bytes",
+ "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
 ]
 
 [[package]]
 name = "wcontainers-direct3d-12-direct"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-12",
+ "wcontainers-direct3d-12-conformance",
+ "wcontainers-direct3d-12-recorder",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3733,12 +3784,10 @@ dependencies = [
 name = "wcontainers-direct3d-12-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
+ "vstd",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
- "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-conformance",
  "wcontainers-direct3d-12-direct",
@@ -3746,28 +3795,39 @@ dependencies = [
  "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-hostile",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
 name = "wcontainers-direct3d-12-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-12-conformance",
  "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-direct3d-12-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-12",
+ "wcontainers-direct3d-common",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3803,23 +3863,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-direct3d-common-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
- "wcontainers-component-object-model",
- "wcontainers-direct3d-common",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
 name = "wcontainers-direct3d-common-direct"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-common",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3827,39 +3877,39 @@ dependencies = [
 name = "wcontainers-direct3d-common-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
+ "vstd",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
- "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
- "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-conformance",
- "wcontainers-direct3d-common-direct",
- "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
 name = "wcontainers-direct3d-common-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-conformance",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-direct3d-common-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-common",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3873,7 +3923,10 @@ dependencies = [
  "pollster",
  "rand 0.9.5",
  "rand_chacha",
+ "wcontainers-component-object-model",
+ "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-translated",
+ "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
  "wcontainers-gpu-webgl",
@@ -3896,20 +3949,25 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-directx-graphics-infrastructure",
- "wcontainers-volatile-bytes",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
 ]
 
 [[package]]
 name = "wcontainers-directx-graphics-infrastructure-direct"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-directx-graphics-infrastructure-conformance",
+ "wcontainers-directx-graphics-infrastructure-recorder",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3917,39 +3975,42 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
+ "vstd",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
- "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
- "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
- "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
 name = "wcontainers-directx-graphics-infrastructure-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
- "wcontainers-direct3d-11-direct",
  "wcontainers-direct3d-12",
- "wcontainers-direct3d-12-direct",
  "wcontainers-direct3d-common",
- "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-directx-graphics-infrastructure-served"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-component-object-model",
+ "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4009,6 +4070,7 @@ dependencies = [
  "serde_json",
  "wcontainers-gallium",
  "wcontainers-gallium-recording",
+ "wcontainers-mesa-compiler-direct",
 ]
 
 [[package]]
@@ -4594,6 +4656,7 @@ version = "0.1.0"
 dependencies = [
  "naga",
  "raw-window-handle",
+ "thiserror",
 ]
 
 [[package]]
@@ -4797,7 +4860,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-shader-converters-linked"
+name = "wcontainers-shader-converters-direct"
 version = "0.1.0"
 dependencies = [
  "blake3",
@@ -4836,7 +4899,7 @@ dependencies = [
  "wcontainers-graphics-test",
  "wcontainers-shader-converters",
  "wcontainers-shader-converters-contained",
- "wcontainers-shader-converters-linked",
+ "wcontainers-shader-converters-direct",
  "wgpu",
  "windows",
  "zerocopy",

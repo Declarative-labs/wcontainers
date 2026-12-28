@@ -1,4 +1,5 @@
 //! The hand-written input: which part of the metadata each API crate is, and the mapping rule's exception lines.
+//!
 //! Everything else the generator writes follows MAPPING.md from the metadata alone.
 
 use crate::undo::Reliance;
@@ -31,28 +32,32 @@ pub struct Api {
     pub faces: &'static [(&'static str, &'static [&'static str])],
     /// Interfaces every object kind of the API answers through QueryInterface, beside its own faces.
     pub every_kind: &'static [&'static str],
-    /// A slice of the API: only these methods (`Interface::Method`) and exports, with the interfaces they need; empty
-    /// for the whole API. The C tables keep every entry, those left out null.
+    /// A slice of the API: only these methods (`Interface::Method`) and exports, with the interfaces they need; empty for the whole API.
+    ///
+    /// The C tables keep every entry, those left out null.
     pub only: &'static [&'static str],
-    /// The mapping rule's exception lines: each a C form the metadata alone does not describe, with the fact the
-    /// header's documentation gives.
+    /// The mapping rule's exception lines: each a C form the metadata alone does not describe, with the fact the header's documentation gives.
     pub exceptions: &'static [Exception],
-    /// The rows for exact methods (src/kinds.rs): a method whose effect could undo a fact a mark relies on, or one
-    /// with a parameter of a kind the system trusts and acts on, and how the calling glue treats it.
+    /// The rows for exact methods (src/kinds.rs).
+    ///
+    /// A method whose effect could undo a fact a mark relies on, or one with a parameter of a kind the system trusts
+    /// and acts on, and how the calling glue treats it.
     pub pins: &'static [Pin],
     /// How every value of each of the API's enumerations is judged; an enumeration no line judges fails the generator.
     pub judged: &'static [Judged],
     /// Values of the API's enumerations that the calling glue clears or refuses wherever a parameter passes them.
     pub specials: &'static [SpecialValue],
-    /// The effects of every method of each of the API's interfaces and exports, judged an interface at a time: what
-    /// none of its methods (but the pins) can do to a fact the marks rely on. An interface or export of the set no line
-    /// judges fails the generator.
+    /// The effects of every method of each of the API's interfaces and exports, judged an interface at a time.
+    ///
+    /// What none of its methods (but the pins) can do to a fact the marks rely on. An interface or export of the set no
+    /// line judges fails the generator.
     pub effects: &'static [Effects],
 }
 
 impl Api {
-    /// The interfaces of other kinds an object of the kind rooted at `root` answers by QueryInterface: its own faces,
-    /// then those every kind of the API answers.
+    /// Returns the interfaces of other kinds an object of the kind rooted at `root` answers by QueryInterface.
+    ///
+    /// Its own faces, then those every kind of the API answers.
     pub fn faces_of(&self, root: &str) -> Vec<&'static str> {
         let own = self.faces.iter().filter(|(r, _)| *r == root).flat_map(|(_, faces)| faces.iter().copied());
         own.chain(self.every_kind.iter().copied().filter(|face| *face != root)).collect()
@@ -93,8 +98,7 @@ const fn not_called(method: &'static str, relies: &'static [Reliance], why: &'st
 /// Which values of an enumeration pass as plain numbers (src/kinds.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Values {
-    /// Every value of the integer, declared or not, is plain: the system only compares it or checks it against the
-    /// values it knows.
+    /// Every value of the integer, declared or not, is plain: the system only compares it or checks it against the values it knows.
     Any,
     /// Only the declared values pass (for a flag set, only the declared bits); the calling glue refuses any other.
     Declared,
@@ -127,8 +131,9 @@ pub struct SpecialValue {
     pub test: &'static str,
 }
 
-/// The effects of every method of some interfaces (or exports) judged together: none of them, except a method a pin
-/// names, changes a fact a mark relies on.
+/// The effects of every method of some interfaces (or exports) judged together.
+///
+/// None of them, except a method a pin names, changes a fact a mark relies on.
 #[derive(Clone, Copy, Debug)]
 pub struct Effects {
     pub interfaces: &'static [&'static str],
@@ -146,8 +151,7 @@ pub enum HandleKind {
     Number,
 }
 
-/// Every typedef of one value the metadata declares that the set's methods or records name, and what it is; one no line
-/// names fails the generator.
+/// Every typedef of one value the metadata declares that the set's methods or records name, and what it is; one no line names fails the generator.
 pub const HANDLES: &[(&str, HandleKind, &str)] = &[
     ("HANDLE", HandleKind::Kernel, "an object handle the kernel looks up in this process's handle table, checking the object's type and the access granted"),
     ("HWND", HandleKind::Kernel, "a window handle win32k looks up and checks; the system only sends the window messages any program may send it"),
@@ -163,8 +167,10 @@ pub const HANDLES: &[(&str, HandleKind, &str)] = &[
     ("COLORREF", HandleKind::Number, "a color as a number"),
 ];
 
-/// How many bytes a resource's subresource holds, from the resource's description: hand-written beside the glue
-/// (templates/direct3d-11-direct/lengths.rs), one rule per resource shape, each named by its suffix.
+/// How many bytes a resource's subresource holds, from the resource's description.
+///
+/// Hand-written beside the glue (templates/direct3d-11-direct/lengths.rs), one rule per resource shape, each named by
+/// its suffix.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
     Buffer,
@@ -174,34 +180,27 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The suffix of the rule's functions in lengths.rs.
-    pub fn suffix(self) -> &'static str {
-        match self {
-            Shape::Buffer => "buffer",
-            Shape::Texture1D => "texture_1d",
-            Shape::Texture2D => "texture_2d",
-            Shape::Texture3D => "texture_3d",
-        }
+    /// Returns the suffix of the rule's functions in lengths.rs: its kind in snake case.
+    pub fn suffix(self) -> String {
+        crate::names::snake_case(&self.kind())
     }
 
-    /// The object kind of a resource of this shape, by its root interface's name without the API's prefix.
-    pub fn kind(self) -> &'static str {
-        match self {
-            Shape::Buffer => "Buffer",
-            Shape::Texture1D => "Texture1D",
-            Shape::Texture2D => "Texture2D",
-            Shape::Texture3D => "Texture3D",
-        }
+    /// Returns the object kind of a resource of this shape, by its root interface's name without the API's prefix.
+    ///
+    /// Each shape's name is that name.
+    pub fn kind(self) -> String {
+        format!("{self:?}")
     }
 }
 
 /// One exception line of the mapping rule.
 #[derive(Clone, Copy, Debug)]
 pub enum Exception {
-    /// `method`'s `param` points at `record`s of initial data for the resource `desc` describes: one (`per_subresource`
-    /// false) or one per subresource (true, `&[record]`, empty for null). Each record's `void*` field `bytes` is
-    /// read-only, of the length the shape's rule gives from the description, the record's `pitch` and `slice_pitch`
-    /// fields; the serving glue copies it once, the calling glue checks the caller's bytes are that long.
+    /// `method`'s `param` points at `record`s of initial data for the resource `desc` describes.
+    ///
+    /// One (`per_subresource` false) or one per subresource (true, `&[record]`, empty for null). Each record's `void*`
+    /// field `bytes` is read-only, of the length the shape's rule gives from the description, the record's `pitch` and
+    /// `slice_pitch` fields; the serving glue copies it once, the calling glue checks the caller's bytes are that long.
     InitialData {
         method: &'static str,
         param: &'static str,
@@ -213,11 +212,12 @@ pub enum Exception {
         pitch: &'static str,
         slice_pitch: &'static str,
     },
-    /// `method` (Map) lends memory in `record`'s `void*` field `field` until `until` (Unmap) is called with the same
-    /// `resource` and `subresource`: the record is generic over the bytes, and the method returns it holding the top
-    /// trait's `Mapped` type. The serving glue lends the C side a copy of ours, written back before `until`; the calling
-    /// glue holds the system's memory as revocable bytes, revoked before `until`. The length is the resource's shape's
-    /// rule from its description and the record's `row_pitch` and `depth_pitch` fields.
+    /// `method` (Map) lends memory in `record`'s `void*` field `field` until `until` (Unmap) is called with the same `resource` and `subresource`.
+    ///
+    /// The record is generic over the bytes, and the method returns it holding the top trait's `Mapped` type. The
+    /// serving glue lends the C side a copy of ours, written back before `until`; the calling glue holds the system's
+    /// memory as revocable bytes, revoked before `until`. The length is the resource's shape's rule from its
+    /// description and the record's `row_pitch` and `depth_pitch` fields.
     Lent {
         method: &'static str,
         until: &'static str,
@@ -227,56 +227,180 @@ pub enum Exception {
         field: &'static str,
         row_pitch: &'static str,
         depth_pitch: &'static str,
-        /// The parameter that says how the memory is lent, its value that lends it for reading only (nothing is written
-        /// back at the end) and its value whose contents are undefined (the shadow is cleared, not filled).
+        /// The parameter that says how the memory is lent.
+        ///
+        /// Its value `read_only` lends it for reading alone, so nothing is written back at the end; its value `discard`
+        /// leaves the contents undefined, so the shadow is cleared, not filled.
         how: &'static str,
         read_only: i32,
         discard: i32,
     },
-    /// `method`'s `riid` and `void**` return an object of the top trait's associated type `name`, which an API built on
-    /// this one binds to a kind of its own (the swap chain's buffer, which is a Direct3D texture): the glue asks that
-    /// object for `riid` itself.
+    /// `method` (Map) lends the system's memory through its `void**` `data` until `until` (Unmap) of the same object and `subresource`.
+    ///
+    /// The method returns the top trait's `Mapped` type. The calling glue lends only a buffer's one subresource (0),
+    /// its length the width it recorded at the buffer's making (the GPU address line's record): any other is refused
+    /// (E_INVALIDARG) before the system is called. It holds the system's memory as revocable bytes, one view per
+    /// subresource that every nested Map shares (each Map and Unmap still the system's, d3d12.h counting them); the
+    /// view is revoked before the system's Unmap that ends the last Map through the glue, an Unmap with none is
+    /// refused, and a nested Map the system answers another address for is ended again and refused (E_FAIL). The
+    /// serving glue refuses both: it could lend C only a copy of its own, and a program can tell a copy from the mapped
+    /// memory (d3d12.h lets a resource stay mapped while the GPU reads or writes it), so Map answers E_NOTIMPL, writing
+    /// null through `data`, and Unmap does nothing; neither asks the implementation (and neither counts as a refusal by
+    /// form).
+    Mapped { method: &'static str, until: &'static str, subresource: &'static str, data: &'static str },
+    /// `method`'s `riid` and `void**` return an object of the top trait's associated type `name`.
+    ///
+    /// An API built on this one binds that type to a kind of its own (the swap chain's buffer, a Direct3D texture): the
+    /// glue asks that object for `riid` itself.
     BoundObject { method: &'static str, name: &'static str, kind: &'static str },
     /// `api`'s top trait's associated type `name` is bound by this API to its own kind `kind`.
     Binds { api: &'static str, name: &'static str, kind: &'static str },
-    /// `getter` (a description) is answered from what the caller passed to the method that made the object (`made_by`:
-    /// the method and its parameter), recorded when the object crossed, never asked of the implementation; the length
-    /// of memory Map lends is computed from the same record. `resolve` names the rule in lengths.rs that fills in what
-    /// the documentation says the description reads back as (a texture's mip levels, 0 for the full chain).
+    /// `getter` (a description) is answered from what the caller passed to the method that made the object.
+    ///
+    /// `made_by` is that method and its parameter; the glue records it when the object crosses and never asks the
+    /// implementation. The length of memory Map lends is computed from the same record. `resolve` names the rule in
+    /// lengths.rs that fills in what the documentation says the description reads back as (a texture's mip levels, 0
+    /// for the full chain).
     Recorded { getter: &'static str, made_by: &'static [(&'static str, &'static str)], resolve: Option<&'static str> },
-    /// `getter` is answered by `rule` (lengths.rs) from the first record of these C types the object holds (a
-    /// resource's kind from its description, a query's data size from its kind), never asked of the implementation;
-    /// an object with no such record asks the implementation.
+    /// `getter` is answered by `rule` (lengths.rs) from the first record of these C types the object holds.
+    ///
+    /// A resource's kind comes from its description, a query's data size from its kind. The implementation is asked
+    /// only for an object with no such record.
     Derived { getter: &'static str, sources: &'static [(&'static str, &'static str)] },
-    /// `method`'s index `index` is below the `field` of the record of C type `record` the object holds (a swap chain's
-    /// buffer count); past it the call fails with E_INVALIDARG, never asking the implementation.
+    /// `method`'s index `index` is below the `field` of the record of C type `record` the object holds (a swap chain's buffer count).
+    ///
+    /// Past it the call fails with E_INVALIDARG, never asking the implementation.
     IndexRange { method: &'static str, index: &'static str, record: &'static str, field: &'static str },
-    /// The value `value` that `method` returns is one of `list`, or of `default` when the caller passed none (a
-    /// feature level); anything else is refused as E_FAIL and what was made is given back.
+    /// The value `value` that `method` returns is one of `list`, or of `default` when the caller passed none (a feature level).
+    ///
+    /// Anything else is refused as E_FAIL and what was made is given back.
     OneOf { method: &'static str, value: &'static str, list: &'static str, default: &'static [i32] },
-    /// `method`'s description `param` meets `rule` (lengths.rs: the ranges the header states for it); both glues refuse
-    /// it with E_INVALIDARG before either side sees it.
+    /// `method`'s description `param` meets `rule` (lengths.rs: the ranges the header states for it).
+    ///
+    /// Both glues refuse it with E_INVALIDARG before either side sees it.
     Checked { method: &'static str, param: &'static str, rule: &'static str },
-    /// `method`'s count `count` is at most `most` (with `start`, `start + count` is), as the header's `_In_range_`
-    /// states, or is the header's `keep` value, which keeps what is bound: the arrays it counts then reach the trait as
-    /// `None` and are not read, nor are the parameters in `keeps`. Out of range, the glue refuses the call (E_INVALIDARG,
-    /// or nothing for a method returning nothing), so that no count past the header's reads an array.
+    /// `method`'s count `count` is at most `most`, or is the header's `keep` value, which keeps what is bound.
+    ///
+    /// With `start`, `start + count` is at most `most`, as the header's `_In_range_` states. At `keep`, the arrays it
+    /// counts reach the trait as `None` and are not read, nor are the parameters in `keeps`. Out of range, the glue
+    /// refuses the call (E_INVALIDARG, or nothing for a method returning nothing), so that no count past the header's
+    /// reads an array.
     CountRange { method: &'static str, count: &'static str, most: u32, start: Option<&'static str>, keep: Option<u32>, keeps: &'static [&'static str] },
-    /// The system's objects of `kind` and the context made with them are free threaded only under the system's
-    /// multithread protection: the calling glue asks a new `kind` for `interface` and calls `method` with TRUE before
-    /// handing it out, and refuses the object if it cannot.
+    /// The system's objects of `kind` and the context made with them are free threaded only under the system's multithread protection.
+    ///
+    /// The calling glue asks a new `kind` for `interface` and calls `method` with TRUE before handing it out, and
+    /// refuses the object if it cannot.
     ProtectThreads { kind: &'static str, interface: &'static str, method: &'static str },
-    /// `method` answers a status of success other than S_OK, `not_yet` (S_FALSE), while what it is asked for is not
-    /// ready, and then writes nothing: the trait answers `true` for S_OK (ready, written) and `false` for `not_yet`. The
-    /// serving glue answers `not_yet` for `false`; the calling glue answers `false` for it and writes nothing to the
-    /// caller's bytes. Only on a method with a status and no out-parameter but bytes.
+    /// `method` answers a status of success other than S_OK, `not_yet` (S_FALSE), while what it is asked for is not ready, and then writes nothing.
+    ///
+    /// The trait answers `true` for S_OK (ready, written) and `false` for `not_yet`. The serving glue answers `not_yet`
+    /// for `false`; the calling glue answers `false` for it and writes nothing to the caller's bytes. Only on a method
+    /// with a status and no out-parameter but bytes.
     NotYet { method: &'static str, not_yet: i32 },
-    /// `method`'s `bytes` (`const void*`, read for the call) are uploaded into subresource `subresource` of `resource`,
-    /// within the box `region` (the whole subresource when null), rows `row_pitch` and slices `depth_pitch` apart: their
-    /// length is the resource's shape's rule (lengths.rs `upload_length_*`) from its description, the box and the
-    /// pitches. The trait takes `&[u8]`; the calling glue refuses fewer bytes than that, the serving glue copies that
-    /// many once, and only for a resource whose description it recorded when the resource crossed.
+    /// `method`'s `bytes` (`const void*`, read for the call) are uploaded into `subresource` of `resource`.
+    ///
+    /// They go within the box `region` (the whole subresource when null), rows `row_pitch` and slices `depth_pitch`
+    /// apart. Their length is the rule of the resource's shape (lengths.rs `upload_length_*`), from its description,
+    /// the box and the pitches. The trait takes `&[u8]`: the calling glue refuses fewer bytes than that; the serving
+    /// glue copies that many once, and only for a resource whose description it recorded when the resource crossed.
     Upload { method: &'static str, resource: &'static str, subresource: &'static str, region: &'static str, bytes: &'static str, row_pitch: &'static str, depth_pitch: &'static str },
+    /// `getter` hands out an object that stays the same for the life of the object it is asked of.
+    ///
+    /// It is the device that made it, a device's immediate context, or the class linkage that made a class instance.
+    /// The serving glue answers the one it recorded or served first while that one lives, and asks the implementation
+    /// only when it holds none. Every other method that hands out an object asks at each call, because what it hands
+    /// out may change (a context's bound state, the state a swap hands back).
+    ///
+    /// `held_from_the_start`: the glue holds the object from the call that made the receiver, so it never asks the
+    /// implementation; of any other, it asks once for a receiver no creation made.
+    Kept { getter: &'static str, held_from_the_start: bool },
+    /// Direct3D 12's (heap, index) descriptor line.
+    ///
+    /// A CPU descriptor handle (`handle`, whose one field is the address the system writes or reads descriptors at)
+    /// crosses only as the trait's `Descriptor { heap, index }`: a heap of the kind `heap` that the call holds, and an
+    /// index into it. The heap's description is what `made_by`'s `desc` passed; the device a heap or any other object
+    /// belongs to is the object of the kind `device` whose method made it.
+    ///
+    /// - The calling glue records, in each heap `made_by` makes, the system's start (`start`), the description's count and
+    ///   type, the device's increment for that type (`increment`) and the device; a descriptor becomes start + index x
+    ///   increment only for a heap so recorded, of the call's device and of the type the parameter's line names, and an
+    ///   index below the count. Every object a method of `device` makes records that device.
+    /// - The serving glue numbers each heap `made_by` serves and answers `start` and `increment` itself, never asking the
+    ///   implementation (both are left out of the trait): its own addresses, decoded back to (heap, index) and refused for
+    ///   an address that is no descriptor, a heap no longer alive, of another device or type, or an index past its count.
+    ///   A device not recorded or no longer alive, the heap's or the call's, is no device, and refused. A list or a heap
+    ///   `made_by` makes is served only with its device recorded: where the call has none (an export), it is refused.
+    /// - A GPU descriptor handle (`gpu_handle`, whose one field the system reads descriptors at on the GPU) crosses the same
+    ///   way, of a shader-visible heap only (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE in its description, on a CBV_SRV_UAV
+    ///   or SAMPLER heap, the only types the flag is valid on): the calling glue records the system's GPU start
+    ///   (`gpu_start`) of such a heap and passes its start + index x increment; the serving glue answers `gpu_start`
+    ///   itself, its CPU start plus `SERVED_GPU_OFFSET` (between two of its CPU descriptors, so that neither kind of handle
+    ///   passes as the other), and zero for a heap not shader-visible.
+    Descriptors { handle: &'static str, gpu_handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, gpu_start: &'static str, increment: &'static str },
+    /// `method`'s `param` is a descriptor of a heap of type `heap_type`, or the first of a `list` of them.
+    ///
+    /// The type is a D3D12_DESCRIPTOR_HEAP_TYPE, as the method's documentation states. With `list` = (count, range,
+    /// most), the list's length is the parameter `count`, at most the API's constant named `most`; the BOOL `range`
+    /// says the list is that many descriptors from the one given, else an array of that many. The trait takes
+    /// `&[Descriptor]`, and the calling glue always passes an array.
+    ///
+    /// With `gpu`, the parameter is a GPU descriptor handle: the glues take a descriptor of a shader-visible heap of
+    /// either type that may be. The system only reads it, and the implementation, which holds the heap, judges its type
+    /// against the root signature; `heap_type` is the type the conformance suite and the hostile driver pass.
+    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)>, gpu: bool },
+    /// Direct3D 12's (resource, offset) GPU address line.
+    ///
+    /// A GPU virtual address (a UINT64 the header names `D3D12_GPU_VIRTUAL_ADDRESS`) crosses only as the trait's
+    /// `GpuAddress { resource, offset }`: a resource of the kind `resource` that the call holds, and an offset into it.
+    /// A resource has addresses only when `made_by`'s description `desc` made it a buffer (templates buffers.rs
+    /// `is_buffer`: D3D12_RESOURCE_DIMENSION_BUFFER, of some bytes), and then as many as its width; the device a
+    /// resource belongs to is the one whose method made it (the descriptor line's rule).
+    ///
+    /// - The calling glue records, in each resource `made_by` makes, the system's answer to `address` and the width of a
+    ///   buffer; an address becomes that answer + offset only for a resource so recorded, of the call's device, with the
+    ///   offset and what the line's `AddressOf` says is read from it within the width.
+    /// - The serving glue gives each buffer `made_by` serves a range of addresses of its own (never given twice, 64 KiB
+    ///   aligned, as d3d12.h aligns a buffer) and answers `address` itself, never asking the implementation (it is left out
+    ///   of the trait): an address is decoded back to (resource, offset) and refused for an address in no live resource's
+    ///   range, a resource of another device, or what is read past its width. A device not recorded or no longer alive, the
+    ///   resource's or the call's, is no device, and refused. A resource `made_by` makes is served only with its device
+    ///   recorded.
+    Addresses { resource: &'static str, address: &'static str, made_by: &'static str, desc: &'static str },
+    /// `owner`'s `field` is a GPU address of the line above.
+    ///
+    /// `owner` is a method (its parameter `field`) or a structure (its field `field`), as the method's or the
+    /// structure's documentation states. `need` is what the system reads from it, and with `unused_when`, the field of
+    /// the same structure whose zero says the address is unused (any value): the trait's field is then an `Option`,
+    /// none for an unused one.
+    AddressOf { owner: &'static str, field: &'static str, need: Need, unused_when: Option<&'static str> },
+    /// The structure `record`'s `void*` field `field` points at as many bytes as its field `length` says.
+    ///
+    /// The system only reads them, as the structure's documentation states. The trait holds a `Vec<u8>`, whose length
+    /// stands for the field dropped: the serving glue copies that many once, the calling glue passes a copy of its own
+    /// and its length.
+    BytesField { record: &'static str, field: &'static str, length: &'static str },
+    /// The structure `record`'s text field `field` (a `PSTR`) may be null, as the structure's documentation states, and null says something of its own.
+    ///
+    /// The trait's `Option<CString>`: the serving glue reads none for null (and copies any other text as every text is
+    /// copied), the calling glue passes null for none.
+    TextOrNull { record: &'static str, field: &'static str },
+    /// The structure `record`'s union field `union` holds the member its field `selector` picks, as the structure's documentation states.
+    ///
+    /// Each value in `members` with the union field it picks. The trait drops `selector` and holds the union as an enum
+    /// of those members, one variant each; the serving glue refuses any other value before anything of the member is
+    /// read, and the calling glue writes each variant's value.
+    Selected { record: &'static str, selector: &'static str, union: &'static str, members: &'static [(i32, &'static str)] },
+}
+
+/// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read past the resource's width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Need {
+    /// One byte at least: the address is within the resource (a root view, whose size the root signature and shader give).
+    Within,
+    /// As many bytes as the structure's field of this name says (a view's size in bytes).
+    Field(&'static str),
+    /// This many bytes (a stream output's filled-size counter).
+    Bytes(u64),
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -285,7 +409,7 @@ pub const COMPONENT_OBJECT_MODEL: Api = Api {
     summary: "The identifiers and status codes of COM, and the Win32 plain data the COM graphics APIs pass.",
     namespaces: &[],
     referenced_namespaces: &[
-        "Windows.Win32.Foundation",
+        crate::emit::FOUNDATION,
         "Windows.Win32.Graphics.Gdi",
         "Windows.Win32.Security",
         "Windows.Win32.System.Com",
@@ -417,6 +541,10 @@ pub const DIRECT3D_11: Api = Api {
 
 /// Direct3D 11's exception lines, each with the page of Microsoft's documentation that states the fact.
 const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
+    // https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_so_declaration_entry: "If SemanticName is NULL
+    // then ComponentCount can be greater than 4 and the described entry will be a gap in the stream out where no data
+    // will be written."
+    Exception::TextOrNull { record: "D3D11_SO_DECLARATION_ENTRY", field: "SemanticName" },
     // https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_subresource_data: pSysMem holds the
     // initial data, its length from the description; one per subresource for a texture, in subresource order.
     Exception::InitialData { method: "ID3D11Device::CreateBuffer", param: "pInitialData", desc: "pDesc", shape: Shape::Buffer, per_subresource: false, record: "D3D11_SUBRESOURCE_DATA", bytes: "pSysMem", pitch: "SysMemPitch", slice_pitch: "SysMemSlicePitch" },
@@ -445,7 +573,7 @@ const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
     Exception::Recorded { getter: "ID3D11Texture1D::GetDesc", made_by: &[("ID3D11Device::CreateTexture1D", "pDesc")], resolve: Some("resolved_texture_1d") },
     Exception::Recorded { getter: "ID3D11Texture2D::GetDesc", made_by: &[("ID3D11Device::CreateTexture2D", "pDesc")], resolve: Some("resolved_texture_2d") },
     Exception::Recorded { getter: "ID3D11Texture3D::GetDesc", made_by: &[("ID3D11Device::CreateTexture3D", "pDesc")], resolve: Some("resolved_texture_3d") },
-    Exception::Recorded { getter: "ID3D11Query::GetDesc", made_by: &[("ID3D11Device::CreateQuery", "pQueryDesc")], resolve: None },
+    Exception::Recorded { getter: "ID3D11Query::GetDesc", made_by: &[("ID3D11Device::CreateQuery", "pQueryDesc"), ("ID3D11Device::CreatePredicate", "pPredicateDesc")], resolve: None },
     // A swap chain's description is what it was made with.
     Exception::Recorded { getter: "IDXGISwapChain::GetDesc", made_by: &[("D3D11CreateDeviceAndSwapChain", "pSwapChainDesc")], resolve: None },
     // https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgisurface-getdesc: a texture's surface describes
@@ -467,6 +595,16 @@ const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
     Exception::Checked { method: "ID3D11Device::CreateTexture2D", param: "pDesc", rule: "checked_texture_2d" },
     Exception::Checked { method: "ID3D11Device::CreateTexture3D", param: "pDesc", rule: "checked_texture_3d" },
     Exception::Checked { method: "D3D11CreateDeviceAndSwapChain", param: "pSwapChainDesc", rule: "checked_swap_chain" },
+    // https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicechild-getdevice: the device that made
+    // the object; https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-getimmediatecontext: the
+    // device's one immediate context; a class instance's class linkage is the one that made it. Each stays the same for
+    // the object's life; every other object a method hands out is asked of the implementation at each call.
+    Exception::Kept { getter: "ID3D11DeviceChild::GetDevice", held_from_the_start: false },
+    Exception::Kept { getter: "ID3D11Device::GetImmediateContext", held_from_the_start: true },
+    Exception::Kept { getter: "ID3D11Device1::GetImmediateContext1", held_from_the_start: true },
+    Exception::Kept { getter: "ID3D11Device2::GetImmediateContext2", held_from_the_start: true },
+    Exception::Kept { getter: "ID3D11Device3::GetImmediateContext3", held_from_the_start: true },
+    Exception::Kept { getter: "ID3D11ClassInstance::GetClassLinkage", held_from_the_start: false },
     // https://learn.microsoft.com/windows/win32/api/d3dcommon/ne-d3dcommon-d3d_feature_level: a list of feature levels
     // names each at most once, and d3dcommon.h declares fewer than 16 (the spike's bound, LEVELS).
     Exception::CountRange { method: "D3D11CreateDevice", count: "FeatureLevels", most: 16, start: None, keep: None, keeps: &[] },
@@ -488,8 +626,9 @@ use Reliance::{FreeThreaded, LentUntilEnd, LiveObject, ReturnsNormally};
 
 const BREAK: &str = "a break raises a breakpoint exception inside the call, through our frames";
 
-/// d3dcommon's rows: none. Its one callback (RegisterDestructionCallback's function pointer) is a kind the system
-/// trusts, refused by default.
+/// The rows of d3dcommon.h: none.
+///
+/// Its one callback (RegisterDestructionCallback's function pointer) is a kind the system trusts, refused by default.
 const DIRECT3D_COMMON_PINS: &[Pin] = &[];
 
 /// DXGI's rows.
@@ -660,7 +799,7 @@ const DIRECT3D_11_SPECIALS: &[SpecialValue] = &[
 /// What objects of these interfaces do: describe, name and hold themselves.
 const OBJECTS_ONLY: &str = "each method describes, names, compares or holds its own object, or stores private data the system copies (an interface stored is held by the system's own reference): none ends memory lent, changes how threads may call, raises an exception or runs code of ours";
 
-/// d3dcommon's effects.
+/// The effects of d3dcommon.h's interfaces.
 const DIRECT3D_COMMON_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["ID3DBlob"], why: "a block of bytes: its address (a kind lent until Release, refused) and its size" },
     Effects { interfaces: &["ID3DDestructionNotifier"], why: "registers callbacks, whose function pointer is a kind the system trusts (refused by default), and unregisters them by a number" },
@@ -707,50 +846,9 @@ const DIRECT3D_11_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["D3D11CreateDevice", "D3D11CreateDeviceAndSwapChain"], why: "make a device (and a swap chain); a module is refused (rows), single threading cleared and the debug layer refused (special values)" },
 ];
 
-/// The spike's slice of DXGI (SPIKE.md): a surface's description, and a swap chain's Present and GetBuffer.
-pub const DIRECTX_GRAPHICS_INFRASTRUCTURE_SLICE: Api = Api {
-    only: &["IDXGISurface::GetDesc", "IDXGISwapChain::Present", "IDXGISwapChain::GetBuffer"],
-    library: None,
-    ..DIRECTX_GRAPHICS_INFRASTRUCTURE
-};
-
-/// The spike's slice of Direct3D 11 (SPIKE.md), 24 methods and exports.
-pub const DIRECT3D_11_SLICE: Api = Api {
-    only: &[
-        "D3D11CreateDevice",
-        "D3D11CreateDeviceAndSwapChain",
-        "ID3D11DeviceChild::GetDevice",
-        "ID3D11DeviceChild::SetPrivateDataInterface",
-        "ID3D11Device::CreateBuffer",
-        "ID3D11Device::CreateTexture2D",
-        "ID3D11Device::CreateUnorderedAccessView",
-        "ID3D11Device::CreateRenderTargetView",
-        "ID3D11Device::CreateDepthStencilView",
-        "ID3D11Device::CreateQuery",
-        "ID3D11Device::GetImmediateContext",
-        "ID3D11Resource::GetType",
-        "ID3D11Buffer::GetDesc",
-        "ID3D11Texture2D::GetDesc",
-        "ID3D11Query::GetDesc",
-        "ID3D11Asynchronous::GetDataSize",
-        "ID3D11DeviceContext::Draw",
-        "ID3D11DeviceContext::Map",
-        "ID3D11DeviceContext::Unmap",
-        "ID3D11DeviceContext::IASetVertexBuffers",
-        "ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews",
-        "ID3D11DeviceContext::Begin",
-        "ID3D11DeviceContext::End",
-        "ID3D11DeviceContext::GetData",
-        // Not of the spike's 27: the calling glue turns on the system's multithread protection with it.
-        "ID3D11Multithread::SetMultithreadProtected",
-    ],
-    faces: &[("ID3D11DeviceContext", &["ID3D11Multithread"]), ("ID3D11Texture2D", &["IDXGISurface"])],
-    every_kind: &[],
-    ..DIRECT3D_11
-};
-
-/// The library d3d12.dll (AC6, NEEDED-FROM-API-CRATES.md D3): its trait layer first; the shader compiler's reflection
-/// (d3dcompiler_47.dll) left out as for Direct3D 11.
+/// The library d3d12.dll (AC6): its trait layer first.
+///
+/// The shader compiler's reflection (d3dcompiler_47.dll) left out as for Direct3D 11.
 pub const DIRECT3D_12: Api = Api {
     folder: "direct3d-12",
     top_trait: Some("Direct3D12"),
@@ -776,15 +874,90 @@ pub const DIRECT3D_12: Api = Api {
     faces: &[],
     every_kind: &[],
     only: DIRECT3D_12_SUBSET,
-    exceptions: &[],
+    exceptions: DIRECT3D_12_EXCEPTIONS,
     pins: &[],
     judged: DIRECT3D_12_JUDGED,
     specials: &[],
     effects: DIRECT3D_12_EFFECTS,
 };
 
-/// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
-/// links to none.
+/// Direct3D 12's exception lines.
+///
+/// The (heap, index) descriptor line, and the heap type each descriptor parameter writes or reads (d3d12.h's
+/// documentation of each method).
+const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
+    Exception::Descriptors {
+        handle: "D3D12_CPU_DESCRIPTOR_HANDLE",
+        gpu_handle: "D3D12_GPU_DESCRIPTOR_HANDLE",
+        heap: "ID3D12DescriptorHeap",
+        device: "ID3D12Device",
+        made_by: "ID3D12Device::CreateDescriptorHeap",
+        desc: "pDescriptorHeapDesc",
+        start: "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart",
+        gpu_start: "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart",
+        increment: "ID3D12Device::GetDescriptorHandleIncrementSize",
+    },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createshaderresourceview: a descriptor of a
+    // CBV_SRV_UAV heap (D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 0).
+    Exception::DescriptorOf { method: "ID3D12Device::CreateShaderResourceView", param: "DestDescriptor", heap_type: 0, list: None, gpu: false },
+    // ...-createrendertargetview: a descriptor of an RTV heap (D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2).
+    Exception::DescriptorOf { method: "ID3D12Device::CreateRenderTargetView", param: "DestDescriptor", heap_type: 2, list: None, gpu: false },
+    // ...-id3d12graphicscommandlist-clearrendertargetview: the render target view's descriptor, of an RTV heap.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::ClearRenderTargetView", param: "RenderTargetView", heap_type: 2, list: None, gpu: false },
+    // ...-id3d12graphicscommandlist-omsetrendertargets: NumRenderTargetDescriptors (at most
+    // D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, 8) descriptors of an RTV heap, an array or (RTsSingleHandleToDescriptorRange)
+    // that many from the one given; the depth stencil view's descriptor of a DSV heap (D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 3),
+    // or none.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT")), gpu: false },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pDepthStencilDescriptor", heap_type: 3, list: None, gpu: false },
+    // ...-id3d12graphicscommandlist-setgraphicsrootdescriptortable: "A GPU_descriptor_handle object for the base descriptor
+    // to set", in a shader-visible heap (CBV_SRV_UAV or SAMPLER, by the root signature's table); the suite passes one of a
+    // CBV_SRV_UAV heap.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable", param: "BaseDescriptor", heap_type: 0, list: None, gpu: true },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-getgpuvirtualaddress: "only useful for
+    // buffer resources, it will return zero for all texture resources" (D3D12_RESOURCE_DIMENSION_BUFFER, 1; the buffer's
+    // size is the description's Width).
+    Exception::Addresses {
+        resource: "ID3D12Resource",
+        address: "ID3D12Resource::GetGPUVirtualAddress",
+        made_by: "ID3D12Device::CreateCommittedResource",
+        desc: "pDesc",
+    },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map: "ppData: A pointer to a memory block
+    // that receives a pointer to the resource data"; "Nested Map calls are supported and are ref-counted. The first call to
+    // Map allocates a CPU virtual address range for the resource. The last call to Unmap deallocates" it; a buffer's data is
+    // its Width bytes (a buffer has one subresource, 0).
+    Exception::Mapped { method: "ID3D12Resource::Map", until: "ID3D12Resource::Unmap", subresource: "Subresource", data: "ppData" },
+    // ...-setgraphicsrootconstantbufferview, ...-setcomputerootconstantbufferview,
+    // ...-setcomputerootunorderedaccessview: "The GPU virtual address of the constant buffer" (of the buffer); how much is
+    // read is the root signature's and the shader's, so the address is only held within the resource.
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    // ns-d3d12-d3d12_vertex_buffer_view, ns-d3d12-d3d12_index_buffer_view: the buffer's address and its size in bytes.
+    Exception::AddressOf { owner: "D3D12_VERTEX_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: None },
+    Exception::AddressOf { owner: "D3D12_INDEX_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: None },
+    // ns-d3d12-d3d12_stream_output_buffer_view: "If SizeInBytes is 0, this member isn't used and can be any value", for both
+    // addresses; the filled size is "a 32-bit quantity" (direct3d12/stream-output-counters), 4 bytes.
+    Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: Some("SizeInBytes") },
+    Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferFilledSizeLocation", need: Need::Bytes(4), unused_when: Some("SizeInBytes") },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_shader_bytecode: "pShaderBytecode: A pointer to a
+    // memory block that contains the shader data. BytecodeLength: The size, in bytes, of the shader data that the
+    // pShaderBytecode member points to."
+    Exception::BytesField { record: "D3D12_SHADER_BYTECODE", field: "pShaderBytecode", length: "BytecodeLength" },
+    // ns-d3d12-d3d12_cached_pipeline_state: "pCachedBlob: Specifies pointer that references the memory location of the
+    // cache. CachedBlobSizeInBytes: Specifies the size of the cache in bytes."
+    Exception::BytesField { record: "D3D12_CACHED_PIPELINE_STATE", field: "pCachedBlob", length: "CachedBlobSizeInBytes" },
+    // ns-d3d12-d3d12_so_declaration_entry: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
+    // described entry will be a gap in the stream out where no data will be written."
+    Exception::TextOrNull { record: "D3D12_SO_DECLARATION_ENTRY", field: "SemanticName" },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier: "Type: A
+    // D3D12_RESOURCE_BARRIER_TYPE-typed value that specifies the type of resource barrier. This member determines which
+    // type to use in the union below"; ne-d3d12-d3d12_resource_barrier_type: TRANSITION 0, ALIASING 1, UAV 2.
+    Exception::Selected { record: "D3D12_RESOURCE_BARRIER", selector: "Type", union: "Anonymous", members: &[(0, "Transition"), (1, "Aliasing"), (2, "UAV")] },
+];
+
+/// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata links to none.
 const DIRECT3D_12_JUDGED: &[Judged] = &[
     Judged {
         enumerations: &[
@@ -817,11 +990,13 @@ const DIRECT3D_12_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["ID3D12DescriptorHeap"], why: "describes itself and answers its handles' starts" },
     Effects { interfaces: &["ID3D12Fence"], why: "a fence's value and an event it signals (a handle the kernel checks)" },
     Effects { interfaces: &["ID3D12GraphicsCommandList"], why: "records work for the GPU, run only when a queue executes the list: binds, draws, copies and barriers on the GPU's memory" },
-    Effects { interfaces: &["ID3D12Resource"], why: "describes itself and answers its GPU address; Map and Unmap lend memory until Unmap, a kind refused with no exception line" },
+    Effects { interfaces: &["ID3D12Resource"], why: "describes itself and answers its GPU address; Map lends memory until Unmap, the Mapped line's (the calling glue a buffer's own memory, the serving glue refusing both)" },
 ];
 
-/// What the shader tests call of Direct3D 12 (NEEDED-FROM-API-CRATES.md D3, its 30 methods), and what makes and runs the
-/// objects they call it on (graphics-test's d3d12 helpers, which move with them).
+/// What the shader tests call of Direct3D 12, and what makes and runs the objects they call it on.
+///
+/// The tests call 30 methods; graphics-test's d3d12 helpers, which move with them, call
+/// the rest.
 const DIRECT3D_12_SUBSET: &[&str] = &[
     // D3's methods.
     "ID3D12GraphicsCommandList::BeginQuery",
@@ -854,7 +1029,8 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Device::CreateShaderResourceView",
     "ID3D12Device::GetCopyableFootprints",
     "ID3D12Resource::GetDesc",
-    "ID3D12Resource::GetGPUVirtualAddress",
+    // (GetGPUVirtualAddress is the GPU address line's: the serving glue answers it itself, and the calling glue asks it only
+    // to record a resource it made; it is no trait method.)
     "ID3D12Resource::Map",
     "ID3D12Resource::Unmap",
     // What makes the device, its queue, lists, heaps, resources, root signatures and fences, and runs the lists.
@@ -863,13 +1039,13 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Device::CreateCommandAllocator",
     "ID3D12Device::CreateCommandList",
     "ID3D12Device::CreateDescriptorHeap",
-    "ID3D12Device::GetDescriptorHandleIncrementSize",
+    // (GetDescriptorHandleIncrementSize, GetCPUDescriptorHandleForHeapStart and GetGPUDescriptorHandleForHeapStart are the
+    // descriptor line's: the serving glue answers them itself, and the calling glue asks them only to record a heap it made;
+    // none is a trait method.)
     "ID3D12Device::CreateRootSignature",
     "ID3D12Device::CreateCommittedResource",
     "ID3D12Device::CreateFence",
     "ID3D12DescriptorHeap::GetDesc",
-    "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart",
-    "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart",
     "ID3D12CommandAllocator::Reset",
     "ID3D12GraphicsCommandList::Close",
     "ID3D12GraphicsCommandList::Reset",
@@ -879,23 +1055,28 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Fence::SetEventOnCompletion",
 ];
 
+/// A set of APIs written in one generation, by the name the generator is given.
+pub struct Set {
+    pub name: &'static str,
+    pub apis: &'static [&'static Api],
+    /// Whether its direct crates are written: the whole APIs' glue sets.
+    pub writes_glue: bool,
+}
+
 /// The crates written together: each API with the ones it names, lowest first.
-pub const SETS: &[(&str, &[&Api])] = &[
-    ("direct3d-11", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11]),
+pub const SETS: &[Set] = &[
+    Set { name: "direct3d-11", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11], writes_glue: false },
     // The same APIs with both glues for every method (AC3), kept apart from the trait layer until they build.
-    ("direct3d-11-glue", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11]),
+    Set { name: "direct3d-11-glue", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11], writes_glue: true },
     // Direct3D 12's trait layer (AC6's first step), beside the APIs it names.
-    ("direct3d-12", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_12]),
+    Set { name: "direct3d-12", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_12], writes_glue: false },
     // Every Direct3D API with both glues, one generation (one COM crate holds the plain data all of them name).
-    ("direct3d-glue", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12]),
-    (
-        "direct3d-11-slice",
-        &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE_SLICE, &DIRECT3D_11_SLICE],
-    ),
+    Set { name: "direct3d-glue", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12], writes_glue: true },
 ];
 
-/// The interfaces whose entries the hostile C caller of the whole APIs' glue set can never reach, each with why: no
-/// entry or export of the set hands out an object that answers them. The generator works the set out from what each
+/// The interfaces whose entries the hostile C caller of the whole APIs' glue set can never reach, each with why.
+///
+/// No entry or export of the set hands out an object that answers them. The generator works the set out from what each
 /// glued entry hands out and fails when it differs from this list; the C caller's test excludes exactly these cases by
 /// name and fails when any other case or export is never reached.
 pub const UNREACHABLE_IN_WHOLE: &[(&str, &str)] = &[(
@@ -903,44 +1084,41 @@ pub const UNREACHABLE_IN_WHOLE: &[(&str, &str)] = &[(
     "a program gets a blob from the shader compiler (d3dcompiler_47.dll: D3DCompile, D3DCreateBlob) or Direct3D 12's serializers, other APIs left out of this set; no method or export of Direct3D 11, DXGI or d3dcommon hands one out, and no object of theirs answers it",
 )];
 
-/// The same for the spike's slice: its methods make devices, contexts, buffers, textures, views, queries and swap
-/// chains only, and its faces leave out the resources' destruction notifier.
-pub const UNREACHABLE_IN_SLICE: &[(&str, &str)] = &[
-    ("ID3DBlob", "no method of the slice hands out a blob (nor of the whole set: see UNREACHABLE_IN_WHOLE)"),
-    ("ID3DDestructionNotifier", "the slice's resources answer no destruction notifier: its faces are the spike's (Multithread on the context, DXGI's surface on a 2D texture)"),
-    ("IDXGIAdapter", "the slice takes an adapter only into D3D11CreateDevice; no method of it hands one out, and its device answers no IDXGIDevice (the spike's faces)"),
-];
-
-/// Whether a set's direct crates are written: a slice's, and the whole APIs' glue set.
+/// Returns whether a set's direct crates are written, as its line in `SETS` says; a name of no set writes none.
 pub fn writes_glue(name: &str) -> bool {
-    name != "direct3d-11" && name != "direct3d-12"
+    SETS.iter().any(|set| set.name == name && set.writes_glue)
 }
 
 pub fn by_name(name: &str) -> Option<&'static [&'static Api]> {
-    SETS.iter().find(|(set, _)| *set == name).map(|(_, apis)| *apis)
+    SETS.iter().find(|set| set.name == name).map(|set| set.apis)
 }
 
 pub fn names() -> Vec<&'static str> {
-    SETS.iter().map(|(set, _)| *set).collect()
+    SETS.iter().map(|set| set.name).collect()
 }
 
-/// What a UINT64 of Direct3D 12 is: d3d12.h names its GPU virtual addresses `D3D12_GPU_VIRTUAL_ADDRESS`, a type the
-/// metadata drops, so each UINT64 a carried method reaches is judged here by the header's declaration (the glue refuses
-/// one not judged).
+/// What a UINT64 of Direct3D 12 is.
+///
+/// D3d12.h names its GPU virtual addresses `D3D12_GPU_VIRTUAL_ADDRESS`, a type the metadata drops, so each UINT64 a
+/// carried method reaches is judged here by the header's declaration (the glue refuses one not judged).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Uint64 {
     /// A number: a size, an offset into a resource the method names, a fence value, a mask.
     Number,
-    /// A `D3D12_GPU_VIRTUAL_ADDRESS`: an address in the GPU's memory, carried only as (resource, offset) checked against
-    /// the resource's recorded size; until that line is written, the method is refused.
+    /// A `D3D12_GPU_VIRTUAL_ADDRESS`: an address in the GPU's memory, carried only as (resource, offset) checked against the resource's recorded size.
+    ///
+    /// Until that line is written, the method is refused.
     GpuAddress,
-    /// A descriptor handle's address (`D3D12_CPU_DESCRIPTOR_HANDLE.ptr`, a SIZE_T): where the system writes descriptors,
-    /// carried only as (heap, index) checked against the heap's recorded description; until then, refused.
+    /// A descriptor handle's address (`D3D12_CPU_DESCRIPTOR_HANDLE.ptr`, a SIZE_T, or `D3D12_GPU_DESCRIPTOR_HANDLE.ptr`, a UINT64).
+    ///
+    /// Where the system writes or reads descriptors, carried only as (heap, index) checked against the heap's recorded
+    /// description; until then, refused.
     DescriptorAddress,
 }
 
-/// Each UINT64 and SIZE_T of the Direct3D 12 subset's methods and structures, as (method or structure, parameter, field
-/// or `return`), judged by d3d12.h's declaration.
+/// Each UINT64 and SIZE_T of the Direct3D 12 subset's methods and structures, as d3d12.h declares it.
+///
+/// A row is the method or structure, the parameter, field or `return`, and what the number is.
 pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr", Uint64::DescriptorAddress),
     ("D3D12_CACHED_PIPELINE_STATE", "CachedBlobSizeInBytes", Uint64::Number),
@@ -954,7 +1132,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("ID3D12GraphicsCommandList::SetComputeRootShaderResourceView", "BufferLocation", Uint64::GpuAddress),
     ("ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView", "BufferLocation", Uint64::GpuAddress),
     ("ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView", "BufferLocation", Uint64::GpuAddress),
-    ("ID3D12Resource::GetGPUVirtualAddress", "return", Uint64::GpuAddress),
+    ("ID3D12Resource::GetGPUVirtualAddress", crate::cheader::RETURN, Uint64::GpuAddress),
     ("D3D12_VERTEX_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
     ("D3D12_INDEX_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
     ("D3D12_STREAM_OUTPUT_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
@@ -962,7 +1140,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_STREAM_OUTPUT_BUFFER_VIEW", "SizeInBytes", Uint64::Number),
     ("ID3D12GraphicsCommandList::ResolveQueryData", "AlignedDestinationBufferOffset", Uint64::Number),
     ("D3D12_CONSTANT_BUFFER_VIEW_DESC", "BufferLocation", Uint64::GpuAddress),
-    ("D3D12_GPU_DESCRIPTOR_HANDLE", "ptr", Uint64::GpuAddress),
+    ("D3D12_GPU_DESCRIPTOR_HANDLE", "ptr", Uint64::DescriptorAddress),
     ("D3D12_RESOURCE_DESC", "Width", Uint64::Number),
     ("D3D12_RESOURCE_DESC", "Alignment", Uint64::Number),
     ("D3D12_HEAP_DESC", "SizeInBytes", Uint64::Number),
@@ -971,7 +1149,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_BUFFER_SRV", "FirstElement", Uint64::Number),
     ("D3D12_BUFFER_UAV", "FirstElement", Uint64::Number),
     ("D3D12_BUFFER_UAV", "CounterOffsetInBytes", Uint64::Number),
-    ("ID3D12Fence::GetCompletedValue", "return", Uint64::Number),
+    ("ID3D12Fence::GetCompletedValue", crate::cheader::RETURN, Uint64::Number),
     ("ID3D12Fence::SetEventOnCompletion", "Value", Uint64::Number),
     ("ID3D12Fence::Signal", "Value", Uint64::Number),
     ("ID3D12CommandQueue::Signal", "Value", Uint64::Number),
@@ -984,3 +1162,264 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("ID3D12Device::GetCopyableFootprints", "pRowSizeInBytes", Uint64::Number),
     ("ID3D12Device::GetCopyableFootprints", "pTotalBytes", Uint64::Number),
 ];
+
+/// The methods whose call in the conformance suite differs through both glues by design, each with the reason.
+///
+/// Every other one equals the same call made on the recorder directly (src/glue_hostile.rs
+/// `every_answer_and_argument_equals_the_reference`): any other difference fails the comparison.
+pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
+    ("ID3D11Device::GetImmediateContext", "the serving glue answers the immediate context it holds, never asking the implementation again"),
+    ("ID3D11Device1::GetImmediateContext1", "the serving glue answers the immediate context it holds, never asking the implementation again"),
+    ("ID3D11Device2::GetImmediateContext2", "the serving glue answers the immediate context it holds, never asking the implementation again"),
+    ("ID3D11Device3::GetImmediateContext3", "the serving glue answers the immediate context it holds, never asking the implementation again"),
+    ("ID3D11DeviceChild::GetDevice", "the serving glue answers the device it made the object with (every object the suite's creations made, and the immediate context), never asking the implementation; the method takes no argument"),
+    ("ID3D11ClassInstance::GetClassLinkage", "the serving glue answers the class linkage it made the class instance with, never asking the implementation; the method takes no argument"),
+];
+
+/// One way the conformance suite has the recorder answer otherwise than known values (src/glue_record.rs `RECORDER_BASE`).
+pub struct SuiteAnswers {
+    /// What is said of it.
+    pub what: &'static str,
+    /// The recorder's function that sets it for the drive through both glues, and the one for the drive made directly.
+    pub through: &'static str,
+    pub directly: &'static str,
+    /// The methods whose call differs through both glues by design while it is set, beside `SUITE_DIFFERENT`, each with the
+    /// reason.
+    pub different: &'static [(&'static str, &'static str)],
+}
+
+/// Every way the conformance suite has the recorder answer otherwise than known values.
+pub const SUITE_ANSWERS: [SuiteAnswers; 3] = [
+    SuiteAnswers {
+        what: "each method failing",
+        through: "answer_failures",
+        directly: "answer_failures",
+        different: &[("ID3D11DeviceContext::Unmap", "a Map that failed lent nothing: the calling glue passes no Unmap of it")],
+    },
+    SuiteAnswers { what: "each method answering nothing", through: "answer_none", directly: "answer_none", different: &[] },
+    // (C has no shorter list: the place past the last object holds null.)
+    SuiteAnswers { what: "each list of objects one short", through: "answer_one_short", directly: "answer_last_none", different: &[] },
+];
+
+/// The choices of an argument (src/glue_choices.rs) no call through both glues hands the implementation.
+///
+/// The method, the part of its arguments, the choice.
+pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
+    // C has one form of no counts, a null pointer, which reads as none given.
+    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_initial_counts.len()", "0"),
+    // The serving glue hands the bytes the resource's description names, at least one.
+    ("ID3D11Device::CreateBuffer", "initial_data.sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture1D", "initial_data[].sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture2D", "initial_data[].sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture3D", "initial_data[].sys_mem.len()", "0"),
+    // No resource is of no byte, side, slice or sample, and no swap chain of no buffer (d3d11.h's and dxgi.h's ranges).
+    ("ID3D11Device::CreateBuffer", "desc.byte_width", "0"),
+    ("ID3D11Device::CreateTexture1D", "desc.width", "0"),
+    ("ID3D11Device::CreateTexture1D", "desc.array_size", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.width", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.height", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.array_size", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.sample_desc.count", "0"),
+    ("ID3D11Device::CreateTexture3D", "desc.width", "0"),
+    ("ID3D11Device::CreateTexture3D", "desc.height", "0"),
+    ("ID3D11Device::CreateTexture3D", "desc.depth", "0"),
+    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.buffer_count", "0"),
+    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.sample_desc.count", "0"),
+    // A texture is of a known format (DXGI_FORMAT_UNKNOWN is none).
+    ("ID3D11Device::CreateTexture1D", "desc.format", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.format", "0"),
+    ("ID3D11Device::CreateTexture3D", "desc.format", "0"),
+    // Only D3D11_MAP's declared values pass, of which none is zero; of DXGI_CREATE_FACTORY_FLAGS' the one is refused.
+    ("ID3D11DeviceContext::Map", "map_type", "0"),
+    ("CreateDXGIFactory2", "flags", "other"),
+    // A text ends at its first zero, which no text the other side reads holds.
+    ("ID3D11Device1::OpenSharedResourceByName", "lp_name[]", "0"),
+    ("ID3D11DeviceContext2::BeginEventInt", "label[]", "0"),
+    ("ID3D11DeviceContext2::SetMarkerInt", "label[]", "0"),
+    ("ID3DUserDefinedAnnotation::BeginEvent", "name[]", "0"),
+    ("ID3DUserDefinedAnnotation::SetMarker", "name[]", "0"),
+];
+
+/// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`).
+///
+/// Of each texture, a description whose initial data's every choice is made.
+///
+/// They are the smallest texture of each dimension, of one byte (two for three dimensions), with every level (0) and none
+/// bound.
+pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
+    ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 1_u32, height: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
+    ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 1_u32, depth: 1_u32, mip_levels: 0_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
+];
+
+/// Arguments the calls that make the drives' objects pass in place of the suite's (`SUITE_ARGUMENTS`).
+///
+/// A library makes no view of a description of known values, nor a render target view of a dynamic texture.
+pub const MAKER_ARGUMENTS: &[(&str, &str, &str)] = &[
+    // One level asked: of two the hostile implementation answers neither, and no device would be made.
+    ("D3D11CreateDevice", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
+    ("D3D11CreateDeviceAndSwapChain", "feature_levels", "&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0]"),
+    // The texture `SUITE_ARGUMENTS` describes, of default usage, bound for shader resources and render targets (0x8 | 0x20).
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"),
+    // A view of the whole of its first level (CreateRenderTargetView's and CreateDepthStencilView's pages: no description views
+    // the resource's whole first level).
+    ("ID3D11Device::CreateRenderTargetView", "desc", crate::rust_types::NONE_TEXT),
+    ("ID3D11Device::CreateDepthStencilView", "desc", crate::rust_types::NONE_TEXT),
+];
+
+/// Arguments the conformance suite passes in place of its known values (method, argument, Rust expressions in the suite's names, one for each round of the call).
+///
+/// Each valid by the method's documented rules and the length rules of lengths.rs, every field or value not the type's
+/// default where the glue lets another pass, so that the call reaches the implementation through both glues and every
+/// value is compared. Initial and uploaded bytes are exactly the length the rule gives: the serving glue copies that
+/// many, so a longer slice would differ by design.
+pub const SUITE_ARGUMENTS: &[(&str, &str, &[&str])] = &[
+    // D3D11CreateDevice's arguments as its page allows them, so that a library makes its device and immediate context and
+    // the suite drives them: no adapter and the hardware driver, no software module, BGRA support (a flag every level
+    // takes), 11_0 asked before 10_1, and the SDK version the header names.
+    ("D3D11CreateDevice", "adapter", &[crate::rust_types::NONE_TEXT]),
+    ("D3D11CreateDevice", "driver_type", &["direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"]),
+    ("D3D11CreateDevice", "software", &["component_object_model::structures::Hmodule::default()"]),
+    ("D3D11CreateDevice", "flags", &["direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"]),
+    ("D3D11CreateDevice", "feature_levels", &["&[direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1]"]),
+    ("D3D11CreateDevice", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
+    // D3D11_BUFFER_DESC of a 12-byte structured buffer of three 4-byte elements for shader resource views the CPU writes
+    // (D3D11_USAGE_DYNAMIC, BIND_SHADER_RESOURCE 0x8, CPU_ACCESS_WRITE 0x10000, MISC_BUFFER_STRUCTURED 0x40, stride 4:
+    // CreateBuffer's page lets a structured buffer be no vertex or index buffer), and its 12 initial bytes.
+    ("ID3D11Device::CreateBuffer", "desc", &["&direct3d_11::structures::BufferDesc { byte_width: 12_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 64_u32, structure_byte_stride: 4_u32 }"]),
+    ("ID3D11Device::CreateBuffer", "initial_data", &["Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(), sys_mem_pitch: 13_u32, sys_mem_slice_pitch: 14_u32 })"]),
+    // Each texture below is clamped to a level (D3D11_RESOURCE_MISC_RESOURCE_CLAMP, 0x80), a flag a dynamic texture may
+    // carry; 0x800 is D3D11_RESOURCE_MISC_SHARED_NTHANDLE, which CreateTexture's page refuses without a kind of sharing.
+    // Each is made in two rounds: dynamic, of one level (all a dynamic texture may have) and two slices, then of default usage, two
+    // levels and one slice, so that no two numbers of a description, and no two of its initial data, are one in both.
+    // 6 texels of R8G8B8A8_UNORM: a slice is one row of 24 bytes, and its second level one of 12.
+    ("ID3D11Device::CreateTexture1D", "desc", &["&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture1DDesc { width: 6_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture1D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=36_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 26_u32 }]"]),
+    // Every number of a description here is its own, so that one field read for another is seen.
+    // 4 x 3 texels of R8G8B8A8_UNORM at a row pitch of 16: three rows, 48 bytes; the second level is one row of 2 texels, 8 bytes. One
+    // sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page).
+    ("ID3D11Device::CreateTexture2D", "desc", &["&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 2_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture2D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=56_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 50_u32 }]"]),
+    // 4 x 3 x 2 texels of R8G8B8A8_UNORM at a row pitch of 16 and a slice pitch of 48: 96 bytes; the second level is 2 texels, 8 bytes.
+    ("ID3D11Device::CreateTexture3D", "desc", &["&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"]),
+    ("ID3D11Device::CreateTexture3D", "initial_data", &["&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (97_u8..=104_u8).collect(), sys_mem_pitch: 12_u32, sys_mem_slice_pitch: 13_u32 }]"]),
+    // The views' resources: the 2D texture held, and one of D24_UNORM_S8_UINT the device makes in the same call (5 x 3 texels,
+    // one level, two slices, of default usage, bound for depth stencil (0x40) alone; each number its own), or the texture
+    // held where the device makes none. With no texture, no call (each closure's own nothing).
+    ("ID3D11Device::CreateRenderTargetView", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"]),
+    ("ID3D11Device::CreateDepthStencilView", "resource", &["match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"]),
+    // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
+    // its texel (2, 1): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded; then its first, and three texels of its last row.
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_subresource", &["1_u32", "0_u32"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", &["Some(&direct3d_11::structures::Box { left: 2_u32, top: 1_u32, front: 0_u32, right: 3_u32, bottom: 2_u32, back: 1_u32 })", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 2_u32, front: 0_u32, right: 4_u32, bottom: 3_u32, back: 1_u32 })"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_data", &["&[9_u8, 8_u8, 7_u8, 6_u8]", "&[21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8]"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_row_pitch", &["12_u32"]),
+    ("ID3D11DeviceContext::UpdateSubresource", "src_depth_pitch", &["13_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_subresource", &["1_u32", "0_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", &["Some(&direct3d_11::structures::Box { left: 2_u32, top: 1_u32, front: 0_u32, right: 3_u32, bottom: 2_u32, back: 1_u32 })", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 2_u32, front: 0_u32, right: 4_u32, bottom: 3_u32, back: 1_u32 })"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_data", &["&[9_u8, 8_u8, 7_u8, 6_u8]", "&[21_u8, 22_u8, 23_u8, 24_u8, 25_u8, 26_u8, 27_u8, 28_u8, 29_u8, 30_u8, 31_u8, 32_u8]"]),
+    // D3D11_COPY_DISCARD (0x2).
+    ("ID3D11DeviceContext1::UpdateSubresource1", "copy_flags", &["2_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_row_pitch", &["12_u32"]),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "src_depth_pitch", &["13_u32"]),
+    // DXGI_SWAP_CHAIN_DESC within its documented ranges (checked_swap_chain): six 64 x 48 buffers of R8G8B8A8_UNORM at 24 Hz, for render
+    // target output (DXGI_USAGE_RENDER_TARGET_OUTPUT, 0x20), allowed to switch mode (DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH, 0x2). In a
+    // window, stretched (DXGI_MODE_SCALING_STRETCHED, 2), of one sample, flipped and discarded (DXGI_SWAP_EFFECT_FLIP_DISCARD, 4); then on
+    // the whole output, centered (1), of two samples, in sequence (DXGI_SWAP_EFFECT_SEQUENTIAL, 1). No two of its numbers, nor one and the
+    // driver's or the device's flags, are one in both rounds.
+    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc", &["Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(3), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(2) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 9_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 6_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(4), flags: 2_u32 })", "Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 48_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 120_u32, denominator: 5_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(3), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 2_u32, quality: 9_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 6_u32, output_window: component_object_model::structures::Hwnd(29), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(1), flags: 2_u32 })"]),
+    ("D3D11CreateDeviceAndSwapChain", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
+    // A feature value past DXGI_FEATURE_PRESENT_ALLOW_TEARING (0, the only one declared), which the glue passes on (no
+    // row judges it): what reaches the implementation is then the value given.
+    ("IDXGIFactory5::CheckFeatureSupport", "feature", &["directx_graphics_infrastructure::enumerations::Feature(1)"]),
+    // The same of the video device's: D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM and D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE are 0,
+    // the only ones declared.
+    ("ID3D11VideoDevice2::CheckFeatureSupport", "feature", &["direct3d_11::enumerations::FeatureVideo(1)"]),
+    ("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT", "flags", &["direct3d_11::enumerations::CryptoSessionKeyExchangeFlags(1)"]),
+    // The swap chain's second buffer: within the two its description made.
+    ("IDXGISwapChain::GetBuffer", "buffer", &["1_u32"]),
+    // A break is never turned on (its row refuses TRUE), an exception never raised (its row refuses any flag): the one
+    // value each row passes.
+    ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", &["false"]),
+    ("IDXGIInfoQueue::SetBreakOnSeverity", "b_enable", &["false"]),
+    ("IDXGIInfoQueue::SetBreakOnID", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnCategory", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnSeverity", "b_enable", &["false"]),
+    ("ID3D11InfoQueue::SetBreakOnID", "b_enable", &["false"]),
+    ("ID3D11Device::SetExceptionMode", "raise_flags", &["0_u32"]),
+    // Bit 1, which the row passes (it clears only D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED, bit 0): what
+    // reaches the implementation is then the bit given.
+    ("ID3D11Device1::CreateDeviceContextState", "flags", &["2_u32"]),
+    ("ID3D11Device1::CreateDeviceContextState", "sdk_version", &["direct3d_11::constants::D3D11_SDK_VERSION"]),
+    // Vertex input slot 1 of 32, one buffer.
+    ("ID3D11DeviceContext::IASetVertexBuffers", "start_slot", &["1_u32"]),
+    // Unordered access views from slot 5 of 8, past the render targets.
+    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_start_slot", &["5_u32"]),
+    // The 2D texture's second subresource, read and written (D3D11_MAP_READ_WRITE, 3) without waiting (D3D11_MAP_FLAG_DO_NOT_WAIT,
+    // 0x100000), then that subresource unmapped.
+    ("ID3D11DeviceContext::Map", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::Map", "subresource", &["1_u32"]),
+    ("ID3D11DeviceContext::Map", "map_type", &["direct3d_11::enumerations::D3D11_MAP_READ_WRITE"]),
+    ("ID3D11DeviceContext::Map", "map_flags", &["1048576_u32"]),
+    ("ID3D11DeviceContext::Unmap", "resource", &["match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"]),
+    ("ID3D11DeviceContext::Unmap", "subresource", &["1_u32"]),
+];
+
+/// The description of the heap the conformance suite and the hostile driver make of each descriptor heap type.
+///
+/// `{}` is the type, as its enumeration's constant. It holds eight descriptors, so that each a call names has an index of its
+/// own from 1, none the first; is not shader visible; and has node mask 1, a value other than zero, so that a glue zeroing
+/// it is seen.
+pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 8_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
+
+/// The arguments with which the conformance suite and the hostile driver make the buffer whose addresses they pass.
+///
+/// They stand between the device and the clear value of the GPU address line's making method (CreateCommittedResource):
+/// an upload heap (D3D12_HEAP_TYPE_UPLOAD, 2) of node 1, no heap flags, a buffer (D3D12_RESOURCE_DIMENSION_BUFFER) of
+/// `{}` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one
+/// sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ, an upload heap's state).
+pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: {}_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ";
+
+/// The width of the buffers of the hostile driver, whose fuzz passes addresses up to past their end.
+pub const DRIVER_BUFFER_WIDTH: u64 = 256;
+
+/// The width of the suite's buffers: past every address and size its calls pass, those of a list at a limit too.
+pub const SUITE_BUFFER_WIDTH: u64 = 1 << 20;
+
+/// The same, shader visible, for the GPU descriptors the line's methods take (`DescriptorOf`'s `gpu`).
+pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 8_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";
+
+/// The calls the calling glue makes of its own during a method, which the implementation receives only through it.
+///
+/// A row is the method, the line the recorder logs and the reason. The line is taken out before the conformance suite
+/// compares what the implementation received, and nothing else of the method's is.
+pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
+    ("D3D11CreateDevice", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
+    ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
+];
+
+/// Which sets write glue, as each set's line in `SETS` says.
+#[cfg(test)]
+mod shape_tests {
+    use super::Shape;
+
+    /// Checks that a shape is named by its interface's name (`ID3D11Texture2D`), and its rule as lengths.rs names it (`type_of_texture_2d`).
+    #[test]
+    fn a_shape_is_named_as_its_interface() {
+        assert_eq!([Shape::Buffer, Shape::Texture1D, Shape::Texture2D, Shape::Texture3D].map(|shape| [shape.kind(), shape.suffix()]), [["Buffer", "buffer"], ["Texture1D", "texture_1d"], ["Texture2D", "texture_2d"], ["Texture3D", "texture_3d"]]);
+    }
+}
+
+#[cfg(test)]
+mod sets {
+    use super::{names, writes_glue};
+
+    #[test]
+    fn only_the_glue_sets_write_glue() {
+        let written: Vec<(&str, bool)> = names().into_iter().map(|name| (name, writes_glue(name))).collect();
+        assert_eq!(written, [("direct3d-11", false), ("direct3d-11-glue", true), ("direct3d-12", false), ("direct3d-glue", true)]);
+        assert!(!writes_glue("made-up"));
+    }
+}

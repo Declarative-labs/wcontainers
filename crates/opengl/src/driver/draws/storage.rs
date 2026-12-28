@@ -189,7 +189,7 @@ void main() {{
             let usage = values::MapFlags(PIPE_MAP_WRITE);
             let held: Vec<u32> = (0..128).map(|n| 1000 + n).collect();
             let bytes: Vec<u8> = held.iter().flat_map(|w| w.to_le_bytes()).collect();
-            own.context.buffer_subdata(&into, usage, 0, 512, &bytes);
+            own.context.buffer_subdata(&into, usage, 0, &bytes);
             // The block written is the first by Mesa's count.
             let ranges = [
                 bound(&into, into_range.0, into_range.1),
@@ -287,9 +287,8 @@ fn an_image_of_a_buffer_is_the_range_it_names<B: HostWindows>(gl: &Gl<B>) {
             (296 - 2 * size, 2),
         ] {
             let usage = values::MapFlags(PIPE_MAP_WRITE);
-            let size_of_it = held.template.width0;
-            gl.context
-                .buffer_subdata(&held, usage, 0, size_of_it, &bytes);
+            let held_bytes = &bytes[..held.template.width0 as usize];
+            gl.context.buffer_subdata(&held, usage, 0, held_bytes);
             let source = format!(
                 "#version 430
 layout(local_size_x = 1) in;

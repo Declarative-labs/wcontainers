@@ -105,7 +105,7 @@ def outside(build, lines):
 
 def cargo(repository, lines):
     metadata = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET,
+        ["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET, "--features", f"{DRIVER}/mesa",
          "--manifest-path", os.path.join(repository, "Cargo.toml")],
         check=True, capture_output=True, encoding="utf8", errors="replace",
     ).stdout)

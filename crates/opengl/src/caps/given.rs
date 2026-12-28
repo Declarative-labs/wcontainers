@@ -23,11 +23,11 @@ pub fn caps(flag: bool, number: u8) -> Caps {
         fragment_color_clamped mixed_colorbuffer_formats seamless_cube_map
         seamless_cube_map_per_texture conditional_render texture_barrier
         stream_output_pause_resume tgsi_can_compact_constants vertex_color_unclamped
-        vertex_color_clamped quads_follow_provoking_vertex_convention user_vertex_buffers
+        vertex_color_clamped quads_follow_provoking_vertex_convention
         compute start_instance query_timestamp texture_multisample cube_map_array
         texture_buffer_objects buffer_sampler_view_rgba_only tgsi_texcoord
         query_pipeline_statistics mixed_framebuffer_sizes vs_layer_viewport texture_gather_sm5
-        buffer_map_persistent_coherent fake_sw_msaa texture_query_lod sample_shading
+        fake_sw_msaa texture_query_lod sample_shading
         texture_gather_offsets vs_window_space_position draw_indirect fs_fine_derivative uma
         conditional_render_inverted sampler_view_target clip_halfz polygon_offset_clamp
         multisample_z_resolve resource_from_user_memory resource_from_user_memory_compute_only

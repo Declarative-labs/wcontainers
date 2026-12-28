@@ -187,6 +187,15 @@ impl Recorder {
     fn subresource(t: &Texture, mip: u32, layer: u32) -> usize {
         (mip + layer * t.desc.mip_levels) as usize
     }
+
+    /// The layers (held one per slice for a 3D texture, whose region's `origin.z` is its first slice) a region of
+    /// `extent` covers: the subresource of each, and its place among them.
+    fn layers(t: &Texture, region: &TextureRegion<'_, Self>, extent: Extent) -> Vec<(usize, usize)> {
+        let slices = if t.desc.dimension == TextureDimension::D3 { extent.depth_or_layers.max(1) } else { 1 };
+        (0..slices)
+            .map(|z| (Self::subresource(t, region.mip, region.layer + region.origin.z + z), z as usize))
+            .collect()
+    }
 }
 
 impl Gpu for Recorder {
@@ -426,15 +435,15 @@ impl Gpu for Recorder {
         extent: Extent,
         data: &[u8],
         row_pitch: u32,
-        _rows_per_layer: u32,
+        rows_per_layer: u32,
         mode: WriteMode,
     ) {
         if let Some(t) = self.textures.get_mut(region.texture) {
             let (start, pitch, row, rows) = Self::rows(t, region.mip, region.origin, extent);
-            let sub = Self::subresource(t, region.mip, region.layer);
             let aspect = Self::aspect(t, region.stencil);
+            for (sub, z) in Self::layers(t, region, extent) {
             for r in 0..rows {
-                let src = r * row_pitch as usize;
+                let src = (z * rows_per_layer as usize + r) * row_pitch as usize;
                 let dst = start + r * pitch;
                 let out = &mut t.subresources[sub][dst..dst + row];
                 match &aspect {
@@ -446,6 +455,7 @@ impl Gpu for Recorder {
                         }
                     }
                 }
+            }
             }
         }
         self.record(format!(
@@ -588,19 +598,25 @@ impl Gpu for Recorder {
             !src.stencil && !dst.stencil,
             "copy_texture copies both aspects and names none"
         );
-        let rows = self.textures.get(src.texture).map(|t| {
+        let slices = self.textures.get(src.texture).map(|t| {
             let (start, pitch, row, rows) = Self::rows(t, src.mip, src.origin, extent);
-            let sub = &t.subresources[Self::subresource(t, src.mip, src.layer)];
-            (0..rows)
-                .map(|r| sub[start + r * pitch..start + r * pitch + row].to_vec())
+            Self::layers(t, src, extent)
+                .into_iter()
+                .map(|(sub, _)| {
+                    let sub = &t.subresources[sub];
+                    (0..rows)
+                        .map(|r| sub[start + r * pitch..start + r * pitch + row].to_vec())
+                        .collect::<Vec<_>>()
+                })
                 .collect::<Vec<_>>()
         });
-        if let (Some(rows), Some(t)) = (rows, self.textures.get_mut(dst.texture)) {
+        if let (Some(slices), Some(t)) = (slices, self.textures.get_mut(dst.texture)) {
             let (start, pitch, row, _) = Self::rows(t, dst.mip, dst.origin, extent);
-            let sub = Self::subresource(t, dst.mip, dst.layer);
-            for (r, bytes) in rows.iter().enumerate() {
-                t.subresources[sub][start + r * pitch..start + r * pitch + row]
-                    .copy_from_slice(bytes);
+            for ((sub, _), rows) in Self::layers(t, dst, extent).into_iter().zip(&slices) {
+                for (r, bytes) in rows.iter().enumerate() {
+                    t.subresources[sub][start + r * pitch..start + r * pitch + row]
+                        .copy_from_slice(bytes);
+                }
             }
         }
         self.record(format!(
@@ -692,8 +708,14 @@ impl Gpu for Recorder {
             ReadSource::Texture { region, extent } => {
                 let t = &self.textures[region.texture];
                 let (start, pitch, row, rows) = Self::rows(t, region.mip, region.origin, *extent);
-                let sub = &t.subresources[Self::subresource(t, region.mip, region.layer)];
-                let rows = (0..rows).map(|r| &sub[start + r * pitch..start + r * pitch + row]);
+                let rows: Vec<&[u8]> = Self::layers(t, region, *extent)
+                    .into_iter()
+                    .flat_map(|(sub, _)| {
+                        let sub = &t.subresources[sub];
+                        (0..rows).map(move |r| &sub[start + r * pitch..start + r * pitch + row])
+                    })
+                    .collect();
+                let rows = rows.into_iter();
                 let bytes = match Self::aspect(t, region.stencil) {
                     None => rows.flatten().copied().collect(),
                     Some((texel, part, given)) => rows

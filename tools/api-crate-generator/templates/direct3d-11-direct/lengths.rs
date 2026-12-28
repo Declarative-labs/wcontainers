@@ -215,7 +215,6 @@ pub fn data_size_of_query(desc: &direct3d_11::structures::QueryDesc) -> u32 {
     }
 }
 
-// shape: buffer
 /// Returns a buffer's resource dimension.
 pub fn type_of_buffer(_desc: &direct3d_11::structures::BufferDesc) -> direct3d_11::enumerations::ResourceDimension {
     direct3d_11::enumerations::ResourceDimension(DIMENSION_BUFFER)
@@ -258,9 +257,7 @@ pub fn upload_length_buffer(desc: &direct3d_11::structures::BufferDesc, subresou
     let region = region_of((desc.byte_width, 1, 1), region)?;
     usize::try_from(region.right - region.left).ok().filter(|length| *length <= most_bytes())
 }
-// end of shape
 
-// shape: texture_1d
 /// Returns the texture's resource dimension.
 pub fn type_of_texture_1d(_desc: &direct3d_11::structures::Texture1DDesc) -> direct3d_11::enumerations::ResourceDimension {
     direct3d_11::enumerations::ResourceDimension(DIMENSION_TEXTURE1D)
@@ -327,9 +324,7 @@ pub fn upload_length_texture_1d(desc: &direct3d_11::structures::Texture1DDesc, s
     let full = size_texture_1d(desc, usize::try_from(subresource).ok()?)?;
     upload_extent(desc.format, region_of(full, region)?, row_pitch, depth_pitch)
 }
-// end of shape
 
-// shape: texture_2d
 /// Returns the texture's resource dimension.
 pub fn type_of_texture_2d(_desc: &direct3d_11::structures::Texture2DDesc) -> direct3d_11::enumerations::ResourceDimension {
     direct3d_11::enumerations::ResourceDimension(DIMENSION_TEXTURE2D)
@@ -405,9 +400,7 @@ pub fn upload_length_texture_2d(desc: &direct3d_11::structures::Texture2DDesc, s
     let full = size_texture_2d(desc, usize::try_from(subresource).ok()?)?;
     upload_extent(desc.format, region_of(full, region)?, row_pitch, depth_pitch)
 }
-// end of shape
 
-// shape: texture_3d
 /// Returns the texture's resource dimension.
 pub fn type_of_texture_3d(_desc: &direct3d_11::structures::Texture3DDesc) -> direct3d_11::enumerations::ResourceDimension {
     direct3d_11::enumerations::ResourceDimension(DIMENSION_TEXTURE3D)
@@ -477,7 +470,6 @@ pub fn upload_length_texture_3d(desc: &direct3d_11::structures::Texture3DDesc, s
     let full = size_texture_3d(desc, usize::try_from(subresource).ok()?)?;
     upload_extent(desc.format, region_of(full, region)?, row_pitch, depth_pitch)
 }
-// end of shape
 
 /// The least memory the serving glue lends for any subresource: what a small resource's padded rows may need.
 const LEAST_SERVED_BOUND: usize = 1 << 16;

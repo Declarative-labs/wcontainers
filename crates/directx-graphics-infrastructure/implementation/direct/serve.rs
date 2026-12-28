@@ -26,10 +26,11 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
-    read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
-    status, unknown_table, writable_at, write_bytes,
+    Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text,
+    record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
+    unknown_table, writable_at, write_bytes,
 };
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use crate::KEY;
 use crate::abi::*;
@@ -44,7 +45,7 @@ pub struct Tables<V>(PhantomData<V>);
 )]
 impl<V: directx_graphics_infrastructure::Adapter> Tables<V> {
     /// `IDXGIAdapter`'s table for objects of type `V`.
-    pub const ADAPTER: &'static AdapterTable = &AdapterTable {
+    pub(crate) const ADAPTER: &'static AdapterTable = &AdapterTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -62,7 +63,7 @@ impl<V: directx_graphics_infrastructure::Adapter> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Adapter1> Tables<V> {
     /// `IDXGIAdapter1`'s table for objects of type `V`.
-    pub const ADAPTER1: &'static Adapter1Table = &Adapter1Table {
+    pub(crate) const ADAPTER1: &'static Adapter1Table = &Adapter1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -81,7 +82,7 @@ impl<V: directx_graphics_infrastructure::Adapter1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Adapter2> Tables<V> {
     /// `IDXGIAdapter2`'s table for objects of type `V`.
-    pub const ADAPTER2: &'static Adapter2Table = &Adapter2Table {
+    pub(crate) const ADAPTER2: &'static Adapter2Table = &Adapter2Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -101,7 +102,7 @@ impl<V: directx_graphics_infrastructure::Adapter2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Adapter3> Tables<V> {
     /// `IDXGIAdapter3`'s table for objects of type `V`.
-    pub const ADAPTER3: &'static Adapter3Table = &Adapter3Table {
+    pub(crate) const ADAPTER3: &'static Adapter3Table = &Adapter3Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -162,7 +163,7 @@ impl<V: directx_graphics_infrastructure::Adapter4> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Debug> Tables<V> {
     /// `IDXGIDebug`'s table for objects of type `V`.
-    pub const DEBUG: &'static DebugTable = &DebugTable {
+    pub(crate) const DEBUG: &'static DebugTable = &DebugTable {
         unknown: unknown_table::<V>(),
         debug_report_live_objects: debug_report_live_objects::<V>,
     };
@@ -209,7 +210,7 @@ impl<V: directx_graphics_infrastructure::DecodeSwapChain> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Device> Tables<V> {
     /// `IDXGIDevice`'s table for objects of type `V`.
-    pub const DEVICE: &'static DeviceTable = &DeviceTable {
+    pub(crate) const DEVICE: &'static DeviceTable = &DeviceTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -229,7 +230,7 @@ impl<V: directx_graphics_infrastructure::Device> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Device1> Tables<V> {
     /// `IDXGIDevice1`'s table for objects of type `V`.
-    pub const DEVICE1: &'static Device1Table = &Device1Table {
+    pub(crate) const DEVICE1: &'static Device1Table = &Device1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -251,7 +252,7 @@ impl<V: directx_graphics_infrastructure::Device1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Device2> Tables<V> {
     /// `IDXGIDevice2`'s table for objects of type `V`.
-    pub const DEVICE2: &'static Device2Table = &Device2Table {
+    pub(crate) const DEVICE2: &'static Device2Table = &Device2Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -276,7 +277,7 @@ impl<V: directx_graphics_infrastructure::Device2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Device3> Tables<V> {
     /// `IDXGIDevice3`'s table for objects of type `V`.
-    pub const DEVICE3: &'static Device3Table = &Device3Table {
+    pub(crate) const DEVICE3: &'static Device3Table = &Device3Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -330,7 +331,7 @@ impl<V: directx_graphics_infrastructure::Device4> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::DeviceSubObject> Tables<V> {
     /// `IDXGIDeviceSubObject`'s table for objects of type `V`.
-    pub const DEVICE_SUB_OBJECT: &'static DeviceSubObjectTable = &DeviceSubObjectTable {
+    pub(crate) const DEVICE_SUB_OBJECT: &'static DeviceSubObjectTable = &DeviceSubObjectTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -359,7 +360,7 @@ impl<V: directx_graphics_infrastructure::DisplayControl> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory> Tables<V> {
     /// `IDXGIFactory`'s table for objects of type `V`.
-    pub const FACTORY: &'static FactoryTable = &FactoryTable {
+    pub(crate) const FACTORY: &'static FactoryTable = &FactoryTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -379,7 +380,7 @@ impl<V: directx_graphics_infrastructure::Factory> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory1> Tables<V> {
     /// `IDXGIFactory1`'s table for objects of type `V`.
-    pub const FACTORY1: &'static Factory1Table = &Factory1Table {
+    pub(crate) const FACTORY1: &'static Factory1Table = &Factory1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -401,7 +402,7 @@ impl<V: directx_graphics_infrastructure::Factory1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory2> Tables<V> {
     /// `IDXGIFactory2`'s table for objects of type `V`.
-    pub const FACTORY2: &'static Factory2Table = &Factory2Table {
+    pub(crate) const FACTORY2: &'static Factory2Table = &Factory2Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -434,7 +435,7 @@ impl<V: directx_graphics_infrastructure::Factory2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory3> Tables<V> {
     /// `IDXGIFactory3`'s table for objects of type `V`.
-    pub const FACTORY3: &'static Factory3Table = &Factory3Table {
+    pub(crate) const FACTORY3: &'static Factory3Table = &Factory3Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -468,7 +469,7 @@ impl<V: directx_graphics_infrastructure::Factory3> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory4> Tables<V> {
     /// `IDXGIFactory4`'s table for objects of type `V`.
-    pub const FACTORY4: &'static Factory4Table = &Factory4Table {
+    pub(crate) const FACTORY4: &'static Factory4Table = &Factory4Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -504,7 +505,7 @@ impl<V: directx_graphics_infrastructure::Factory4> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory5> Tables<V> {
     /// `IDXGIFactory5`'s table for objects of type `V`.
-    pub const FACTORY5: &'static Factory5Table = &Factory5Table {
+    pub(crate) const FACTORY5: &'static Factory5Table = &Factory5Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -541,7 +542,7 @@ impl<V: directx_graphics_infrastructure::Factory5> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Factory6> Tables<V> {
     /// `IDXGIFactory6`'s table for objects of type `V`.
-    pub const FACTORY6: &'static Factory6Table = &Factory6Table {
+    pub(crate) const FACTORY6: &'static Factory6Table = &Factory6Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -704,7 +705,7 @@ impl<V: directx_graphics_infrastructure::KeyedMutex> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Object> Tables<V> {
     /// `IDXGIObject`'s table for objects of type `V`.
-    pub const OBJECT: &'static ObjectTable = &ObjectTable {
+    pub(crate) const OBJECT: &'static ObjectTable = &ObjectTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -719,7 +720,7 @@ impl<V: directx_graphics_infrastructure::Object> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output> Tables<V> {
     /// `IDXGIOutput`'s table for objects of type `V`.
-    pub const OUTPUT: &'static OutputTable = &OutputTable {
+    pub(crate) const OUTPUT: &'static OutputTable = &OutputTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -746,7 +747,7 @@ impl<V: directx_graphics_infrastructure::Output> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output1> Tables<V> {
     /// `IDXGIOutput1`'s table for objects of type `V`.
-    pub const OUTPUT1: &'static Output1Table = &Output1Table {
+    pub(crate) const OUTPUT1: &'static Output1Table = &Output1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -777,7 +778,7 @@ impl<V: directx_graphics_infrastructure::Output1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output2> Tables<V> {
     /// `IDXGIOutput2`'s table for objects of type `V`.
-    pub const OUTPUT2: &'static Output2Table = &Output2Table {
+    pub(crate) const OUTPUT2: &'static Output2Table = &Output2Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -809,7 +810,7 @@ impl<V: directx_graphics_infrastructure::Output2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output3> Tables<V> {
     /// `IDXGIOutput3`'s table for objects of type `V`.
-    pub const OUTPUT3: &'static Output3Table = &Output3Table {
+    pub(crate) const OUTPUT3: &'static Output3Table = &Output3Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -842,7 +843,7 @@ impl<V: directx_graphics_infrastructure::Output3> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output4> Tables<V> {
     /// `IDXGIOutput4`'s table for objects of type `V`.
-    pub const OUTPUT4: &'static Output4Table = &Output4Table {
+    pub(crate) const OUTPUT4: &'static Output4Table = &Output4Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -876,7 +877,7 @@ impl<V: directx_graphics_infrastructure::Output4> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Output5> Tables<V> {
     /// `IDXGIOutput5`'s table for objects of type `V`.
-    pub const OUTPUT5: &'static Output5Table = &Output5Table {
+    pub(crate) const OUTPUT5: &'static Output5Table = &Output5Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -974,7 +975,7 @@ impl<V: directx_graphics_infrastructure::OutputDuplication> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Resource> Tables<V> {
     /// `IDXGIResource`'s table for objects of type `V`.
-    pub const RESOURCE: &'static ResourceTable = &ResourceTable {
+    pub(crate) const RESOURCE: &'static ResourceTable = &ResourceTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1016,7 +1017,7 @@ impl<V: directx_graphics_infrastructure::Resource1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Surface> Tables<V> {
     /// `IDXGISurface`'s table for objects of type `V`.
-    pub const SURFACE: &'static SurfaceTable = &SurfaceTable {
+    pub(crate) const SURFACE: &'static SurfaceTable = &SurfaceTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1035,7 +1036,7 @@ impl<V: directx_graphics_infrastructure::Surface> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::Surface1> Tables<V> {
     /// `IDXGISurface1`'s table for objects of type `V`.
-    pub const SURFACE1: &'static Surface1Table = &Surface1Table {
+    pub(crate) const SURFACE1: &'static Surface1Table = &Surface1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1078,7 +1079,7 @@ impl<V: directx_graphics_infrastructure::Surface2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::SwapChain> Tables<V> {
     /// `IDXGISwapChain`'s table for objects of type `V`.
-    pub const SWAP_CHAIN: &'static SwapChainTable = &SwapChainTable {
+    pub(crate) const SWAP_CHAIN: &'static SwapChainTable = &SwapChainTable {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1104,7 +1105,7 @@ impl<V: directx_graphics_infrastructure::SwapChain> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::SwapChain1> Tables<V> {
     /// `IDXGISwapChain1`'s table for objects of type `V`.
-    pub const SWAP_CHAIN1: &'static SwapChain1Table = &SwapChain1Table {
+    pub(crate) const SWAP_CHAIN1: &'static SwapChain1Table = &SwapChain1Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1141,7 +1142,7 @@ impl<V: directx_graphics_infrastructure::SwapChain1> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::SwapChain2> Tables<V> {
     /// `IDXGISwapChain2`'s table for objects of type `V`.
-    pub const SWAP_CHAIN2: &'static SwapChain2Table = &SwapChain2Table {
+    pub(crate) const SWAP_CHAIN2: &'static SwapChain2Table = &SwapChain2Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1186,7 +1187,7 @@ impl<V: directx_graphics_infrastructure::SwapChain2> Tables<V> {
 )]
 impl<V: directx_graphics_infrastructure::SwapChain3> Tables<V> {
     /// `IDXGISwapChain3`'s table for objects of type `V`.
-    pub const SWAP_CHAIN3: &'static SwapChain3Table = &SwapChain3Table {
+    pub(crate) const SWAP_CHAIN3: &'static SwapChain3Table = &SwapChain3Table {
         unknown: unknown_table::<V>(),
         object_set_private_data: object_set_private_data::<V>,
         object_set_private_data_interface: object_set_private_data_interface::<V>,
@@ -1779,39 +1780,48 @@ impl<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure> UnknownF
 }
 
 /// The tables of each type served as a `Buffer`, by the glue of the API that binds it.
-static BOUND_BUFFER: Mutex<Vec<(core::any::TypeId, Interfaces)>> = Mutex::new(Vec::new());
+static BOUND_BUFFER: Mutex<std::collections::BTreeMap<core::any::TypeId, Interfaces>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 /// Registers the tables of `B`, the type an API built on this one binds as its `Buffer`.
 pub fn bind_buffer<B: 'static>(interfaces: Interfaces) {
-    let mut bound = BOUND_BUFFER.lock().unwrap_or_else(PoisonError::into_inner);
-    if !bound
-        .iter()
-        .any(|(kind, _)| *kind == core::any::TypeId::of::<B>())
-    {
-        bound.push((core::any::TypeId::of::<B>(), interfaces));
-    }
+    BOUND_BUFFER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(core::any::TypeId::of::<B>())
+        .or_insert(interfaces);
 }
 
 /// Returns the tables registered for `B`, if any.
 pub(crate) fn bound_buffer<B: 'static>() -> Option<Interfaces> {
-    let bound = BOUND_BUFFER.lock().unwrap_or_else(PoisonError::into_inner);
-    bound
-        .iter()
-        .find(|(kind, _)| *kind == core::any::TypeId::of::<B>())
-        .map(|(_, interfaces)| *interfaces)
+    BOUND_BUFFER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&core::any::TypeId::of::<B>())
+        .copied()
 }
 
 /// Every module served, for the life of the program: the exports find theirs by type.
-static MODULES: Mutex<Vec<Arc<dyn Any + Send + Sync>>> = Mutex::new(Vec::new());
+static MODULES: Mutex<std::collections::BTreeMap<core::any::TypeId, Arc<dyn Any + Send + Sync>>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
     let held = MODULES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|module| module.is::<M>())
+        .get(&core::any::TypeId::of::<M>())
         .cloned();
     held.and_then(|module| module.downcast::<M>().ok())
+}
+
+/// Keeps `offered` as the module of its type unless one is kept already, so that the first module of a type stays the
+/// one the exports reach; the caller drops one not kept after the lock is given back.
+fn keep_first(module_type: core::any::TypeId, offered: &Arc<dyn Any + Send + Sync>) {
+    MODULES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(module_type)
+        .or_insert_with(|| Arc::clone(offered));
 }
 
 /// Serves `module` as the library: the exports C calls, which call it. A module of a type already served
@@ -1819,12 +1829,9 @@ fn module<M: Send + Sync + 'static>() -> Option<Arc<M>> {
 pub fn exports<M: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     module: M,
 ) -> Library {
-    {
-        let mut modules = MODULES.lock().unwrap_or_else(PoisonError::into_inner);
-        if !modules.iter().any(|held| held.is::<M>()) {
-            modules.push(Arc::new(module));
-        }
-    }
+    let offered: Arc<dyn Any + Send + Sync> = Arc::new(module);
+    keep_first(core::any::TypeId::of::<M>(), &offered);
+    drop(offered);
     Library {
         create_dxgi_factory: export_create_dxgi_factory::<M>,
         create_dxgi_factory1: export_create_dxgi_factory1::<M>,
@@ -1851,6 +1858,109 @@ pub fn served<M: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>
     }
 }
 
+#[cfg(windows)]
+#[link(name = "dxgi")]
+#[expect(
+    unsafe_code,
+    reason = "dxgi.dll's own exports, declared with the parameters the metadata gives"
+)]
+unsafe extern "system" {
+    #[link_name = "CreateDXGIFactory"]
+    fn system_create_dxgi_factory(riid: *const u8, factory: *mut Raw) -> i32;
+    #[link_name = "CreateDXGIFactory1"]
+    fn system_create_dxgi_factory1(riid: *const u8, factory: *mut Raw) -> i32;
+    #[link_name = "CreateDXGIFactory2"]
+    fn system_create_dxgi_factory2(flags: u32, riid: *const u8, factory: *mut Raw) -> i32;
+    #[link_name = "DXGIDeclareAdapterRemovalSupport"]
+    fn system_dxgi_declare_adapter_removal_support() -> i32;
+    #[link_name = "DXGIGetDebugInterface1"]
+    fn system_dxgi_get_debug_interface1(flags: u32, riid: *const u8, debug: *mut Raw) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+#[expect(
+    unsafe_code,
+    reason = "kernel32.dll's GetModuleHandleW and GetProcAddress (libloaderapi.h), by which an export is looked up by name in the loaded library"
+)]
+unsafe extern "system" {
+    fn GetModuleHandleW(module: *const u16) -> Raw;
+    fn GetProcAddress(
+        module: Raw,
+        name: *const core::ffi::c_char,
+    ) -> Option<unsafe extern "system" fn() -> isize>;
+}
+
+/// dxgi.dll's name, NUL-terminated UTF-16, for GetModuleHandleW.
+#[cfg(windows)]
+const SYSTEM_MODULE: [u16; 9] = [100, 120, 103, 105, 46, 100, 108, 108, 0];
+
+/// `DXGIDisableVBlankVirtualization`, which MinGW's import library of dxgi.dll does not carry: looked up by name in the loaded dxgi.dll when
+/// called, and called with what our caller passed; E_NOTIMPL, as a system without the export answers, when it has none.
+#[cfg(windows)]
+extern "system" fn system_dxgi_disable_v_blank_virtualization() -> i32 {
+    #[expect(
+        unsafe_code,
+        reason = "dxgi.dll's handle, by which an export is looked up by name in the loaded library"
+    )]
+    // SAFETY: `SYSTEM_MODULE` is a NUL-terminated UTF-16 name of ours; the handle answered takes no reference.
+    let module = unsafe { GetModuleHandleW(SYSTEM_MODULE.as_ptr()) };
+    if module.is_null() {
+        return E_NOTIMPL.0;
+    }
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library"
+    )]
+    // SAFETY: `module` is the handle GetModuleHandleW answered for a library this process keeps loaded (system() links
+    // its other exports); the name is a NUL-terminated C string of ours.
+    let Some(found) =
+        (unsafe { GetProcAddress(module, c"DXGIDisableVBlankVirtualization".as_ptr()) })
+    else {
+        return E_NOTIMPL.0;
+    };
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library, of the parameters the metadata gives"
+    )]
+    // SAFETY: dxgi.dll's export of this name takes the metadata's parameters and returns an HRESULT.
+    let export = unsafe {
+        core::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn() -> i32,
+        >(found)
+    };
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library, called with our caller's arguments"
+    )]
+    // SAFETY: the export takes the metadata's parameters, each passed on as our caller gave it.
+    unsafe {
+        export()
+    }
+}
+
+#[cfg(windows)]
+impl crate::SystemDirectXGraphicsInfrastructure {
+    /// Returns the API over the system's dxgi.dll, linked by name: each entry is that library's own export of its
+    /// name, declared here with the parameters the metadata gives (an export newer than MinGW's import library is looked up by name when called).
+    pub fn system() -> crate::SystemDirectXGraphicsInfrastructure {
+        let library = Library {
+            create_dxgi_factory: system_create_dxgi_factory,
+            create_dxgi_factory1: system_create_dxgi_factory1,
+            create_dxgi_factory2: system_create_dxgi_factory2,
+            dxgi_declare_adapter_removal_support: system_dxgi_declare_adapter_removal_support,
+            dxgi_disable_v_blank_virtualization: system_dxgi_disable_v_blank_virtualization,
+            dxgi_get_debug_interface1: system_dxgi_get_debug_interface1,
+        };
+        #[expect(unsafe_code, reason = "dxgi.dll's own exports, linked by name above")]
+        // SAFETY: each entry of `library` is dxgi.dll's export of that name, declared above with the metadata's parameters, or a function of ours of those parameters.
+        unsafe {
+            crate::SystemDirectXGraphicsInfrastructure::new(library)
+        }
+    }
+}
+
 /// `IDXGIAdapter::EnumOutputs` as the C side calls it.
 ///
 /// # Safety
@@ -1859,7 +1969,9 @@ pub fn served<M: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>
     unsafe_code,
     reason = "IDXGIAdapter::EnumOutputs, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastructure::Adapter>(
+pub(crate) unsafe extern "system" fn adapter_enum_outputs<
+    V: directx_graphics_infrastructure::Adapter,
+>(
     this: Raw,
     output: u32,
     output_: *mut Raw,
@@ -1873,17 +1985,13 @@ pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastru
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let output = output;
             let output__value = found.value().enum_outputs(output)?;
+            let output__value = Shield::new(output__value);
             let this_weak = found.weak();
             drop(found);
             let output__record =
                 this_weak.map_or_else(record, |weak| record_related("Adapter", weak));
-            let output__served = serve(KEY, output__value, output__record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_.is_null() {
-                0
-            } else {
-                output__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let output__served = serve(KEY, output__value.take(), output__record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            Ok((output__served.into_address().get().to_ne_bytes(),))
         });
         let output__written = answer
             .as_ref()
@@ -1905,7 +2013,9 @@ pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastru
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "IDXGIAdapter::GetDesc, which the C side calls")]
-pub unsafe extern "system" fn adapter_get_desc<V: directx_graphics_infrastructure::Adapter>(
+pub(crate) unsafe extern "system" fn adapter_get_desc<
+    V: directx_graphics_infrastructure::Adapter,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -1946,7 +2056,7 @@ pub unsafe extern "system" fn adapter_get_desc<V: directx_graphics_infrastructur
     unsafe_code,
     reason = "IDXGIAdapter::CheckInterfaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter_check_interface_support<
+pub(crate) unsafe extern "system" fn adapter_check_interface_support<
     V: directx_graphics_infrastructure::Adapter,
 >(
     this: Raw,
@@ -1961,7 +2071,6 @@ pub unsafe extern "system" fn adapter_check_interface_support<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut interface_name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let interface_name_null = interface_name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIAdapter::CheckInterfaceSupport: InterfaceName, as the header declares it for the C side"
@@ -1973,14 +2082,14 @@ pub unsafe extern "system" fn adapter_check_interface_support<
             let interface_name = interface_name.ok_or(E_INVALIDARG)?;
             let umd_version_value = found.value().check_interface_support(&interface_name)?;
             drop(found);
-            let mut umd_version_bytes = [u8::MIN; 8];
+            let mut umd_version_bytes = [u8::MIN; size_of::<i64>()];
             put_i64(&mut umd_version_bytes, usize::MIN, umd_version_value);
             Ok((umd_version_bytes,))
         });
         let umd_version_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<i64>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter::CheckInterfaceSupport: pUMDVersion, as the header declares it for the C side"
@@ -2000,7 +2109,9 @@ pub unsafe extern "system" fn adapter_check_interface_support<
     unsafe_code,
     reason = "IDXGIAdapter1::GetDesc1, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter1_get_desc1<V: directx_graphics_infrastructure::Adapter1>(
+pub(crate) unsafe extern "system" fn adapter1_get_desc1<
+    V: directx_graphics_infrastructure::Adapter1,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2041,7 +2152,9 @@ pub unsafe extern "system" fn adapter1_get_desc1<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGIAdapter2::GetDesc2, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter2_get_desc2<V: directx_graphics_infrastructure::Adapter2>(
+pub(crate) unsafe extern "system" fn adapter2_get_desc2<
+    V: directx_graphics_infrastructure::Adapter2,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -2082,7 +2195,7 @@ pub unsafe extern "system" fn adapter2_get_desc2<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_register_hardware_content_protection_teardown_status_event<
+pub(crate) unsafe extern "system" fn adapter3_register_hardware_content_protection_teardown_status_event<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2101,14 +2214,14 @@ pub unsafe extern "system" fn adapter3_register_hardware_content_protection_tear
                 .value()
                 .register_hardware_content_protection_teardown_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterHardwareContentProtectionTeardownStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -2128,7 +2241,7 @@ pub unsafe extern "system" fn adapter3_register_hardware_content_protection_tear
     unsafe_code,
     reason = "IDXGIAdapter3::UnregisterHardwareContentProtectionTeardownStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_unregister_hardware_content_protection_teardown_status<
+pub(crate) unsafe extern "system" fn adapter3_unregister_hardware_content_protection_teardown_status<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2158,7 +2271,7 @@ pub unsafe extern "system" fn adapter3_unregister_hardware_content_protection_te
     unsafe_code,
     reason = "IDXGIAdapter3::QueryVideoMemoryInfo, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_query_video_memory_info<
+pub(crate) unsafe extern "system" fn adapter3_query_video_memory_info<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2213,7 +2326,7 @@ pub unsafe extern "system" fn adapter3_query_video_memory_info<
     unsafe_code,
     reason = "IDXGIAdapter3::SetVideoMemoryReservation, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_set_video_memory_reservation<
+pub(crate) unsafe extern "system" fn adapter3_set_video_memory_reservation<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2252,7 +2365,7 @@ pub unsafe extern "system" fn adapter3_set_video_memory_reservation<
     unsafe_code,
     reason = "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notification_event<
+pub(crate) unsafe extern "system" fn adapter3_register_video_memory_budget_change_notification_event<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2271,14 +2384,14 @@ pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notif
                 .value()
                 .register_video_memory_budget_change_notification_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent: pdwCookie, as the header declares it for the C side"
@@ -2298,7 +2411,7 @@ pub unsafe extern "system" fn adapter3_register_video_memory_budget_change_notif
     unsafe_code,
     reason = "IDXGIAdapter3::UnregisterVideoMemoryBudgetChangeNotification, which the C side calls"
 )]
-pub unsafe extern "system" fn adapter3_unregister_video_memory_budget_change_notification<
+pub(crate) unsafe extern "system" fn adapter3_unregister_video_memory_budget_change_notification<
     V: directx_graphics_infrastructure::Adapter3,
 >(
     this: Raw,
@@ -2371,7 +2484,7 @@ pub(crate) unsafe extern "system" fn adapter4_get_desc3<
     unsafe_code,
     reason = "IDXGIDebug::ReportLiveObjects, which the C side calls"
 )]
-pub unsafe extern "system" fn debug_report_live_objects<
+pub(crate) unsafe extern "system" fn debug_report_live_objects<
     V: directx_graphics_infrastructure::Debug,
 >(
     this: Raw,
@@ -2524,7 +2637,6 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_set_source_rect<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDecodeSwapChain::SetSourceRect: pRect, as the header declares it for the C side"
@@ -2561,7 +2673,6 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_set_target_rect<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let rect_null = rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDecodeSwapChain::SetTargetRect: pRect, as the header declares it for the C side"
@@ -2720,16 +2831,16 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_get_dest_size<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (width_value, height_value) = found.value().get_dest_size()?;
             drop(found);
-            let mut width_bytes = [u8::MIN; 4];
+            let mut width_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut width_bytes, usize::MIN, width_value);
-            let mut height_bytes = [u8::MIN; 4];
+            let mut height_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut height_bytes, usize::MIN, height_value);
             Ok((width_bytes, height_bytes))
         });
         let width_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDecodeSwapChain::GetDestSize: pWidth, as the header declares it for the C side"
@@ -2739,7 +2850,7 @@ pub(crate) unsafe extern "system" fn decode_swap_chain_get_dest_size<
         let height_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGIDecodeSwapChain::GetDestSize: pHeight, as the header declares it for the C side"
@@ -2828,17 +2939,13 @@ pub unsafe extern "system" fn device_get_adapter<V: directx_graphics_infrastruct
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter_value = found.value().get_adapter()?;
+            let adapter_value = Shield::new(adapter_value);
             let this_weak = found.weak();
             drop(found);
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
-            let adapter_served = serve(KEY, adapter_value, adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter.is_null() {
-                0
-            } else {
-                adapter_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            Ok((adapter_served.into_address().get().to_ne_bytes(),))
         });
         let adapter_written = answer
             .as_ref()
@@ -2873,16 +2980,16 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let surface_length: Option<usize> = usize::try_from(num_surfaces)
+        let num_surfaces_most: Option<usize> = usize::try_from(num_surfaces)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
+        let surface_length: Option<usize> =
+            num_surfaces_most.map(|count| count * size_of::<usize>());
         let answer = guarded(Err(E_FAIL), move || {
             let surface_length = surface_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSurfaceDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDevice::CreateSurface: pDesc, as the header declares it for the C side"
@@ -2896,7 +3003,6 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             let usage = directx_graphics_infrastructure::enumerations::Usage(usage);
             let mut shared_resource_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSharedResourceLayout>()];
-            let shared_resource_null = shared_resource.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDevice::CreateSurface: pSharedResource, as the header declares it for the C side"
@@ -2907,15 +3013,13 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             let shared_resource = shared_resource_read.then(|| {
                 decode_windows_win32_graphics_dxgi_dxgi_shared_resource(&shared_resource_bytes)
             });
-            if !shared_resource_read && !shared_resource_null {
-                return Err(E_INVALIDARG);
-            }
             let surface_value = found.value().create_surface(
                 &desc,
                 num_surfaces,
                 usage,
                 shared_resource.as_ref(),
             )?;
+            let surface_value: Vec<_> = surface_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut surface_value = surface_value;
             let surface_room = if surface.is_null() {
@@ -2923,22 +3027,16 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             } else {
                 surface_length / size_of::<usize>()
             };
-            if surface_value.len() > surface_room {
-                for extra in surface_value.drain(surface_room..) {
-                    guarded((), move || drop(extra));
-                }
-            }
+            surface_value.truncate(surface_room);
             let mut surface_bytes = vec![u8::MIN; surface_length];
-            if !surface.is_null() {
-                for (value, bytes) in surface_value.into_iter().zip(
-                    surface_bytes
-                        .as_chunks_mut::<{ size_of::<usize>() }>()
-                        .0
-                        .iter_mut(),
-                ) {
-                    let address = value.and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(0, |served| served.into_address().get());
-                    put_usize(bytes, usize::MIN, address);
-                }
+            for (value, bytes) in surface_value.into_iter().zip(
+                surface_bytes
+                    .as_chunks_mut::<{ size_of::<usize>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
+                let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(usize::MIN, |served| served.into_address().get());
+                put_usize(bytes, usize::MIN, address);
             }
             Ok((surface_bytes,))
         });
@@ -3010,14 +3108,14 @@ pub unsafe extern "system" fn device_get_gpu_thread_priority<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let priority_value = found.value().get_gpu_thread_priority()?;
             drop(found);
-            let mut priority_bytes = [u8::MIN; 4];
+            let mut priority_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(&mut priority_bytes, usize::MIN, priority_value);
             Ok((priority_bytes,))
         });
         let priority_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice::GetGPUThreadPriority: pPriority, as the header declares it for the C side"
@@ -3029,14 +3127,24 @@ pub unsafe extern "system" fn device_get_gpu_thread_priority<
     guarded(E_FAIL.0, body)
 }
 
+/// How many calls reached an entry this serving glue refuses by its form, in the whole program.
+static REFUSALS_REACHED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Returns how many calls reached an entry this serving glue refuses by its form, in the whole program: none, where
+/// every caller is the calling glue, which refuses each such call itself.
+pub fn refusals_reached() -> usize {
+    REFUSALS_REACHED.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// `IDXGIDevice::QueryResourceResidency` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn device_query_resource_residency_refused(
     _this: Raw,
     _p0: *mut u8,
     _p1: *mut u8,
     _p2: u32,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
@@ -3091,14 +3199,14 @@ pub unsafe extern "system" fn device1_get_maximum_frame_latency<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let max_latency_value = found.value().get_maximum_frame_latency()?;
             drop(found);
-            let mut max_latency_bytes = [u8::MIN; 4];
+            let mut max_latency_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut max_latency_bytes, usize::MIN, max_latency_value);
             Ok((max_latency_bytes,))
         });
         let max_latency_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIDevice1::GetMaximumFrameLatency: pMaxLatency, as the header declares it for the C side"
@@ -3130,10 +3238,11 @@ pub unsafe extern "system" fn device2_offer_resources<
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3155,7 +3264,7 @@ pub unsafe extern "system" fn device2_offer_resources<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let priority =
@@ -3187,17 +3296,15 @@ pub unsafe extern "system" fn device2_reclaim_resources<
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let discarded_length: Option<usize> = usize::try_from(num_resources)
+        let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
+        let discarded_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let discarded_length = discarded_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let num_resources_most = num_resources_most.ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3219,16 +3326,18 @@ pub unsafe extern "system" fn device2_reclaim_resources<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let discarded_value = found.value().reclaim_resources(&resources)?;
             drop(found);
             let mut discarded_bytes = vec![u8::MIN; discarded_length];
-            for (value, bytes) in discarded_value
-                .iter()
-                .zip(discarded_bytes.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in discarded_value.iter().zip(
+                discarded_bytes
+                    .as_chunks_mut::<{ size_of::<i32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_i32(bytes, usize::MIN, i32::from(*value));
             }
             Ok((discarded_bytes,))
@@ -3318,10 +3427,11 @@ pub unsafe extern "system" fn device4_offer_resources1<
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3343,7 +3453,7 @@ pub unsafe extern "system" fn device4_offer_resources1<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let priority =
@@ -3378,17 +3488,15 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let results_length: Option<usize> = usize::try_from(num_resources)
+        let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
+        let results_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let results_length = results_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let num_resources_most = num_resources_most.ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3410,16 +3518,18 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
                 .0
             {
                 let address = get_usize(element, usize::MIN);
-                resources_found.push(if address == 0 { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
+                resources_found.push(if address == usize::MIN { None } else { Some(object::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>(KEY, address).ok_or(E_INVALIDARG)?) });
             }
             let resources: Vec<Option<&<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>> = resources_found.iter().map(|held| held.as_ref().map(|held| held.value())).collect();
             let results_value = found.value().reclaim_resources1(&resources)?;
             drop(found);
             let mut results_bytes = vec![u8::MIN; results_length];
-            for (value, bytes) in results_value
-                .iter()
-                .zip(results_bytes.as_chunks_mut::<4>().0.iter_mut())
-            {
+            for (value, bytes) in results_value.iter().zip(
+                results_bytes
+                    .as_chunks_mut::<{ size_of::<i32>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 put_i32(bytes, usize::MIN, value.0);
             }
             Ok((results_bytes,))
@@ -3464,7 +3574,6 @@ pub unsafe extern "system" fn device_sub_object_get_device<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIDeviceSubObject::GetDevice: riid, as the header declares it for the C side"
@@ -3474,8 +3583,9 @@ pub unsafe extern "system" fn device_sub_object_get_device<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let device_value = found.value().get_device(&riid)?;
+            let device_value = Shield::new(device_value);
             drop(found);
-            let device_answer = match device_value {
+            let device_answer = match device_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -3544,12 +3654,7 @@ pub unsafe extern "system" fn device_sub_object_get_device<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if device.is_null() {
-                0
-            } else {
-                device_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((device_answer.into_address().get().to_ne_bytes(),))
         });
         let device_written = answer
             .as_ref()
@@ -3628,7 +3733,9 @@ pub(crate) unsafe extern "system" fn display_control_set_stereo_enabled<
     unsafe_code,
     reason = "IDXGIFactory::EnumAdapters, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastructure::Factory>(
+pub(crate) unsafe extern "system" fn factory_enum_adapters<
+    V: directx_graphics_infrastructure::Factory,
+>(
     this: Raw,
     adapter: u32,
     adapter_: *mut Raw,
@@ -3642,17 +3749,13 @@ pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastr
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter = adapter;
             let adapter__value = found.value().enum_adapters(adapter)?;
+            let adapter__value = Shield::new(adapter__value);
             let this_weak = found.weak();
             drop(found);
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter__served = serve(KEY, adapter__value, adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter_.is_null() {
-                0
-            } else {
-                adapter__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            Ok((adapter__served.into_address().get().to_ne_bytes(),))
         });
         let adapter__written = answer
             .as_ref()
@@ -3677,7 +3780,7 @@ pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastr
     unsafe_code,
     reason = "IDXGIFactory::MakeWindowAssociation, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_make_window_association<
+pub(crate) unsafe extern "system" fn factory_make_window_association<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3709,7 +3812,7 @@ pub unsafe extern "system" fn factory_make_window_association<
     unsafe_code,
     reason = "IDXGIFactory::GetWindowAssociation, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_get_window_association<
+pub(crate) unsafe extern "system" fn factory_get_window_association<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3724,14 +3827,14 @@ pub unsafe extern "system" fn factory_get_window_association<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let window_handle_value = found.value().get_window_association()?;
             drop(found);
-            let mut window_handle_bytes = [u8::MIN; 8];
+            let mut window_handle_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut window_handle_bytes, usize::MIN, window_handle_value.0);
             Ok((window_handle_bytes,))
         });
         let window_handle_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory::GetWindowAssociation: pWindowHandle, as the header declares it for the C side"
@@ -3751,7 +3854,7 @@ pub unsafe extern "system" fn factory_get_window_association<
     unsafe_code,
     reason = "IDXGIFactory::CreateSwapChain, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_create_swap_chain<
+pub(crate) unsafe extern "system" fn factory_create_swap_chain<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3775,7 +3878,6 @@ pub unsafe extern "system" fn factory_create_swap_chain<
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory::CreateSwapChain: pDesc, as the header declares it for the C side"
@@ -3786,17 +3888,13 @@ pub unsafe extern "system" fn factory_create_swap_chain<
                 .then(|| decode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(&desc_bytes));
             let desc = desc.ok_or(E_INVALIDARG)?;
             let swap_chain_value = found.value().create_swap_chain(device_found.get(), &desc)?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -3821,7 +3919,7 @@ pub unsafe extern "system" fn factory_create_swap_chain<
     unsafe_code,
     reason = "IDXGIFactory::CreateSoftwareAdapter, which the C side calls"
 )]
-pub unsafe extern "system" fn factory_create_software_adapter<
+pub(crate) unsafe extern "system" fn factory_create_software_adapter<
     V: directx_graphics_infrastructure::Factory,
 >(
     this: Raw,
@@ -3837,17 +3935,13 @@ pub unsafe extern "system" fn factory_create_software_adapter<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let module = component_object_model::structures::Hmodule(module);
             let adapter_value = found.value().create_software_adapter(module)?;
+            let adapter_value = Shield::new(adapter_value);
             let this_weak = found.weak();
             drop(found);
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter_served = serve(KEY, adapter_value, adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter.is_null() {
-                0
-            } else {
-                adapter_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            Ok((adapter_served.into_address().get().to_ne_bytes(),))
         });
         let adapter_written = answer
             .as_ref()
@@ -3872,7 +3966,7 @@ pub unsafe extern "system" fn factory_create_software_adapter<
     unsafe_code,
     reason = "IDXGIFactory1::EnumAdapters1, which the C side calls"
 )]
-pub unsafe extern "system" fn factory1_enum_adapters1<
+pub(crate) unsafe extern "system" fn factory1_enum_adapters1<
     V: directx_graphics_infrastructure::Factory1,
 >(
     this: Raw,
@@ -3888,17 +3982,13 @@ pub unsafe extern "system" fn factory1_enum_adapters1<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter = adapter;
             let adapter__value = found.value().enum_adapters1(adapter)?;
+            let adapter__value = Shield::new(adapter__value);
             let this_weak = found.weak();
             drop(found);
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter__served = serve(KEY, adapter__value, adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter_.is_null() {
-                0
-            } else {
-                adapter__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            Ok((adapter__served.into_address().get().to_ne_bytes(),))
         });
         let adapter__written = answer
             .as_ref()
@@ -3923,7 +4013,9 @@ pub unsafe extern "system" fn factory1_enum_adapters1<
     unsafe_code,
     reason = "IDXGIFactory1::IsCurrent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory1_is_current<V: directx_graphics_infrastructure::Factory1>(
+pub(crate) unsafe extern "system" fn factory1_is_current<
+    V: directx_graphics_infrastructure::Factory1,
+>(
     this: Raw,
 ) -> i32 {
     #[deny(unsafe_code)]
@@ -3947,7 +4039,7 @@ pub unsafe extern "system" fn factory1_is_current<V: directx_graphics_infrastruc
     unsafe_code,
     reason = "IDXGIFactory2::IsWindowedStereoEnabled, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
+pub(crate) unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -3973,7 +4065,7 @@ pub unsafe extern "system" fn factory2_is_windowed_stereo_enabled<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForHwnd, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4001,7 +4093,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
             let h_wnd = component_object_model::structures::Hwnd(h_wnd);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForHwnd: pDesc, as the header declares it for the C side"
@@ -4013,7 +4104,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
             let desc = desc.ok_or(E_INVALIDARG)?;
             let mut fullscreen_desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainFullscreenDescLayout>()];
-            let fullscreen_desc_null = fullscreen_desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForHwnd: pFullscreenDesc, as the header declares it for the C side"
@@ -4026,9 +4116,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
                     &fullscreen_desc_bytes,
                 )
             });
-            if !fullscreen_desc_read && !fullscreen_desc_null {
-                return Err(E_INVALIDARG);
-            }
             let restrict_to_output_found = if restrict_to_output.is_null() {
                 None
             } else {
@@ -4041,17 +4128,13 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
                 fullscreen_desc.as_ref(),
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4076,7 +4159,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForCoreWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4109,7 +4192,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
             let window_found = window_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForCoreWindow: pDesc, as the header declares it for the C side"
@@ -4130,17 +4212,13 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
                 &desc,
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4165,7 +4243,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
     unsafe_code,
     reason = "IDXGIFactory2::GetSharedResourceAdapterLuid, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
+pub(crate) unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4209,7 +4287,7 @@ pub unsafe extern "system" fn factory2_get_shared_resource_adapter_luid<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterStereoStatusWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_stereo_status_window<
+pub(crate) unsafe extern "system" fn factory2_register_stereo_status_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4230,14 +4308,14 @@ pub unsafe extern "system" fn factory2_register_stereo_status_window<
                 .value()
                 .register_stereo_status_window(window_handle, w_msg)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusWindow: pdwCookie, as the header declares it for the C side"
@@ -4257,7 +4335,7 @@ pub unsafe extern "system" fn factory2_register_stereo_status_window<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterStereoStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_stereo_status_event<
+pub(crate) unsafe extern "system" fn factory2_register_stereo_status_event<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4274,14 +4352,14 @@ pub unsafe extern "system" fn factory2_register_stereo_status_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_stereo_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterStereoStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -4301,7 +4379,7 @@ pub unsafe extern "system" fn factory2_register_stereo_status_event<
     unsafe_code,
     reason = "IDXGIFactory2::UnregisterStereoStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_unregister_stereo_status<
+pub(crate) unsafe extern "system" fn factory2_unregister_stereo_status<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4329,7 +4407,7 @@ pub unsafe extern "system" fn factory2_unregister_stereo_status<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterOcclusionStatusWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_occlusion_status_window<
+pub(crate) unsafe extern "system" fn factory2_register_occlusion_status_window<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4350,14 +4428,14 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_window<
                 .value()
                 .register_occlusion_status_window(window_handle, w_msg)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusWindow: pdwCookie, as the header declares it for the C side"
@@ -4377,7 +4455,7 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_window<
     unsafe_code,
     reason = "IDXGIFactory2::RegisterOcclusionStatusEvent, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_register_occlusion_status_event<
+pub(crate) unsafe extern "system" fn factory2_register_occlusion_status_event<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4394,14 +4472,14 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_occlusion_status_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory2::RegisterOcclusionStatusEvent: pdwCookie, as the header declares it for the C side"
@@ -4421,7 +4499,7 @@ pub unsafe extern "system" fn factory2_register_occlusion_status_event<
     unsafe_code,
     reason = "IDXGIFactory2::UnregisterOcclusionStatus, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_unregister_occlusion_status<
+pub(crate) unsafe extern "system" fn factory2_unregister_occlusion_status<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4449,7 +4527,7 @@ pub unsafe extern "system" fn factory2_unregister_occlusion_status<
     unsafe_code,
     reason = "IDXGIFactory2::CreateSwapChainForComposition, which the C side calls"
 )]
-pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
+pub(crate) unsafe extern "system" fn factory2_create_swap_chain_for_composition<
     V: directx_graphics_infrastructure::Factory2,
 >(
     this: Raw,
@@ -4474,7 +4552,6 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory2::CreateSwapChainForComposition: pDesc, as the header declares it for the C side"
@@ -4494,17 +4571,13 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
                 &desc,
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4529,7 +4602,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
     unsafe_code,
     reason = "IDXGIFactory3::GetCreationFlags, which the C side calls"
 )]
-pub unsafe extern "system" fn factory3_get_creation_flags<
+pub(crate) unsafe extern "system" fn factory3_get_creation_flags<
     V: directx_graphics_infrastructure::Factory3,
 >(
     this: Raw,
@@ -4555,7 +4628,7 @@ pub unsafe extern "system" fn factory3_get_creation_flags<
     unsafe_code,
     reason = "IDXGIFactory4::EnumWarpAdapter, which the C side calls"
 )]
-pub unsafe extern "system" fn factory4_enum_warp_adapter<
+pub(crate) unsafe extern "system" fn factory4_enum_warp_adapter<
     V: directx_graphics_infrastructure::Factory4,
 >(
     this: Raw,
@@ -4570,7 +4643,6 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory4::EnumWarpAdapter: riid, as the header declares it for the C side"
@@ -4580,8 +4652,9 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let ppv_adapter_value = found.value().enum_warp_adapter(&riid)?;
+            let ppv_adapter_value = Shield::new(ppv_adapter_value);
             drop(found);
-            let ppv_adapter_answer = match ppv_adapter_value {
+            let ppv_adapter_answer = match ppv_adapter_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -4650,12 +4723,7 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_adapter.is_null() {
-                0
-            } else {
-                ppv_adapter_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_adapter_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_adapter_written = answer
             .as_ref()
@@ -4673,7 +4741,7 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
 }
 
 /// `IDXGIFactory4::EnumAdapterByLuid` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 ///
 /// # Safety
 /// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
@@ -4687,6 +4755,7 @@ pub(crate) unsafe extern "system" fn factory4_enum_adapter_by_luid_refused(
     _p1: *mut u8,
     p2: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     #[expect(
         unsafe_code,
         reason = "IDXGIFactory4::EnumAdapterByLuid: ppvAdapter, as the header declares it for the C side"
@@ -4704,7 +4773,7 @@ pub(crate) unsafe extern "system" fn factory4_enum_adapter_by_luid_refused(
     unsafe_code,
     reason = "IDXGIFactory5::CheckFeatureSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn factory5_check_feature_support<
+pub(crate) unsafe extern "system" fn factory5_check_feature_support<
     V: directx_graphics_infrastructure::Factory5,
 >(
     this: Raw,
@@ -4727,10 +4796,15 @@ pub unsafe extern "system" fn factory5_check_feature_support<
             // SAFETY: the metadata's `MemorySize` names `FeatureSupportDataSize` as the byte count of `pFeatureSupportData`, which is `Out`: that many bytes, writable for the call.
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
-            let feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .check_feature_support(feature, &feature_support_data)?;
+            let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
+            let mut feature_support_data_writer = MemoryWriter::new();
+            let () = found.value().check_feature_support(
+                feature,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut feature_support_data,
+                    memory_writer: &mut feature_support_data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -4747,7 +4821,7 @@ pub unsafe extern "system" fn factory5_check_feature_support<
     unsafe_code,
     reason = "IDXGIFactory6::EnumAdapterByGpuPreference, which the C side calls"
 )]
-pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
+pub(crate) unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
     V: directx_graphics_infrastructure::Factory6,
 >(
     this: Raw,
@@ -4767,7 +4841,6 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
             let gpu_preference =
                 directx_graphics_infrastructure::enumerations::GpuPreference(gpu_preference);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactory6::EnumAdapterByGpuPreference: riid, as the header declares it for the C side"
@@ -4780,8 +4853,9 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
                 found
                     .value()
                     .enum_adapter_by_gpu_preference(adapter, gpu_preference, &riid)?;
+            let ppv_adapter_value = Shield::new(ppv_adapter_value);
             drop(found);
-            let ppv_adapter_answer = match ppv_adapter_value {
+            let ppv_adapter_answer = match ppv_adapter_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -4850,12 +4924,7 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_adapter.is_null() {
-                0
-            } else {
-                ppv_adapter_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_adapter_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_adapter_written = answer
             .as_ref()
@@ -4897,14 +4966,14 @@ pub(crate) unsafe extern "system" fn factory7_register_adapters_changed_event<
             let h_event = component_object_model::structures::Handle(h_event);
             let pdw_cookie_value = found.value().register_adapters_changed_event(h_event)?;
             drop(found);
-            let mut pdw_cookie_bytes = [u8::MIN; 4];
+            let mut pdw_cookie_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut pdw_cookie_bytes, usize::MIN, pdw_cookie_value);
             Ok((pdw_cookie_bytes,))
         });
         let pdw_cookie_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIFactory7::RegisterAdaptersChangedEvent: pdwCookie, as the header declares it for the C side"
@@ -4979,7 +5048,6 @@ pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composi
             let h_surface = component_object_model::structures::Handle(h_surface);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiSwapChainDesc1Layout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle: pDesc, as the header declares it for the C side"
@@ -5002,17 +5070,13 @@ pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composi
                     &desc,
                     restrict_to_output_found.as_ref().map(|held| held.value()),
                 )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -5065,7 +5129,6 @@ pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_
             let h_surface = component_object_model::structures::Handle(h_surface);
             let mut desc_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiDecodeSwapChainDescLayout>()];
-            let desc_null = desc.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle: pDesc, as the header declares it for the C side"
@@ -5091,17 +5154,13 @@ pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_
                     yuv_decode_buffers_found.value(),
                     restrict_to_output_found.as_ref().map(|held| held.value()),
                 )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, decode_swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, decode_swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain>).ok_or(E_OUTOFMEMORY)?;
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -5718,7 +5777,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_message<
             let severity =
                 directx_graphics_infrastructure::enumerations::InfoQueueMessageSeverity(severity);
             let id = id;
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIInfoQueue::AddMessage: pDescription, as the header declares it for the C side"
@@ -5760,7 +5818,6 @@ pub(crate) unsafe extern "system" fn info_queue_add_application_message<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let severity =
                 directx_graphics_infrastructure::enumerations::InfoQueueMessageSeverity(severity);
-            let description_null = description.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIInfoQueue::AddApplicationMessage: pDescription, as the header declares it for the C side"
@@ -6034,7 +6091,7 @@ pub(crate) unsafe extern "system" fn info_queue_get_mute_debug_output<
 }
 
 /// `IDXGIInfoQueue::GetMessage` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_get_message_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
@@ -6042,68 +6099,75 @@ pub(crate) extern "system" fn info_queue_get_message_refused(
     _p2: *mut u8,
     _p3: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::AddStorageFilterEntries` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_add_storage_filter_entries_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::GetStorageFilter` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_get_storage_filter_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
     _p2: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::PushStorageFilter` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_push_storage_filter_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::AddRetrievalFilterEntries` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_add_retrieval_filter_entries_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::GetRetrievalFilter` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_get_retrieval_filter_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
     _p2: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `IDXGIInfoQueue::PushRetrievalFilter` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn info_queue_push_retrieval_filter_refused(
     _this: Raw,
     _p0: component_object_model_direct::GuidAbi,
     _p1: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
@@ -6186,7 +6250,6 @@ pub unsafe extern "system" fn object_set_private_data<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::SetPrivateData: Name, as the header declares it for the C side"
@@ -6195,10 +6258,11 @@ pub unsafe extern "system" fn object_set_private_data<
             let name_read = unsafe { read_bytes(name, &mut name_bytes) };
             let name = name_read.then(|| decode_guid(&name_bytes));
             let name = name.ok_or(E_INVALIDARG)?;
-            let data_count = usize::try_from(data_size)
+            let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
                 .ok_or(E_INVALIDARG)?;
+            let data_count = data_size_most;
             let data_bytes = if data_count == 0 {
                 Some(Vec::new())
             } else {
@@ -6208,12 +6272,12 @@ pub unsafe extern "system" fn object_set_private_data<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `DataSize` as the count of `pData`: that many elements of 1 bytes, readable for the call.
                 unsafe {
-                    read_only_at(data, data_count)
+                    read_only_at(data, data_count * size_of::<u8>())
                 }
             };
             let data: Vec<_> = data_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<1>()
+                .as_chunks::<{ size_of::<u8>() }>()
                 .0
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
@@ -6247,7 +6311,6 @@ pub unsafe extern "system" fn object_set_private_data_interface<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut name_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let name_null = name.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::SetPrivateDataInterface: Name, as the header declares it for the C side"
@@ -6262,9 +6325,6 @@ pub unsafe extern "system" fn object_set_private_data_interface<
             )]
             // SAFETY: the metadata's `pUnknown` is an `IUnknown*`: null or a live COM object, for the call.
             let unknown_found = unsafe { UnknownFound::<V::Api>::find(unknown) };
-            if unknown_found.is_none() && !unknown.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let () = found
                 .value()
                 .set_private_data_interface(&name, unknown_found.as_ref().map(|held| held.get()))?;
@@ -6294,7 +6354,6 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIObject::GetParent: riid, as the header declares it for the C side"
@@ -6304,8 +6363,9 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let parent_value = found.value().get_parent(&riid)?;
+            let parent_value = Shield::new(parent_value);
             drop(found);
-            let parent_answer = match parent_value {
+            let parent_answer = match parent_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -6374,12 +6434,7 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if parent.is_null() {
-                0
-            } else {
-                parent_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((parent_answer.into_address().get().to_ne_bytes(),))
         });
         let parent_written = answer
             .as_ref()
@@ -6397,13 +6452,14 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
 }
 
 /// `IDXGIObject::GetPrivateData` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn object_get_private_data_refused(
     _this: Raw,
     _p0: *mut u8,
     _p1: *mut u8,
     _p2: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
@@ -6412,7 +6468,7 @@ pub(crate) extern "system" fn object_get_private_data_refused(
 /// # Safety
 /// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
 #[expect(unsafe_code, reason = "IDXGIOutput::GetDesc, which the C side calls")]
-pub unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure::Output>(
+pub(crate) unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure::Output>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -6453,7 +6509,7 @@ pub unsafe extern "system" fn output_get_desc<V: directx_graphics_infrastructure
     unsafe_code,
     reason = "IDXGIOutput::GetDisplayModeList, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_display_mode_list<
+pub(crate) unsafe extern "system" fn output_get_display_mode_list<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6471,15 +6527,15 @@ pub unsafe extern "system" fn output_get_display_mode_list<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, usize::MIN))
+            .ok()
+            .filter(|room| *room <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_modes_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 28)
+            num_modes_most.map(|room| room * 28)
         };
         let answer = guarded(Err(E_FAIL), move || {
             let desc_length = desc_length.ok_or(E_INVALIDARG)?;
@@ -6489,16 +6545,13 @@ pub unsafe extern "system" fn output_get_display_mode_list<
             let desc_value = found.value().get_display_mode_list(enum_format, flags)?;
             drop(found);
             let mut desc_bytes = vec![u8::MIN; desc_length];
-            for (value, bytes) in desc_value
-                .iter()
-                .zip(desc_bytes.as_chunks_mut::<28>().0.iter_mut())
-            {
-                encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(value, bytes);
-            }
+            for (value, bytes) in desc_value.iter().zip(desc_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_dxgi_common_dxgi_mode_desc(value, bytes); }
             let desc_number = u32::try_from(if desc.is_null() {
                 desc_value.len()
             } else {
-                desc_value.len().min(desc_length / 28)
+                desc_value.len().min(
+                    desc_length / size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>(),
+                )
             })
             .unwrap_or(u32::MAX)
             .to_le_bytes();
@@ -6539,7 +6592,7 @@ pub unsafe extern "system" fn output_get_display_mode_list<
     unsafe_code,
     reason = "IDXGIOutput::FindClosestMatchingMode, which the C side calls"
 )]
-pub unsafe extern "system" fn output_find_closest_matching_mode<
+pub(crate) unsafe extern "system" fn output_find_closest_matching_mode<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6556,7 +6609,6 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut mode_to_match_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
-            let mode_to_match_null = mode_to_match.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput::FindClosestMatchingMode: pModeToMatch, as the header declares it for the C side"
@@ -6573,9 +6625,6 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
             )]
             // SAFETY: the metadata's `pConcernedDevice` is an `IUnknown*`: null or a live COM object, for the call.
             let concerned_device_found = unsafe { UnknownFound::<V::Api>::find(concerned_device) };
-            if concerned_device_found.is_none() && !concerned_device.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let closest_match_value = found.value().find_closest_matching_mode(
                 &mode_to_match,
                 concerned_device_found.as_ref().map(|held| held.get()),
@@ -6612,7 +6661,7 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
     unsafe_code,
     reason = "IDXGIOutput::WaitForVBlank, which the C side calls"
 )]
-pub unsafe extern "system" fn output_wait_for_v_blank<
+pub(crate) unsafe extern "system" fn output_wait_for_v_blank<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6638,7 +6687,9 @@ pub unsafe extern "system" fn output_wait_for_v_blank<
     unsafe_code,
     reason = "IDXGIOutput::TakeOwnership, which the C side calls"
 )]
-pub unsafe extern "system" fn output_take_ownership<V: directx_graphics_infrastructure::Output>(
+pub(crate) unsafe extern "system" fn output_take_ownership<
+    V: directx_graphics_infrastructure::Output,
+>(
     this: Raw,
     device: Raw,
     exclusive: i32,
@@ -6674,7 +6725,7 @@ pub unsafe extern "system" fn output_take_ownership<V: directx_graphics_infrastr
     unsafe_code,
     reason = "IDXGIOutput::ReleaseOwnership, which the C side calls"
 )]
-pub unsafe extern "system" fn output_release_ownership<
+pub(crate) unsafe extern "system" fn output_release_ownership<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6700,7 +6751,7 @@ pub unsafe extern "system" fn output_release_ownership<
     unsafe_code,
     reason = "IDXGIOutput::GetGammaControlCapabilities, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_gamma_control_capabilities<
+pub(crate) unsafe extern "system" fn output_get_gamma_control_capabilities<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6747,7 +6798,7 @@ pub unsafe extern "system" fn output_get_gamma_control_capabilities<
     unsafe_code,
     reason = "IDXGIOutput::SetGammaControl, which the C side calls"
 )]
-pub unsafe extern "system" fn output_set_gamma_control<
+pub(crate) unsafe extern "system" fn output_set_gamma_control<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6759,7 +6810,6 @@ pub unsafe extern "system" fn output_set_gamma_control<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut array_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiGammaControlLayout>()];
-            let array_null = array.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput::SetGammaControl: pArray, as the header declares it for the C side"
@@ -6787,7 +6837,7 @@ pub unsafe extern "system" fn output_set_gamma_control<
     unsafe_code,
     reason = "IDXGIOutput::GetGammaControl, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_gamma_control<
+pub(crate) unsafe extern "system" fn output_get_gamma_control<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6833,7 +6883,7 @@ pub unsafe extern "system" fn output_get_gamma_control<
     unsafe_code,
     reason = "IDXGIOutput::SetDisplaySurface, which the C side calls"
 )]
-pub unsafe extern "system" fn output_set_display_surface<
+pub(crate) unsafe extern "system" fn output_set_display_surface<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6866,7 +6916,7 @@ pub unsafe extern "system" fn output_set_display_surface<
     unsafe_code,
     reason = "IDXGIOutput::GetDisplaySurfaceData, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_display_surface_data<
+pub(crate) unsafe extern "system" fn output_get_display_surface_data<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6899,7 +6949,7 @@ pub unsafe extern "system" fn output_get_display_surface_data<
     unsafe_code,
     reason = "IDXGIOutput::GetFrameStatistics, which the C side calls"
 )]
-pub unsafe extern "system" fn output_get_frame_statistics<
+pub(crate) unsafe extern "system" fn output_get_frame_statistics<
     V: directx_graphics_infrastructure::Output,
 >(
     this: Raw,
@@ -6945,7 +6995,7 @@ pub unsafe extern "system" fn output_get_frame_statistics<
     unsafe_code,
     reason = "IDXGIOutput1::GetDisplayModeList1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_get_display_mode_list1<
+pub(crate) unsafe extern "system" fn output1_get_display_mode_list1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -6963,15 +7013,15 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, usize::MIN))
+            .ok()
+            .filter(|room| *room <= wcontainers_component_object_model_direct::MOST_ELEMENTS);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_modes_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 32)
+            num_modes_most.map(|room| room * 32)
         };
         let answer = guarded(Err(E_FAIL), move || {
             let desc_length = desc_length.ok_or(E_INVALIDARG)?;
@@ -6981,16 +7031,20 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
             let desc_value = found.value().get_display_mode_list1(enum_format, flags)?;
             drop(found);
             let mut desc_bytes = vec![u8::MIN; desc_length];
-            for (value, bytes) in desc_value
-                .iter()
-                .zip(desc_bytes.as_chunks_mut::<32>().0.iter_mut())
-            {
+            for (value, bytes) in desc_value.iter().zip(
+                desc_bytes
+                    .as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>() }>()
+                    .0
+                    .iter_mut(),
+            ) {
                 encode_windows_win32_graphics_dxgi_dxgi_mode_desc1(value, bytes);
             }
             let desc_number = u32::try_from(if desc.is_null() {
                 desc_value.len()
             } else {
-                desc_value.len().min(desc_length / 32)
+                desc_value
+                    .len()
+                    .min(desc_length / size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>())
             })
             .unwrap_or(u32::MAX)
             .to_le_bytes();
@@ -7031,7 +7085,7 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
     unsafe_code,
     reason = "IDXGIOutput1::FindClosestMatchingMode1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_find_closest_matching_mode1<
+pub(crate) unsafe extern "system" fn output1_find_closest_matching_mode1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7048,7 +7102,6 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut mode_to_match_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiModeDesc1Layout>()];
-            let mode_to_match_null = mode_to_match.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGIOutput1::FindClosestMatchingMode1: pModeToMatch, as the header declares it for the C side"
@@ -7064,9 +7117,6 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
             )]
             // SAFETY: the metadata's `pConcernedDevice` is an `IUnknown*`: null or a live COM object, for the call.
             let concerned_device_found = unsafe { UnknownFound::<V::Api>::find(concerned_device) };
-            if concerned_device_found.is_none() && !concerned_device.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let closest_match_value = found.value().find_closest_matching_mode1(
                 &mode_to_match,
                 concerned_device_found.as_ref().map(|held| held.get()),
@@ -7103,7 +7153,7 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
     unsafe_code,
     reason = "IDXGIOutput1::GetDisplaySurfaceData1, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_get_display_surface_data1<
+pub(crate) unsafe extern "system" fn output1_get_display_surface_data1<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7133,7 +7183,7 @@ pub unsafe extern "system" fn output1_get_display_surface_data1<
     unsafe_code,
     reason = "IDXGIOutput1::DuplicateOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn output1_duplicate_output<
+pub(crate) unsafe extern "system" fn output1_duplicate_output<
     V: directx_graphics_infrastructure::Output1,
 >(
     this: Raw,
@@ -7155,17 +7205,13 @@ pub unsafe extern "system" fn output1_duplicate_output<
             let device_found = unsafe { UnknownFound::<V::Api>::find(device) };
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let output_duplication_value = found.value().duplicate_output(device_found.get())?;
+            let output_duplication_value = Shield::new(output_duplication_value);
             let this_weak = found.weak();
             drop(found);
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
-            let output_duplication_served = serve(KEY, output_duplication_value, output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_duplication.is_null() {
-                0
-            } else {
-                output_duplication_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
+            Ok((output_duplication_served.into_address().get().to_ne_bytes(),))
         });
         let output_duplication_written = answer
             .as_ref()
@@ -7191,7 +7237,7 @@ pub unsafe extern "system" fn output1_duplicate_output<
     unsafe_code,
     reason = "IDXGIOutput2::SupportsOverlays, which the C side calls"
 )]
-pub unsafe extern "system" fn output2_supports_overlays<
+pub(crate) unsafe extern "system" fn output2_supports_overlays<
     V: directx_graphics_infrastructure::Output2,
 >(
     this: Raw,
@@ -7217,7 +7263,7 @@ pub unsafe extern "system" fn output2_supports_overlays<
     unsafe_code,
     reason = "IDXGIOutput3::CheckOverlaySupport, which the C side calls"
 )]
-pub unsafe extern "system" fn output3_check_overlay_support<
+pub(crate) unsafe extern "system" fn output3_check_overlay_support<
     V: directx_graphics_infrastructure::Output3,
 >(
     this: Raw,
@@ -7244,14 +7290,14 @@ pub unsafe extern "system" fn output3_check_overlay_support<
                 .value()
                 .check_overlay_support(enum_format, concerned_device_found.get())?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput3::CheckOverlaySupport: pFlags, as the header declares it for the C side"
@@ -7271,7 +7317,7 @@ pub unsafe extern "system" fn output3_check_overlay_support<
     unsafe_code,
     reason = "IDXGIOutput4::CheckOverlayColorSpaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn output4_check_overlay_color_space_support<
+pub(crate) unsafe extern "system" fn output4_check_overlay_color_space_support<
     V: directx_graphics_infrastructure::Output4,
 >(
     this: Raw,
@@ -7303,14 +7349,14 @@ pub unsafe extern "system" fn output4_check_overlay_color_space_support<
                 concerned_device_found.get(),
             )?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput4::CheckOverlayColorSpaceSupport: pFlags, as the header declares it for the C side"
@@ -7330,7 +7376,7 @@ pub unsafe extern "system" fn output4_check_overlay_color_space_support<
     unsafe_code,
     reason = "IDXGIOutput5::DuplicateOutput1, which the C side calls"
 )]
-pub unsafe extern "system" fn output5_duplicate_output1<
+pub(crate) unsafe extern "system" fn output5_duplicate_output1<
     V: directx_graphics_infrastructure::Output5,
 >(
     this: Raw,
@@ -7355,10 +7401,11 @@ pub unsafe extern "system" fn output5_duplicate_output1<
             let device_found = unsafe { UnknownFound::<V::Api>::find(device) };
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let flags = flags;
-            let supported_formats_count = usize::try_from(supported_formats_count)
+            let supported_formats_count_most = usize::try_from(supported_formats_count)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
                 .ok_or(E_INVALIDARG)?;
+            let supported_formats_count = supported_formats_count_most;
             let supported_formats_bytes = if supported_formats_count == 0 {
                 Some(Vec::new())
             } else {
@@ -7368,12 +7415,15 @@ pub unsafe extern "system" fn output5_duplicate_output1<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `SupportedFormatsCount` as the count of `pSupportedFormats`: that many elements of 4 bytes, readable for the call.
                 unsafe {
-                    read_only_at(supported_formats, supported_formats_count * 4)
+                    read_only_at(
+                        supported_formats,
+                        supported_formats_count * size_of::<i32>(),
+                    )
                 }
             };
             let supported_formats: Vec<_> = supported_formats_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<4>()
+                .as_chunks::<{ size_of::<i32>() }>()
                 .0
                 .iter()
                 .map(|element| {
@@ -7387,17 +7437,13 @@ pub unsafe extern "system" fn output5_duplicate_output1<
                 found
                     .value()
                     .duplicate_output1(device_found.get(), flags, &supported_formats)?;
+            let output_duplication_value = Shield::new(output_duplication_value);
             let this_weak = found.weak();
             drop(found);
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
-            let output_duplication_served = serve(KEY, output_duplication_value, output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_duplication.is_null() {
-                0
-            } else {
-                output_duplication_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
+            Ok((output_duplication_served.into_address().get().to_ne_bytes(),))
         });
         let output_duplication_written = answer
             .as_ref()
@@ -7478,14 +7524,14 @@ pub(crate) unsafe extern "system" fn output6_check_hardware_composition_support<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let flags_value = found.value().check_hardware_composition_support()?;
             drop(found);
-            let mut flags_bytes = [u8::MIN; 4];
+            let mut flags_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut flags_bytes, usize::MIN, flags_value);
             Ok((flags_bytes,))
         });
         let flags_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutput6::CheckHardwareCompositionSupport: pFlags, as the header declares it for the C side"
@@ -7566,6 +7612,7 @@ pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
             let timeout_in_milliseconds = timeout_in_milliseconds;
             let (frame_info_value, desktop_resource_value) =
                 found.value().acquire_next_frame(timeout_in_milliseconds)?;
+            let desktop_resource_value = Shield::new(desktop_resource_value);
             let this_weak = found.weak();
             drop(found);
             let mut frame_info_bytes =
@@ -7576,15 +7623,10 @@ pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
             );
             let desktop_resource_record =
                 this_weak.map_or_else(record, |weak| record_related("OutputDuplication", weak));
-            let desktop_resource_served = serve(KEY, desktop_resource_value, desktop_resource_record, resource_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>).ok_or(E_OUTOFMEMORY)?;
+            let desktop_resource_served = serve(KEY, desktop_resource_value.take(), desktop_resource_record, resource_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>).ok_or(E_OUTOFMEMORY)?;
             Ok((
                 frame_info_bytes,
-                (if desktop_resource.is_null() {
-                    0
-                } else {
-                    desktop_resource_served.into_address().get()
-                })
-                .to_ne_bytes(),
+                desktop_resource_served.into_address().get().to_ne_bytes(),
             ))
         });
         let frame_info_written = answer.as_ref().ok().map_or(
@@ -7645,11 +7687,16 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
             // SAFETY: the metadata's `MemorySize` names `DirtyRectsBufferSize` as the byte count of `pDirtyRectsBuffer`, which is `Out`: that many bytes, writable for the call.
             let dirty_rects_buffer =
                 unsafe { writable_at(dirty_rects_buffer, dirty_rects_buffer_length) };
-            let dirty_rects_buffer = dirty_rects_buffer.ok_or(E_INVALIDARG)?;
-            let dirty_rects_buffer_size_required_value =
-                found.value().get_frame_dirty_rects(&dirty_rects_buffer)?;
+            let mut dirty_rects_buffer = dirty_rects_buffer.ok_or(E_INVALIDARG)?;
+            let mut dirty_rects_buffer_writer = MemoryWriter::new();
+            let dirty_rects_buffer_size_required_value = found.value().get_frame_dirty_rects(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut dirty_rects_buffer,
+                    memory_writer: &mut dirty_rects_buffer_writer,
+                },
+            )?;
             drop(found);
-            let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut dirty_rects_buffer_size_required_bytes,
                 usize::MIN,
@@ -7660,7 +7707,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
         let dirty_rects_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameDirtyRects: pDirtyRectsBufferSizeRequired, as the header declares it for the C side"
@@ -7710,11 +7757,16 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
             // SAFETY: the metadata's `MemorySize` names `MoveRectsBufferSize` as the byte count of `pMoveRectBuffer`, which is `Out`: that many bytes, writable for the call.
             let move_rect_buffer =
                 unsafe { writable_at(move_rect_buffer, move_rect_buffer_length) };
-            let move_rect_buffer = move_rect_buffer.ok_or(E_INVALIDARG)?;
-            let move_rects_buffer_size_required_value =
-                found.value().get_frame_move_rects(&move_rect_buffer)?;
+            let mut move_rect_buffer = move_rect_buffer.ok_or(E_INVALIDARG)?;
+            let mut move_rect_buffer_writer = MemoryWriter::new();
+            let move_rects_buffer_size_required_value = found.value().get_frame_move_rects(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut move_rect_buffer,
+                    memory_writer: &mut move_rect_buffer_writer,
+                },
+            )?;
             drop(found);
-            let mut move_rects_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut move_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut move_rects_buffer_size_required_bytes,
                 usize::MIN,
@@ -7725,7 +7777,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
         let move_rects_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFrameMoveRects: pMoveRectsBufferSizeRequired, as the header declares it for the C side"
@@ -7779,12 +7831,16 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
             // SAFETY: the metadata's `MemorySize` names `PointerShapeBufferSize` as the byte count of `pPointerShapeBuffer`, which is `Out`: that many bytes, writable for the call.
             let pointer_shape_buffer =
                 unsafe { writable_at(pointer_shape_buffer, pointer_shape_buffer_length) };
-            let pointer_shape_buffer = pointer_shape_buffer.ok_or(E_INVALIDARG)?;
+            let mut pointer_shape_buffer = pointer_shape_buffer.ok_or(E_INVALIDARG)?;
+            let mut pointer_shape_buffer_writer = MemoryWriter::new();
             let (pointer_shape_buffer_size_required_value, pointer_shape_info_value) = found
                 .value()
-                .get_frame_pointer_shape(&pointer_shape_buffer)?;
+                .get_frame_pointer_shape(component_object_model::structures::HeldBytesMut {
+                    bytes: &mut pointer_shape_buffer,
+                    memory_writer: &mut pointer_shape_buffer_writer,
+                })?;
             drop(found);
-            let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; 4];
+            let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut pointer_shape_buffer_size_required_bytes,
                 usize::MIN,
@@ -7804,7 +7860,7 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
         let pointer_shape_buffer_size_required_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIOutputDuplication::GetFramePointerShape: pPointerShapeBufferSizeRequired, as the header declares it for the C side"
@@ -7885,7 +7941,7 @@ pub(crate) unsafe extern "system" fn output_duplication_release_frame<
 }
 
 /// `IDXGIOutputDuplication::MapDesktopSurface` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 ///
 /// # Safety
 /// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
@@ -7897,6 +7953,7 @@ pub(crate) unsafe extern "system" fn output_duplication_map_desktop_surface_refu
     _this: Raw,
     p0: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     #[expect(
         unsafe_code,
         reason = "IDXGIOutputDuplication::MapDesktopSurface: pLockedRect, as the header declares it for the C side"
@@ -7929,14 +7986,14 @@ pub unsafe extern "system" fn resource_get_shared_handle<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let shared_handle_value = found.value().get_shared_handle()?;
             drop(found);
-            let mut shared_handle_bytes = [u8::MIN; 8];
+            let mut shared_handle_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut shared_handle_bytes, usize::MIN, shared_handle_value.0);
             Ok((shared_handle_bytes,))
         });
         let shared_handle_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetSharedHandle: pSharedHandle, as the header declares it for the C side"
@@ -7969,14 +8026,14 @@ pub unsafe extern "system" fn resource_get_usage<V: directx_graphics_infrastruct
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let usage_value = found.value().get_usage()?;
             drop(found);
-            let mut usage_bytes = [u8::MIN; 4];
+            let mut usage_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut usage_bytes, usize::MIN, usage_value.0);
             Ok((usage_bytes,))
         });
         let usage_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetUsage: pUsage, as the header declares it for the C side"
@@ -8040,7 +8097,7 @@ pub unsafe extern "system" fn resource_get_eviction_priority<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let eviction_priority_value = found.value().get_eviction_priority()?;
             drop(found);
-            let mut eviction_priority_bytes = [u8::MIN; 4];
+            let mut eviction_priority_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut eviction_priority_bytes,
                 usize::MIN,
@@ -8051,7 +8108,7 @@ pub unsafe extern "system" fn resource_get_eviction_priority<
         let eviction_priority_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGIResource::GetEvictionPriority: pEvictionPriority, as the header declares it for the C side"
@@ -8087,17 +8144,13 @@ pub unsafe extern "system" fn resource1_create_subresource_surface<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let index = index;
             let surface_value = found.value().create_subresource_surface(index)?;
+            let surface_value = Shield::new(surface_value);
             let this_weak = found.weak();
             drop(found);
             let surface_record =
                 this_weak.map_or_else(record, |weak| record_related("Resource", weak));
-            let surface_served = serve(KEY, surface_value, surface_record, surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if surface.is_null() {
-                0
-            } else {
-                surface_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let surface_served = serve(KEY, surface_value.take(), surface_record, surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>).ok_or(E_OUTOFMEMORY)?;
+            Ok((surface_served.into_address().get().to_ne_bytes(),))
         });
         let surface_written = answer
             .as_ref()
@@ -8115,7 +8168,7 @@ pub unsafe extern "system" fn resource1_create_subresource_surface<
 }
 
 /// `IDXGIResource1::CreateSharedHandle` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 ///
 /// # Safety
 /// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
@@ -8130,6 +8183,7 @@ pub(crate) unsafe extern "system" fn resource1_create_shared_handle_refused(
     _p2: *const u8,
     p3: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     #[expect(
         unsafe_code,
         reason = "IDXGIResource1::CreateSharedHandle: pHandle, as the header declares it for the C side"
@@ -8207,12 +8261,13 @@ pub unsafe extern "system" fn surface_unmap<V: directx_graphics_infrastructure::
 }
 
 /// `IDXGISurface::Map` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 ///
 /// # Safety
 /// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
 #[expect(unsafe_code, reason = "IDXGISurface::Map, which the C side calls")]
 pub(crate) unsafe extern "system" fn surface_map_refused(_this: Raw, p0: *mut u8, _p1: u32) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     #[expect(
         unsafe_code,
         reason = "IDXGISurface::Map: pLockedRect, as the header declares it for the C side"
@@ -8242,14 +8297,14 @@ pub unsafe extern "system" fn surface1_get_dc<V: directx_graphics_infrastructure
             let discard = discard != 0;
             let phdc_value = found.value().get_dc(discard)?;
             drop(found);
-            let mut phdc_bytes = [u8::MIN; 8];
+            let mut phdc_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut phdc_bytes, usize::MIN, phdc_value.0);
             Ok((phdc_bytes,))
         });
         let phdc_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISurface1::GetDC: phdc, as the header declares it for the C side"
@@ -8278,7 +8333,6 @@ pub unsafe extern "system" fn surface1_release_dc<V: directx_graphics_infrastruc
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut dirty_rect_bytes = [u8::MIN; size_of::<WindowsWin32FoundationRectLayout>()];
-            let dirty_rect_null = dirty_rect.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISurface1::ReleaseDC: pDirtyRect, as the header declares it for the C side"
@@ -8287,9 +8341,6 @@ pub unsafe extern "system" fn surface1_release_dc<V: directx_graphics_infrastruc
             let dirty_rect_read = unsafe { read_bytes(dirty_rect, &mut dirty_rect_bytes) };
             let dirty_rect =
                 dirty_rect_read.then(|| decode_windows_win32_foundation_rect(&dirty_rect_bytes));
-            if !dirty_rect_read && !dirty_rect_null {
-                return Err(E_INVALIDARG);
-            }
             let () = found.value().release_dc(dirty_rect.as_ref())?;
             drop(found);
             Ok(())
@@ -8326,7 +8377,6 @@ pub unsafe extern "system" fn surface2_get_resource<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISurface2::GetResource: riid, as the header declares it for the C side"
@@ -8337,8 +8387,9 @@ pub unsafe extern "system" fn surface2_get_resource<
             let riid = riid.ok_or(E_INVALIDARG)?;
             let (parent_resource_value, subresource_index_value) =
                 found.value().get_resource(&riid)?;
+            let parent_resource_value = Shield::new(parent_resource_value);
             drop(found);
-            let parent_resource_answer = match parent_resource_value {
+            let parent_resource_answer = match parent_resource_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -8407,19 +8458,14 @@ pub unsafe extern "system" fn surface2_get_resource<
                     return Err(E_NOINTERFACE);
                 }
             };
-            let mut subresource_index_bytes = [u8::MIN; 4];
+            let mut subresource_index_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut subresource_index_bytes,
                 usize::MIN,
                 subresource_index_value,
             );
             Ok((
-                (if parent_resource.is_null() {
-                    0
-                } else {
-                    parent_resource_answer.into_address().get()
-                })
-                .to_ne_bytes(),
+                parent_resource_answer.into_address().get().to_ne_bytes(),
                 subresource_index_bytes,
             ))
         });
@@ -8436,7 +8482,7 @@ pub unsafe extern "system" fn surface2_get_resource<
         let subresource_index_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISurface2::GetResource: pSubresourceIndex, as the header declares it for the C side"
@@ -8456,7 +8502,9 @@ pub unsafe extern "system" fn surface2_get_resource<
     unsafe_code,
     reason = "IDXGISwapChain::Present, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_present<V: directx_graphics_infrastructure::SwapChain>(
+pub(crate) unsafe extern "system" fn swap_chain_present<
+    V: directx_graphics_infrastructure::SwapChain,
+>(
     this: Raw,
     sync_interval: u32,
     flags: u32,
@@ -8484,7 +8532,7 @@ pub unsafe extern "system" fn swap_chain_present<V: directx_graphics_infrastruct
     unsafe_code,
     reason = "IDXGISwapChain::GetBuffer, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_buffer<
+pub(crate) unsafe extern "system" fn swap_chain_get_buffer<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8522,24 +8570,20 @@ pub unsafe extern "system" fn swap_chain_get_buffer<
                 return Ok((answered.into_address().get().to_ne_bytes(),));
             }
             let surface_value = found.value().get_buffer(buffer)?;
+            let surface_value = Shield::new(surface_value);
             drop(found);
             let surface_interfaces = bound_buffer::<
                 <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
             >()
             .ok_or(E_NOINTERFACE)?;
-            let surface_served =
-                serve(KEY, surface_value, record(), surface_interfaces).ok_or(E_OUTOFMEMORY)?;
+            let surface_served = serve(KEY, surface_value.take(), record(), surface_interfaces)
+                .ok_or(E_OUTOFMEMORY)?;
             relate_at::<V>(KEY, this.addr(), "Buffer", buffer, surface_served.weak());
             let surface_answer = query::<
                 <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
             >(KEY, surface_served.address(), &riid)
             .ok_or(E_NOINTERFACE)?;
-            Ok(((if surface.is_null() {
-                0
-            } else {
-                surface_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((surface_answer.into_address().get().to_ne_bytes(),))
         });
         let surface_written = answer
             .as_ref()
@@ -8564,7 +8608,7 @@ pub unsafe extern "system" fn swap_chain_get_buffer<
     unsafe_code,
     reason = "IDXGISwapChain::SetFullscreenState, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_set_fullscreen_state<
+pub(crate) unsafe extern "system" fn swap_chain_set_fullscreen_state<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8600,7 +8644,7 @@ pub unsafe extern "system" fn swap_chain_set_fullscreen_state<
     unsafe_code,
     reason = "IDXGISwapChain::GetFullscreenState, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
+pub(crate) unsafe extern "system" fn swap_chain_get_fullscreen_state<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8612,9 +8656,10 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (fullscreen_value, target_value) = found.value().get_fullscreen_state()?;
+            let target_value = Shield::new(target_value);
             let this_weak = found.weak();
             drop(found);
-            let mut fullscreen_bytes = [u8::MIN; 4];
+            let mut fullscreen_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(
                 &mut fullscreen_bytes,
                 usize::MIN,
@@ -8622,11 +8667,11 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
             );
             let target_record =
                 this_weak.map_or_else(record, |weak| record_related("SwapChain", weak));
-            let target_served = serve(KEY, target_value, target_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            let target_served = serve(KEY, target_value.take(), target_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
             Ok((
                 fullscreen_bytes,
                 (if target.is_null() {
-                    0
+                    usize::MIN
                 } else {
                     target_served.into_address().get()
                 })
@@ -8636,7 +8681,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
         let fullscreen_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain::GetFullscreenState: pFullscreen, as the header declares it for the C side"
@@ -8666,7 +8711,9 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
     unsafe_code,
     reason = "IDXGISwapChain::GetDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_desc<V: directx_graphics_infrastructure::SwapChain>(
+pub(crate) unsafe extern "system" fn swap_chain_get_desc<
+    V: directx_graphics_infrastructure::SwapChain,
+>(
     this: Raw,
     desc: *mut u8,
 ) -> i32 {
@@ -8715,7 +8762,7 @@ pub unsafe extern "system" fn swap_chain_get_desc<V: directx_graphics_infrastruc
     unsafe_code,
     reason = "IDXGISwapChain::ResizeBuffers, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_resize_buffers<
+pub(crate) unsafe extern "system" fn swap_chain_resize_buffers<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8757,7 +8804,7 @@ pub unsafe extern "system" fn swap_chain_resize_buffers<
     unsafe_code,
     reason = "IDXGISwapChain::ResizeTarget, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_resize_target<
+pub(crate) unsafe extern "system" fn swap_chain_resize_target<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8769,7 +8816,6 @@ pub unsafe extern "system" fn swap_chain_resize_target<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut new_target_parameters_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiCommonDxgiModeDescLayout>()];
-            let new_target_parameters_null = new_target_parameters.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain::ResizeTarget: pNewTargetParameters, as the header declares it for the C side"
@@ -8800,7 +8846,7 @@ pub unsafe extern "system" fn swap_chain_resize_target<
     unsafe_code,
     reason = "IDXGISwapChain::GetContainingOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_containing_output<
+pub(crate) unsafe extern "system" fn swap_chain_get_containing_output<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8814,17 +8860,13 @@ pub unsafe extern "system" fn swap_chain_get_containing_output<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let output_value = found.value().get_containing_output()?;
+            let output_value = Shield::new(output_value);
             let this_weak = found.weak();
             drop(found);
             let output_record =
                 this_weak.map_or_else(record, |weak| record_related("SwapChain", weak));
-            let output_served = serve(KEY, output_value, output_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output.is_null() {
-                0
-            } else {
-                output_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            let output_served = serve(KEY, output_value.take(), output_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            Ok((output_served.into_address().get().to_ne_bytes(),))
         });
         let output_written = answer
             .as_ref()
@@ -8849,7 +8891,7 @@ pub unsafe extern "system" fn swap_chain_get_containing_output<
     unsafe_code,
     reason = "IDXGISwapChain::GetFrameStatistics, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_frame_statistics<
+pub(crate) unsafe extern "system" fn swap_chain_get_frame_statistics<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8895,7 +8937,7 @@ pub unsafe extern "system" fn swap_chain_get_frame_statistics<
     unsafe_code,
     reason = "IDXGISwapChain::GetLastPresentCount, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain_get_last_present_count<
+pub(crate) unsafe extern "system" fn swap_chain_get_last_present_count<
     V: directx_graphics_infrastructure::SwapChain,
 >(
     this: Raw,
@@ -8910,7 +8952,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let last_present_count_value = found.value().get_last_present_count()?;
             drop(found);
-            let mut last_present_count_bytes = [u8::MIN; 4];
+            let mut last_present_count_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut last_present_count_bytes,
                 usize::MIN,
@@ -8921,7 +8963,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
         let last_present_count_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain::GetLastPresentCount: pLastPresentCount, as the header declares it for the C side"
@@ -8942,7 +8984,7 @@ pub unsafe extern "system" fn swap_chain_get_last_present_count<
     unsafe_code,
     reason = "IDXGISwapChain1::GetDesc1, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_desc1<
+pub(crate) unsafe extern "system" fn swap_chain1_get_desc1<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -8985,7 +9027,7 @@ pub unsafe extern "system" fn swap_chain1_get_desc1<
     unsafe_code,
     reason = "IDXGISwapChain1::GetFullscreenDesc, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
+pub(crate) unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9031,7 +9073,7 @@ pub unsafe extern "system" fn swap_chain1_get_fullscreen_desc<
     unsafe_code,
     reason = "IDXGISwapChain1::GetHwnd, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_hwnd<
+pub(crate) unsafe extern "system" fn swap_chain1_get_hwnd<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9046,14 +9088,14 @@ pub unsafe extern "system" fn swap_chain1_get_hwnd<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let hwnd_value = found.value().get_hwnd()?;
             drop(found);
-            let mut hwnd_bytes = [u8::MIN; 8];
+            let mut hwnd_bytes = [u8::MIN; size_of::<usize>()];
             put_usize(&mut hwnd_bytes, usize::MIN, hwnd_value.0);
             Ok((hwnd_bytes,))
         });
         let hwnd_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 8], |written| written.0);
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain1::GetHwnd: pHwnd, as the header declares it for the C side"
@@ -9073,7 +9115,7 @@ pub unsafe extern "system" fn swap_chain1_get_hwnd<
     unsafe_code,
     reason = "IDXGISwapChain1::GetCoreWindow, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_core_window<
+pub(crate) unsafe extern "system" fn swap_chain1_get_core_window<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9088,7 +9130,6 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut refiid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let refiid_null = refiid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain1::GetCoreWindow: refiid, as the header declares it for the C side"
@@ -9098,8 +9139,9 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
             let refiid = refiid_read.then(|| decode_guid(&refiid_bytes));
             let refiid = refiid.ok_or(E_INVALIDARG)?;
             let unk_value = found.value().get_core_window(&refiid)?;
+            let unk_value = Shield::new(unk_value);
             drop(found);
-            let unk_answer = match unk_value {
+            let unk_answer = match unk_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &refiid).ok_or(E_NOINTERFACE)?
@@ -9168,12 +9210,7 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if unk.is_null() {
-                0
-            } else {
-                unk_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((unk_answer.into_address().get().to_ne_bytes(),))
         });
         let unk_written = answer
             .as_ref()
@@ -9198,7 +9235,7 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
     unsafe_code,
     reason = "IDXGISwapChain1::IsTemporaryMonoSupported, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
+pub(crate) unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9224,7 +9261,7 @@ pub unsafe extern "system" fn swap_chain1_is_temporary_mono_supported<
     unsafe_code,
     reason = "IDXGISwapChain1::GetRestrictToOutput, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
+pub(crate) unsafe extern "system" fn swap_chain1_get_restrict_to_output<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9238,14 +9275,12 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let restrict_to_output_value = found.value().get_restrict_to_output()?;
+            let restrict_to_output_value = Shield::new(restrict_to_output_value);
             drop(found);
-            let restrict_to_output_served = match restrict_to_output_value { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
-            Ok(((if restrict_to_output.is_null() {
-                0
-            } else {
-                restrict_to_output_served.map_or(0, |served| served.into_address().get())
-            })
-            .to_ne_bytes(),))
+            let restrict_to_output_served = match restrict_to_output_value.take() { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
+            Ok((restrict_to_output_served
+                .map_or(usize::MIN, |served| served.into_address().get())
+                .to_ne_bytes(),))
         });
         let restrict_to_output_written = answer
             .as_ref()
@@ -9271,7 +9306,7 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
     unsafe_code,
     reason = "IDXGISwapChain1::SetBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_set_background_color<
+pub(crate) unsafe extern "system" fn swap_chain1_set_background_color<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9282,7 +9317,6 @@ pub unsafe extern "system" fn swap_chain1_set_background_color<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut color_bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiRgbaLayout>()];
-            let color_null = color.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain1::SetBackgroundColor: pColor, as the header declares it for the C side"
@@ -9309,7 +9343,7 @@ pub unsafe extern "system" fn swap_chain1_set_background_color<
     unsafe_code,
     reason = "IDXGISwapChain1::GetBackgroundColor, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_background_color<
+pub(crate) unsafe extern "system" fn swap_chain1_get_background_color<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9351,7 +9385,7 @@ pub unsafe extern "system" fn swap_chain1_get_background_color<
     unsafe_code,
     reason = "IDXGISwapChain1::SetRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_set_rotation<
+pub(crate) unsafe extern "system" fn swap_chain1_set_rotation<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9379,7 +9413,7 @@ pub unsafe extern "system" fn swap_chain1_set_rotation<
     unsafe_code,
     reason = "IDXGISwapChain1::GetRotation, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain1_get_rotation<
+pub(crate) unsafe extern "system" fn swap_chain1_get_rotation<
     V: directx_graphics_infrastructure::SwapChain1,
 >(
     this: Raw,
@@ -9394,14 +9428,14 @@ pub unsafe extern "system" fn swap_chain1_get_rotation<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let rotation_value = found.value().get_rotation()?;
             drop(found);
-            let mut rotation_bytes = [u8::MIN; 4];
+            let mut rotation_bytes = [u8::MIN; size_of::<i32>()];
             put_i32(&mut rotation_bytes, usize::MIN, rotation_value.0);
             Ok((rotation_bytes,))
         });
         let rotation_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<i32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain1::GetRotation: pRotation, as the header declares it for the C side"
@@ -9414,13 +9448,14 @@ pub unsafe extern "system" fn swap_chain1_get_rotation<
 }
 
 /// `IDXGISwapChain1::Present1` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn swap_chain1_present1_refused(
     _this: Raw,
     _p0: u32,
     _p1: u32,
     _p2: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
@@ -9432,7 +9467,7 @@ pub(crate) extern "system" fn swap_chain1_present1_refused(
     unsafe_code,
     reason = "IDXGISwapChain2::SetSourceSize, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_source_size<
+pub(crate) unsafe extern "system" fn swap_chain2_set_source_size<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9462,7 +9497,7 @@ pub unsafe extern "system" fn swap_chain2_set_source_size<
     unsafe_code,
     reason = "IDXGISwapChain2::GetSourceSize, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_source_size<
+pub(crate) unsafe extern "system" fn swap_chain2_get_source_size<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9481,16 +9516,16 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (width_value, height_value) = found.value().get_source_size()?;
             drop(found);
-            let mut width_bytes = [u8::MIN; 4];
+            let mut width_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut width_bytes, usize::MIN, width_value);
-            let mut height_bytes = [u8::MIN; 4];
+            let mut height_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut height_bytes, usize::MIN, height_value);
             Ok((width_bytes, height_bytes))
         });
         let width_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetSourceSize: pWidth, as the header declares it for the C side"
@@ -9500,7 +9535,7 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
         let height_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetSourceSize: pHeight, as the header declares it for the C side"
@@ -9520,7 +9555,7 @@ pub unsafe extern "system" fn swap_chain2_get_source_size<
     unsafe_code,
     reason = "IDXGISwapChain2::SetMaximumFrameLatency, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
+pub(crate) unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9548,7 +9583,7 @@ pub unsafe extern "system" fn swap_chain2_set_maximum_frame_latency<
     unsafe_code,
     reason = "IDXGISwapChain2::GetMaximumFrameLatency, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
+pub(crate) unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9563,14 +9598,14 @@ pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let max_latency_value = found.value().get_maximum_frame_latency()?;
             drop(found);
-            let mut max_latency_bytes = [u8::MIN; 4];
+            let mut max_latency_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(&mut max_latency_bytes, usize::MIN, max_latency_value);
             Ok((max_latency_bytes,))
         });
         let max_latency_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain2::GetMaximumFrameLatency: pMaxLatency, as the header declares it for the C side"
@@ -9590,7 +9625,7 @@ pub unsafe extern "system" fn swap_chain2_get_maximum_frame_latency<
     unsafe_code,
     reason = "IDXGISwapChain2::GetFrameLatencyWaitableObject, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
+pub(crate) unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9616,7 +9651,7 @@ pub unsafe extern "system" fn swap_chain2_get_frame_latency_waitable_object<
     unsafe_code,
     reason = "IDXGISwapChain2::SetMatrixTransform, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
+pub(crate) unsafe extern "system" fn swap_chain2_set_matrix_transform<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9628,7 +9663,6 @@ pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let mut matrix_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDxgiDxgiMatrix3X2FLayout>()];
-            let matrix_null = matrix.is_null();
             #[expect(
                 unsafe_code,
                 reason = "IDXGISwapChain2::SetMatrixTransform: pMatrix, as the header declares it for the C side"
@@ -9655,7 +9689,7 @@ pub unsafe extern "system" fn swap_chain2_set_matrix_transform<
     unsafe_code,
     reason = "IDXGISwapChain2::GetMatrixTransform, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain2_get_matrix_transform<
+pub(crate) unsafe extern "system" fn swap_chain2_get_matrix_transform<
     V: directx_graphics_infrastructure::SwapChain2,
 >(
     this: Raw,
@@ -9698,7 +9732,7 @@ pub unsafe extern "system" fn swap_chain2_get_matrix_transform<
     unsafe_code,
     reason = "IDXGISwapChain3::GetCurrentBackBufferIndex, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
+pub(crate) unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9724,7 +9758,7 @@ pub unsafe extern "system" fn swap_chain3_get_current_back_buffer_index<
     unsafe_code,
     reason = "IDXGISwapChain3::CheckColorSpaceSupport, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_check_color_space_support<
+pub(crate) unsafe extern "system" fn swap_chain3_check_color_space_support<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9742,7 +9776,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
                 directx_graphics_infrastructure::enumerations::ColorSpaceType(color_space);
             let color_space_support_value = found.value().check_color_space_support(color_space)?;
             drop(found);
-            let mut color_space_support_bytes = [u8::MIN; 4];
+            let mut color_space_support_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut color_space_support_bytes,
                 usize::MIN,
@@ -9753,7 +9787,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
         let color_space_support_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChain3::CheckColorSpaceSupport: pColorSpaceSupport, as the header declares it for the C side"
@@ -9778,7 +9812,7 @@ pub unsafe extern "system" fn swap_chain3_check_color_space_support<
     unsafe_code,
     reason = "IDXGISwapChain3::SetColorSpace1, which the C side calls"
 )]
-pub unsafe extern "system" fn swap_chain3_set_color_space1<
+pub(crate) unsafe extern "system" fn swap_chain3_set_color_space1<
     V: directx_graphics_infrastructure::SwapChain3,
 >(
     this: Raw,
@@ -9800,7 +9834,7 @@ pub unsafe extern "system" fn swap_chain3_set_color_space1<
 }
 
 /// `IDXGISwapChain3::ResizeBuffers1` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL.
+/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn swap_chain3_resize_buffers1_refused(
     _this: Raw,
     _p0: u32,
@@ -9811,6 +9845,7 @@ pub(crate) extern "system" fn swap_chain3_resize_buffers1_refused(
     _p5: *mut u8,
     _p6: *mut u8,
 ) -> i32 {
+    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
@@ -9836,10 +9871,11 @@ pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let type_ = directx_graphics_infrastructure::enumerations::HdrMetadataType(type_);
             let meta_data_absent = meta_data.is_null();
-            let meta_data_count = usize::try_from(size)
+            let size_most = usize::try_from(size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
                 .ok_or(E_INVALIDARG)?;
+            let meta_data_count = size_most;
             let meta_data_bytes = if meta_data_count == 0 || meta_data.is_null() {
                 Some(Vec::new())
             } else {
@@ -9849,12 +9885,12 @@ pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
                 )]
                 // SAFETY: the metadata's `NativeArrayInfo` names `Size` as the count of `pMetaData`: that many elements of 1 bytes, readable for the call.
                 unsafe {
-                    read_only_at(meta_data, meta_data_count)
+                    read_only_at(meta_data, meta_data_count * size_of::<u8>())
                 }
             };
             let meta_data: Vec<_> = meta_data_bytes
                 .ok_or(E_INVALIDARG)?
-                .as_chunks::<1>()
+                .as_chunks::<{ size_of::<u8>() }>()
                 .0
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
@@ -9976,13 +10012,13 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
                     .value()
                     .check_present_duration_support(desired_present_duration)?;
             drop(found);
-            let mut closest_smaller_present_duration_bytes = [u8::MIN; 4];
+            let mut closest_smaller_present_duration_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut closest_smaller_present_duration_bytes,
                 usize::MIN,
                 closest_smaller_present_duration_value,
             );
-            let mut closest_larger_present_duration_bytes = [u8::MIN; 4];
+            let mut closest_larger_present_duration_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
                 &mut closest_larger_present_duration_bytes,
                 usize::MIN,
@@ -9996,7 +10032,7 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
         let closest_smaller_present_duration_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.0);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChainMedia::CheckPresentDurationSupport: pClosestSmallerPresentDuration, as the header declares it for the C side"
@@ -10011,7 +10047,7 @@ pub(crate) unsafe extern "system" fn swap_chain_media_check_present_duration_sup
         let closest_larger_present_duration_written = answer
             .as_ref()
             .ok()
-            .map_or([u8::MIN; 4], |written| written.1);
+            .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
         #[expect(
             unsafe_code,
             reason = "IDXGISwapChainMedia::CheckPresentDurationSupport: pClosestLargerPresentDuration, as the header declares it for the C side"
@@ -10099,7 +10135,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
             }
             let found = module::<M>().ok_or(E_FAIL)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory: riid, as the header declares it for the C side"
@@ -10109,8 +10144,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory(&riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10179,12 +10215,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10220,7 +10251,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
             }
             let found = module::<M>().ok_or(E_FAIL)?;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory1: riid, as the header declares it for the C side"
@@ -10230,8 +10260,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory1(&riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10300,12 +10331,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10343,7 +10369,6 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
             let found = module::<M>().ok_or(E_FAIL)?;
             let flags = directx_graphics_infrastructure::enumerations::CreateFactoryFlags(flags);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "CreateDXGIFactory2: riid, as the header declares it for the C side"
@@ -10353,8 +10378,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory2(flags, &riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10423,12 +10449,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10514,7 +10535,6 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
             let found = module::<M>().ok_or(E_FAIL)?;
             let flags = flags;
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
-            let riid_null = riid.is_null();
             #[expect(
                 unsafe_code,
                 reason = "DXGIGetDebugInterface1: riid, as the header declares it for the C side"
@@ -10524,8 +10544,9 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let debug_value = found.dxgi_get_debug_interface1(flags, &riid)?;
+            let debug_value = Shield::new(debug_value);
             drop(found);
-            let debug_answer = match debug_value {
+            let debug_answer = match debug_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10594,12 +10615,7 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if debug.is_null() {
-                0
-            } else {
-                debug_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((debug_answer.into_address().get().to_ne_bytes(),))
         });
         let debug_written = answer
             .as_ref()

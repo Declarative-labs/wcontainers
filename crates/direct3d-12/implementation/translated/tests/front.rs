@@ -77,7 +77,10 @@ fn signature(version: u32) -> RootSignatureDesc {
 /// with last blocks of 4 to 60 bytes, both of DXBC's paddings).
 #[test]
 fn dxbc_checksums_are_the_ones_fxc_writes() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../shaders/tests/own");
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../shaders/tests/own"
+    );
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -430,28 +433,4 @@ fn signatures_convert_between_versions_as_the_deserializer_does() {
     assert_eq!(back, old);
     // A signature at its own version is itself.
     assert_eq!(signature(2).at_version(2), signature(2));
-}
-
-/// Each error of the front says when it happens, with the rule or request it names.
-#[test]
-fn each_error_says_why() {
-    use wcontainers_direct3d_12_translated::Error;
-    let cases = [
-        (
-            Error::Invalid("a rule"),
-            "the call breaks a rule of Direct3D 12: a rule",
-        ),
-        (
-            Error::NotImplemented("a request"),
-            "this front does not do this yet: a request",
-        ),
-        (
-            Error::OutOfMemory,
-            "the back end has no memory for the object",
-        ),
-        (Error::DeviceRemoved, "the device is removed"),
-    ];
-    for (error, text) in cases {
-        assert_eq!(error.to_string(), text);
-    }
 }

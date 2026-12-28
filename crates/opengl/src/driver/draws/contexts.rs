@@ -117,9 +117,7 @@ fn a_pass_goes_on_until_another_context_records<B: HostWindows>(gl: &Gl<B>) {
     dot(gl, 0, 0);
     dot(gl, 1, 0);
     let usage = values::MapFlags(PIPE_MAP_WRITE);
-    other
-        .context
-        .buffer_subdata(&buffer, usage, 0, 16, &[1; 16]);
+    other.context.buffer_subdata(&buffer, usage, 0, &[1; 16]);
     dot(gl, 2, 0);
     assert_eq!(passes() - before, 1, "draws beside a buffer's write");
     filled(&other, &theirs, [9; 4]);

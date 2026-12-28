@@ -40,12 +40,8 @@ cp "$repository/rust-toolchain.toml" "$build/"
 {
     echo '[workspace]'
     echo 'resolver = "3"'
-    # A harness is written beside a slice's glue only: its glob is a member only when one is there. The C caller is a
-    # workspace of its own (its manifest says so), built from its folder.
+    # The C caller is a workspace of its own (its manifest says so), built from its folder.
     members='"crates/*", "crates/*/conformance", "crates/*/implementation/*"'
-    for extra in harness; do
-        if ls -d "$build"/crates/*/implementation/*/"$extra" > /dev/null 2>&1; then members="$members, \"crates/*/implementation/*/$extra\""; fi
-    done
     echo "members = [$members]"
     echo
     sed -n '/^\[workspace.package\]/,/^$/p' "$repository/Cargo.toml"

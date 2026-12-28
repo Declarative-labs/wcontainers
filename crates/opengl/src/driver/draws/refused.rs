@@ -196,7 +196,7 @@ void main() {{ colour = last + gl_PointCoord.xyxy; }}"
 /// same device follows each.
 fn each_call_that_cannot_be_made_is_refused_alone<B: HostWindows>(gl: &Gl<B>) {
     type Call<B> = fn(&Gl<B>, &Held<B>, &Held<B>);
-    let calls: [(&str, Call<B>); 68] = [
+    let calls: [(&str, Call<B>); 67] = [
         ("a clear within a scissor", |gl, _, _| {
             let whole = ScissorState {
                 minx: 0,
@@ -429,10 +429,6 @@ void main() { colour = colour.gbra; }",
             let whole = pipe_box([0, 0, 0, 4, 4, 1]);
             gl.context
                 .texture_subdata(target, 0, usage, &whole, &[1; 63], 16, 64);
-        }),
-        ("bytes past those given", |gl, _, buffer| {
-            let usage = values::MapFlags(PIPE_MAP_WRITE);
-            gl.context.buffer_subdata(buffer, usage, 0, 5, &[1; 4]);
         }),
         ("a draw without a depth and stencil state", |gl, _, _| {
             gl.context.bind_depth_stencil_alpha_state(None);

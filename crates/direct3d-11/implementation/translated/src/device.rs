@@ -32,14 +32,14 @@ use wcontainers_directx_graphics_infrastructure::dxgi;
 /// The helper constants of both draw stages as written into the back end's data ring, the indirect
 /// arguments buffer bound beside them (by id, 0 for none), and the set binding them.
 pub(crate) struct HelperBlocks<B: Gpu> {
-    pub blocks: [Vec<u8>; 2],
-    pub arguments: u64,
+    pub(crate) blocks: [Vec<u8>; 2],
+    pub(crate) arguments: u64,
     /// The ids of the merged samplers bound beside the blocks.
-    pub samplers: Vec<u64>,
+    pub(crate) samplers: Vec<u64>,
     /// The id of the depth-stencil view whose aspects are bound beside them for early tests in
     /// the program (0 for none).
-    pub early: u64,
-    pub set: Kept<B, B::BindingSet>,
+    pub(crate) early: u64,
+    pub(crate) set: Kept<B, B::BindingSet>,
 }
 
 /// A program's key: its vertex (or compute) shader's id and variant, and its pixel shader's id
@@ -52,16 +52,16 @@ pub(crate) type ProgramKey = (u64, StageVariant, u64, StageVariant);
 
 /// A linked program and where its two stages read their helper constants.
 pub(crate) struct Linked<B: Gpu> {
-    pub program: Kept<B, B::Program>,
-    pub helpers: [Rc<Helpers>; 2],
+    pub(crate) program: Kept<B, B::Program>,
+    pub(crate) helpers: [Rc<Helpers>; 2],
 }
 
 /// A shader converted again as a variant, and where it reads its helper constants.
 pub(crate) struct Variant<B: Gpu> {
-    pub shader: Kept<B, B::Shader>,
+    pub(crate) shader: Kept<B, B::Shader>,
     /// The content key of its module.
-    pub key: [u8; 32],
-    pub helpers: Rc<Helpers>,
+    pub(crate) key: [u8; 32],
+    pub(crate) helpers: Rc<Helpers>,
 }
 
 /// A vertex layout block's key: its input layout (zero for none), the bound strides, and the
@@ -147,14 +147,14 @@ pub struct Device<B: Gpu> {
 /// constant or texture slot, and samples with its default sampler state through an empty sampler slot.
 pub(crate) struct Zeros<B: Gpu> {
     /// The largest constant buffer's bytes of zeros, also past any vertex element's offset.
-    pub buffer: Option<Kept<B, B::Buffer>>,
+    pub(crate) buffer: Option<Kept<B, B::Buffer>>,
     /// The same bytes for empty structured and raw buffer slots.
-    pub storage: Option<Kept<B, B::Buffer>>,
+    pub(crate) storage: Option<Kept<B, B::Buffer>>,
     /// A texture of one zero texel per layer and its view, by view dimension and kind.
-    pub textures: HashMap<(ViewDimension, FormatKind, u32), ZeroView<B>>,
+    pub(crate) textures: HashMap<(ViewDimension, FormatKind, u32), ZeroView<B>>,
     /// The zero buffer's bytes as a constants texture, for empty slots read through textures.
-    pub constants: Option<WindowCopy<B>>,
-    pub sampler: Option<Rc<Sampler<B>>>,
+    pub(crate) constants: Option<WindowCopy<B>>,
+    pub(crate) sampler: Option<Rc<Sampler<B>>>,
 }
 
 /// A texture of zeros and its view.
@@ -194,9 +194,9 @@ fn gpu_error(e: GpuError) -> Error {
 
 /// The blocks a `None` state stands for.
 pub(crate) struct Defaults<B: Gpu> {
-    pub blend: Rc<Blend<B>>,
-    pub depth_stencil: Rc<DepthStencil<B>>,
-    pub raster: Rc<Rasterizer<B>>,
+    pub(crate) blend: Rc<Blend<B>>,
+    pub(crate) depth_stencil: Rc<DepthStencil<B>>,
+    pub(crate) raster: Rc<Rasterizer<B>>,
 }
 
 /// The feature levels offered when a program asks for none, highest first (`D3D11CreateDevice`).
@@ -369,7 +369,7 @@ fn slots_served(limits: &wcontainers_gpu::caps::Limits, level: u32) -> bool {
 }
 
 /// The highest feature level `caps` serves, if any, with `cube_arrays` as [`serves`] takes it.
-pub fn top_level(caps: &wcontainers_gpu::caps::Caps, cube_arrays: bool) -> Option<u32> {
+pub(crate) fn top_level(caps: &wcontainers_gpu::caps::Caps, cube_arrays: bool) -> Option<u32> {
     DEFAULT_LEVELS
         .into_iter()
         .find(|&l| serves(caps, l, cube_arrays))
@@ -460,7 +460,7 @@ impl<B: Gpu> Device<B> {
     /// What Microsoft's format tables require at the device's level that it lacks
     /// (`required::LEVEL_REQUIRED`): per format, the missing bits of both words and 4- and 8-sample
     /// counts, of every format the tables require or the device has.
-    pub fn unmet_format_requirements(&self) -> Vec<(u32, crate::required::Required)> {
+    pub(crate) fn unmet_format_requirements(&self) -> Vec<(u32, crate::required::Required)> {
         crate::required::unmet(
             self.level,
             crate::required::Required::default(),
@@ -1198,8 +1198,18 @@ impl<B: Gpu> Device<B> {
         }
     }
 
+    /// `CreateBuffer`: initial data holds at least the buffer's bytes (fewer is invalid, as Direct3D answers initial data
+    /// without bytes); the buffer takes its first `byte_width`.
     pub fn create_buffer(&mut self, d: &BufferDesc, init: Option<&[u8]>) -> Result<Rc<Buffer<B>>> {
         check_buffer(d, init.is_some())?;
+        let init = match init {
+            Some(bytes) => Some(
+                bytes
+                    .get(..d.byte_width as usize)
+                    .ok_or(Error::InvalidArg(SHORT_INITIAL_DATA))?,
+            ),
+            None => None,
+        };
         // 10Level9 buffers are vertex, index and constant buffers alone.
         let viewed = bind::SHADER_RESOURCE | bind::UNORDERED_ACCESS | bind::STREAM_OUTPUT;
         if self.level < level::L10_0 && d.bind_flags & viewed != 0 {
@@ -1241,7 +1251,6 @@ impl<B: Gpu> Device<B> {
         let gpu = self.backend.create_buffer(&desc);
         let gpu = self.gpu(gpu)?;
         if let Some(bytes) = init {
-            let bytes = &bytes[..d.byte_width as usize];
             if bytes.len() as u64 == size {
                 self.backend
                     .write_buffer(&gpu, 0, bytes, WriteMode::Discard);
@@ -1255,7 +1264,7 @@ impl<B: Gpu> Device<B> {
         let shadow = if d.usage == usage::DYNAMIC || d.usage == usage::STAGING {
             let mut s = vec![0; d.byte_width as usize];
             if let Some(bytes) = init {
-                s.copy_from_slice(&bytes[..d.byte_width as usize]);
+                s.copy_from_slice(bytes);
             }
             shadow_of(&mut s)
         } else {
@@ -1650,6 +1659,14 @@ impl<B: Gpu> Device<B> {
         let subresources = (mips * d.array_size) as usize;
         if !init.is_empty() && init.len() < subresources {
             return Err(Error::InvalidArg("initial data for every subresource"));
+        }
+        // Each subresource's data holds its rows and slices (D3D11_SUBRESOURCE_DATA's page).
+        for (sub, data) in (0..).zip(init.iter().take(subresources)) {
+            if initial_length(d, format, mips, sub, data.row_pitch, data.slice_pitch)
+                .is_none_or(|length| data.bytes.len() < length)
+            {
+                return Err(Error::InvalidArg(SHORT_INITIAL_DATA));
+            }
         }
         self.live()?;
         self.bury();
@@ -2115,14 +2132,12 @@ impl<B: Gpu> Device<B> {
     ) -> Result<Rc<View<B>>> {
         let gpu_format = format::texture_format_of(format)
             .map_err(|_| Error::InvalidArg("a format a buffer's target view cannot have"))?;
-        let (block_width, block_height, bytes) = FORMAT_FACTS[gpu_format as usize].block;
+        let (_, _, bytes) = FORMAT_FACTS[gpu_format as usize].block;
         let end = (u64::from(first) + u64::from(count)) * u64::from(bytes);
-        if buffer.desc.bind_flags & bind::RENDER_TARGET == 0
-            || format::is_typeless(format)
-            || (block_width, block_height) != (1, 1)
-            || count == 0
-            || end > u64::from(buffer.desc.byte_width)
-        {
+        // The elements' own texture refuses the rest before anything is made: a typeless format has no texture format
+        // (refused above), and no elements (a texture needs a size) or a format of blocks of texels (no such format is
+        // bound as a render target) by the texture's own checks.
+        if buffer.desc.bind_flags & bind::RENDER_TARGET == 0 || end > u64::from(buffer.desc.byte_width) {
             return Err(Error::InvalidArg("a target view of a buffer"));
         }
         let elements = self.create_texture(
@@ -2551,7 +2566,7 @@ impl<B: Gpu> Device<B> {
             0
         };
         // A stage reading more textures (constant buffers read through textures among them) or
-        // samplers than the back end has has no route: refused (plan 4.12).
+        // samplers than the back end has has no route: refused.
         let limits = &self.backend.caps().limits;
         if textures.count_ones() + past_limit.count_ones() > limits.textures_per_stage
             || samplers.count_ones() > limits.samplers_per_stage
@@ -3039,6 +3054,36 @@ pub(crate) fn resolvable(format: Format) -> bool {
         FORMAT_FACTS[format as usize].kind,
         FormatKind::Uint | FormatKind::Sint | FormatKind::DepthStencil
     )
+}
+
+/// Why initial data shorter than its buffer or subresource is invalid.
+const SHORT_INITIAL_DATA: &str = "initial data shorter than its buffer or subresource";
+
+/// The bytes `CreateTexture1D`, `2D` and `3D` read of the initial data of subresource `sub` of a texture of description
+/// `d`, held in `format` with `mips` levels: its rows at `row_pitch` and slices at `slice_pitch`, the last of each as long
+/// as the level's (D3D11_SUBRESOURCE_DATA's page), a YUY2 row's pixels read as pixel pairs. None where that length is past
+/// what a `usize` holds.
+pub fn initial_length(
+    d: &TextureDesc,
+    format: Format,
+    mips: u32,
+    sub: u32,
+    row_pitch: u32,
+    slice_pitch: u32,
+) -> Option<usize> {
+    let mip = sub.checked_rem(mips)?;
+    let width = (d.width >> mip).max(1);
+    let width = if d.format == format::YUY2 { width / 2 } else { width };
+    let (height, slices) = ((d.height >> mip).max(1), (d.depth >> mip).max(1));
+    let (row, rows) = format::subresource_rows(d.format, format, width, height);
+    let length = match (slices.checked_sub(1), rows.checked_sub(1)) {
+        (Some(slices_before), Some(rows_before)) => u64::from(slice_pitch)
+            .checked_mul(u64::from(slices_before))?
+            .checked_add(u64::from(row_pitch).checked_mul(u64::from(rows_before))?)?
+            .checked_add(u64::from(row))?,
+        _ => 0,
+    };
+    usize::try_from(length).ok()
 }
 
 fn check_buffer(d: &BufferDesc, has_init: bool) -> Result<()> {

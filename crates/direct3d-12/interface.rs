@@ -9,6 +9,7 @@ use wcontainers_component_object_model::structures::HResult;
 
 pub mod constants;
 pub mod enumerations;
+pub mod names;
 pub mod structures;
 
 /// The library d3d12.dll, and the debug layer's interfaces its objects answer.
@@ -23,6 +24,9 @@ pub trait Direct3D12: Sized + direct3d_common::Direct3DCommon {
     type QueryHeap: QueryHeap<Api = Self>;
     type Resource: Resource<Api = Self>;
     type RootSignature: RootSignature<Api = Self>;
+    /// Memory a Map lends until its Unmap, which the caller may read and write meanwhile (an exception line of
+    /// src/api.rs).
+    type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;
 
     /// The header's `CreateDevice`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice).
     fn create_device(
@@ -54,10 +58,6 @@ pub trait CommandQueue: Pageable {
 pub trait DescriptorHeap: Pageable {
     /// The header's `GetDesc`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getdesc).
     fn get_desc(&self) -> structures::DescriptorHeapDesc;
-    /// The header's `GetCPUDescriptorHandleForHeapStart`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getcpudescriptorhandleforheapstart).
-    fn get_cpu_descriptor_handle_for_heap_start(&self) -> structures::CpuDescriptorHandle;
-    /// The header's `GetGPUDescriptorHandleForHeapStart`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getgpudescriptorhandleforheapstart).
-    fn get_gpu_descriptor_handle_for_heap_start(&self) -> structures::GpuDescriptorHandle;
 }
 
 #[allow(
@@ -81,13 +81,13 @@ pub trait Device: Object {
     /// The header's `CreateGraphicsPipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-creategraphicspipelinestate).
     fn create_graphics_pipeline_state(
         &self,
-        desc: &structures::GraphicsPipelineStateDesc<Self::Api>,
+        desc: &structures::GraphicsPipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
     /// The header's `CreateComputePipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcomputepipelinestate).
     fn create_compute_pipeline_state(
         &self,
-        desc: &structures::ComputePipelineStateDesc<Self::Api>,
+        desc: &structures::ComputePipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
     /// The header's `CreateCommandList`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommandlist).
@@ -105,11 +105,6 @@ pub trait Device: Object {
         descriptor_heap_desc: &structures::DescriptorHeapDesc,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
-    /// The header's `GetDescriptorHandleIncrementSize`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-getdescriptorhandleincrementsize).
-    fn get_descriptor_handle_increment_size(
-        &self,
-        descriptor_heap_type: enumerations::DescriptorHeapType,
-    ) -> u32;
     /// The header's `CreateRootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createrootsignature).
     fn create_root_signature(
         &self,
@@ -122,14 +117,14 @@ pub trait Device: Object {
         &self,
         resource: Option<&<Self::Api as Direct3D12>::Resource>,
         desc: Option<&structures::ShaderResourceViewDesc>,
-        dest_descriptor: structures::CpuDescriptorHandle,
+        dest_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `CreateRenderTargetView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createrendertargetview).
     fn create_render_target_view(
         &self,
         resource: Option<&<Self::Api as Direct3D12>::Resource>,
         desc: Option<&structures::RenderTargetViewDesc>,
-        dest_descriptor: structures::CpuDescriptorHandle,
+        dest_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `CreateCommittedResource`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommittedresource).
     fn create_committed_resource(
@@ -234,11 +229,11 @@ pub trait GraphicsCommandList: CommandList {
     /// The header's `CopyTextureRegion`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
     fn copy_texture_region(
         &self,
-        dst: &structures::TextureCopyLocation<Self::Api>,
+        dst: &structures::TextureCopyLocation<'_, Self::Api>,
         dst_x: u32,
         dst_y: u32,
         dst_z: u32,
-        src: &structures::TextureCopyLocation<Self::Api>,
+        src: &structures::TextureCopyLocation<'_, Self::Api>,
         src_box: Option<&structures::Box>,
     );
     /// The header's `IASetPrimitiveTopology`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetprimitivetopology).
@@ -249,7 +244,7 @@ pub trait GraphicsCommandList: CommandList {
     /// The header's `SetPipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setpipelinestate).
     fn set_pipeline_state(&self, pipeline_state: &<Self::Api as Direct3D12>::PipelineState);
     /// The header's `ResourceBarrier`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-resourcebarrier).
-    fn resource_barrier(&self, barriers: &[structures::ResourceBarrier<Self::Api>]);
+    fn resource_barrier(&self, barriers: &[structures::ResourceBarrier<'_, Self::Api>]);
     /// The header's `SetDescriptorHeaps`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps).
     fn set_descriptor_heaps(
         &self,
@@ -269,44 +264,53 @@ pub trait GraphicsCommandList: CommandList {
     fn set_graphics_root_descriptor_table(
         &self,
         root_parameter_index: u32,
-        base_descriptor: structures::GpuDescriptorHandle,
+        base_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `SetComputeRootConstantBufferView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setcomputerootconstantbufferview).
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `SetGraphicsRootConstantBufferView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setgraphicsrootconstantbufferview).
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `SetComputeRootUnorderedAccessView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setcomputerootunorderedaccessview).
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `IASetIndexBuffer`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetindexbuffer).
-    fn ia_set_index_buffer(&self, view: Option<&structures::IndexBufferView>);
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<&structures::IndexBufferView<GpuAddress<'_, Self::Api>>>,
+    );
     /// The header's `IASetVertexBuffers`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetvertexbuffers).
-    fn ia_set_vertex_buffers(&self, start_slot: u32, views: &[structures::VertexBufferView]);
+    fn ia_set_vertex_buffers(
+        &self,
+        start_slot: u32,
+        views: &[structures::VertexBufferView<GpuAddress<'_, Self::Api>>],
+    );
     /// The header's `SOSetTargets`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-sosettargets).
-    fn so_set_targets(&self, start_slot: u32, views: &[structures::StreamOutputBufferView]);
+    fn so_set_targets(
+        &self,
+        start_slot: u32,
+        views: &[structures::StreamOutputBufferView<Option<GpuAddress<'_, Self::Api>>>],
+    );
     /// The header's `OMSetRenderTargets`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-omsetrendertargets).
     fn om_set_render_targets(
         &self,
-        num_render_target_descriptors: u32,
-        render_target_descriptors: Option<&structures::CpuDescriptorHandle>,
-        r_ts_single_handle_to_descriptor_range: bool,
-        depth_stencil_descriptor: Option<&structures::CpuDescriptorHandle>,
+        render_target_descriptors: &[Descriptor<'_, Self::Api>],
+        depth_stencil_descriptor: Option<Descriptor<'_, Self::Api>>,
     );
     /// The header's `ClearRenderTargetView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-clearrendertargetview).
     fn clear_render_target_view(
         &self,
-        render_target_view: structures::CpuDescriptorHandle,
+        render_target_view: Descriptor<'_, Self::Api>,
         color_rgba: &[f32; constants::GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
         rects: &[component_object_model::structures::Rect],
     );
@@ -357,18 +361,33 @@ pub trait Resource: Pageable {
         &self,
         subresource: u32,
         read_range: Option<&structures::Range>,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
-    ) -> Result<(), HResult>;
+    ) -> Result<<Self::Api as Direct3D12>::Mapped, HResult>;
     /// The header's `Unmap`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-unmap).
     fn unmap(&self, subresource: u32, written_range: Option<&structures::Range>);
     /// The header's `GetDesc`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3d12/id3d12resource-getdesc).
     fn get_desc(&self) -> structures::ResourceDesc;
-    /// The header's `GetGPUVirtualAddress`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-getgpuvirtualaddress).
-    fn get_gpu_virtual_address(&self) -> u64;
 }
 
 /// The header's `ID3D12RootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12rootsignature).
 pub trait RootSignature: DeviceChild {}
+
+/// The header's `D3D12_CPU_DESCRIPTOR_HANDLE` or `D3D12_GPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`, a heap the call holds.
+///
+/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,
+/// a heap not shader visible.
+pub struct Descriptor<'a, A: Direct3D12> {
+    pub heap: &'a <A as Direct3D12>::DescriptorHeap,
+    pub index: u32,
+}
+
+/// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`, a buffer the call holds.
+///
+/// A glue refuses a resource it did not record, not a buffer, of another device, or an offset from which the system
+/// would read past its width.
+pub struct GpuAddress<'a, A: Direct3D12> {
+    pub resource: &'a <A as Direct3D12>::Resource,
+    pub offset: u64,
+}
 
 /// An `ID3D12CommandList*`: one of the kinds of object that are one.
 pub enum CommandListRef<'a, A: Direct3D12> {

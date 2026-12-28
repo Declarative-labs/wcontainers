@@ -16,7 +16,7 @@ use windows::core::{GUID, IUnknown, Interface};
 use wcontainers_directx::com::create_device;
 
 /// The reference count of an object, read by adding a reference and releasing it.
-fn refs<I: Interface>(i: &I) -> u32 {
+fn refs(i: &impl Interface) -> u32 {
     unsafe {
         let raw = i.as_raw();
         let unknown = IUnknown::from_raw_borrowed(&raw).unwrap();

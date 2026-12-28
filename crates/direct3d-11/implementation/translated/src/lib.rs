@@ -15,14 +15,18 @@ mod present;
 pub mod query;
 pub use wcontainers_directx_graphics_infrastructure::required;
 pub mod runtime;
+pub mod served;
 pub mod shader;
 pub mod stream;
+pub mod views;
 
 pub use context::{
-    COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, Mapped, PIXEL, RECT_EDGES, Rect,
-    STAGES, UAV_SLOTS, VERTEX,
+    COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, Mapped, PIXEL, Rect, STAGES, UAV_SLOTS,
+    VERTEX, update_length,
 };
-pub use device::{CUBE_FACES, Device, FormatSupport, Removal, level_texture_limits, top_level};
-pub use error::{Error, Result, WARNING_PREFIX};
+pub use device::{
+    CUBE_FACES, Device, FormatSupport, Removal, initial_length, level_texture_limits,
+};
+pub use error::{Error, Result, WARNING_PREFIX, warn_once, warned};
 pub use present::Chain;
 pub use wcontainers_directx_graphics_infrastructure::{Model, SwapChainDesc};

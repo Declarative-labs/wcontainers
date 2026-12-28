@@ -13,6 +13,7 @@
 )]
 
 use wcontainers_component_object_model as component_object_model;
+use wcontainers_component_object_model_direct as component_object_model_direct;
 use wcontainers_direct3d_12 as direct3d_12;
 use wcontainers_direct3d_common as direct3d_common;
 use wcontainers_direct3d_common_direct as direct3d_common_direct;
@@ -29,7 +30,7 @@ use wcontainers_component_object_model_direct::{
     Adopt, Aligned, ForeignLent, ForeignObject, ForeignUnknown, Raw, UnknownTable, guid_bytes,
     succeeded,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::abi::*;
 use crate::data::*;
@@ -39,6 +40,7 @@ use crate::serve::*;
 pub struct SystemCommandAllocator<A> {
     object: ForeignObject<CommandAllocatorTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandAllocator<A> {
@@ -68,6 +70,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -104,6 +107,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -138,6 +142,7 @@ impl<A> Clone for SystemCommandAllocator<A> {
         SystemCommandAllocator {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -160,6 +165,7 @@ impl<A> Hash for SystemCommandAllocator<A> {
 pub struct SystemCommandQueue<A> {
     object: ForeignObject<CommandQueueTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandQueue<A> {
@@ -189,6 +195,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -224,6 +231,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -258,6 +266,7 @@ impl<A> Clone for SystemCommandQueue<A> {
         SystemCommandQueue {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -280,6 +289,8 @@ impl<A> Hash for SystemCommandQueue<A> {
 pub struct SystemDescriptorHeap<A> {
     object: ForeignObject<DescriptorHeapTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
+    descriptors: Option<std::sync::Arc<crate::heaps::HeapRecord>>,
 }
 
 impl<A> SystemDescriptorHeap<A> {
@@ -309,6 +320,8 @@ impl<A> SystemDescriptorHeap<A> {
             Some(SystemDescriptorHeap {
                 object,
                 api: PhantomData,
+                device: None,
+                descriptors: None,
             })
         };
         body()
@@ -345,6 +358,8 @@ impl<A> SystemDescriptorHeap<A> {
             Some(SystemDescriptorHeap {
                 object,
                 api: PhantomData,
+                device: None,
+                descriptors: None,
             })
         };
         body()
@@ -379,6 +394,8 @@ impl<A> Clone for SystemDescriptorHeap<A> {
         SystemDescriptorHeap {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
+            descriptors: self.descriptors.clone(),
         }
     }
 }
@@ -520,6 +537,7 @@ impl<A> Hash for SystemDevice<A> {
 pub struct SystemFence<A> {
     object: ForeignObject<FenceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemFence<A> {
@@ -549,6 +567,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -582,6 +601,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -616,6 +636,7 @@ impl<A> Clone for SystemFence<A> {
         SystemFence {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -638,6 +659,7 @@ impl<A> Hash for SystemFence<A> {
 pub struct SystemGraphicsCommandList<A> {
     object: ForeignObject<GraphicsCommandListTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemGraphicsCommandList<A> {
@@ -667,6 +689,7 @@ impl<A> SystemGraphicsCommandList<A> {
             Some(SystemGraphicsCommandList {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -703,6 +726,7 @@ impl<A> SystemGraphicsCommandList<A> {
             Some(SystemGraphicsCommandList {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -737,6 +761,7 @@ impl<A> Clone for SystemGraphicsCommandList<A> {
         SystemGraphicsCommandList {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -759,6 +784,7 @@ impl<A> Hash for SystemGraphicsCommandList<A> {
 pub struct SystemPipelineState<A> {
     object: ForeignObject<PipelineStateTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemPipelineState<A> {
@@ -788,6 +814,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -823,6 +850,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -857,6 +885,7 @@ impl<A> Clone for SystemPipelineState<A> {
         SystemPipelineState {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -879,6 +908,7 @@ impl<A> Hash for SystemPipelineState<A> {
 pub struct SystemQueryHeap<A> {
     object: ForeignObject<QueryHeapTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemQueryHeap<A> {
@@ -908,6 +938,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -942,6 +973,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -976,6 +1008,7 @@ impl<A> Clone for SystemQueryHeap<A> {
         SystemQueryHeap {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -998,6 +1031,8 @@ impl<A> Hash for SystemQueryHeap<A> {
 pub struct SystemResource<A> {
     object: ForeignObject<ResourceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
+    buffer: Option<std::sync::Arc<crate::buffers::BufferRecord>>,
 }
 
 impl<A> SystemResource<A> {
@@ -1027,6 +1062,8 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
+                buffer: None,
             })
         };
         body()
@@ -1061,6 +1098,8 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
+                buffer: None,
             })
         };
         body()
@@ -1095,6 +1134,8 @@ impl<A> Clone for SystemResource<A> {
         SystemResource {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
+            buffer: self.buffer.clone(),
         }
     }
 }
@@ -1117,6 +1158,7 @@ impl<A> Hash for SystemResource<A> {
 pub struct SystemRootSignature<A> {
     object: ForeignObject<RootSignatureTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemRootSignature<A> {
@@ -1146,6 +1188,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1181,6 +1224,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1215,6 +1259,7 @@ impl<A> Clone for SystemRootSignature<A> {
         SystemRootSignature {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -1276,6 +1321,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandAllocator {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandAllocator(object));
             }
@@ -1300,6 +1346,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandQueue {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandQueue(object));
             }
@@ -1325,6 +1372,8 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemDescriptorHeap {
                     object,
                     api: PhantomData,
+                    device: None,
+                    descriptors: None,
                 };
                 return Some(direct3d_12::UnknownObject::DescriptorHeap(object));
             }
@@ -1369,6 +1418,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemFence {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Fence(object));
             }
@@ -1394,6 +1444,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemGraphicsCommandList {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::GraphicsCommandList(object));
             }
@@ -1418,6 +1469,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemPipelineState {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::PipelineState(object));
             }
@@ -1441,6 +1493,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemQueryHeap {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::QueryHeap(object));
             }
@@ -1464,6 +1517,8 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemResource {
                     object,
                     api: PhantomData,
+                    device: None,
+                    buffer: None,
                 };
                 return Some(direct3d_12::UnknownObject::Resource(object));
             }
@@ -1487,6 +1542,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemRootSignature {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::RootSignature(object));
             }
@@ -1507,6 +1563,141 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
     body()
 }
 
+/// Records the device in a heap, or an object whose methods take descriptors, that one of its methods made (the
+/// descriptor line, src/api.rs): a descriptor is passed to the system only for a call of its heap's own device.
+fn made_by_device<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    device: &ForeignObject<DeviceTable>,
+) -> direct3d_12::UnknownObject<A> {
+    match made {
+        direct3d_12::UnknownObject::CommandAllocator(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandAllocator(object)
+        }
+        direct3d_12::UnknownObject::CommandQueue(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandQueue(object)
+        }
+        direct3d_12::UnknownObject::DescriptorHeap(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::DescriptorHeap(object)
+        }
+        direct3d_12::UnknownObject::Fence(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Fence(object)
+        }
+        direct3d_12::UnknownObject::GraphicsCommandList(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::GraphicsCommandList(object)
+        }
+        direct3d_12::UnknownObject::PipelineState(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::PipelineState(object)
+        }
+        direct3d_12::UnknownObject::QueryHeap(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::QueryHeap(object)
+        }
+        direct3d_12::UnknownObject::Resource(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Resource(object)
+        }
+        direct3d_12::UnknownObject::RootSignature(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::RootSignature(object)
+        }
+        other => other,
+    }
+}
+
+/// Records in a heap made with `desc` where the system's descriptors start (and, shader visible, its GPU descriptors) and
+/// the device's increment for its type (the descriptor line, src/api.rs); a heap whose start the system answers as zero
+/// gets no record, and no descriptor of it passes.
+fn record_heap<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    device: &ForeignObject<DeviceTable>,
+    desc: &direct3d_12::structures::DescriptorHeapDesc,
+) -> direct3d_12::UnknownObject<A> {
+    let direct3d_12::UnknownObject::DescriptorHeap(mut heap) = made else {
+        return made;
+    };
+    let mut start = Aligned::<{ size_of::<usize>() }>::default();
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart` where the metadata orders it; the structure it returns by value (one SIZE_T) is written to our buffer, which it is passed.
+    let _ = unsafe {
+        (heap
+            .object
+            .entry_points()
+            .descriptor_heap_get_cpu_descriptor_handle_for_heap_start)(
+            heap.object.raw(),
+            start.0.as_mut_ptr(),
+        )
+    };
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12Device::GetDescriptorHandleIncrementSize, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12Device::GetDescriptorHandleIncrementSize` where the metadata orders it; a heap type by value.
+    let increment = unsafe {
+        (device
+            .entry_points()
+            .device_get_descriptor_handle_increment_size)(device.raw(), desc.type_.0)
+    };
+    let mut gpu_start = Aligned::<{ size_of::<u64>() }>::default();
+    if crate::heaps::shader_visible(desc) {
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart` where the metadata orders it; the structure it returns by value (one UINT64) is written to our buffer, which it is passed.
+        let _ = unsafe {
+            (heap
+                .object
+                .entry_points()
+                .descriptor_heap_get_gpu_descriptor_handle_for_heap_start)(
+                heap.object.raw(),
+                gpu_start.0.as_mut_ptr(),
+            )
+        };
+    }
+    heap.descriptors = crate::heaps::HeapRecord::new(
+        desc,
+        get_usize(&start.0, usize::MIN),
+        get_u64(&gpu_start.0, usize::MIN),
+        increment,
+    )
+    .map(std::sync::Arc::new);
+    direct3d_12::UnknownObject::DescriptorHeap(heap)
+}
+
+/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,
+/// src/api.rs); a resource that is no buffer (whose address d3d12.h answers as zero), or whose address the system
+/// answers as zero, gets no record, and no address of it passes.
+fn record_buffer<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    desc: &direct3d_12::structures::ResourceDesc,
+) -> direct3d_12::UnknownObject<A> {
+    let direct3d_12::UnknownObject::Resource(mut resource) = made else {
+        return made;
+    };
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12Resource::GetGPUVirtualAddress, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12Resource::GetGPUVirtualAddress` where the metadata orders it; it takes nothing and returns a UINT64.
+    let start = unsafe {
+        (resource
+            .object
+            .entry_points()
+            .resource_get_gpu_virtual_address)(resource.object.raw())
+    };
+    resource.buffer = crate::buffers::BufferRecord::new(desc, start).map(std::sync::Arc::new);
+    direct3d_12::UnknownObject::Resource(resource)
+}
+
 /// An API value whose objects are the C side's: every kind is this crate's object type.
 pub trait System:
     direct3d_12::Direct3D12<
@@ -1520,6 +1711,7 @@ pub trait System:
         QueryHeap = SystemQueryHeap<Self>,
         Resource = SystemResource<Self>,
         RootSignature = SystemRootSignature<Self>,
+        Mapped = ForeignLent,
     > + direct3d_common_direct::System
 {
 }
@@ -1548,25 +1740,64 @@ impl<A: System> direct3d_12::CommandQueue for SystemCommandQueue<A> {
         &self,
         command_lists: &[Option<direct3d_12::CommandListRef<'_, Self::Api>>],
     ) {
-        let _ = command_lists;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_command_lists) = u32::try_from(command_lists.len()) else {
+            return;
+        };
+        let mut command_lists_raw: Vec<Raw> = Vec::with_capacity(command_lists.len());
+        for held in command_lists {
+            command_lists_raw.push(match held {
+                None => null_mut(),
+                Some(held) => match held {
+                    direct3d_12::CommandListRef::GraphicsCommandList(object) => {
+                        if !crate::heaps::same_owner(
+                            object.device.as_ref().map(|device| device.raw()),
+                            self.device.as_ref().map(|device| device.raw()),
+                        ) {
+                            return;
+                        }
+                        object.raw()
+                    }
+                },
+            });
+        }
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12CommandQueue::ExecuteCommandLists, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12CommandQueue::ExecuteCommandLists` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .command_queue_execute_command_lists)(
+                self.object.raw(),
+                num_command_lists,
+                command_lists_raw.as_ptr(),
+            )
+        };
+        let () = returned;
     }
     fn signal(
         &self,
         fence: &<Self::Api as direct3d_12::Direct3D12>::Fence,
         value: u64,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let fence_raw: Raw = {
+            let held = fence;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         #[expect(unsafe_code, reason = "ID3D12CommandQueue::Signal, called out")]
         // SAFETY: a live object whose table holds `ID3D12CommandQueue::Signal` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
-            (self.object.entry_points().command_queue_signal)(
-                self.object.raw(),
-                {
-                    let held = fence;
-                    held.raw()
-                },
-                value,
-            )
+            (self.object.entry_points().command_queue_signal)(self.object.raw(), fence_raw, value)
         };
         succeeded(returned)?;
         Ok(())
@@ -1598,22 +1829,6 @@ impl<A: System> direct3d_12::DescriptorHeap for SystemDescriptorHeap<A> {
             decode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(&ret_val.0);
         let _ = returned;
         ret_val
-    }
-    fn get_cpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::CpuDescriptorHandle {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        decode_windows_win32_graphics_direct_3d12_d_3d12_cpu_descriptor_handle(
-            &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12CpuDescriptorHandleLayout>()],
-        )
-    }
-    fn get_gpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::GpuDescriptorHandle {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        decode_windows_win32_graphics_direct_3d12_d_3d12_gpu_descriptor_handle(
-            &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12GpuDescriptorHandleLayout>()],
-        )
     }
 }
 
@@ -1661,6 +1876,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(command_queue) = (unsafe { unknown_object_of::<A>(riid, command_queue) }) else {
             return Err(E_FAIL);
         };
+        let command_queue = made_by_device(command_queue, &self.object);
         Ok(command_queue)
     }
     fn create_command_allocator(
@@ -1695,29 +1911,392 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let command_allocator = made_by_device(command_allocator, &self.object);
         Ok(command_allocator)
     }
     fn create_graphics_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
-        let _ = desc;
-        let _ = riid;
-        // Refused by its kinds (src/kinds.rs), the system never called: pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.VS: D3D12_SHADER_BYTECODE.pShaderBytecode: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.VS: D3D12_SHADER_BYTECODE.BytecodeLength: an integer of pointer width, which the system may take as an address; pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.pCachedBlob: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.CachedBlobSizeInBytes: an integer of pointer width, which the system may take as an address.
-        Err(E_NOTIMPL)
+        let mut desc_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc(
+            desc,
+            &mut desc_bytes.0,
+        );
+        // `pRootSignature`.
+        let desc_0: usize = match desc.root_signature.as_ref() {
+            None => usize::MIN,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[0].0,
+            desc_0,
+        );
+        // `VS.pShaderBytecode`.
+        let Some(desc_1_count) = Some(desc.vs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_1 = desc.vs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].0,
+            if desc.vs.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_1.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
+            desc_1_count,
+        );
+        // `PS.pShaderBytecode`.
+        let Some(desc_2_count) = Some(desc.ps.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_2 = desc.ps.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].0,
+            if desc.ps.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_2.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
+            desc_2_count,
+        );
+        // `DS.pShaderBytecode`.
+        let Some(desc_3_count) = Some(desc.ds.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_3 = desc.ds.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].0,
+            if desc.ds.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_3.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
+            desc_3_count,
+        );
+        // `HS.pShaderBytecode`.
+        let Some(desc_4_count) = Some(desc.hs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_4 = desc.hs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].0,
+            if desc.hs.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_4.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
+            desc_4_count,
+        );
+        // `GS.pShaderBytecode`.
+        let Some(desc_5_count) = Some(desc.gs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_5 = desc.gs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].0,
+            if desc.gs.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_5.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
+            desc_5_count,
+        );
+        // `StreamOutput.pSODeclaration`.
+        let Some(desc_6_count) = Some(desc.stream_output.so_declaration.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let mut desc_6_bytes =
+            vec![
+                u8::MIN;
+                (desc.stream_output.so_declaration.len()
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>())
+                .next_multiple_of(size_of::<u64>())
+            ];
+        for (value, bytes) in desc.stream_output.so_declaration.iter().zip(desc_6_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry(value, bytes); }
+        let desc_6: Vec<u64> = desc_6_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0,
+            if desc.stream_output.so_declaration.is_empty() {
+                usize::MIN
+            } else {
+                desc_6.as_ptr().expose_provenance()
+            },
+        );
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].1,
+            desc_6_count,
+        );
+        // `StreamOutput.pBufferStrides`.
+        let Some(desc_7_count) = Some(desc.stream_output.buffer_strides.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_7 = desc.stream_output.buffer_strides.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0,
+            if desc.stream_output.buffer_strides.is_empty() {
+                usize::MIN
+            } else {
+                desc_7.as_ptr().expose_provenance()
+            },
+        );
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].1,
+            desc_7_count,
+        );
+        // `InputLayout.pInputElementDescs`.
+        let Some(desc_8_count) = Some(desc.input_layout.input_element_descs.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
+            .and_then(|count| u32::try_from(count).ok())
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let mut desc_8_bytes =
+            vec![
+                u8::MIN;
+                (desc.input_layout.input_element_descs.len()
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>())
+                .next_multiple_of(size_of::<u64>())
+            ];
+        for (value, bytes) in desc.input_layout.input_element_descs.iter().zip(desc_8_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc(value, bytes); }
+        let desc_8: Vec<u64> = desc_8_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0,
+            if desc.input_layout.input_element_descs.is_empty() {
+                usize::MIN
+            } else {
+                desc_8.as_ptr().expose_provenance()
+            },
+        );
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].1,
+            desc_8_count,
+        );
+        // `CachedPSO.pCachedBlob`.
+        let Some(desc_9_count) = Some(desc.cached_pso.cached_blob.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_9 = desc.cached_pso.cached_blob.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].0,
+            if desc.cached_pso.cached_blob.is_empty() {
+                usize::MIN
+            } else {
+                desc_9.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
+            desc_9_count,
+        );
+        let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
+        encode_guid(riid, &mut riid_bytes.0);
+        let mut pipeline_state: Raw = null_mut();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateGraphicsPipelineState, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateGraphicsPipelineState` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_graphics_pipeline_state)(
+                self.object.raw(),
+                desc_bytes.0.as_ptr(),
+                riid_bytes.0.as_ptr(),
+                &raw mut pipeline_state,
+            )
+        };
+        succeeded(returned)?;
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateGraphicsPipelineState: ppPipelineState, Out and ComOutPtr"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: after a success, null or one reference to an object of the interface `riid` names.
+        let Some(pipeline_state) = (unsafe { unknown_object_of::<A>(riid, pipeline_state) }) else {
+            return Err(E_FAIL);
+        };
+        let pipeline_state = made_by_device(pipeline_state, &self.object);
+        Ok(pipeline_state)
     }
     fn create_compute_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::ComputePipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::ComputePipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
-        let _ = desc;
-        let _ = riid;
-        // Refused by its kinds (src/kinds.rs), the system never called: pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CS: D3D12_SHADER_BYTECODE.pShaderBytecode: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CS: D3D12_SHADER_BYTECODE.BytecodeLength: an integer of pointer width, which the system may take as an address; pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.pCachedBlob: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.CachedBlobSizeInBytes: an integer of pointer width, which the system may take as an address.
-        Err(E_NOTIMPL)
+        let mut desc_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_state_desc(
+            desc,
+            &mut desc_bytes.0,
+        );
+        // `pRootSignature`.
+        let desc_0: usize = match desc.root_signature.as_ref() {
+            None => usize::MIN,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[0].0,
+            desc_0,
+        );
+        // `CS.pShaderBytecode`.
+        let Some(desc_1_count) = Some(desc.cs.shader_bytecode.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_1 = desc.cs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].0,
+            if desc.cs.shader_bytecode.is_empty() {
+                usize::MIN
+            } else {
+                desc_1.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
+            desc_1_count,
+        );
+        // `CachedPSO.pCachedBlob`.
+        let Some(desc_2_count) = Some(desc.cached_pso.cached_blob.len())
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_BYTES)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let desc_2 = desc.cached_pso.cached_blob.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].0,
+            if desc.cached_pso.cached_blob.is_empty() {
+                usize::MIN
+            } else {
+                desc_2.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
+            desc_2_count,
+        );
+        let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
+        encode_guid(riid, &mut riid_bytes.0);
+        let mut pipeline_state: Raw = null_mut();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateComputePipelineState, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateComputePipelineState` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_compute_pipeline_state)(
+                self.object.raw(),
+                desc_bytes.0.as_ptr(),
+                riid_bytes.0.as_ptr(),
+                &raw mut pipeline_state,
+            )
+        };
+        succeeded(returned)?;
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateComputePipelineState: ppPipelineState, Out and ComOutPtr"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: after a success, null or one reference to an object of the interface `riid` names.
+        let Some(pipeline_state) = (unsafe { unknown_object_of::<A>(riid, pipeline_state) }) else {
+            return Err(E_FAIL);
+        };
+        let pipeline_state = made_by_device(pipeline_state, &self.object);
+        Ok(pipeline_state)
     }
     fn create_command_list(
         &self,
@@ -1728,6 +2307,30 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
+        let command_allocator_raw: Raw = {
+            let held = command_allocator;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
+        let initial_state_raw: Raw = match initial_state {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);
         let mut command_list: Raw = null_mut();
@@ -1738,11 +2341,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 self.object.raw(),
                 node_mask,
                 type_.0,
-                {
-                    let held = command_allocator;
-                    held.raw()
-                },
-                initial_state.map_or(null_mut(), |held| held.raw()),
+                command_allocator_raw,
+                initial_state_raw,
                 riid_bytes.0.as_ptr(),
                 &raw mut command_list,
             )
@@ -1756,6 +2356,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(command_list) = (unsafe { unknown_object_of::<A>(riid, command_list) }) else {
             return Err(E_FAIL);
         };
+        let command_list = made_by_device(command_list, &self.object);
         Ok(command_list)
     }
     fn create_descriptor_heap(
@@ -1793,27 +2394,9 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(ppv_heap) = (unsafe { unknown_object_of::<A>(riid, ppv_heap) }) else {
             return Err(E_FAIL);
         };
+        let ppv_heap = made_by_device(ppv_heap, &self.object);
+        let ppv_heap = record_heap(ppv_heap, &self.object, descriptor_heap_desc);
         Ok(ppv_heap)
-    }
-    fn get_descriptor_handle_increment_size(
-        &self,
-        descriptor_heap_type: direct3d_12::enumerations::DescriptorHeapType,
-    ) -> u32 {
-        #[expect(
-            unsafe_code,
-            reason = "ID3D12Device::GetDescriptorHandleIncrementSize, called out"
-        )]
-        // SAFETY: a live object whose table holds `ID3D12Device::GetDescriptorHandleIncrementSize` where the metadata orders it; every pointer passed is ours for the call.
-        let returned = unsafe {
-            (self
-                .object
-                .entry_points()
-                .device_get_descriptor_handle_increment_size)(
-                self.object.raw(),
-                descriptor_heap_type.0,
-            )
-        };
-        returned
     }
     fn create_root_signature(
         &self,
@@ -1850,29 +2433,129 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let ppv_root_signature = made_by_device(ppv_root_signature, &self.object);
         Ok(ppv_root_signature)
     }
     fn create_shader_resource_view(
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::ShaderResourceViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = resource;
-        let _ = desc;
-        let _ = dest_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: DestDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let resource_raw: Raw = match resource {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let desc_bytes = desc.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+                value,
+                &mut bytes.0,
+            );
+            bytes
+        });
+        let Some(dest_descriptor_address) = crate::heaps::system_descriptor(
+            dest_descriptor.heap.descriptors.as_deref(),
+            dest_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            Some(self.object.raw()),
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0,
+            dest_descriptor.index,
+        ) else {
+            return;
+        };
+        let Ok(dest_descriptor_address) = u64::try_from(dest_descriptor_address) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateShaderResourceView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateShaderResourceView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_shader_resource_view)(
+                self.object.raw(),
+                resource_raw,
+                desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+                dest_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn create_render_target_view(
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::RenderTargetViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = resource;
-        let _ = desc;
-        let _ = dest_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: DestDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let resource_raw: Raw = match resource {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let desc_bytes = desc.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+                value,
+                &mut bytes.0,
+            );
+            bytes
+        });
+        let Some(dest_descriptor_address) = crate::heaps::system_descriptor(
+            dest_descriptor.heap.descriptors.as_deref(),
+            dest_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            Some(self.object.raw()),
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+            dest_descriptor.index,
+        ) else {
+            return;
+        };
+        let Ok(dest_descriptor_address) = u64::try_from(dest_descriptor_address) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateRenderTargetView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateRenderTargetView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self.object.entry_points().device_create_render_target_view)(
+                self.object.raw(),
+                resource_raw,
+                desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+                dest_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn create_committed_resource(
         &self,
@@ -1934,6 +2617,8 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let ppv_resource = made_by_device(ppv_resource, &self.object);
+        let ppv_resource = record_buffer(ppv_resource, desc);
         Ok(ppv_resource)
     }
     fn create_fence(
@@ -1966,6 +2651,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(fence) = (unsafe { unknown_object_of::<A>(riid, fence) }) else {
             return Err(E_FAIL);
         };
+        let fence = made_by_device(fence, &self.object);
         Ok(fence)
     }
     fn get_copyable_footprints(
@@ -1987,31 +2673,21 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             resource_desc,
             &mut resource_desc_bytes.0,
         );
-        let Some(layouts_length) = usize::try_from(num_subresources)
+        let Some(num_subresources_most) = usize::try_from(num_subresources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 32)
+            .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS)
         else {
             return (Vec::new(), Vec::new(), Vec::new(), Default::default());
         };
-        let mut layouts_words = vec![0_u64; layouts_length.div_ceil(8)];
-        let Some(num_rows_length) = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new(), Default::default());
-        };
-        let mut num_rows_words = vec![0_u64; num_rows_length.div_ceil(8)];
-        let Some(row_size_in_bytes_length) = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 8)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new(), Default::default());
-        };
-        let mut row_size_in_bytes_words = vec![0_u64; row_size_in_bytes_length.div_ceil(8)];
-        let mut total_bytes = Aligned::<8>::default();
+        let layouts_length = num_subresources_most
+            * size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>();
+        let mut layouts_words = vec![u64::MIN; layouts_length.div_ceil(size_of::<u64>())];
+        let num_rows_length = num_subresources_most * size_of::<u32>();
+        let mut num_rows_words = vec![u64::MIN; num_rows_length.div_ceil(size_of::<u64>())];
+        let row_size_in_bytes_length = num_subresources_most * size_of::<u64>();
+        let mut row_size_in_bytes_words =
+            vec![u64::MIN; row_size_in_bytes_length.div_ceil(size_of::<u64>())];
+        let mut total_bytes = Aligned::<{ size_of::<u64>() }>::default();
         #[expect(
             unsafe_code,
             reason = "ID3D12Device::GetCopyableFootprints, called out"
@@ -2034,18 +2710,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             .iter()
             .flat_map(|word| word.to_ne_bytes())
             .collect();
-        let layouts: Vec<_> = layouts_bytes
-            .get(..layouts_length)
-            .unwrap_or_default()
-            .as_chunks::<32>()
-            .0
-            .iter()
-            .map(|element| {
-                decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
-                    element,
-                )
-            })
-            .collect();
+        let layouts: Vec<_> = layouts_bytes.get(..layouts_length).unwrap_or_default().as_chunks::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>() }>().0.iter().map(|element| decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(element)).collect();
         let num_rows_bytes: Vec<u8> = num_rows_words
             .iter()
             .flat_map(|word| word.to_ne_bytes())
@@ -2053,7 +2718,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let num_rows: Vec<_> = num_rows_bytes
             .get(..num_rows_length)
             .unwrap_or_default()
-            .as_chunks::<4>()
+            .as_chunks::<{ size_of::<u32>() }>()
             .0
             .iter()
             .map(|element| get_u32(element, usize::MIN))
@@ -2065,7 +2730,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let row_size_in_bytes: Vec<_> = row_size_in_bytes_bytes
             .get(..row_size_in_bytes_length)
             .unwrap_or_default()
-            .as_chunks::<8>()
+            .as_chunks::<{ size_of::<u64>() }>()
             .0
             .iter()
             .map(|element| get_u64(element, usize::MIN))
@@ -2106,6 +2771,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(ppv_heap) = (unsafe { unknown_object_of::<A>(riid, ppv_heap) }) else {
             return Err(E_FAIL);
         };
+        let ppv_heap = made_by_device(ppv_heap, &self.object);
         Ok(ppv_heap)
     }
 }
@@ -2163,16 +2829,37 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         allocator: &<Self::Api as direct3d_12::Direct3D12>::CommandAllocator,
         initial_state: Option<&<Self::Api as direct3d_12::Direct3D12>::PipelineState>,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let allocator_raw: Raw = {
+            let held = allocator;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
+        let initial_state_raw: Raw = match initial_state {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw()
+            }
+        };
         #[expect(unsafe_code, reason = "ID3D12GraphicsCommandList::Reset, called out")]
         // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::Reset` where the metadata orders it; every pointer passed is ours for the call.
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_reset)(
                 self.object.raw(),
-                {
-                    let held = allocator;
-                    held.raw()
-                },
-                initial_state.map_or(null_mut(), |held| held.raw()),
+                allocator_raw,
+                initial_state_raw,
             )
         };
         succeeded(returned)?;
@@ -2261,6 +2948,30 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         src_offset: u64,
         num_bytes: u64,
     ) {
+        let dst_buffer_raw: Raw = {
+            let held = dst_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let src_buffer_raw: Raw = {
+            let held = src_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::CopyBufferRegion, called out"
@@ -2272,15 +2983,9 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_copy_buffer_region)(
                 self.object.raw(),
-                {
-                    let held = dst_buffer;
-                    held.raw()
-                },
+                dst_buffer_raw,
                 dst_offset,
-                {
-                    let held = src_buffer;
-                    held.raw()
-                },
+                src_buffer_raw,
                 src_offset,
                 num_bytes,
             )
@@ -2289,20 +2994,91 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     }
     fn copy_texture_region(
         &self,
-        dst: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        dst: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         dst_x: u32,
         dst_y: u32,
         dst_z: u32,
-        src: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        src: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         src_box: Option<&direct3d_12::structures::Box>,
     ) {
-        let _ = dst;
-        let _ = dst_x;
-        let _ = dst_y;
-        let _ = dst_z;
-        let _ = src;
-        let _ = src_box;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let mut dst_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(
+            dst,
+            &mut dst_bytes.0,
+        );
+        // `pResource`.
+        let dst_0: usize = match dst.resource.as_ref() {
+            None => usize::MIN,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut dst_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            dst_0,
+        );
+        let mut src_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(
+            src,
+            &mut src_bytes.0,
+        );
+        // `pResource`.
+        let src_0: usize = match src.resource.as_ref() {
+            None => usize::MIN,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut src_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            src_0,
+        );
+        let src_box_bytes = src_box.map(|value| {
+            let mut bytes =
+                Aligned::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>() }>::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_box(value, &mut bytes.0);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::CopyTextureRegion, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::CopyTextureRegion` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_copy_texture_region)(
+                self.object.raw(),
+                dst_bytes.0.as_ptr(),
+                dst_x,
+                dst_y,
+                dst_z,
+                src_bytes.0.as_ptr(),
+                src_box_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn ia_set_primitive_topology(
         &self,
@@ -2328,6 +3104,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         pipeline_state: &<Self::Api as direct3d_12::Direct3D12>::PipelineState,
     ) {
+        let pipeline_state_raw: Raw = {
+            let held = pipeline_state;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetPipelineState, called out"
@@ -2337,16 +3125,48 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
             (self
                 .object
                 .entry_points()
-                .graphics_command_list_set_pipeline_state)(self.object.raw(), {
-                let held = pipeline_state;
-                held.raw()
-            })
+                .graphics_command_list_set_pipeline_state)(
+                self.object.raw(), pipeline_state_raw
+            )
         };
         let () = returned;
     }
-    fn resource_barrier(&self, barriers: &[direct3d_12::structures::ResourceBarrier<Self::Api>]) {
-        let _ = barriers;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+    fn resource_barrier(
+        &self,
+        barriers: &[direct3d_12::structures::ResourceBarrier<'_, Self::Api>],
+    ) {
+        let Ok(num_barriers) = u32::try_from(barriers.len()) else {
+            return;
+        };
+        let Some(barriers_length) = barriers.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout,
+        >()) else {
+            return;
+        };
+        let mut barriers_bytes = vec![u8::MIN; barriers_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in barriers.iter().zip(barriers_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12ResourceBarrierLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value, bytes); for (at, object) in objects_of_windows_win32_graphics_direct_3d12_d_3d12_resource_barrier(value) { let address: usize = match object { None => usize::MIN, Some(held) => { if !crate::heaps::same_owner(held.device.as_ref().map(|device| device.raw()), self.device.as_ref().map(|device| device.raw())) { return; } held.raw().addr() } }; put_usize(bytes, at, address); } }
+        let barriers_c: Vec<u64> = barriers_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::ResourceBarrier, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::ResourceBarrier` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_resource_barrier)(
+                self.object.raw(),
+                num_barriers,
+                barriers_c.as_ptr().cast::<u8>(),
+            )
+        };
+        let () = returned;
     }
     fn set_descriptor_heaps(
         &self,
@@ -2355,10 +3175,21 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let Ok(num_descriptor_heaps) = u32::try_from(descriptor_heaps.len()) else {
             return;
         };
-        let descriptor_heaps_raw: Vec<Raw> = descriptor_heaps
-            .iter()
-            .map(|held| held.map_or(null_mut(), |held| held.raw()))
-            .collect();
+        let mut descriptor_heaps_raw: Vec<Raw> = Vec::with_capacity(descriptor_heaps.len());
+        for held in descriptor_heaps {
+            descriptor_heaps_raw.push(match held {
+                None => null_mut(),
+                Some(held) => {
+                    if !crate::heaps::same_owner(
+                        held.device.as_ref().map(|device| device.raw()),
+                        self.device.as_ref().map(|device| device.raw()),
+                    ) {
+                        return;
+                    }
+                    held.raw()
+                }
+            });
+        }
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetDescriptorHeaps, called out"
@@ -2380,6 +3211,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
+        let root_signature_raw: Raw = match root_signature {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetComputeRootSignature, called out"
@@ -2391,7 +3234,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_set_compute_root_signature)(
                 self.object.raw(),
-                root_signature.map_or(null_mut(), |held| held.raw()),
+                root_signature_raw,
             )
         };
         let () = returned;
@@ -2400,6 +3243,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         &self,
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
+        let root_signature_raw: Raw = match root_signature {
+            None => null_mut(),
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::SetGraphicsRootSignature, called out"
@@ -2411,7 +3266,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_set_graphics_root_signature)(
                 self.object.raw(),
-                root_signature.map_or(null_mut(), |held| held.raw()),
+                root_signature_raw,
             )
         };
         let () = returned;
@@ -2419,84 +3274,510 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     fn set_graphics_root_descriptor_table(
         &self,
         root_parameter_index: u32,
-        base_descriptor: direct3d_12::structures::GpuDescriptorHandle,
+        base_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = base_descriptor;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(base_descriptor_address) = crate::heaps::system_gpu_descriptor(
+            base_descriptor.heap.descriptors.as_deref(),
+            base_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            base_descriptor.index,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_graphics_root_descriptor_table)(
+                self.object.raw(),
+                root_parameter_index,
+                base_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetComputeRootConstantBufferView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_compute_root_constant_buffer_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_graphics_root_constant_buffer_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_compute_root_unordered_access_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
-    fn ia_set_index_buffer(&self, view: Option<&direct3d_12::structures::IndexBufferView>) {
-        let _ = view;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<
+            &direct3d_12::structures::IndexBufferView<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >,
+    ) {
+        let view: Option<direct3d_12::structures::IndexBufferView<u64>> = match view {
+            None => None,
+            Some(value) => {
+                let Some(converted) = (crate::buffers::system_buffer_address(
+                    value.buffer_location.resource.buffer.as_deref(),
+                    value
+                        .buffer_location
+                        .resource
+                        .device
+                        .as_ref()
+                        .map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    value.buffer_location.offset,
+                    u64::from(value.size_in_bytes),
+                ))
+                .map(|a0| direct3d_12::structures::IndexBufferView::<u64> {
+                    buffer_location: a0,
+                    size_in_bytes: value.size_in_bytes,
+                    format: value.format,
+                }) else {
+                    return;
+                };
+                Some(converted)
+            }
+        };
+        let view = view.as_ref();
+        let view_bytes = view.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(value, &mut bytes.0);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::IASetIndexBuffer, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::IASetIndexBuffer` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_ia_set_index_buffer)(
+                self.object.raw(),
+                view_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn ia_set_vertex_buffers(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::VertexBufferView],
+        views: &[direct3d_12::structures::VertexBufferView<
+            direct3d_12::GpuAddress<'_, Self::Api>,
+        >],
     ) {
-        let _ = start_slot;
-        let _ = views;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_views) = u32::try_from(views.len()) else {
+            return;
+        };
+        let Some(views_converted) = views
+            .iter()
+            .map(|value| {
+                (crate::buffers::system_buffer_address(
+                    value.buffer_location.resource.buffer.as_deref(),
+                    value
+                        .buffer_location
+                        .resource
+                        .device
+                        .as_ref()
+                        .map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    value.buffer_location.offset,
+                    u64::from(value.size_in_bytes),
+                ))
+                .map(|a0| direct3d_12::structures::VertexBufferView::<u64> {
+                    buffer_location: a0,
+                    size_in_bytes: value.size_in_bytes,
+                    stride_in_bytes: value.stride_in_bytes,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let Some(views_length) = views_converted.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout,
+        >()) else {
+            return;
+        };
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in views_converted.iter().zip(views_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12VertexBufferViewLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(value, bytes); }
+        let views_c: Vec<u64> = views_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::IASetVertexBuffers, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::IASetVertexBuffers` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_ia_set_vertex_buffers)(
+                self.object.raw(),
+                start_slot,
+                num_views,
+                if views_c.is_empty() {
+                    null()
+                } else {
+                    views_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn so_set_targets(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::StreamOutputBufferView],
+        views: &[direct3d_12::structures::StreamOutputBufferView<
+            Option<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >],
     ) {
-        let _ = start_slot;
-        let _ = views;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_views) = u32::try_from(views.len()) else {
+            return;
+        };
+        let Some(views_converted) = views
+            .iter()
+            .map(|value| {
+                match (
+                    if value.size_in_bytes == 0 {
+                        Some(0)
+                    } else {
+                        value.buffer_location.as_ref().and_then(|address| {
+                            crate::buffers::system_buffer_address(
+                                address.resource.buffer.as_deref(),
+                                address.resource.device.as_ref().map(|device| device.raw()),
+                                self.device.as_ref().map(|device| device.raw()),
+                                address.offset,
+                                value.size_in_bytes,
+                            )
+                        })
+                    },
+                    if value.size_in_bytes == 0 {
+                        Some(0)
+                    } else {
+                        value
+                            .buffer_filled_size_location
+                            .as_ref()
+                            .and_then(|address| {
+                                crate::buffers::system_buffer_address(
+                                    address.resource.buffer.as_deref(),
+                                    address.resource.device.as_ref().map(|device| device.raw()),
+                                    self.device.as_ref().map(|device| device.raw()),
+                                    address.offset,
+                                    4_u64,
+                                )
+                            })
+                    },
+                ) {
+                    (Some(a0), Some(a1)) => {
+                        Some(direct3d_12::structures::StreamOutputBufferView::<u64> {
+                            buffer_location: a0,
+                            size_in_bytes: value.size_in_bytes,
+                            buffer_filled_size_location: a1,
+                        })
+                    }
+                    _ => None,
+                }
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let Some(views_length) = views_converted.len().checked_mul(size_of::<
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout,
+        >()) else {
+            return;
+        };
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in views_converted.iter().zip(views_bytes.as_chunks_mut::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputBufferViewLayout>() }>().0.iter_mut()) { encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(value, bytes); }
+        let views_c: Vec<u64> = views_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SOSetTargets, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SOSetTargets` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_so_set_targets)(
+                self.object.raw(),
+                start_slot,
+                num_views,
+                if views_c.is_empty() {
+                    null()
+                } else {
+                    views_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn om_set_render_targets(
         &self,
-        num_render_target_descriptors: u32,
-        render_target_descriptors: Option<&direct3d_12::structures::CpuDescriptorHandle>,
-        r_ts_single_handle_to_descriptor_range: bool,
-        depth_stencil_descriptor: Option<&direct3d_12::structures::CpuDescriptorHandle>,
+        render_target_descriptors: &[direct3d_12::Descriptor<'_, Self::Api>],
+        depth_stencil_descriptor: Option<direct3d_12::Descriptor<'_, Self::Api>>,
     ) {
-        let _ = num_render_target_descriptors;
-        let _ = render_target_descriptors;
-        let _ = r_ts_single_handle_to_descriptor_range;
-        let _ = depth_stencil_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: pRenderTargetDescriptors: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address; pDepthStencilDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let Ok(num_render_target_descriptors) = u32::try_from(render_target_descriptors.len())
+        else {
+            return;
+        };
+        if u32::try_from(render_target_descriptors.len()).is_ok_and(|length| {
+            length > direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
+        }) {
+            return;
+        }
+        let mut render_target_descriptors_c: Vec<usize> = Vec::new();
+        for descriptor in render_target_descriptors {
+            let Some(address) = crate::heaps::system_descriptor(
+                descriptor.heap.descriptors.as_deref(),
+                descriptor.heap.device.as_ref().map(|device| device.raw()),
+                self.device.as_ref().map(|device| device.raw()),
+                direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+                descriptor.index,
+            ) else {
+                return;
+            };
+            render_target_descriptors_c.push(address);
+        }
+        let depth_stencil_descriptor_address: Option<usize> = match &depth_stencil_descriptor {
+            None => None,
+            Some(descriptor) => {
+                let Some(address) = crate::heaps::system_descriptor(
+                    descriptor.heap.descriptors.as_deref(),
+                    descriptor.heap.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_DSV.0,
+                    descriptor.index,
+                ) else {
+                    return;
+                };
+                Some(address)
+            }
+        };
+        let depth_stencil_descriptor_bytes = depth_stencil_descriptor_address.map(|address| {
+            let mut bytes = Aligned::<{ size_of::<usize>() }>::default();
+            put_usize(&mut bytes.0, usize::MIN, address);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::OMSetRenderTargets, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::OMSetRenderTargets` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_om_set_render_targets)(
+                self.object.raw(),
+                num_render_target_descriptors,
+                if render_target_descriptors_c.is_empty() {
+                    null()
+                } else {
+                    render_target_descriptors_c.as_ptr().cast::<u8>()
+                },
+                i32::from(false),
+                depth_stencil_descriptor_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn clear_render_target_view(
         &self,
-        render_target_view: direct3d_12::structures::CpuDescriptorHandle,
+        render_target_view: direct3d_12::Descriptor<'_, Self::Api>,
         color_rgba: &[f32; direct3d_12::constants::GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
         rects: &[component_object_model::structures::Rect],
     ) {
-        let _ = render_target_view;
-        let _ = color_rgba;
-        let _ = rects;
-        // Refused by its kinds (src/kinds.rs), the system never called: RenderTargetView: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let Some(render_target_view_address) = crate::heaps::system_descriptor(
+            render_target_view.heap.descriptors.as_deref(),
+            render_target_view
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+            render_target_view.index,
+        ) else {
+            return;
+        };
+        let Ok(render_target_view_address) = u64::try_from(render_target_view_address) else {
+            return;
+        };
+        let mut color_rgba_bytes = Aligned::<16>::default();
+        for (value, bytes) in color_rgba.iter().zip(
+            color_rgba_bytes
+                .0
+                .as_chunks_mut::<{ size_of::<f32>() }>()
+                .0
+                .iter_mut(),
+        ) {
+            put_f32(bytes, usize::MIN, *value);
+        }
+        let Ok(num_rects) = u32::try_from(rects.len()) else {
+            return;
+        };
+        let Some(rects_length) = rects
+            .len()
+            .checked_mul(size_of::<WindowsWin32FoundationRectLayout>())
+        else {
+            return;
+        };
+        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(size_of::<u64>())];
+        for (value, bytes) in rects.iter().zip(
+            rects_bytes
+                .as_chunks_mut::<{ size_of::<WindowsWin32FoundationRectLayout>() }>()
+                .0
+                .iter_mut(),
+        ) {
+            encode_windows_win32_foundation_rect(value, bytes);
+        }
+        let rects_c: Vec<u64> = rects_bytes
+            .as_chunks::<{ size_of::<u64>() }>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::ClearRenderTargetView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::ClearRenderTargetView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_clear_render_target_view)(
+                self.object.raw(),
+                render_target_view_address,
+                color_rgba_bytes.0.as_ptr(),
+                num_rects,
+                if rects_c.is_empty() {
+                    null()
+                } else {
+                    rects_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn begin_query(
         &self,
@@ -2504,6 +3785,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         type_: direct3d_12::enumerations::QueryType,
         index: u32,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::BeginQuery, called out"
@@ -2512,10 +3805,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_begin_query)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 index,
             )
@@ -2528,6 +3818,18 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         type_: direct3d_12::enumerations::QueryType,
         index: u32,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::EndQuery, called out"
@@ -2536,10 +3838,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         let returned = unsafe {
             (self.object.entry_points().graphics_command_list_end_query)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 index,
             )
@@ -2555,6 +3854,30 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         destination_buffer: &<Self::Api as direct3d_12::Direct3D12>::Resource,
         aligned_destination_buffer_offset: u64,
     ) {
+        let query_heap_raw: Raw = {
+            let held = query_heap;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
+        let destination_buffer_raw: Raw = {
+            let held = destination_buffer;
+            {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw()
+            }
+        };
         #[expect(
             unsafe_code,
             reason = "ID3D12GraphicsCommandList::ResolveQueryData, called out"
@@ -2566,17 +3889,11 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .entry_points()
                 .graphics_command_list_resolve_query_data)(
                 self.object.raw(),
-                {
-                    let held = query_heap;
-                    held.raw()
-                },
+                query_heap_raw,
                 type_.0,
                 start_index,
                 num_queries,
-                {
-                    let held = destination_buffer;
-                    held.raw()
-                },
+                destination_buffer_raw,
                 aligned_destination_buffer_offset,
             )
         };
@@ -2617,18 +3934,93 @@ impl<A: System> direct3d_12::Resource for SystemResource<A> {
         &self,
         subresource: u32,
         read_range: Option<&direct3d_12::structures::Range>,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
-    ) -> Result<(), component_object_model::structures::HResult> {
-        let _ = subresource;
-        let _ = read_range;
-        let _ = data;
-        // Refused by its kinds (src/kinds.rs), the system never called: pReadRange: D3D12_RANGE.Begin: an integer of pointer width, which the system may take as an address; pReadRange: D3D12_RANGE.End: an integer of pointer width, which the system may take as an address; ppData: an address the system writes (a 2-deep pointer), valid until a later call the metadata does not name.
-        Err(E_NOTIMPL)
+    ) -> Result<
+        <Self::Api as direct3d_12::Direct3D12>::Mapped,
+        component_object_model::structures::HResult,
+    > {
+        let read_range_bytes = read_range.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_range(value, &mut bytes.0);
+            bytes
+        });
+        let Some(mapped_length) = crate::mapped::mapped_length(self.buffer.as_deref(), subresource)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let mut data: usize = 0;
+        #[expect(unsafe_code, reason = "ID3D12Resource::Map, called out")]
+        // SAFETY: a live object whose table holds `ID3D12Resource::Map` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self.object.entry_points().resource_map)(
+                self.object.raw(),
+                subresource,
+                read_range_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+                (&raw mut data).cast::<u8>(),
+            )
+        };
+        succeeded(returned)?;
+        let fresh = if data == 0 {
+            None
+        } else {
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Resource::Map: ppData, memory the system lends until its Unmap"
+            )]
+            // SAFETY: the Mapped line (src/api.rs): after a success the system lends the buffer's data, `mapped_length` bytes (its width, recorded at its making), at `data` until its Unmap of this subresource ends the last Map; this glue records the view only now, after the system's Map, and revokes it before the system's Unmap of the last Map through it (crate::mapped), so the system's count is never below the glue's; the view holds the resource.
+            Some(unsafe { ForeignLent::new(data, mapped_length, vec![Box::new(self.clone())]) })
+        };
+        let (view, unused) = match fresh {
+            Some(fresh) => crate::mapped::VIEWS.shared(self.object.raw().addr(), data, fresh),
+            None => (None, None),
+        };
+        drop(unused);
+        let Some(data) = view else {
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Resource::Map: the system's Unmap of memory no view holds, a Map this glue refuses"
+            )]
+            // SAFETY: a live object whose table holds `resource_unmap` where the metadata orders it; no view holds the memory of this Map (it lent none, or another address than the view's), and a null range is the header's "the CPU might have modified any data".
+            unsafe {
+                (self.object.entry_points().resource_unmap)(self.object.raw(), subresource, null())
+            };
+            return Err(E_FAIL);
+        };
+        Ok(data)
     }
     fn unmap(&self, subresource: u32, written_range: Option<&direct3d_12::structures::Range>) {
-        let _ = subresource;
-        let _ = written_range;
-        // Refused by its kinds (src/kinds.rs), the system never called: pWrittenRange: D3D12_RANGE.Begin: an integer of pointer width, which the system may take as an address; pWrittenRange: D3D12_RANGE.End: an integer of pointer width, which the system may take as an address.
+        // The Mapped line (src/api.rs): an Unmap passes only after a Map of this subresource through this glue; the last
+        // one's view is revoked before the system's Unmap (crate::mapped).
+        let Some(last) = crate::mapped::lent_key(self.object.raw().addr(), subresource)
+            .and_then(|key| crate::mapped::VIEWS.ended(key))
+        else {
+            return;
+        };
+        if let Some(view) = last {
+            view.revoke(crate::KEY);
+        }
+        let written_range_bytes = written_range.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12RangeLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_range(value, &mut bytes.0);
+            bytes
+        });
+        #[expect(unsafe_code, reason = "ID3D12Resource::Unmap, called out")]
+        // SAFETY: a live object whose table holds `ID3D12Resource::Unmap` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self.object.entry_points().resource_unmap)(
+                self.object.raw(),
+                subresource,
+                written_range_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn get_desc(&self) -> direct3d_12::structures::ResourceDesc {
         let mut ret_val = Aligned::<
@@ -2645,10 +4037,6 @@ impl<A: System> direct3d_12::Resource for SystemResource<A> {
         let ret_val = decode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(&ret_val.0);
         let _ = returned;
         ret_val
-    }
-    fn get_gpu_virtual_address(&self) -> u64 {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        Default::default()
     }
 }
 
@@ -2698,6 +4086,7 @@ impl direct3d_12::Direct3D12 for SystemDirect3D12 {
     type QueryHeap = SystemQueryHeap<Self>;
     type Resource = SystemResource<Self>;
     type RootSignature = SystemRootSignature<Self>;
+    type Mapped = ForeignLent;
 
     fn create_device(
         &self,

@@ -36,7 +36,7 @@ pub fn shadow_of(bytes: &mut [u8]) -> Shadow {
 
 /// The shadow's bytes for the device to read or fill. A [`crate::Mapped`] kept past its unmap
 /// keeps the bytes it had; the device goes on with its own copy.
-pub fn shadow_bytes(shadow: &mut Shadow) -> &mut [u8] {
+pub(crate) fn shadow_bytes(shadow: &mut Shadow) -> &mut [u8] {
     Rc::make_mut(shadow).as_mut_bytes()
 }
 
@@ -66,7 +66,7 @@ impl<B: Gpu, H: Clone> Kept<B, H> {
     }
 
     /// A handle this object uses but another owner destroys.
-    pub fn borrowed(handle: H, id: u64, graveyard: &SharedGraveyard<B>) -> Self {
+    pub(crate) fn borrowed(handle: H, id: u64, graveyard: &SharedGraveyard<B>) -> Self {
         Kept {
             handle,
             id,
@@ -246,7 +246,7 @@ impl<B: Gpu> Texture<B> {
 
     /// What of subresource `sub` the back end reads and writes apart from [`Self::whole`]: the
     /// stencil aspect of a format with depth and stencil, or NV12's chroma plane.
-    pub fn second_region(&self, sub: u32) -> Option<(TextureRegion<'_, B>, Extent, Second)> {
+    pub(crate) fn second_region(&self, sub: u32) -> Option<(TextureRegion<'_, B>, Extent, Second)> {
         if let Some(chroma) = &self.chroma {
             let (region, extent) = chroma.whole(sub)?;
             return Some((region, extent, Second::Chroma));
@@ -338,7 +338,7 @@ impl<B: Gpu> View<B> {
     }
 
     /// The kind of values programs read through the view: unsigned integers for a stencil view.
-    pub fn read_kind(&self) -> FormatKind {
+    pub(crate) fn read_kind(&self) -> FormatKind {
         if self.reads_stencil() {
             FormatKind::Uint
         } else {

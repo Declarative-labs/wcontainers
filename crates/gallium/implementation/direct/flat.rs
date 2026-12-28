@@ -5,7 +5,7 @@
 use wcontainers_gallium::Gallium;
 
 use crate::FieldLayout;
-use crate::held::{Held, Keys, ObjectKind, each, flag, within};
+use crate::held::{Held, Keys, ObjectKind, counting, each, flag, within};
 
 /// Mesa's `pipe_blend_color` as the glue's C copies it (`struct wc_flat_pipe_blend_color` of flat.h).
 #[repr(C)]
@@ -19,12 +19,11 @@ impl FlatBlendColor {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::BlendColor> {
-        Some(wcontainers_gallium::BlendColor {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::BlendColor {
+        wcontainers_gallium::BlendColor {
             color: self.color,
-        })
+        }
     }
 }
 
@@ -47,8 +46,9 @@ impl FlatRtBlendState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::RtBlendState> {
         Some(wcontainers_gallium::RtBlendState {
             blend_enable: within(self.blend_enable, 1)?,
@@ -86,8 +86,9 @@ impl FlatBlendState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::BlendState> {
         Some(wcontainers_gallium::BlendState {
             independent_blend_enable: within(self.independent_blend_enable, 1)?,
@@ -123,17 +124,16 @@ impl FlatPipeBox {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::PipeBox> {
-        Some(wcontainers_gallium::PipeBox {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::PipeBox {
+        wcontainers_gallium::PipeBox {
             x: self.x,
             width: self.width,
             y: self.y,
             height: self.height,
             z: self.z,
             depth: self.depth,
-        })
+        }
     }
 }
 
@@ -153,13 +153,14 @@ impl FlatBlitInfoDst {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoDst<'a, G::Resource>> {
         Some(wcontainers_gallium::BlitInfoDst {
             resource: held.resource(self.resource)?,
             level: self.level,
-            box_: self.box_.owned(held)?,
+            box_: self.box_.owned(held),
             format: wcontainers_gallium::values::Format(self.format),
         })
     }
@@ -181,13 +182,14 @@ impl FlatBlitInfoSrc {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoSrc<'a, G::Resource>> {
         Some(wcontainers_gallium::BlitInfoSrc {
             resource: held.resource(self.resource)?,
             level: self.level,
-            box_: self.box_.owned(held)?,
+            box_: self.box_.owned(held),
             format: wcontainers_gallium::values::Format(self.format),
         })
     }
@@ -208,15 +210,14 @@ impl FlatScissorState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ScissorState> {
-        Some(wcontainers_gallium::ScissorState {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ScissorState {
+        wcontainers_gallium::ScissorState {
             minx: self.minx,
             miny: self.miny,
             maxx: self.maxx,
             maxy: self.maxy,
-        })
+        }
     }
 }
 
@@ -248,8 +249,9 @@ impl FlatBlitInfo {
         self.src.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfo<'a, G::Resource>> {
         Some(wcontainers_gallium::BlitInfo {
             dst: self.dst.owned(held)?,
@@ -259,12 +261,12 @@ impl FlatBlitInfo {
             dst_sample: self.dst_sample,
             sample0_only: flag(self.sample0_only)?,
             scissor_enable: flag(self.scissor_enable)?,
-            scissor: self.scissor.owned(held)?,
+            scissor: self.scissor.owned(held),
             swizzle_enable: flag(self.swizzle_enable)?,
             swizzle: self.swizzle,
             window_rectangle_include: flag(self.window_rectangle_include)?,
-            num_window_rectangles: self.num_window_rectangles,
-            window_rectangles: each(&self.window_rectangles, |element0| element0.owned(held))?,
+            num_window_rectangles: counting(self.num_window_rectangles, self.window_rectangles.len())?,
+            window_rectangles: self.window_rectangles.each_ref().map(|element0| element0.owned(held)),
             render_condition_enable: flag(self.render_condition_enable)?,
             alpha_blend: flag(self.alpha_blend)?,
         })
@@ -311,40 +313,40 @@ impl FlatMeshCaps {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::MeshCaps> {
-        Some(wcontainers_gallium::MeshCaps {
-            max_task_work_group_total_count: self.max_task_work_group_total_count,
-            max_mesh_work_group_total_count: self.max_mesh_work_group_total_count,
-            max_mesh_work_group_invocations: self.max_mesh_work_group_invocations,
-            max_task_work_group_invocations: self.max_task_work_group_invocations,
-            max_task_payload_size: self.max_task_payload_size,
-            max_task_shared_memory_size: self.max_task_shared_memory_size,
-            max_mesh_shared_memory_size: self.max_mesh_shared_memory_size,
-            max_task_payload_and_shared_memory_size: self.max_task_payload_and_shared_memory_size,
-            max_mesh_payload_and_shared_memory_size: self.max_mesh_payload_and_shared_memory_size,
-            max_mesh_output_memory_size: self.max_mesh_output_memory_size,
-            max_mesh_payload_and_output_memory_size: self.max_mesh_payload_and_output_memory_size,
-            max_mesh_output_vertices: self.max_mesh_output_vertices,
-            max_mesh_output_primitives: self.max_mesh_output_primitives,
-            max_mesh_output_components: self.max_mesh_output_components,
-            max_mesh_output_layers: self.max_mesh_output_layers,
-            max_mesh_multiview_view_count: self.max_mesh_multiview_view_count,
-            mesh_output_per_vertex_granularity: self.mesh_output_per_vertex_granularity,
-            mesh_output_per_primitive_granularity: self.mesh_output_per_primitive_granularity,
-            max_preferred_task_work_group_invocations: self.max_preferred_task_work_group_invocations,
-            max_preferred_mesh_work_group_invocations: self.max_preferred_mesh_work_group_invocations,
-            mesh_prefers_local_invocation_vertex_output: flag(self.mesh_prefers_local_invocation_vertex_output)?,
-            mesh_prefers_local_invocation_primitive_output: flag(self.mesh_prefers_local_invocation_primitive_output)?,
-            mesh_prefers_compact_vertex_output: flag(self.mesh_prefers_compact_vertex_output)?,
-            mesh_prefers_compact_primitive_output: flag(self.mesh_prefers_compact_primitive_output)?,
-            max_task_work_group_count: self.max_task_work_group_count,
-            max_mesh_work_group_count: self.max_mesh_work_group_count,
-            max_task_work_group_size: self.max_task_work_group_size,
-            max_mesh_work_group_size: self.max_mesh_work_group_size,
-            pipeline_statistic_queries: flag(self.pipeline_statistic_queries)?,
-        })
+
+    /// The flat copy of the trait's owned structure (what serve.c writes into Mesa's screen).
+    pub fn of(owned: &wcontainers_gallium::MeshCaps) -> FlatMeshCaps {
+        FlatMeshCaps {
+            max_task_work_group_total_count: owned.max_task_work_group_total_count,
+            max_mesh_work_group_total_count: owned.max_mesh_work_group_total_count,
+            max_mesh_work_group_invocations: owned.max_mesh_work_group_invocations,
+            max_task_work_group_invocations: owned.max_task_work_group_invocations,
+            max_task_payload_size: owned.max_task_payload_size,
+            max_task_shared_memory_size: owned.max_task_shared_memory_size,
+            max_mesh_shared_memory_size: owned.max_mesh_shared_memory_size,
+            max_task_payload_and_shared_memory_size: owned.max_task_payload_and_shared_memory_size,
+            max_mesh_payload_and_shared_memory_size: owned.max_mesh_payload_and_shared_memory_size,
+            max_mesh_output_memory_size: owned.max_mesh_output_memory_size,
+            max_mesh_payload_and_output_memory_size: owned.max_mesh_payload_and_output_memory_size,
+            max_mesh_output_vertices: owned.max_mesh_output_vertices,
+            max_mesh_output_primitives: owned.max_mesh_output_primitives,
+            max_mesh_output_components: owned.max_mesh_output_components,
+            max_mesh_output_layers: owned.max_mesh_output_layers,
+            max_mesh_multiview_view_count: owned.max_mesh_multiview_view_count,
+            mesh_output_per_vertex_granularity: owned.mesh_output_per_vertex_granularity,
+            mesh_output_per_primitive_granularity: owned.mesh_output_per_primitive_granularity,
+            max_preferred_task_work_group_invocations: owned.max_preferred_task_work_group_invocations,
+            max_preferred_mesh_work_group_invocations: owned.max_preferred_mesh_work_group_invocations,
+            mesh_prefers_local_invocation_vertex_output: u8::from(owned.mesh_prefers_local_invocation_vertex_output),
+            mesh_prefers_local_invocation_primitive_output: u8::from(owned.mesh_prefers_local_invocation_primitive_output),
+            mesh_prefers_compact_vertex_output: u8::from(owned.mesh_prefers_compact_vertex_output),
+            mesh_prefers_compact_primitive_output: u8::from(owned.mesh_prefers_compact_primitive_output),
+            max_task_work_group_count: owned.max_task_work_group_count,
+            max_mesh_work_group_count: owned.max_mesh_work_group_count,
+            max_task_work_group_size: owned.max_task_work_group_size,
+            max_mesh_work_group_size: owned.max_mesh_work_group_size,
+            pipeline_statistic_queries: u8::from(owned.pipeline_statistic_queries),
+        }
     }
 }
 
@@ -386,7 +388,6 @@ pub struct FlatCaps {
     pub vertex_color_unclamped: u8,
     pub vertex_color_clamped: u8,
     pub quads_follow_provoking_vertex_convention: u8,
-    pub user_vertex_buffers: u8,
     pub compute: u8,
     pub start_instance: u8,
     pub query_timestamp: u8,
@@ -399,7 +400,6 @@ pub struct FlatCaps {
     pub mixed_framebuffer_sizes: u8,
     pub vs_layer_viewport: u8,
     pub texture_gather_sm5: u8,
-    pub buffer_map_persistent_coherent: u8,
     pub fake_sw_msaa: u8,
     pub texture_query_lod: u8,
     pub sample_shading: u8,
@@ -675,327 +675,325 @@ impl FlatCaps {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::Caps> {
-        Some(wcontainers_gallium::Caps {
-            graphics: flag(self.graphics)?,
-            npot_textures: flag(self.npot_textures)?,
-            anisotropic_filter: flag(self.anisotropic_filter)?,
-            occlusion_query: flag(self.occlusion_query)?,
-            query_time_elapsed: flag(self.query_time_elapsed)?,
-            texture_shadow_map: flag(self.texture_shadow_map)?,
-            texture_swizzle: flag(self.texture_swizzle)?,
-            texture_mirror_clamp: flag(self.texture_mirror_clamp)?,
-            blend_equation_separate: flag(self.blend_equation_separate)?,
-            primitive_restart: flag(self.primitive_restart)?,
-            primitive_restart_fixed_index: flag(self.primitive_restart_fixed_index)?,
-            indep_blend_enable: flag(self.indep_blend_enable)?,
-            indep_blend_func: flag(self.indep_blend_func)?,
-            fs_coord_origin_upper_left: flag(self.fs_coord_origin_upper_left)?,
-            fs_coord_origin_lower_left: flag(self.fs_coord_origin_lower_left)?,
-            fs_coord_pixel_center_half_integer: flag(self.fs_coord_pixel_center_half_integer)?,
-            fs_coord_pixel_center_integer: flag(self.fs_coord_pixel_center_integer)?,
-            depth_clip_disable: flag(self.depth_clip_disable)?,
-            depth_clip_disable_separate: flag(self.depth_clip_disable_separate)?,
-            depth_clamp_enable: flag(self.depth_clamp_enable)?,
-            shader_stencil_export: flag(self.shader_stencil_export)?,
-            vs_instanceid: flag(self.vs_instanceid)?,
-            vertex_element_instance_divisor: flag(self.vertex_element_instance_divisor)?,
-            fragment_color_clamped: flag(self.fragment_color_clamped)?,
-            mixed_colorbuffer_formats: flag(self.mixed_colorbuffer_formats)?,
-            seamless_cube_map: flag(self.seamless_cube_map)?,
-            seamless_cube_map_per_texture: flag(self.seamless_cube_map_per_texture)?,
-            conditional_render: flag(self.conditional_render)?,
-            texture_barrier: flag(self.texture_barrier)?,
-            stream_output_pause_resume: flag(self.stream_output_pause_resume)?,
-            tgsi_can_compact_constants: flag(self.tgsi_can_compact_constants)?,
-            vertex_color_unclamped: flag(self.vertex_color_unclamped)?,
-            vertex_color_clamped: flag(self.vertex_color_clamped)?,
-            quads_follow_provoking_vertex_convention: flag(self.quads_follow_provoking_vertex_convention)?,
-            user_vertex_buffers: flag(self.user_vertex_buffers)?,
-            compute: flag(self.compute)?,
-            start_instance: flag(self.start_instance)?,
-            query_timestamp: flag(self.query_timestamp)?,
-            texture_multisample: flag(self.texture_multisample)?,
-            cube_map_array: flag(self.cube_map_array)?,
-            texture_buffer_objects: flag(self.texture_buffer_objects)?,
-            buffer_sampler_view_rgba_only: flag(self.buffer_sampler_view_rgba_only)?,
-            tgsi_texcoord: flag(self.tgsi_texcoord)?,
-            query_pipeline_statistics: flag(self.query_pipeline_statistics)?,
-            mixed_framebuffer_sizes: flag(self.mixed_framebuffer_sizes)?,
-            vs_layer_viewport: flag(self.vs_layer_viewport)?,
-            texture_gather_sm5: flag(self.texture_gather_sm5)?,
-            buffer_map_persistent_coherent: flag(self.buffer_map_persistent_coherent)?,
-            fake_sw_msaa: flag(self.fake_sw_msaa)?,
-            texture_query_lod: flag(self.texture_query_lod)?,
-            sample_shading: flag(self.sample_shading)?,
-            texture_gather_offsets: flag(self.texture_gather_offsets)?,
-            vs_window_space_position: flag(self.vs_window_space_position)?,
-            draw_indirect: flag(self.draw_indirect)?,
-            fs_fine_derivative: flag(self.fs_fine_derivative)?,
-            uma: flag(self.uma)?,
-            conditional_render_inverted: flag(self.conditional_render_inverted)?,
-            sampler_view_target: flag(self.sampler_view_target)?,
-            clip_halfz: flag(self.clip_halfz)?,
-            polygon_offset_clamp: flag(self.polygon_offset_clamp)?,
-            multisample_z_resolve: flag(self.multisample_z_resolve)?,
-            resource_from_user_memory: flag(self.resource_from_user_memory)?,
-            resource_from_user_memory_compute_only: flag(self.resource_from_user_memory_compute_only)?,
-            device_reset_status_query: flag(self.device_reset_status_query)?,
-            texture_float_linear: flag(self.texture_float_linear)?,
-            texture_half_float_linear: flag(self.texture_half_float_linear)?,
-            depth_bounds_test: flag(self.depth_bounds_test)?,
-            native_fp32_depth: flag(self.native_fp32_depth)?,
-            texture_query_samples: flag(self.texture_query_samples)?,
-            force_persample_interp: flag(self.force_persample_interp)?,
-            shareable_shaders: flag(self.shareable_shaders)?,
-            copy_between_compressed_and_plain_formats: flag(self.copy_between_compressed_and_plain_formats)?,
-            clear_scissored: flag(self.clear_scissored)?,
-            clear_masked: flag(self.clear_masked)?,
-            draw_parameters: flag(self.draw_parameters)?,
-            shader_pack_half_float: flag(self.shader_pack_half_float)?,
-            multi_draw_indirect: flag(self.multi_draw_indirect)?,
-            multi_draw_indirect_params: flag(self.multi_draw_indirect_params)?,
-            multi_draw_indirect_partial_stride: flag(self.multi_draw_indirect_partial_stride)?,
-            fs_position_is_sysval: flag(self.fs_position_is_sysval)?,
-            fs_point_is_sysval: flag(self.fs_point_is_sysval)?,
-            fs_face_is_integer_sysval: flag(self.fs_face_is_integer_sysval)?,
-            invalidate_buffer: flag(self.invalidate_buffer)?,
-            generate_mipmap: flag(self.generate_mipmap)?,
-            string_marker: flag(self.string_marker)?,
-            surface_no_compress: flag(self.surface_no_compress)?,
-            surface_reinterpret_blocks: flag(self.surface_reinterpret_blocks)?,
-            compressed_surface_reinterpret_blocks_layered: flag(self.compressed_surface_reinterpret_blocks_layered)?,
-            query_buffer_object: flag(self.query_buffer_object)?,
-            query_memory_info: flag(self.query_memory_info)?,
-            framebuffer_no_attachment: flag(self.framebuffer_no_attachment)?,
-            robust_buffer_access_behavior: flag(self.robust_buffer_access_behavior)?,
-            cull_distance: flag(self.cull_distance)?,
-            shader_group_vote: flag(self.shader_group_vote)?,
-            shader_array_components: flag(self.shader_array_components)?,
-            stream_output_interleave_buffers: flag(self.stream_output_interleave_buffers)?,
-            native_fence_fd: flag(self.native_fence_fd)?,
-            glsl_tess_levels_as_inputs: flag(self.glsl_tess_levels_as_inputs)?,
-            legacy_math_rules: flag(self.legacy_math_rules)?,
-            fp16: flag(self.fp16)?,
-            doubles: flag(self.doubles)?,
-            int64: flag(self.int64)?,
-            shader_clock: flag(self.shader_clock)?,
-            shader_realtime_clock: flag(self.shader_realtime_clock)?,
-            polygon_mode_fill_rectangle: flag(self.polygon_mode_fill_rectangle)?,
-            shader_ballot: flag(self.shader_ballot)?,
-            tes_layer_viewport: flag(self.tes_layer_viewport)?,
-            can_bind_const_buffer_as_vertex: flag(self.can_bind_const_buffer_as_vertex)?,
-            allow_mapped_buffers_during_execution: flag(self.allow_mapped_buffers_during_execution)?,
-            post_depth_coverage: flag(self.post_depth_coverage)?,
-            bindless_texture: flag(self.bindless_texture)?,
-            nir_samplers_as_deref: flag(self.nir_samplers_as_deref)?,
-            query_so_overflow: flag(self.query_so_overflow)?,
-            memobj: flag(self.memobj)?,
-            load_constbuf: flag(self.load_constbuf)?,
-            tile_raster_order: flag(self.tile_raster_order)?,
-            signed_vertex_buffer_offset: flag(self.signed_vertex_buffer_offset)?,
-            fence_signal: flag(self.fence_signal)?,
-            packed_uniforms: flag(self.packed_uniforms)?,
-            conservative_raster_post_snap_triangles: flag(self.conservative_raster_post_snap_triangles)?,
-            conservative_raster_post_snap_points_lines: flag(self.conservative_raster_post_snap_points_lines)?,
-            conservative_raster_pre_snap_triangles: flag(self.conservative_raster_pre_snap_triangles)?,
-            conservative_raster_pre_snap_points_lines: flag(self.conservative_raster_pre_snap_points_lines)?,
-            conservative_raster_post_depth_coverage: flag(self.conservative_raster_post_depth_coverage)?,
-            conservative_raster_inner_coverage: flag(self.conservative_raster_inner_coverage)?,
-            programmable_sample_locations: flag(self.programmable_sample_locations)?,
-            texture_mirror_clamp_to_edge: flag(self.texture_mirror_clamp_to_edge)?,
-            surface_sample_count: flag(self.surface_sample_count)?,
-            image_atomic_float_add: flag(self.image_atomic_float_add)?,
-            query_pipeline_statistics_single: flag(self.query_pipeline_statistics_single)?,
-            dest_surface_srgb_control: flag(self.dest_surface_srgb_control)?,
-            compute_grid_info_last_block: flag(self.compute_grid_info_last_block)?,
-            compute_shader_derivatives: flag(self.compute_shader_derivatives)?,
-            image_load_formatted: flag(self.image_load_formatted)?,
-            image_store_formatted: flag(self.image_store_formatted)?,
-            throttle: flag(self.throttle)?,
-            cl_gl_sharing: flag(self.cl_gl_sharing)?,
-            prefer_compute_for_multimedia: flag(self.prefer_compute_for_multimedia)?,
-            fragment_shader_interlock: flag(self.fragment_shader_interlock)?,
-            fbfetch_coherent: flag(self.fbfetch_coherent)?,
-            atomic_float_minmax: flag(self.atomic_float_minmax)?,
-            fragment_shader_texture_lod: flag(self.fragment_shader_texture_lod)?,
-            fragment_shader_derivatives: flag(self.fragment_shader_derivatives)?,
-            fragment_shader_depth: flag(self.fragment_shader_depth)?,
-            texture_shadow_lod: flag(self.texture_shadow_lod)?,
-            shader_samples_identical: flag(self.shader_samples_identical)?,
-            image_atomic_inc_wrap: flag(self.image_atomic_inc_wrap)?,
-            prefer_imm_arrays_as_constbuf: flag(self.prefer_imm_arrays_as_constbuf)?,
-            gl_spirv: flag(self.gl_spirv)?,
-            gl_spirv_variable_pointers: flag(self.gl_spirv_variable_pointers)?,
-            demote_to_helper_invocation: flag(self.demote_to_helper_invocation)?,
-            tgsi_tg4_component_in_swizzle: flag(self.tgsi_tg4_component_in_swizzle)?,
-            flatshade: flag(self.flatshade)?,
-            alpha_test: flag(self.alpha_test)?,
-            two_sided_color: flag(self.two_sided_color)?,
-            opencl_integer_functions: flag(self.opencl_integer_functions)?,
-            integer_multiply_32x16: flag(self.integer_multiply_32x16)?,
-            frontend_noop: flag(self.frontend_noop)?,
-            nir_images_as_deref: flag(self.nir_images_as_deref)?,
-            packed_stream_output: flag(self.packed_stream_output)?,
-            viewport_transform_lowered: flag(self.viewport_transform_lowered)?,
-            psiz_clamped: flag(self.psiz_clamped)?,
-            viewport_swizzle: flag(self.viewport_swizzle)?,
-            system_svm: flag(self.system_svm)?,
-            viewport_mask: flag(self.viewport_mask)?,
-            alpha_to_coverage_dither_control: flag(self.alpha_to_coverage_dither_control)?,
-            map_unsynchronized_thread_safe: flag(self.map_unsynchronized_thread_safe)?,
-            nir_atomics_as_deref: flag(self.nir_atomics_as_deref)?,
-            no_clip_on_copy_tex: flag(self.no_clip_on_copy_tex)?,
-            shader_atomic_int64: flag(self.shader_atomic_int64)?,
-            device_protected_surface: flag(self.device_protected_surface)?,
-            prefer_real_buffer_in_constbuf0: flag(self.prefer_real_buffer_in_constbuf0)?,
-            gl_clamp: flag(self.gl_clamp)?,
-            texrect: flag(self.texrect)?,
-            sampler_reduction_minmax: flag(self.sampler_reduction_minmax)?,
-            sampler_reduction_minmax_arb: flag(self.sampler_reduction_minmax_arb)?,
-            allow_dynamic_vao_fastpath: flag(self.allow_dynamic_vao_fastpath)?,
-            emulate_nonfixed_primitive_restart: flag(self.emulate_nonfixed_primitive_restart)?,
-            prefer_back_buffer_reuse: flag(self.prefer_back_buffer_reuse)?,
-            draw_vertex_state: flag(self.draw_vertex_state)?,
-            prefer_pot_aligned_varyings: flag(self.prefer_pot_aligned_varyings)?,
-            sparse_texture_full_array_cube_mipmaps: flag(self.sparse_texture_full_array_cube_mipmaps)?,
-            query_sparse_texture_residency: flag(self.query_sparse_texture_residency)?,
-            clamp_sparse_texture_lod: flag(self.clamp_sparse_texture_lod)?,
-            allow_draw_out_of_order: flag(self.allow_draw_out_of_order)?,
-            hardware_gl_select: flag(self.hardware_gl_select)?,
-            dithering: flag(self.dithering)?,
-            fbfetch_zs: flag(self.fbfetch_zs)?,
-            timeline_semaphore_import: flag(self.timeline_semaphore_import)?,
-            device_protected_context: flag(self.device_protected_context)?,
-            allow_glthread_buffer_subdata_opt: flag(self.allow_glthread_buffer_subdata_opt)?,
-            null_textures: flag(self.null_textures)?,
-            astc_void_extents_need_denorm_flush: flag(self.astc_void_extents_need_denorm_flush)?,
-            validate_all_dirty_states: flag(self.validate_all_dirty_states)?,
-            has_const_bw: flag(self.has_const_bw)?,
-            performance_monitor: flag(self.performance_monitor)?,
-            texture_sampler_independent: flag(self.texture_sampler_independent)?,
-            astc_decode_mode: flag(self.astc_decode_mode)?,
-            shader_subgroup_quad_all_stages: flag(self.shader_subgroup_quad_all_stages)?,
-            call_finalize_nir_in_linker: flag(self.call_finalize_nir_in_linker)?,
-            mesh_shader: flag(self.mesh_shader)?,
-            representative_fragment_test: flag(self.representative_fragment_test)?,
-            prefer_persp: flag(self.prefer_persp)?,
-            blit_3d: flag(self.blit_3d)?,
-            glsl_bindless_handles_are_32bit: flag(self.glsl_bindless_handles_are_32bit)?,
-            polygon_stipple: flag(self.polygon_stipple)?,
-            disable_custom_border_color_caching: flag(self.disable_custom_border_color_caching)?,
-            needs_split_planar_samplers: flag(self.needs_split_planar_samplers)?,
-            accelerated: self.accelerated,
-            min_texel_offset: self.min_texel_offset,
-            max_texel_offset: self.max_texel_offset,
-            min_texture_gather_offset: self.min_texture_gather_offset,
-            max_texture_gather_offset: self.max_texture_gather_offset,
-            max_dual_source_render_targets: self.max_dual_source_render_targets,
-            max_render_targets: self.max_render_targets,
-            max_texture_2d_size: self.max_texture_2d_size,
-            max_texture_3d_levels: self.max_texture_3d_levels,
-            max_texture_cube_levels: self.max_texture_cube_levels,
-            max_stream_output_buffers: self.max_stream_output_buffers,
-            max_texture_array_layers: self.max_texture_array_layers,
-            max_stream_output_separate_components: self.max_stream_output_separate_components,
-            max_stream_output_interleaved_components: self.max_stream_output_interleaved_components,
-            glsl_feature_level: self.glsl_feature_level,
-            glsl_feature_level_compatibility: self.glsl_feature_level_compatibility,
-            essl_feature_level: self.essl_feature_level,
-            constant_buffer_offset_alignment: self.constant_buffer_offset_alignment,
-            timer_resolution: self.timer_resolution,
-            min_map_buffer_alignment: self.min_map_buffer_alignment,
-            texture_buffer_offset_alignment: self.texture_buffer_offset_alignment,
-            linear_image_pitch_alignment: self.linear_image_pitch_alignment,
-            linear_image_base_address_alignment: self.linear_image_base_address_alignment,
-            texture_transfer_modes: self.texture_transfer_modes,
-            texture_border_color_quirk: self.texture_border_color_quirk,
-            max_texel_buffer_elements: self.max_texel_buffer_elements,
-            max_viewports: self.max_viewports,
-            max_geometry_output_vertices: self.max_geometry_output_vertices,
-            max_geometry_total_output_components: self.max_geometry_total_output_components,
-            max_texture_gather_components: self.max_texture_gather_components,
-            max_vertex_streams: self.max_vertex_streams,
-            vendor_id: self.vendor_id,
-            device_id: self.device_id,
-            video_memory: self.video_memory,
-            max_vertex_attrib_stride: self.max_vertex_attrib_stride,
-            max_shader_patch_varyings: self.max_shader_patch_varyings,
-            shader_buffer_offset_alignment: self.shader_buffer_offset_alignment,
-            pci_group: self.pci_group,
-            pci_bus: self.pci_bus,
-            pci_device: self.pci_device,
-            pci_function: self.pci_function,
-            max_window_rectangles: self.max_window_rectangles,
-            viewport_subpixel_bits: self.viewport_subpixel_bits,
-            rasterizer_subpixel_bits: self.rasterizer_subpixel_bits,
-            mixed_color_depth_bits: self.mixed_color_depth_bits,
-            fbfetch: self.fbfetch,
-            blend_equation_advanced: self.blend_equation_advanced,
-            sparse_buffer_page_size: self.sparse_buffer_page_size,
-            max_combined_shader_output_resources: self.max_combined_shader_output_resources,
-            framebuffer_msaa_constraints: self.framebuffer_msaa_constraints,
-            context_priority_mask: self.context_priority_mask,
-            constbuf0_flags: self.constbuf0_flags,
-            max_conservative_raster_subpixel_precision_bias: self.max_conservative_raster_subpixel_precision_bias,
-            max_gs_invocations: self.max_gs_invocations,
-            max_shader_buffer_size: self.max_shader_buffer_size,
-            max_combined_shader_buffers: self.max_combined_shader_buffers,
-            max_combined_image_uniforms: self.max_combined_image_uniforms,
-            max_combined_hw_atomic_counters: self.max_combined_hw_atomic_counters,
-            max_combined_hw_atomic_counter_buffers: self.max_combined_hw_atomic_counter_buffers,
-            max_texture_upload_memory_budget: self.max_texture_upload_memory_budget,
-            max_vertex_element_src_offset: self.max_vertex_element_src_offset,
-            max_varyings: self.max_varyings,
-            ignored_output_varyings: self.ignored_output_varyings,
-            dmabuf: self.dmabuf,
-            clip_planes: self.clip_planes,
-            max_vertex_buffers: self.max_vertex_buffers,
-            gl_begin_end_buffer_size: self.gl_begin_end_buffer_size,
-            glsl_zero_init: self.glsl_zero_init,
-            max_texture_mb: self.max_texture_mb,
-            supported_prim_modes: self.supported_prim_modes,
-            supported_prim_modes_with_restart: self.supported_prim_modes_with_restart,
-            max_sparse_texture_size: self.max_sparse_texture_size,
-            max_sparse_3d_texture_size: self.max_sparse_3d_texture_size,
-            max_sparse_array_texture_layers: self.max_sparse_array_texture_layers,
-            max_constant_buffer_size: self.max_constant_buffer_size,
-            query_timestamp_bits: self.query_timestamp_bits,
-            shader_subgroup_size: self.shader_subgroup_size,
-            shader_subgroup_supported_stages: self.shader_subgroup_supported_stages,
-            shader_subgroup_supported_features: self.shader_subgroup_supported_features,
-            shader_pixel_local_storage_size: self.shader_pixel_local_storage_size,
-            shader_pixel_local_storage_fast_size: self.shader_pixel_local_storage_fast_size,
-            multiview: self.multiview,
-            max_label_length: self.max_label_length,
-            max_timeline_semaphore_difference: self.max_timeline_semaphore_difference,
-            map_client_pointer: self.map_client_pointer,
-            min_vma: self.min_vma,
-            max_vma: self.max_vma,
-            hw_clear_buffer_sizes: self.hw_clear_buffer_sizes,
-            device_type: wcontainers_gallium::values::DeviceType(self.device_type),
-            vertex_input_alignment: wcontainers_gallium::values::VertexInputAlignment(self.vertex_input_alignment),
-            endianness: wcontainers_gallium::values::Endian(self.endianness),
-            point_size_fixed: wcontainers_gallium::values::PointSizeLowerMode(self.point_size_fixed),
-            min_line_width: self.min_line_width,
-            min_line_width_aa: self.min_line_width_aa,
-            max_line_width: self.max_line_width,
-            max_line_width_aa: self.max_line_width_aa,
-            line_width_granularity: self.line_width_granularity,
-            min_point_size: self.min_point_size,
-            min_point_size_aa: self.min_point_size_aa,
-            max_point_size: self.max_point_size,
-            max_point_size_aa: self.max_point_size_aa,
-            point_size_granularity: self.point_size_granularity,
-            max_texture_anisotropy: self.max_texture_anisotropy,
-            max_texture_lod_bias: self.max_texture_lod_bias,
-            min_conservative_raster_dilate: self.min_conservative_raster_dilate,
-            max_conservative_raster_dilate: self.max_conservative_raster_dilate,
-            conservative_raster_dilate_granularity: self.conservative_raster_dilate_granularity,
-            mesh: self.mesh.owned(held)?,
-        })
+
+    /// The flat copy of the trait's owned structure (what serve.c writes into Mesa's screen).
+    pub fn of(owned: &wcontainers_gallium::Caps) -> FlatCaps {
+        FlatCaps {
+            graphics: u8::from(owned.graphics),
+            npot_textures: u8::from(owned.npot_textures),
+            anisotropic_filter: u8::from(owned.anisotropic_filter),
+            occlusion_query: u8::from(owned.occlusion_query),
+            query_time_elapsed: u8::from(owned.query_time_elapsed),
+            texture_shadow_map: u8::from(owned.texture_shadow_map),
+            texture_swizzle: u8::from(owned.texture_swizzle),
+            texture_mirror_clamp: u8::from(owned.texture_mirror_clamp),
+            blend_equation_separate: u8::from(owned.blend_equation_separate),
+            primitive_restart: u8::from(owned.primitive_restart),
+            primitive_restart_fixed_index: u8::from(owned.primitive_restart_fixed_index),
+            indep_blend_enable: u8::from(owned.indep_blend_enable),
+            indep_blend_func: u8::from(owned.indep_blend_func),
+            fs_coord_origin_upper_left: u8::from(owned.fs_coord_origin_upper_left),
+            fs_coord_origin_lower_left: u8::from(owned.fs_coord_origin_lower_left),
+            fs_coord_pixel_center_half_integer: u8::from(owned.fs_coord_pixel_center_half_integer),
+            fs_coord_pixel_center_integer: u8::from(owned.fs_coord_pixel_center_integer),
+            depth_clip_disable: u8::from(owned.depth_clip_disable),
+            depth_clip_disable_separate: u8::from(owned.depth_clip_disable_separate),
+            depth_clamp_enable: u8::from(owned.depth_clamp_enable),
+            shader_stencil_export: u8::from(owned.shader_stencil_export),
+            vs_instanceid: u8::from(owned.vs_instanceid),
+            vertex_element_instance_divisor: u8::from(owned.vertex_element_instance_divisor),
+            fragment_color_clamped: u8::from(owned.fragment_color_clamped),
+            mixed_colorbuffer_formats: u8::from(owned.mixed_colorbuffer_formats),
+            seamless_cube_map: u8::from(owned.seamless_cube_map),
+            seamless_cube_map_per_texture: u8::from(owned.seamless_cube_map_per_texture),
+            conditional_render: u8::from(owned.conditional_render),
+            texture_barrier: u8::from(owned.texture_barrier),
+            stream_output_pause_resume: u8::from(owned.stream_output_pause_resume),
+            tgsi_can_compact_constants: u8::from(owned.tgsi_can_compact_constants),
+            vertex_color_unclamped: u8::from(owned.vertex_color_unclamped),
+            vertex_color_clamped: u8::from(owned.vertex_color_clamped),
+            quads_follow_provoking_vertex_convention: u8::from(owned.quads_follow_provoking_vertex_convention),
+            compute: u8::from(owned.compute),
+            start_instance: u8::from(owned.start_instance),
+            query_timestamp: u8::from(owned.query_timestamp),
+            texture_multisample: u8::from(owned.texture_multisample),
+            cube_map_array: u8::from(owned.cube_map_array),
+            texture_buffer_objects: u8::from(owned.texture_buffer_objects),
+            buffer_sampler_view_rgba_only: u8::from(owned.buffer_sampler_view_rgba_only),
+            tgsi_texcoord: u8::from(owned.tgsi_texcoord),
+            query_pipeline_statistics: u8::from(owned.query_pipeline_statistics),
+            mixed_framebuffer_sizes: u8::from(owned.mixed_framebuffer_sizes),
+            vs_layer_viewport: u8::from(owned.vs_layer_viewport),
+            texture_gather_sm5: u8::from(owned.texture_gather_sm5),
+            fake_sw_msaa: u8::from(owned.fake_sw_msaa),
+            texture_query_lod: u8::from(owned.texture_query_lod),
+            sample_shading: u8::from(owned.sample_shading),
+            texture_gather_offsets: u8::from(owned.texture_gather_offsets),
+            vs_window_space_position: u8::from(owned.vs_window_space_position),
+            draw_indirect: u8::from(owned.draw_indirect),
+            fs_fine_derivative: u8::from(owned.fs_fine_derivative),
+            uma: u8::from(owned.uma),
+            conditional_render_inverted: u8::from(owned.conditional_render_inverted),
+            sampler_view_target: u8::from(owned.sampler_view_target),
+            clip_halfz: u8::from(owned.clip_halfz),
+            polygon_offset_clamp: u8::from(owned.polygon_offset_clamp),
+            multisample_z_resolve: u8::from(owned.multisample_z_resolve),
+            resource_from_user_memory: u8::from(owned.resource_from_user_memory),
+            resource_from_user_memory_compute_only: u8::from(owned.resource_from_user_memory_compute_only),
+            device_reset_status_query: u8::from(owned.device_reset_status_query),
+            texture_float_linear: u8::from(owned.texture_float_linear),
+            texture_half_float_linear: u8::from(owned.texture_half_float_linear),
+            depth_bounds_test: u8::from(owned.depth_bounds_test),
+            native_fp32_depth: u8::from(owned.native_fp32_depth),
+            texture_query_samples: u8::from(owned.texture_query_samples),
+            force_persample_interp: u8::from(owned.force_persample_interp),
+            shareable_shaders: u8::from(owned.shareable_shaders),
+            copy_between_compressed_and_plain_formats: u8::from(owned.copy_between_compressed_and_plain_formats),
+            clear_scissored: u8::from(owned.clear_scissored),
+            clear_masked: u8::from(owned.clear_masked),
+            draw_parameters: u8::from(owned.draw_parameters),
+            shader_pack_half_float: u8::from(owned.shader_pack_half_float),
+            multi_draw_indirect: u8::from(owned.multi_draw_indirect),
+            multi_draw_indirect_params: u8::from(owned.multi_draw_indirect_params),
+            multi_draw_indirect_partial_stride: u8::from(owned.multi_draw_indirect_partial_stride),
+            fs_position_is_sysval: u8::from(owned.fs_position_is_sysval),
+            fs_point_is_sysval: u8::from(owned.fs_point_is_sysval),
+            fs_face_is_integer_sysval: u8::from(owned.fs_face_is_integer_sysval),
+            invalidate_buffer: u8::from(owned.invalidate_buffer),
+            generate_mipmap: u8::from(owned.generate_mipmap),
+            string_marker: u8::from(owned.string_marker),
+            surface_no_compress: u8::from(owned.surface_no_compress),
+            surface_reinterpret_blocks: u8::from(owned.surface_reinterpret_blocks),
+            compressed_surface_reinterpret_blocks_layered: u8::from(owned.compressed_surface_reinterpret_blocks_layered),
+            query_buffer_object: u8::from(owned.query_buffer_object),
+            query_memory_info: u8::from(owned.query_memory_info),
+            framebuffer_no_attachment: u8::from(owned.framebuffer_no_attachment),
+            robust_buffer_access_behavior: u8::from(owned.robust_buffer_access_behavior),
+            cull_distance: u8::from(owned.cull_distance),
+            shader_group_vote: u8::from(owned.shader_group_vote),
+            shader_array_components: u8::from(owned.shader_array_components),
+            stream_output_interleave_buffers: u8::from(owned.stream_output_interleave_buffers),
+            native_fence_fd: u8::from(owned.native_fence_fd),
+            glsl_tess_levels_as_inputs: u8::from(owned.glsl_tess_levels_as_inputs),
+            legacy_math_rules: u8::from(owned.legacy_math_rules),
+            fp16: u8::from(owned.fp16),
+            doubles: u8::from(owned.doubles),
+            int64: u8::from(owned.int64),
+            shader_clock: u8::from(owned.shader_clock),
+            shader_realtime_clock: u8::from(owned.shader_realtime_clock),
+            polygon_mode_fill_rectangle: u8::from(owned.polygon_mode_fill_rectangle),
+            shader_ballot: u8::from(owned.shader_ballot),
+            tes_layer_viewport: u8::from(owned.tes_layer_viewport),
+            can_bind_const_buffer_as_vertex: u8::from(owned.can_bind_const_buffer_as_vertex),
+            allow_mapped_buffers_during_execution: u8::from(owned.allow_mapped_buffers_during_execution),
+            post_depth_coverage: u8::from(owned.post_depth_coverage),
+            bindless_texture: u8::from(owned.bindless_texture),
+            nir_samplers_as_deref: u8::from(owned.nir_samplers_as_deref),
+            query_so_overflow: u8::from(owned.query_so_overflow),
+            memobj: u8::from(owned.memobj),
+            load_constbuf: u8::from(owned.load_constbuf),
+            tile_raster_order: u8::from(owned.tile_raster_order),
+            signed_vertex_buffer_offset: u8::from(owned.signed_vertex_buffer_offset),
+            fence_signal: u8::from(owned.fence_signal),
+            packed_uniforms: u8::from(owned.packed_uniforms),
+            conservative_raster_post_snap_triangles: u8::from(owned.conservative_raster_post_snap_triangles),
+            conservative_raster_post_snap_points_lines: u8::from(owned.conservative_raster_post_snap_points_lines),
+            conservative_raster_pre_snap_triangles: u8::from(owned.conservative_raster_pre_snap_triangles),
+            conservative_raster_pre_snap_points_lines: u8::from(owned.conservative_raster_pre_snap_points_lines),
+            conservative_raster_post_depth_coverage: u8::from(owned.conservative_raster_post_depth_coverage),
+            conservative_raster_inner_coverage: u8::from(owned.conservative_raster_inner_coverage),
+            programmable_sample_locations: u8::from(owned.programmable_sample_locations),
+            texture_mirror_clamp_to_edge: u8::from(owned.texture_mirror_clamp_to_edge),
+            surface_sample_count: u8::from(owned.surface_sample_count),
+            image_atomic_float_add: u8::from(owned.image_atomic_float_add),
+            query_pipeline_statistics_single: u8::from(owned.query_pipeline_statistics_single),
+            dest_surface_srgb_control: u8::from(owned.dest_surface_srgb_control),
+            compute_grid_info_last_block: u8::from(owned.compute_grid_info_last_block),
+            compute_shader_derivatives: u8::from(owned.compute_shader_derivatives),
+            image_load_formatted: u8::from(owned.image_load_formatted),
+            image_store_formatted: u8::from(owned.image_store_formatted),
+            throttle: u8::from(owned.throttle),
+            cl_gl_sharing: u8::from(owned.cl_gl_sharing),
+            prefer_compute_for_multimedia: u8::from(owned.prefer_compute_for_multimedia),
+            fragment_shader_interlock: u8::from(owned.fragment_shader_interlock),
+            fbfetch_coherent: u8::from(owned.fbfetch_coherent),
+            atomic_float_minmax: u8::from(owned.atomic_float_minmax),
+            fragment_shader_texture_lod: u8::from(owned.fragment_shader_texture_lod),
+            fragment_shader_derivatives: u8::from(owned.fragment_shader_derivatives),
+            fragment_shader_depth: u8::from(owned.fragment_shader_depth),
+            texture_shadow_lod: u8::from(owned.texture_shadow_lod),
+            shader_samples_identical: u8::from(owned.shader_samples_identical),
+            image_atomic_inc_wrap: u8::from(owned.image_atomic_inc_wrap),
+            prefer_imm_arrays_as_constbuf: u8::from(owned.prefer_imm_arrays_as_constbuf),
+            gl_spirv: u8::from(owned.gl_spirv),
+            gl_spirv_variable_pointers: u8::from(owned.gl_spirv_variable_pointers),
+            demote_to_helper_invocation: u8::from(owned.demote_to_helper_invocation),
+            tgsi_tg4_component_in_swizzle: u8::from(owned.tgsi_tg4_component_in_swizzle),
+            flatshade: u8::from(owned.flatshade),
+            alpha_test: u8::from(owned.alpha_test),
+            two_sided_color: u8::from(owned.two_sided_color),
+            opencl_integer_functions: u8::from(owned.opencl_integer_functions),
+            integer_multiply_32x16: u8::from(owned.integer_multiply_32x16),
+            frontend_noop: u8::from(owned.frontend_noop),
+            nir_images_as_deref: u8::from(owned.nir_images_as_deref),
+            packed_stream_output: u8::from(owned.packed_stream_output),
+            viewport_transform_lowered: u8::from(owned.viewport_transform_lowered),
+            psiz_clamped: u8::from(owned.psiz_clamped),
+            viewport_swizzle: u8::from(owned.viewport_swizzle),
+            system_svm: u8::from(owned.system_svm),
+            viewport_mask: u8::from(owned.viewport_mask),
+            alpha_to_coverage_dither_control: u8::from(owned.alpha_to_coverage_dither_control),
+            map_unsynchronized_thread_safe: u8::from(owned.map_unsynchronized_thread_safe),
+            nir_atomics_as_deref: u8::from(owned.nir_atomics_as_deref),
+            no_clip_on_copy_tex: u8::from(owned.no_clip_on_copy_tex),
+            shader_atomic_int64: u8::from(owned.shader_atomic_int64),
+            device_protected_surface: u8::from(owned.device_protected_surface),
+            prefer_real_buffer_in_constbuf0: u8::from(owned.prefer_real_buffer_in_constbuf0),
+            gl_clamp: u8::from(owned.gl_clamp),
+            texrect: u8::from(owned.texrect),
+            sampler_reduction_minmax: u8::from(owned.sampler_reduction_minmax),
+            sampler_reduction_minmax_arb: u8::from(owned.sampler_reduction_minmax_arb),
+            allow_dynamic_vao_fastpath: u8::from(owned.allow_dynamic_vao_fastpath),
+            emulate_nonfixed_primitive_restart: u8::from(owned.emulate_nonfixed_primitive_restart),
+            prefer_back_buffer_reuse: u8::from(owned.prefer_back_buffer_reuse),
+            draw_vertex_state: u8::from(owned.draw_vertex_state),
+            prefer_pot_aligned_varyings: u8::from(owned.prefer_pot_aligned_varyings),
+            sparse_texture_full_array_cube_mipmaps: u8::from(owned.sparse_texture_full_array_cube_mipmaps),
+            query_sparse_texture_residency: u8::from(owned.query_sparse_texture_residency),
+            clamp_sparse_texture_lod: u8::from(owned.clamp_sparse_texture_lod),
+            allow_draw_out_of_order: u8::from(owned.allow_draw_out_of_order),
+            hardware_gl_select: u8::from(owned.hardware_gl_select),
+            dithering: u8::from(owned.dithering),
+            fbfetch_zs: u8::from(owned.fbfetch_zs),
+            timeline_semaphore_import: u8::from(owned.timeline_semaphore_import),
+            device_protected_context: u8::from(owned.device_protected_context),
+            allow_glthread_buffer_subdata_opt: u8::from(owned.allow_glthread_buffer_subdata_opt),
+            null_textures: u8::from(owned.null_textures),
+            astc_void_extents_need_denorm_flush: u8::from(owned.astc_void_extents_need_denorm_flush),
+            validate_all_dirty_states: u8::from(owned.validate_all_dirty_states),
+            has_const_bw: u8::from(owned.has_const_bw),
+            performance_monitor: u8::from(owned.performance_monitor),
+            texture_sampler_independent: u8::from(owned.texture_sampler_independent),
+            astc_decode_mode: u8::from(owned.astc_decode_mode),
+            shader_subgroup_quad_all_stages: u8::from(owned.shader_subgroup_quad_all_stages),
+            call_finalize_nir_in_linker: u8::from(owned.call_finalize_nir_in_linker),
+            mesh_shader: u8::from(owned.mesh_shader),
+            representative_fragment_test: u8::from(owned.representative_fragment_test),
+            prefer_persp: u8::from(owned.prefer_persp),
+            blit_3d: u8::from(owned.blit_3d),
+            glsl_bindless_handles_are_32bit: u8::from(owned.glsl_bindless_handles_are_32bit),
+            polygon_stipple: u8::from(owned.polygon_stipple),
+            disable_custom_border_color_caching: u8::from(owned.disable_custom_border_color_caching),
+            needs_split_planar_samplers: u8::from(owned.needs_split_planar_samplers),
+            accelerated: owned.accelerated,
+            min_texel_offset: owned.min_texel_offset,
+            max_texel_offset: owned.max_texel_offset,
+            min_texture_gather_offset: owned.min_texture_gather_offset,
+            max_texture_gather_offset: owned.max_texture_gather_offset,
+            max_dual_source_render_targets: owned.max_dual_source_render_targets,
+            max_render_targets: owned.max_render_targets,
+            max_texture_2d_size: owned.max_texture_2d_size,
+            max_texture_3d_levels: owned.max_texture_3d_levels,
+            max_texture_cube_levels: owned.max_texture_cube_levels,
+            max_stream_output_buffers: owned.max_stream_output_buffers,
+            max_texture_array_layers: owned.max_texture_array_layers,
+            max_stream_output_separate_components: owned.max_stream_output_separate_components,
+            max_stream_output_interleaved_components: owned.max_stream_output_interleaved_components,
+            glsl_feature_level: owned.glsl_feature_level,
+            glsl_feature_level_compatibility: owned.glsl_feature_level_compatibility,
+            essl_feature_level: owned.essl_feature_level,
+            constant_buffer_offset_alignment: owned.constant_buffer_offset_alignment,
+            timer_resolution: owned.timer_resolution,
+            min_map_buffer_alignment: owned.min_map_buffer_alignment,
+            texture_buffer_offset_alignment: owned.texture_buffer_offset_alignment,
+            linear_image_pitch_alignment: owned.linear_image_pitch_alignment,
+            linear_image_base_address_alignment: owned.linear_image_base_address_alignment,
+            texture_transfer_modes: owned.texture_transfer_modes,
+            texture_border_color_quirk: owned.texture_border_color_quirk,
+            max_texel_buffer_elements: owned.max_texel_buffer_elements,
+            max_viewports: owned.max_viewports,
+            max_geometry_output_vertices: owned.max_geometry_output_vertices,
+            max_geometry_total_output_components: owned.max_geometry_total_output_components,
+            max_texture_gather_components: owned.max_texture_gather_components,
+            max_vertex_streams: owned.max_vertex_streams,
+            vendor_id: owned.vendor_id,
+            device_id: owned.device_id,
+            video_memory: owned.video_memory,
+            max_vertex_attrib_stride: owned.max_vertex_attrib_stride,
+            max_shader_patch_varyings: owned.max_shader_patch_varyings,
+            shader_buffer_offset_alignment: owned.shader_buffer_offset_alignment,
+            pci_group: owned.pci_group,
+            pci_bus: owned.pci_bus,
+            pci_device: owned.pci_device,
+            pci_function: owned.pci_function,
+            max_window_rectangles: owned.max_window_rectangles,
+            viewport_subpixel_bits: owned.viewport_subpixel_bits,
+            rasterizer_subpixel_bits: owned.rasterizer_subpixel_bits,
+            mixed_color_depth_bits: owned.mixed_color_depth_bits,
+            fbfetch: owned.fbfetch,
+            blend_equation_advanced: owned.blend_equation_advanced,
+            sparse_buffer_page_size: owned.sparse_buffer_page_size,
+            max_combined_shader_output_resources: owned.max_combined_shader_output_resources,
+            framebuffer_msaa_constraints: owned.framebuffer_msaa_constraints,
+            context_priority_mask: owned.context_priority_mask,
+            constbuf0_flags: owned.constbuf0_flags,
+            max_conservative_raster_subpixel_precision_bias: owned.max_conservative_raster_subpixel_precision_bias,
+            max_gs_invocations: owned.max_gs_invocations,
+            max_shader_buffer_size: owned.max_shader_buffer_size,
+            max_combined_shader_buffers: owned.max_combined_shader_buffers,
+            max_combined_image_uniforms: owned.max_combined_image_uniforms,
+            max_combined_hw_atomic_counters: owned.max_combined_hw_atomic_counters,
+            max_combined_hw_atomic_counter_buffers: owned.max_combined_hw_atomic_counter_buffers,
+            max_texture_upload_memory_budget: owned.max_texture_upload_memory_budget,
+            max_vertex_element_src_offset: owned.max_vertex_element_src_offset,
+            max_varyings: owned.max_varyings,
+            ignored_output_varyings: owned.ignored_output_varyings,
+            dmabuf: owned.dmabuf,
+            clip_planes: owned.clip_planes,
+            max_vertex_buffers: owned.max_vertex_buffers,
+            gl_begin_end_buffer_size: owned.gl_begin_end_buffer_size,
+            glsl_zero_init: owned.glsl_zero_init,
+            max_texture_mb: owned.max_texture_mb,
+            supported_prim_modes: owned.supported_prim_modes,
+            supported_prim_modes_with_restart: owned.supported_prim_modes_with_restart,
+            max_sparse_texture_size: owned.max_sparse_texture_size,
+            max_sparse_3d_texture_size: owned.max_sparse_3d_texture_size,
+            max_sparse_array_texture_layers: owned.max_sparse_array_texture_layers,
+            max_constant_buffer_size: owned.max_constant_buffer_size,
+            query_timestamp_bits: owned.query_timestamp_bits,
+            shader_subgroup_size: owned.shader_subgroup_size,
+            shader_subgroup_supported_stages: owned.shader_subgroup_supported_stages,
+            shader_subgroup_supported_features: owned.shader_subgroup_supported_features,
+            shader_pixel_local_storage_size: owned.shader_pixel_local_storage_size,
+            shader_pixel_local_storage_fast_size: owned.shader_pixel_local_storage_fast_size,
+            multiview: owned.multiview,
+            max_label_length: owned.max_label_length,
+            max_timeline_semaphore_difference: owned.max_timeline_semaphore_difference,
+            map_client_pointer: owned.map_client_pointer,
+            min_vma: owned.min_vma,
+            max_vma: owned.max_vma,
+            hw_clear_buffer_sizes: owned.hw_clear_buffer_sizes,
+            device_type: owned.device_type.0,
+            vertex_input_alignment: owned.vertex_input_alignment.0,
+            endianness: owned.endianness.0,
+            point_size_fixed: owned.point_size_fixed.0,
+            min_line_width: owned.min_line_width,
+            min_line_width_aa: owned.min_line_width_aa,
+            max_line_width: owned.max_line_width,
+            max_line_width_aa: owned.max_line_width_aa,
+            line_width_granularity: owned.line_width_granularity,
+            min_point_size: owned.min_point_size,
+            min_point_size_aa: owned.min_point_size_aa,
+            max_point_size: owned.max_point_size,
+            max_point_size_aa: owned.max_point_size_aa,
+            point_size_granularity: owned.point_size_granularity,
+            max_texture_anisotropy: owned.max_texture_anisotropy,
+            max_texture_lod_bias: owned.max_texture_lod_bias,
+            min_conservative_raster_dilate: owned.min_conservative_raster_dilate,
+            max_conservative_raster_dilate: owned.max_conservative_raster_dilate,
+            conservative_raster_dilate_granularity: owned.conservative_raster_dilate_granularity,
+            mesh: FlatMeshCaps::of(&owned.mesh),
+        }
     }
 }
 
@@ -1011,12 +1009,11 @@ impl FlatClipState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ClipState> {
-        Some(wcontainers_gallium::ClipState {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ClipState {
+        wcontainers_gallium::ClipState {
             ucp: self.ucp,
-        })
+        }
     }
 }
 
@@ -1044,24 +1041,24 @@ impl FlatComputeCaps {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ComputeCaps> {
-        Some(wcontainers_gallium::ComputeCaps {
-            address_bits: self.address_bits,
-            grid_dimension: self.grid_dimension,
-            max_grid_size: self.max_grid_size,
-            max_block_size: self.max_block_size,
-            max_threads_per_block: self.max_threads_per_block,
-            max_local_size: self.max_local_size,
-            max_clock_frequency: self.max_clock_frequency,
-            max_compute_units: self.max_compute_units,
-            max_subgroups: self.max_subgroups,
-            subgroup_sizes: self.subgroup_sizes,
-            max_variable_threads_per_block: self.max_variable_threads_per_block,
-            max_mem_alloc_size: self.max_mem_alloc_size,
-            max_global_size: self.max_global_size,
-        })
+
+    /// The flat copy of the trait's owned structure (what serve.c writes into Mesa's screen).
+    pub fn of(owned: &wcontainers_gallium::ComputeCaps) -> FlatComputeCaps {
+        FlatComputeCaps {
+            address_bits: owned.address_bits,
+            grid_dimension: owned.grid_dimension,
+            max_grid_size: owned.max_grid_size,
+            max_block_size: owned.max_block_size,
+            max_threads_per_block: owned.max_threads_per_block,
+            max_local_size: owned.max_local_size,
+            max_clock_frequency: owned.max_clock_frequency,
+            max_compute_units: owned.max_compute_units,
+            max_subgroups: owned.max_subgroups,
+            subgroup_sizes: owned.subgroup_sizes,
+            max_variable_threads_per_block: owned.max_variable_threads_per_block,
+            max_mem_alloc_size: owned.max_mem_alloc_size,
+            max_global_size: owned.max_global_size,
+        }
     }
 }
 
@@ -1077,12 +1074,11 @@ impl FlatComputeState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ComputeState> {
-        Some(wcontainers_gallium::ComputeState {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ComputeState {
+        wcontainers_gallium::ComputeState {
             static_shared_mem: self.static_shared_mem,
-        })
+        }
     }
 }
 
@@ -1100,17 +1096,18 @@ impl FlatConstantBuffer {
     /// Lists the objects and the client memory this copy names.
     pub fn keys(&self, keys: &mut Keys) {
         keys.object(ObjectKind::Resource, self.buffer);
-        keys.memory(self.user_buffer, usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX));
+        keys.memory(self.user_buffer, 0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX));
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer<'a, G::Resource>> {
         Some(wcontainers_gallium::ConstantBuffer {
             buffer: held.resource(self.buffer)?,
             buffer_offset: self.buffer_offset,
             buffer_size: self.buffer_size,
-            user_buffer: held.memory(self.user_buffer, usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX))?,
+            user_buffer: held.memory(self.user_buffer, 0, usize::try_from(self.buffer_size).unwrap_or(usize::MAX))?,
         })
     }
 }
@@ -1133,8 +1130,9 @@ impl FlatStencilState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StencilState> {
         Some(wcontainers_gallium::StencilState {
             enabled: within(self.enabled, 1)?,
@@ -1169,8 +1167,9 @@ impl FlatDepthStencilAlphaState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::DepthStencilAlphaState> {
         Some(wcontainers_gallium::DepthStencilAlphaState {
             stencil: each(&self.stencil, |element0| element0.owned(held))?,
@@ -1208,8 +1207,9 @@ impl FlatDrawIndirectInfo {
         keys.object(ObjectKind::StreamOutputTarget, self.count_from_stream_output);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawIndirectInfo<'a, G::Resource, G::StreamOutputTarget>> {
         Some(wcontainers_gallium::DrawIndirectInfo {
             offset: self.offset,
@@ -1238,8 +1238,9 @@ impl FlatDrawInfoIndex {
         keys.memory(self.user, 0, keys.index_bytes);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfoIndex<'a, G::Resource>> {
         Some(wcontainers_gallium::DrawInfoIndex {
             resource: held.resource(self.resource)?,
@@ -1275,8 +1276,9 @@ impl FlatDrawInfo {
         self.index.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfo<'a, G::Resource>> {
         Some(wcontainers_gallium::DrawInfo {
             mode: wcontainers_gallium::values::MesaPrim(self.mode),
@@ -1312,14 +1314,13 @@ impl FlatDrawStartCountBias {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::DrawStartCountBias> {
-        Some(wcontainers_gallium::DrawStartCountBias {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::DrawStartCountBias {
+        wcontainers_gallium::DrawStartCountBias {
             start: self.start,
             count: self.count,
             index_bias: self.index_bias,
-        })
+        }
     }
 }
 
@@ -1335,12 +1336,11 @@ impl FlatReference {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Reference> {
-        Some(wcontainers_gallium::Reference {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::Reference {
+        wcontainers_gallium::Reference {
             count: self.count,
-        })
+        }
     }
 }
 
@@ -1363,11 +1363,12 @@ impl FlatSurface {
         keys.object(ObjectKind::Resource, self.texture);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::Surface<'a, G::Resource>> {
         Some(wcontainers_gallium::Surface {
-            reference: self.reference.owned(held)?,
+            reference: self.reference.owned(held),
             format: wcontainers_gallium::values::Format(within(self.format, 16)?),
             nr_samples: within(self.nr_samples, 16)?,
             first_layer: within(self.first_layer, 16)?,
@@ -1406,15 +1407,16 @@ impl FlatFramebufferState {
         keys.object(ObjectKind::Resource, self.resolve);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::FramebufferState<'a, G::Resource>> {
         Some(wcontainers_gallium::FramebufferState {
             width: self.width,
             height: self.height,
             layers: self.layers,
             samples: self.samples,
-            nr_cbufs: self.nr_cbufs,
+            nr_cbufs: counting(self.nr_cbufs, self.cbufs.len())?,
             pls_enabled: flag(self.pls_enabled)?,
             downscale_cbufs: flag(self.downscale_cbufs)?,
             _pad: within(self._pad, 6)?,
@@ -1451,8 +1453,9 @@ impl FlatGridInfo {
         keys.object(ObjectKind::Resource, self.indirect_draw_count);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::GridInfo<'a, G::Resource>> {
         Some(wcontainers_gallium::GridInfo {
             variable_shared_mem: self.variable_shared_mem,
@@ -1487,8 +1490,9 @@ impl FlatImageViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ImageViewUTex> {
         Some(wcontainers_gallium::ImageViewUTex {
             first_layer: within(self.first_layer, 16)?,
@@ -1513,13 +1517,12 @@ impl FlatImageViewUBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ImageViewUBuf> {
-        Some(wcontainers_gallium::ImageViewUBuf {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ImageViewUBuf {
+        wcontainers_gallium::ImageViewUBuf {
             offset: self.offset,
             size: self.size,
-        })
+        }
     }
 }
 
@@ -1538,15 +1541,14 @@ impl FlatTex2dFromBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Tex2dFromBuf> {
-        Some(wcontainers_gallium::Tex2dFromBuf {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::Tex2dFromBuf {
+        wcontainers_gallium::Tex2dFromBuf {
             offset: self.offset,
             row_stride: self.row_stride,
             width: self.width,
             height: self.height,
-        })
+        }
     }
 }
 
@@ -1564,13 +1566,14 @@ impl FlatImageViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::ImageViewU> {
         Some(wcontainers_gallium::ImageViewU {
             tex: self.tex.owned(held)?,
-            buf: self.buf.owned(held)?,
-            tex2d_from_buf: self.tex2d_from_buf.owned(held)?,
+            buf: self.buf.owned(held),
+            tex2d_from_buf: self.tex2d_from_buf.owned(held),
         })
     }
 }
@@ -1592,8 +1595,9 @@ impl FlatImageView {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ImageView<'a, G::Resource>> {
         Some(wcontainers_gallium::ImageView {
             resource: held.resource(self.resource)?,
@@ -1617,12 +1621,11 @@ impl FlatPolyStipple {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::PolyStipple> {
-        Some(wcontainers_gallium::PolyStipple {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::PolyStipple {
+        wcontainers_gallium::PolyStipple {
             stipple: self.stipple,
-        })
+        }
     }
 }
 
@@ -1691,8 +1694,9 @@ impl FlatRasterizerState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::RasterizerState> {
         Some(wcontainers_gallium::RasterizerState {
             flatshade: within(self.flatshade, 1)?,
@@ -1778,8 +1782,9 @@ impl FlatResourceTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ResourceTemplate> {
         Some(wcontainers_gallium::ResourceTemplate {
             width0: self.width0,
@@ -1830,8 +1835,9 @@ impl FlatSamplerState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerState> {
         Some(wcontainers_gallium::SamplerState {
             wrap_s: wcontainers_gallium::values::TexWrap(within(self.wrap_s, 3)?),
@@ -1873,8 +1879,9 @@ impl FlatSamplerViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUTex> {
         Some(wcontainers_gallium::SamplerViewUTex {
             first_layer: within(self.first_layer, 16)?,
@@ -1899,13 +1906,12 @@ impl FlatSamplerViewUBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUBuf> {
-        Some(wcontainers_gallium::SamplerViewUBuf {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::SamplerViewUBuf {
+        wcontainers_gallium::SamplerViewUBuf {
             offset: self.offset,
             size: self.size,
-        })
+        }
     }
 }
 
@@ -1923,13 +1929,14 @@ impl FlatSamplerViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewU> {
         Some(wcontainers_gallium::SamplerViewU {
             tex: self.tex.owned(held)?,
-            buf: self.buf.owned(held)?,
-            tex2d_from_buf: self.tex2d_from_buf.owned(held)?,
+            buf: self.buf.owned(held),
+            tex2d_from_buf: self.tex2d_from_buf.owned(held),
         })
     }
 }
@@ -1954,8 +1961,9 @@ impl FlatSamplerViewTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewTemplate> {
         Some(wcontainers_gallium::SamplerViewTemplate {
             format: wcontainers_gallium::values::Format(within(self.format, 12)?),
@@ -1986,8 +1994,9 @@ impl FlatShaderBuffer {
         keys.object(ObjectKind::Resource, self.buffer);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ShaderBuffer<'a, G::Resource>> {
         Some(wcontainers_gallium::ShaderBuffer {
             buffer: held.resource(self.buffer)?,
@@ -2040,43 +2049,43 @@ impl FlatShaderCaps {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ShaderCaps> {
-        Some(wcontainers_gallium::ShaderCaps {
-            max_instructions: self.max_instructions,
-            max_alu_instructions: self.max_alu_instructions,
-            max_tex_instructions: self.max_tex_instructions,
-            max_tex_indirections: self.max_tex_indirections,
-            max_control_flow_depth: self.max_control_flow_depth,
-            max_inputs: self.max_inputs,
-            max_outputs: self.max_outputs,
-            max_const_buffer0_size: self.max_const_buffer0_size,
-            max_const_buffers: self.max_const_buffers,
-            max_temps: self.max_temps,
-            max_texture_samplers: self.max_texture_samplers,
-            max_sampler_views: self.max_sampler_views,
-            max_shader_buffers: self.max_shader_buffers,
-            max_shader_images: self.max_shader_images,
-            max_hw_atomic_counters: self.max_hw_atomic_counters,
-            max_hw_atomic_counter_buffers: self.max_hw_atomic_counter_buffers,
-            supported_irs: self.supported_irs,
-            cont_supported: flag(self.cont_supported)?,
-            indirect_temp_addr: flag(self.indirect_temp_addr)?,
-            indirect_const_addr: flag(self.indirect_const_addr)?,
-            subroutines: flag(self.subroutines)?,
-            integers: flag(self.integers)?,
-            int64_atomics: flag(self.int64_atomics)?,
-            fp16: flag(self.fp16)?,
-            fp16_derivatives: flag(self.fp16_derivatives)?,
-            fp16_const_buffers: flag(self.fp16_const_buffers)?,
-            fp16_no_denorms: flag(self.fp16_no_denorms)?,
-            int16: flag(self.int16)?,
-            glsl_16bit_consts: flag(self.glsl_16bit_consts)?,
-            glsl_16bit_load_dst: flag(self.glsl_16bit_load_dst)?,
-            tgsi_sqrt_supported: flag(self.tgsi_sqrt_supported)?,
-            tgsi_any_inout_decl_range: flag(self.tgsi_any_inout_decl_range)?,
-        })
+
+    /// The flat copy of the trait's owned structure (what serve.c writes into Mesa's screen).
+    pub fn of(owned: &wcontainers_gallium::ShaderCaps) -> FlatShaderCaps {
+        FlatShaderCaps {
+            max_instructions: owned.max_instructions,
+            max_alu_instructions: owned.max_alu_instructions,
+            max_tex_instructions: owned.max_tex_instructions,
+            max_tex_indirections: owned.max_tex_indirections,
+            max_control_flow_depth: owned.max_control_flow_depth,
+            max_inputs: owned.max_inputs,
+            max_outputs: owned.max_outputs,
+            max_const_buffer0_size: owned.max_const_buffer0_size,
+            max_const_buffers: owned.max_const_buffers,
+            max_temps: owned.max_temps,
+            max_texture_samplers: owned.max_texture_samplers,
+            max_sampler_views: owned.max_sampler_views,
+            max_shader_buffers: owned.max_shader_buffers,
+            max_shader_images: owned.max_shader_images,
+            max_hw_atomic_counters: owned.max_hw_atomic_counters,
+            max_hw_atomic_counter_buffers: owned.max_hw_atomic_counter_buffers,
+            supported_irs: owned.supported_irs,
+            cont_supported: u8::from(owned.cont_supported),
+            indirect_temp_addr: u8::from(owned.indirect_temp_addr),
+            indirect_const_addr: u8::from(owned.indirect_const_addr),
+            subroutines: u8::from(owned.subroutines),
+            integers: u8::from(owned.integers),
+            int64_atomics: u8::from(owned.int64_atomics),
+            fp16: u8::from(owned.fp16),
+            fp16_derivatives: u8::from(owned.fp16_derivatives),
+            fp16_const_buffers: u8::from(owned.fp16_const_buffers),
+            fp16_no_denorms: u8::from(owned.fp16_no_denorms),
+            int16: u8::from(owned.int16),
+            glsl_16bit_consts: u8::from(owned.glsl_16bit_consts),
+            glsl_16bit_load_dst: u8::from(owned.glsl_16bit_load_dst),
+            tgsi_sqrt_supported: u8::from(owned.tgsi_sqrt_supported),
+            tgsi_any_inout_decl_range: u8::from(owned.tgsi_any_inout_decl_range),
+        }
     }
 }
 
@@ -2097,8 +2106,9 @@ impl FlatStreamOutput {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StreamOutput> {
         Some(wcontainers_gallium::StreamOutput {
             register_index: within(self.register_index, 6)?,
@@ -2125,11 +2135,12 @@ impl FlatStreamOutputInfo {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::StreamOutputInfo> {
         Some(wcontainers_gallium::StreamOutputInfo {
-            num_outputs: self.num_outputs,
+            num_outputs: counting(self.num_outputs, self.output.len())?,
             stride: self.stride,
             output: each(&self.output, |element0| element0.owned(held))?,
         })
@@ -2149,8 +2160,9 @@ impl FlatShaderState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::ShaderState> {
         Some(wcontainers_gallium::ShaderState {
             stream_output: self.stream_output.owned(held)?,
@@ -2171,12 +2183,11 @@ impl FlatStencilRef {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StencilRef> {
-        Some(wcontainers_gallium::StencilRef {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::StencilRef {
+        wcontainers_gallium::StencilRef {
             ref_value: self.ref_value,
-        })
+        }
     }
 }
 
@@ -2193,8 +2204,9 @@ impl FlatVertexBufferBuffer {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBufferBuffer<'a, G::Resource>> {
         Some(wcontainers_gallium::VertexBufferBuffer {
             resource: held.resource(self.resource)?,
@@ -2217,8 +2229,9 @@ impl FlatVertexBuffer {
         self.buffer.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBuffer<'a, G::Resource>> {
         Some(wcontainers_gallium::VertexBuffer {
             is_user_buffer: flag(self.is_user_buffer)?,
@@ -2245,8 +2258,9 @@ impl FlatVertexElement {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::VertexElement> {
         Some(wcontainers_gallium::VertexElement {
             src_offset: self.src_offset,
@@ -2276,8 +2290,9 @@ impl FlatViewportState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ViewportState> {
         Some(wcontainers_gallium::ViewportState {
             scale: self.scale,
@@ -2422,7 +2437,6 @@ pub const FIELDS: &[FieldLayout] = &[
     FieldLayout { structure: "pipe_caps", field: "vertex_color_unclamped", flat_offset: core::mem::offset_of!(FlatCaps, vertex_color_unclamped), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "vertex_color_clamped", flat_offset: core::mem::offset_of!(FlatCaps, vertex_color_clamped), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "quads_follow_provoking_vertex_convention", flat_offset: core::mem::offset_of!(FlatCaps, quads_follow_provoking_vertex_convention), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
-    FieldLayout { structure: "pipe_caps", field: "user_vertex_buffers", flat_offset: core::mem::offset_of!(FlatCaps, user_vertex_buffers), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "compute", flat_offset: core::mem::offset_of!(FlatCaps, compute), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "start_instance", flat_offset: core::mem::offset_of!(FlatCaps, start_instance), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "query_timestamp", flat_offset: core::mem::offset_of!(FlatCaps, query_timestamp), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
@@ -2435,7 +2449,6 @@ pub const FIELDS: &[FieldLayout] = &[
     FieldLayout { structure: "pipe_caps", field: "mixed_framebuffer_sizes", flat_offset: core::mem::offset_of!(FlatCaps, mixed_framebuffer_sizes), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "vs_layer_viewport", flat_offset: core::mem::offset_of!(FlatCaps, vs_layer_viewport), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "texture_gather_sm5", flat_offset: core::mem::offset_of!(FlatCaps, texture_gather_sm5), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
-    FieldLayout { structure: "pipe_caps", field: "buffer_map_persistent_coherent", flat_offset: core::mem::offset_of!(FlatCaps, buffer_map_persistent_coherent), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "fake_sw_msaa", flat_offset: core::mem::offset_of!(FlatCaps, fake_sw_msaa), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "texture_query_lod", flat_offset: core::mem::offset_of!(FlatCaps, texture_query_lod), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
     FieldLayout { structure: "pipe_caps", field: "sample_shading", flat_offset: core::mem::offset_of!(FlatCaps, sample_shading), flat_size: core::mem::size_of::<u8>(), bits: 0, same_size: true, at_least: false },
@@ -3034,6 +3047,8 @@ pub const FIELDS: &[FieldLayout] = &[
 /// The fields of Mesa's structures the flat forms do not carry (`FIELDS_LEFT_OUT` of the generator, each with its reason
 /// in interface.rs): with FIELDS, every field of each structure.
 pub const LEFT_OUT: &[(&str, &str)] = &[
+    ("pipe_caps", "user_vertex_buffers"),
+    ("pipe_caps", "buffer_map_persistent_coherent"),
     ("pipe_compute_state", "ir_type"),
     ("pipe_compute_state", "prog"),
     ("pipe_grid_info", "num_globals"),

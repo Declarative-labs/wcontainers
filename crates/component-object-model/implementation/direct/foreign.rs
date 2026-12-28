@@ -104,7 +104,6 @@ impl<T: Interface> ForeignObject<T> {
         self.raw.as_ptr()
     }
 
-    /// Returns the object's table of entry points.
     pub fn entry_points(&self) -> &T {
         let first = self.raw.as_ptr().cast::<*const T>();
         #[expect(unsafe_code, reason = "the first word of a live COM object")]

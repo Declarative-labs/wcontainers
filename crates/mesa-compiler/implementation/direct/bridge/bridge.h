@@ -272,7 +272,8 @@ struct wc_prepared_form {
     * variant's as the settings say, draw.rs:807 to 815). */
    struct wc_bytes key;
    /* The outputs it streams and each buffer's bytes a vertex (state.rs:1157 to 1162); none when it streams a value
-    * the route places neither at a location nor as the position (`streams_elsewhere`). */
+    * the route places neither at a location nor as the position (`streams_elsewhere`), which OpenGL's captured
+    * variables may name (gl_Layer, a clip distance). */
    struct wc_stream_output *streamed;
    uint32_t streamed_count;
    uint32_t strides[WC_STREAM_BUFFERS];

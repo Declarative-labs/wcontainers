@@ -245,7 +245,6 @@ pub fn fill(caps: &mut GalliumCaps, ours: &Caps) {
     // Steps other than one a back end lacks are fetched in the vertex program.
     caps.vertex_element_instance_divisor = true;
     // Maps are copies the driver writes back, never the device's own memory.
-    caps.buffer_map_persistent_coherent = false;
     caps.allow_mapped_buffers_during_execution = false;
     caps.texture_transfer_modes = 0;
     // The host's fragment coordinates, and depth clip spaces of both kinds (the vertex program
@@ -477,7 +476,6 @@ mod tests {
             occlusion_query: true,
             conditional_render: true,
             vertex_element_instance_divisor: true,
-            buffer_map_persistent_coherent: false,
             allow_mapped_buffers_during_execution: false,
             texture_transfer_modes: 0,
             fs_coord_origin_upper_left: true,

@@ -33,6 +33,9 @@ const CLANG_HEADER_FOLDER: &str = "-I";
 /// sit in inline functions' bodies, which the values never hold.
 const UNDECLARED_CALLS_ALLOWED: &str = "-Wno-error=implicit-function-declaration";
 
+/// The feature that brings what the driver alone depends on.
+const DRIVER_FEATURE: &str = "mesa";
+
 /// Folders of the Mesa tree, each under both its source and its build folder (generated headers).
 const INCLUDES: &[&str] = &[
     "include",
@@ -48,6 +51,11 @@ fn main() {
     let Some(build) = env::var_os(MESA_VARIABLE).map(PathBuf::from) else {
         return;
     };
+    // A build that names Mesa and leaves the driver out would hold, and test, nothing.
+    assert!(
+        build_rs::input::cargo_feature(DRIVER_FEATURE),
+        "{MESA_VARIABLE} names Mesa's build: the driver is built with this crate's feature `{DRIVER_FEATURE}`"
+    );
     println!("{RERUN_IF_CHANGED}{GALLIUM_HEADER}");
     let roots = [source_folder(&build), build.clone()];
     let folders: Vec<PathBuf> = INCLUDES

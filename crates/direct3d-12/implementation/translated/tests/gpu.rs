@@ -14,8 +14,10 @@ use wcontainers_gpu::{Gpu, StandaloneGpu, caps::Features, error::DeviceStatus, s
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 
 /// The rig's shaders passing a three-component position and a colour.
-const COLOR_VS: &[u8] = include_bytes!("../../../../graphics-test/shaders/dxil/common.vs_color.dxil");
-const COLOR_PS: &[u8] = include_bytes!("../../../../graphics-test/shaders/dxil/common.ps_color.dxil");
+const COLOR_VS: &[u8] =
+    include_bytes!("../../../../graphics-test/shaders/dxil/common.vs_color.dxil");
+const COLOR_PS: &[u8] =
+    include_bytes!("../../../../graphics-test/shaders/dxil/common.ps_color.dxil");
 
 fn webgpu() -> WebGpu {
     webgpu_without(wgpu::Features::empty())

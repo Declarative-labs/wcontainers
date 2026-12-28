@@ -11,7 +11,7 @@ use wcontainers_directx_graphics_infrastructure::{BACK_BUFFER_FORMATS, dxgi, dxg
 
 /// Whether a swap chain of a device at feature level `level` takes back buffers of DXGI format
 /// `dxgi` (`D3D11_FORMAT_SUPPORT_DISPLAY`).
-pub fn displayed(dxgi: u32, level: u32) -> bool {
+pub(crate) fn displayed(dxgi: u32, level: u32) -> bool {
     BACK_BUFFER_FORMATS.contains(&dxgi)
         && (level >= level::L10_0 || level9_support(dxgi, level) & support::DISPLAY != 0)
 }
@@ -207,20 +207,20 @@ pub fn level9_support(dxgi: u32, level: u32) -> u32 {
 }
 
 /// Whether a device below 10_0 reports DXGI format `dxgi` shareable.
-pub fn level9_shareable(dxgi: u32) -> bool {
+pub(crate) fn level9_shareable(dxgi: u32) -> bool {
     LEVEL9_SHAREABLE.contains(&dxgi)
 }
 
 /// Whether a device below 10_0 makes shared textures of DXGI format `dxgi`, which is not what it
 /// reports (measured on the RTX 3080): `R32_FLOAT` is made though not reported shareable, and
 /// `R8G8B8A8_UNORM` and its sRGB twin refused though reported.
-pub fn level9_shared(dxgi: u32) -> bool {
+pub(crate) fn level9_shared(dxgi: u32) -> bool {
     (level9_shareable(dxgi) || dxgi == dxgi::R32_FLOAT)
         && !matches!(dxgi, dxgi::R8G8B8A8_UNORM | dxgi::R8G8B8A8_UNORM_SRGB)
 }
 
 /// Whether `format` is signed normalised, which Direct3D blends only from feature level 10_1.
-pub fn signed_normalized(format: Format) -> bool {
+pub(crate) fn signed_normalized(format: Format) -> bool {
     matches!(
         format,
         Format::R8Snorm
@@ -244,7 +244,7 @@ pub use dxgi::{
 
 /// Whether stream output buffers take elements of DXGI format `dxgi` (`D3D11_FORMAT_SUPPORT_SO_BUFFER`):
 /// one to four 32-bit components.
-pub fn stream_output_format(dxgi: u32) -> bool {
+pub(crate) fn stream_output_format(dxgi: u32) -> bool {
     matches!(
         dxgi,
         dxgi::R32G32B32A32_FLOAT..=dxgi::R32G32B32A32_SINT
@@ -257,7 +257,7 @@ pub fn stream_output_format(dxgi: u32) -> bool {
 /// Whether Direct3D takes typed storage views of DXGI format `dxgi`: not of sRGB, depth,
 /// shared-exponent, two-pixel, block-compressed, three-component, 16-bit packed or
 /// `B8G8R8X8_UNORM` formats.
-pub fn storage_viewed(dxgi: u32) -> bool {
+pub(crate) fn storage_viewed(dxgi: u32) -> bool {
     !never_target_or_storage(dxgi)
         && !is_srgb(dxgi)
         && !matches!(
@@ -275,13 +275,13 @@ pub fn storage_viewed(dxgi: u32) -> bool {
 
 /// Whether programs load and store storage textures of `format` in one program: WebGPU's
 /// read-write storage textures are of its one-channel 32-bit formats.
-pub fn loaded_and_stored(format: Format) -> bool {
+pub(crate) fn loaded_and_stored(format: Format) -> bool {
     matches!(format, Format::R32Float | Format::R32Uint | Format::R32Sint)
 }
 
 /// The formats Microsoft's typed storage loads page lists as supported as a set, which
 /// `D3D11_OPTIONS2.TypedUAVLoadAdditionalFormats` answers for.
-pub const TYPED_LOADS_AS_A_SET: [u32; 15] = [
+pub(crate) const TYPED_LOADS_AS_A_SET: [u32; 15] = [
     dxgi::R32G32B32A32_FLOAT,
     dxgi::R32G32B32A32_UINT,
     dxgi::R32G32B32A32_SINT,
@@ -306,7 +306,7 @@ pub fn from_11_0(dxgi: u32) -> bool {
 
 /// Whether Direct3D takes typed buffer views of DXGI format `dxgi` among the formats of one
 /// texel: not of sRGB, alpha-only, shared-exponent or 16-bit packed formats.
-pub fn buffer_viewed(dxgi: u32) -> bool {
+pub(crate) fn buffer_viewed(dxgi: u32) -> bool {
     !is_srgb(dxgi)
         && !matches!(
             dxgi,
@@ -319,7 +319,7 @@ pub fn buffer_viewed(dxgi: u32) -> bool {
 }
 
 /// Whether `format` holds integers, which are neither filtered nor resolved.
-pub fn is_integer(format: Format) -> bool {
+pub(crate) fn is_integer(format: Format) -> bool {
     matches!(
         FORMAT_FACTS[format as usize].kind,
         FormatKind::Uint | FormatKind::Sint
@@ -328,7 +328,7 @@ pub fn is_integer(format: Format) -> bool {
 
 /// The plane of an NV12 texture a view of DXGI format `view` names (0 luma, 1 chroma), or none
 /// for a format no view of NV12 takes.
-pub fn nv12_plane(view: u32) -> Option<usize> {
+pub(crate) fn nv12_plane(view: u32) -> Option<usize> {
     match view {
         dxgi::R8_UNORM | dxgi::R8_UINT => Some(0),
         dxgi::R8G8_UNORM | dxgi::R8G8_UINT => Some(1),
@@ -338,7 +338,7 @@ pub fn nv12_plane(view: u32) -> Option<usize> {
 
 /// Whether textures of DXGI format `dxgi` are a plane of 8-bit luma and one of chroma pairs at
 /// half size: NV12, and 420_OPAQUE, whose layout is the driver's and which is held as NV12.
-pub fn two_planes(dxgi: u32) -> bool {
+pub(crate) fn two_planes(dxgi: u32) -> bool {
     matches!(dxgi, NV12 | dxgi::OPAQUE_420)
 }
 
@@ -356,7 +356,7 @@ pub fn subresource_rows(dxgi: u32, format: Format, width: u32, height: u32) -> (
 /// The interface format of a DXGI format a texture or view names: `InvalidArg` for a number that is
 /// no DXGI format, `NotImplemented` for a DXGI format this front does not serve (typeless formats,
 /// among others).
-pub fn texture_format_of(dxgi: u32) -> Result<Format> {
+pub(crate) fn texture_format_of(dxgi: u32) -> Result<Format> {
     texture_format(dxgi).map_or_else(|| unserved(dxgi), Ok)
 }
 
@@ -378,7 +378,7 @@ fn unserved<T>(dxgi: u32) -> Result<T> {
 /// as a member of its group: the depth format where it is bound for depth (or the group holds only
 /// depth with stencil), otherwise a colour format whose views as itself and its sRGB twin need no
 /// reinterpreting.
-pub fn storage_format(dxgi: u32, depth_bound: bool) -> Result<Format> {
+pub(crate) fn storage_format(dxgi: u32, depth_bound: bool) -> Result<Format> {
     use Format::*;
     let typeless = match (dxgi, depth_bound) {
         (dxgi::R32G32B32A32_TYPELESS, _) => Rgba32Float,
@@ -429,7 +429,7 @@ pub fn storage_format(dxgi: u32, depth_bound: bool) -> Result<Format> {
 /// `X24_TYPELESS_G8_UINT`, `R32_FLOAT` of `R32_TYPELESS` and the like) read one aspect of the depth
 /// format. A member whose bits another format of the group stores is viewed through a texture of
 /// its own format kept beside the texture (`ReinterpretCopy`, see `reinterprets`).
-pub fn view_format(view: u32, texture: u32, storage: Format) -> Result<(Format, bool)> {
+pub(crate) fn view_format(view: u32, texture: u32, storage: Format) -> Result<(Format, bool)> {
     use Format::*;
     if is_typeless(view) {
         return Err(Error::InvalidArg("a typeless view format"));
@@ -473,12 +473,12 @@ pub fn view_format(view: u32, texture: u32, storage: Format) -> Result<(Format, 
 
 /// Whether a view of `format` of a texture stored as `storage` reads other bits than the storage
 /// format's, which no back end's view does (`ReinterpretCopy`).
-pub fn reinterprets(format: Format, storage: Format) -> bool {
+pub(crate) fn reinterprets(format: Format, storage: Format) -> bool {
     FORMAT_FACTS[format as usize].linear != FORMAT_FACTS[storage as usize].linear
 }
 
 /// The sRGB format of a linear one, or the linear one of an sRGB one, where the pair exists.
-pub fn srgb_twin(dxgi: u32) -> Option<u32> {
+pub(crate) fn srgb_twin(dxgi: u32) -> Option<u32> {
     match dxgi {
         dxgi::R8G8B8A8_UNORM => Some(dxgi::R8G8B8A8_UNORM_SRGB),
         dxgi::R8G8B8A8_UNORM_SRGB => Some(dxgi::R8G8B8A8_UNORM),
@@ -491,7 +491,7 @@ pub fn srgb_twin(dxgi: u32) -> Option<u32> {
 }
 
 /// Whether `dxgi` is the typeless format heading a group.
-pub fn is_typeless(dxgi: u32) -> bool {
+pub(crate) fn is_typeless(dxgi: u32) -> bool {
     matches!(
         dxgi,
         dxgi::R32G32B32A32_TYPELESS
@@ -522,13 +522,13 @@ pub fn is_typeless(dxgi: u32) -> bool {
 /// Whether Direct3D never binds a texture of `dxgi` as a render target or unordered access view,
 /// whatever the device: the depth-stencil groups with stencil hold no colour target or storage,
 /// and shared-exponent, two-pixel and block-compressed formats are only read.
-pub fn never_target_or_storage(dxgi: u32) -> bool {
+pub(crate) fn never_target_or_storage(dxgi: u32) -> bool {
     matches!(dxgi, dxgi::R32G8X24_TYPELESS..=dxgi::X32_TYPELESS_G8X24_UINT | dxgi::R24G8_TYPELESS..=dxgi::X24_TYPELESS_G8_UINT | dxgi::R9G9B9E5_SHAREDEXP..=dxgi::BC5_SNORM | dxgi::BC6H_TYPELESS..=dxgi::BC7_UNORM_SRGB)
 }
 
 /// Whether `dxgi` is an sRGB format: never viewed for unordered access, so a texture of one bound
 /// for it holds no storage.
-pub fn is_srgb(dxgi: u32) -> bool {
+pub(crate) fn is_srgb(dxgi: u32) -> bool {
     matches!(
         dxgi,
         dxgi::R8G8B8A8_UNORM_SRGB
@@ -554,7 +554,7 @@ pub fn depth_only(dxgi: u32) -> bool {
 /// Whether `dxgi` is a view format reading one aspect of a depth-stencil texture
 /// (`R32_FLOAT_X8X24_TYPELESS`, `X32_TYPELESS_G8X24_UINT`, `R24_UNORM_X8_TYPELESS`,
 /// `X24_TYPELESS_G8_UINT`).
-pub fn depth_aspect_view(dxgi: u32) -> bool {
+pub(crate) fn depth_aspect_view(dxgi: u32) -> bool {
     matches!(
         dxgi,
         dxgi::R32_FLOAT_X8X24_TYPELESS
@@ -565,7 +565,7 @@ pub fn depth_aspect_view(dxgi: u32) -> bool {
 }
 
 /// The interface format a DXGI format is stored as, for the typed formats this front serves.
-pub fn texture_format(dxgi: u32) -> Option<Format> {
+pub(crate) fn texture_format(dxgi: u32) -> Option<Format> {
     use Format::*;
     Some(match dxgi {
         dxgi::R32G32B32A32_FLOAT => Rgba32Float,
@@ -646,7 +646,7 @@ pub fn texture_format(dxgi: u32) -> Option<Format> {
 
 /// The typeless format heading `dxgi`'s group (formats whose texels are the same bits), or `dxgi`
 /// itself for a format in no group.
-pub fn typeless_group(dxgi: u32) -> u32 {
+pub(crate) fn typeless_group(dxgi: u32) -> u32 {
     match dxgi {
         dxgi::R32G32B32A32_TYPELESS..=dxgi::R32G32B32A32_SINT => dxgi::R32G32B32A32_TYPELESS,
         dxgi::R32G32B32_TYPELESS..=dxgi::R32G32B32_SINT => dxgi::R32G32B32_TYPELESS,
@@ -682,7 +682,7 @@ pub fn typeless_group(dxgi: u32) -> u32 {
 
 /// Whether Direct3D takes render target views in the other formats of its group of a swap chain's
 /// buffer of DXGI format `dxgi` (Microsoft's 11_0 table's BackBuffer Castable Even Fully Typed row).
-pub fn back_buffer_cast(dxgi: u32) -> bool {
+pub(crate) fn back_buffer_cast(dxgi: u32) -> bool {
     matches!(
         dxgi,
         dxgi::R10G10B10A2_UNORM
@@ -724,7 +724,7 @@ pub fn shared(dxgi: u32) -> bool {
 /// Whether Direct3D copies between `a` and `b`, of different groups, as the same bits (Direct3D 10.1's
 /// format conversions): a 32-bit single-channel format and a shared-exponent or packed 4:2:2 one, and an
 /// uncompressed colour format of 64 or 128 bits and a block-compressed format of that block size.
-pub fn copy_cast(a: u32, b: u32) -> bool {
+pub(crate) fn copy_cast(a: u32, b: u32) -> bool {
     let one = |x: u32, y: u32| match x {
         // R32: R9G9B9E5, R8G8_B8G8 and G8R8_G8B8.
         dxgi::R32_TYPELESS | dxgi::R32_FLOAT..=dxgi::R32_SINT => {
@@ -744,14 +744,14 @@ pub fn copy_cast(a: u32, b: u32) -> bool {
 }
 
 /// The interface vertex format of a DXGI format an input element may have.
-pub fn vertex_format(dxgi: u32) -> Option<VertexFormat> {
+pub(crate) fn vertex_format(dxgi: u32) -> Option<VertexFormat> {
     dxgi_vertex_format(dxgi).map(|(format, _)| format)
 }
 
 /// A vertex format of 32-bit components as the 32-bit format of the same bits of the type the
 /// vertex program reads it as: Direct3D hands the shader the bits, which a back end's typed
 /// inputs take only as their own type. Other formats are kept.
-pub fn vertex_format_read_as(format: VertexFormat, scalar: ScalarKind) -> VertexFormat {
+pub(crate) fn vertex_format_read_as(format: VertexFormat, scalar: ScalarKind) -> VertexFormat {
     use VertexFormat::*;
     let count = match format {
         Float32x1 | Uint32x1 | Sint32x1 => 0,
@@ -769,7 +769,7 @@ pub fn vertex_format_read_as(format: VertexFormat, scalar: ScalarKind) -> Vertex
 }
 
 /// The scalar type a vertex format is read as.
-pub fn vertex_scalar(f: VertexFormat) -> ScalarKind {
+pub(crate) fn vertex_scalar(f: VertexFormat) -> ScalarKind {
     use VertexFormat::*;
     match f {
         Uint8x1 | Uint8x2 | Uint8x3 | Uint8x4 | Uint16x1 | Uint16x2 | Uint16x3 | Uint16x4
@@ -781,7 +781,7 @@ pub fn vertex_scalar(f: VertexFormat) -> ScalarKind {
 }
 
 /// Bytes one vertex element of DXGI format `dxgi` takes: a texel of that format.
-pub fn vertex_size(dxgi: u32) -> Option<u32> {
+pub(crate) fn vertex_size(dxgi: u32) -> Option<u32> {
     texture_format(dxgi).map(|f| {
         let (_, _, bytes) = FORMAT_FACTS[f as usize].block;
         bytes
@@ -789,7 +789,7 @@ pub fn vertex_size(dxgi: u32) -> Option<u32> {
 }
 
 /// The alignment of a vertex element's offset: the size of its components, at most 4 bytes.
-pub fn vertex_alignment(format: VertexFormat) -> u32 {
+pub(crate) fn vertex_alignment(format: VertexFormat) -> u32 {
     use VertexFormat::*;
     match format {
         Uint8x1 | Sint8x1 | Unorm8x1 | Snorm8x1 | Uint8x2 | Sint8x2 | Unorm8x2 | Snorm8x2
@@ -802,7 +802,7 @@ pub fn vertex_alignment(format: VertexFormat) -> u32 {
 }
 
 /// The index format of `IASetIndexBuffer`'s format (16 or 32-bit unsigned only, as Direct3D 11 allows).
-pub fn index_format(dxgi: u32) -> Option<IndexFormat> {
+pub(crate) fn index_format(dxgi: u32) -> Option<IndexFormat> {
     match dxgi {
         R16_UINT => Some(IndexFormat::U16),
         R32_UINT => Some(IndexFormat::U32),
@@ -849,6 +849,6 @@ pub fn encode_norm(format: Format, value: f32) -> u32 {
 }
 
 /// The typed DXGI format a texture of `format` is stored for.
-pub fn dxgi_of(format: Format) -> Option<u32> {
+pub(crate) fn dxgi_of(format: Format) -> Option<u32> {
     (dxgi::UNKNOWN..=dxgi::B4G4R4A4_UNORM).find(|&d| texture_format(d) == Some(format))
 }

@@ -6,13 +6,13 @@
 use std::path::{Path, PathBuf};
 
 /// The folder of the implementation that holds the converters' sources, beside this one.
-const LINKED: &str = "../linked";
+const LINKED: &str = "../direct";
 
 /// The module's recorded hash of its sources.
 const MODULE_SOURCES: &str = "converters.blake3";
 
 /// How the module is built again after its sources change.
-const REBUILD: &str = "build wcontainers-shader-converters-linked natively with WASI_SDK_PATH naming wasi-sdk 25, \
+const REBUILD: &str = "build wcontainers-shader-converters-direct natively with WASI_SDK_PATH naming wasi-sdk 25, \
                        which says what to copy";
 
 /// Left out of sources before they are hashed, so every checkout reads the same.

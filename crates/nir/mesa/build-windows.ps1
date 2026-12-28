@@ -139,7 +139,7 @@ if ($flexOutputs) {
 # The driver links route B through wcontainers-nir, which builds the shader converters' C++ from
 # their submodules (and dxil-spirv's SPIR-V headers).
 $repository = Join-Path $Here '..\..\..'
-$shaders = 'crates/shader-converters/implementation/linked'
+$shaders = 'crates/shader-converters/implementation/direct'
 & git -C $repository submodule update -q --init "$shaders/dxbc-spirv" "$shaders/dxil-spirv"; Run 'git submodule update'
 & git -C (Join-Path $repository "$shaders/dxil-spirv") submodule update -q --init third_party/spirv-headers
 Run 'git submodule update (dxil-spirv)'
@@ -150,7 +150,7 @@ $driverTarget = Join-Path $Root 'opengl-target'
 $nativeLibs = Join-Path $build 'wcontainers-native-libs'
 # Windows PowerShell stops on a native command's standard error once it is redirected.
 $ErrorActionPreference = 'Continue'
-$printed = & cargo rustc --quiet -p wcontainers-opengl --release --lib --target-dir $driverTarget `
+$printed = & cargo rustc --quiet -p wcontainers-opengl --features mesa --release --lib --target-dir $driverTarget `
     --manifest-path (Join-Path $repository 'Cargo.toml') -- --print native-static-libs 2>&1
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { $printed | ForEach-Object { "$_" }; throw "build-windows: cargo rustc wcontainers-opengl failed ($LASTEXITCODE)" }

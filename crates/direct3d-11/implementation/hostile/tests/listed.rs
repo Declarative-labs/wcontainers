@@ -1,0 +1,31 @@
+//! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
+//!
+//! What the crate lists of each method's arguments is what the interfaces' own text allows, and nothing is left out
+//! without a reason.
+
+use wcontainers_component_object_model_conformance::arguments::differences;
+use wcontainers_component_object_model_conformance::logged::unused;
+use wcontainers_direct3d_11_hostile::{CHOICES, NEVER_CROSSING};
+
+#[test]
+fn every_method_and_argument_is_listed_or_left_out_by_name() {
+    let listed: Vec<(&str, &str, &str)> = CHOICES
+        .iter()
+        .flat_map(|&(place, part, choices)| {
+            choices.iter().map(move |&choice| (place, part, choice))
+        })
+        .collect();
+    assert_eq!(
+        differences("direct3d_11", &listed, NEVER_CROSSING),
+        Vec::<String>::new()
+    );
+}
+
+/// Every method a call reaches uses the bytes it is lent and tells the log of calls each number it is given.
+#[test]
+fn every_argument_a_lie_needs_is_used() {
+    assert_eq!(
+        unused("direct3d_11", include_str!("../hostile.rs")),
+        Vec::<String>::new()
+    );
+}

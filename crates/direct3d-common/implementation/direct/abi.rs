@@ -45,3 +45,23 @@ unsafe impl Interface for DestructionNotifierTable {
         &self.unknown
     }
 }
+
+/// Writes down where each entry of each table lies.
+macro_rules! entries {
+    ($($table:ident of $interface:ident { $($of:ident::$method:ident is $entry:ident,)* })*) => {
+        &[$($((stringify!($interface), concat!(stringify!($of), "::", stringify!($method)), core::mem::offset_of!($table, $entry)),)*)*]
+    };
+}
+
+/// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.
+/// The C between the glues (tests/documented) says where the header puts each.
+pub const ENTRIES: &[(&str, &str, usize)] = entries! {
+    BlobTable of ID3DBlob {
+        ID3DBlob::GetBufferPointer is blob_get_buffer_pointer,
+        ID3DBlob::GetBufferSize is blob_get_buffer_size,
+    }
+    DestructionNotifierTable of ID3DDestructionNotifier {
+        ID3DDestructionNotifier::RegisterDestructionCallback is destruction_notifier_register_destruction_callback,
+        ID3DDestructionNotifier::UnregisterDestructionCallback is destruction_notifier_unregister_destruction_callback,
+    }
+};

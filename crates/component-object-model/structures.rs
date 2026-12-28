@@ -64,6 +64,12 @@ impl core::fmt::Debug for Foreign {
     }
 }
 
+/// Bytes another party holds and may change while they are written, with the memory writer that writes them.
+pub struct HeldBytesMut<'a, Bytes: wcontainers_volatile_bytes::VolatileBytesMut> {
+    pub bytes: &'a mut Bytes,
+    pub memory_writer: &'a mut Bytes::MemoryWriter,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Handle(pub usize);
 

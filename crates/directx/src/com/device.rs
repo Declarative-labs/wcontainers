@@ -27,6 +27,7 @@ use windows::core::{
 use wcontainers_direct3d_11::desc::{self, InputElement, SubresourceData, TexDim, TextureDesc};
 use wcontainers_direct3d_11::format;
 use wcontainers_direct3d_11::object::Resource;
+use wcontainers_direct3d_11::views::Target;
 use wcontainers_gpu::reflect::SourceStage;
 
 use super::counted::{Counted, Held};
@@ -447,18 +448,21 @@ impl Device_Impl {
                 .map_err(hresult)?;
             for i in 0..mips * d.array_size {
                 let s = unsafe { &*init.add(i as usize) };
-                let mip = i % mips;
-                let (w, h) = ((d.width >> mip).max(1), (d.height >> mip).max(1));
-                let slices = (d.depth >> mip).max(1);
-                let (row, rows) = format::subresource_rows(d.format, fmt, w, h);
-                let len = s.SysMemSlicePitch * (slices - 1) + s.SysMemPitch * (rows - 1) + row;
+                // The front's length of the subresource; past a usize, no bytes, which the front answers as too few.
+                let len = wcontainers_direct3d_11::initial_length(
+                    &d,
+                    fmt,
+                    mips,
+                    i,
+                    s.SysMemPitch,
+                    s.SysMemSlicePitch,
+                )
+                .unwrap_or(0);
                 if s.pSysMem.is_null() {
                     return Err(E_INVALIDARG.into());
                 }
                 data.push(SubresourceData {
-                    bytes: unsafe {
-                        std::slice::from_raw_parts(s.pSysMem.cast::<u8>(), len as usize)
-                    },
+                    bytes: unsafe { std::slice::from_raw_parts(s.pSysMem.cast::<u8>(), len) },
                     row_pitch: s.SysMemPitch,
                     slice_pitch: s.SysMemSlicePitch,
                 });
@@ -755,41 +759,22 @@ impl Device_Impl {
         out: OutRef<ID3D11RenderTargetView>,
     ) -> Result<()> {
         let given = unsafe { desc.as_ref() };
-        if let (Some(d), Some(wcontainers_direct3d_11::object::Resource::Buffer(b))) =
-            (given, resource.as_ref().and_then(resource_of))
-            && d.ViewDimension == D3D11_RTV_DIMENSION_BUFFER
-        {
-            let (first, count) = unsafe {
-                (
-                    d.Anonymous.Buffer.Anonymous1.FirstElement,
-                    d.Anonymous.Buffer.Anonymous2.NumElements,
-                )
-            };
-            let view = self
-                .front
-                .borrow_mut()
-                .create_buffer_target_view(&b, d.Format.0 as u32, first, count)
-                .map_err(hresult)?;
-            let r = resource
-                .as_ref()
-                .and_then(HeldResource::of)
-                .ok_or(E_INVALIDARG)?;
-            let mut v = RenderTargetView::new(view, r, self.me());
-            v.buffer = Some(*d);
-            return give(out, v.into());
-        }
-        let texture = Self::texture_of(&resource)?;
-        let d = unsafe { desc.as_ref() }.map(convert::rtv).transpose()?;
-        let view = self
-            .front
-            .borrow_mut()
-            .create_view(&texture, d.as_ref(), desc::bind::RENDER_TARGET)
-            .map_err(hresult)?;
+        // The front reads the description (wcontainers_direct3d_11::views), as the generated traits' way in does.
+        let target = given.map(convert::rtv).transpose()?;
         let r = resource
             .as_ref()
             .and_then(HeldResource::of)
             .ok_or(E_INVALIDARG)?;
-        give(out, RenderTargetView::new(view, r, self.me()).into())
+        let view = self
+            .front
+            .borrow_mut()
+            .create_render_target_view(&r.front(), target)
+            .map_err(hresult)?;
+        let mut v = RenderTargetView::new(view, r, self.me());
+        if let Some(Target::Buffer { .. }) = target {
+            v.buffer = given.copied();
+        }
+        give(out, v.into())
     }
 
     pub(super) fn create_unordered_access_view(

@@ -67,11 +67,11 @@ impl EarlyRun {
 /// primitive with (`EarlyRun`).
 pub(super) struct PerPrimitive<B: Gpu> {
     /// The pipeline's depth-stencil block with its writes off.
-    pub tested: B::DepthStencil,
+    pub(crate) tested: B::DepthStencil,
     /// The raster block with the other front face.
-    pub flipped: B::Raster,
+    pub(crate) flipped: B::Raster,
     /// The pipeline's vertex program with no fragment stage.
-    pub written: B::Program,
+    pub(crate) written: B::Program,
 }
 
 impl<B: Gpu> Device<B> {

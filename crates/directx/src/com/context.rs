@@ -20,7 +20,7 @@ use wcontainers_direct3d_11::object::Resource;
 use wcontainers_direct3d_11::query::Answer;
 use wcontainers_direct3d_11::{
     COLOR_COMPONENTS, COMPUTE, Color, DOMAIN, GEOMETRY, HULL, PIXEL, Rect, STAGES, UAV_SLOTS,
-    VERTEX, format,
+    VERTEX, update_length,
 };
 
 /// Stream output target slots.
@@ -111,12 +111,12 @@ pub struct Context {
 }
 
 /// Whether `h` holds the object at `address`.
-fn holds<O: Counted>(h: &Option<Held<O>>, address: usize) -> bool {
+fn holds(h: &Option<Held<impl Counted>>, address: usize) -> bool {
     h.as_ref().is_some_and(|h| h.address() == address)
 }
 
 /// The slots of `list` holding the object at `address`.
-fn slots<O: Counted>(list: &[Option<Held<O>>], address: usize) -> Vec<u32> {
+fn slots(list: &[Option<Held<impl Counted>>], address: usize) -> Vec<u32> {
     (0..list.len() as u32)
         .filter(|&i| holds(&list[i as usize], address))
         .collect()
@@ -241,13 +241,13 @@ fn store<T: Clone>(slots: &mut Vec<Option<T>>, start: u32, items: Vec<Option<T>>
 }
 
 /// An object bound, with a reference of the program's.
-fn public<O: Counted + ComObjectInterface<I>, I: Interface>(held: &Option<Held<O>>) -> Option<I> {
+fn public<I: Interface>(held: &Option<Held<impl Counted + ComObjectInterface<I>>>) -> Option<I> {
     held.as_ref().map(Held::public)
 }
 
 /// Writes `count` slots from `start` of `slots` (unbound past its end) to the program's array `out`.
-fn load<O: Counted + ComObjectInterface<I>, I: Interface>(
-    slots: &[Option<Held<O>>],
+fn load<I: Interface>(
+    slots: &[Option<Held<impl Counted + ComObjectInterface<I>>>],
     start: u32,
     count: u32,
     out: *mut Option<I>,
@@ -321,31 +321,15 @@ impl Context {
             None => {
                 let mut front = self.front.borrow_mut();
                 let r = call(&mut front);
-                settle(&mut front, what, r)
+                front.end_call(what, r)
             }
             Some(recorded) => {
                 recorded.borrow_mut().push(Box::new(move |front| {
                     let r = call(front);
-                    settle(front, what, r);
+                    front.end_call(what, r);
                 }));
                 true
             }
-        }
-    }
-}
-
-/// The end of a front call that has no result: an invalid one is dropped, as Direct3D drops it
-/// (its debug layer reports it); one the front cannot serve removes the device. True if it ran.
-fn settle(front: &mut Front, what: &'static str, r: wcontainers_direct3d_11::Result<()>) -> bool {
-    match r {
-        Ok(()) => true,
-        Err(wcontainers_direct3d_11::Error::InvalidArg(why)) => {
-            eprintln!("wcontainers direct3d 11: {what} dropped: {why}");
-            false
-        }
-        Err(e) => {
-            front.lose(e);
-            false
         }
     }
 }
@@ -1633,27 +1617,8 @@ impl Context {
             return;
         }
         let b = unsafe { dst_box.as_ref() }.map(box3);
-        let len = match &d {
-            Resource::Buffer(buf) => {
-                b.map_or(buf.desc.byte_width, |b| b.right.saturating_sub(b.left)) as usize
-            }
-            Resource::Texture(t) => {
-                let e = t.mip_extent(sub % t.desc.mip_levels);
-                let (w, h, z) = b.map_or((e.width, e.height, e.depth_or_layers), |b| {
-                    (
-                        b.right.saturating_sub(b.left),
-                        b.bottom.saturating_sub(b.top),
-                        b.back.saturating_sub(b.front),
-                    )
-                });
-                let (row, rows) = format::subresource_rows(t.desc.format, t.format, w, h);
-                if z == 0 || rows == 0 {
-                    0
-                } else {
-                    (depth_pitch * (z - 1) + row_pitch * (rows - 1) + row) as usize
-                }
-            }
-        };
+        // The front's length of the region; past a usize, no bytes, which the front answers as too few.
+        let len = update_length(&d, sub, b.as_ref(), row_pitch, depth_pitch).unwrap_or(0);
         let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) };
         if self.is_deferred() {
             let bytes = bytes.to_vec();
@@ -1663,7 +1628,7 @@ impl Context {
         } else {
             let mut front = self.front.borrow_mut();
             let r = front.update_subresource(&d, sub, b.as_ref(), bytes, row_pitch, depth_pitch);
-            settle(&mut front, "UpdateSubresource", r);
+            front.end_call("UpdateSubresource", r);
         }
     }
 

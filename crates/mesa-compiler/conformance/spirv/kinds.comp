@@ -1,0 +1,12 @@
+#version 450
+// A compute program of the kinds only SPIR-V brings, for the flat form's kinds: a one-dimensional texture and image
+// (the GLSL route makes them two-dimensional) and push constants:
+// glslangValidator -V --target-env vulkan1.1 kinds.comp -o kinds.spv
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0) uniform sampler1D line;
+layout(set = 0, binding = 1, r32f) uniform image1D row;
+layout(push_constant) uniform Pushed { float scale; } pushed;
+layout(std430, set = 0, binding = 2) buffer Results { vec4 sum; };
+void main() {
+    sum = texelFetch(line, 1, 0) * pushed.scale + imageLoad(row, 2);
+}

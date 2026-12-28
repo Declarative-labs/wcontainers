@@ -7,7 +7,8 @@ publish = false
 [lib]
 path = "suite.rs"
 
-[dependencies]
+# The suite, like the interface's one implementation, is Windows' alone.
+[target.'cfg(windows)'.dependencies]
 wcontainers-win32 = { path = ".." }
 
 [lints]

@@ -1,25 +1,25 @@
-//! What each Khronos API crate carries (hand-written: the commands of the census, the rule's exception lines and
-//! the reasons). Every command of a set is classified by src/khronos/classify.rs; a parameter that no rule and no
-//! line here maps fails the generator.
+//! What each Khronos API crate carries (hand-written: the commands of the census, the rule's exception lines and the reasons).
+//!
+//! Every command of a set is classified by src/khronos/classify.rs; a parameter that no rule and no line here maps
+//! fails the generator.
 
 /// How a parameter that the registry's own attributes do not make safe is carried, by an exception line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// An out-array whose length the registry gives as `COMPSIZE(pname)`: the glue passes a zeroed buffer of
-    /// `guard` values of its own, refuses the listed values of `by`, and copies out as many as the caller's slice
-    /// holds.
+    /// An out-array whose length the registry gives as `COMPSIZE(pname)`.
+    ///
+    /// The glue passes a zeroed buffer of `guard` values of its own, refuses the listed values of `by`, and copies out
+    /// as many as the caller's slice holds.
     GuardedOut { by: &'static str, guard: usize, refused: &'static [&'static str] },
-    /// An in-array whose length is `COMPSIZE(..)`: the glue copies at most `most` values into a zeroed array of
-    /// `most` and passes that.
+    /// An in-array whose length is `COMPSIZE(..)`: the glue copies at most `most` values into a zeroed array of `most` and passes that.
     BoundedIn { most: usize },
-    /// Pixels read by the call: bytes of the caller's, sized by the unpack state, or an offset into the bound
-    /// pixel unpack buffer. `depth` names the third dimension's parameter when there is one.
+    /// Pixels read by the call: bytes of the caller's, sized by the unpack state, or an offset into the bound pixel unpack buffer.
+    ///
+    /// `depth` names the third dimension's parameter when there is one.
     PixelUnpack { depth: bool },
-    /// Pixels written by the call: bytes of the caller's, sized by the pack state, or an offset into the bound
-    /// pixel pack buffer.
+    /// Pixels written by the call: bytes of the caller's, sized by the pack state, or an offset into the bound pixel pack buffer.
     PixelPack,
-    /// Compressed bytes read by the call (their count is the size parameter), or an offset and a size into the
-    /// bound pixel unpack buffer.
+    /// Compressed bytes read by the call (their count is the size parameter), or an offset and a size into the bound pixel unpack buffer.
     CompressedUnpack,
     /// An offset into the bound array buffer (a vertex attribute's pointer): refused when no array buffer is bound.
     ArrayBufferOffset,
@@ -27,8 +27,7 @@ pub enum Form {
     ElementBufferOffset,
     /// Bytes that may be absent (the store is then made and left undefined), of the given size.
     OptionalBytes,
-    /// An EGL attribute list: copied, ended at its first `EGL_NONE` key, refused when a key has no value, and
-    /// ended with `EGL_NONE` by the glue.
+    /// An EGL attribute list: copied, ended at its first `EGL_NONE` key, refused when a key has no value, and ended with `EGL_NONE` by the glue.
     AttributeList,
     /// One value the call writes (EGL marks no length).
     SingleOut,
@@ -76,8 +75,7 @@ pub struct Set {
     pub inside: &'static [(&'static str, &'static str)],
     /// Extensions whose values are written beside the core ones.
     pub extensions: &'static [&'static str],
-    /// Values the registry declares that no feature or extension of the API requires, written by name, with the
-    /// reason each is carried.
+    /// Values the registry declares that no feature or extension of the API requires, written by name, with the reason each is carried.
     pub values: &'static [(&'static str, &'static str)],
     pub forms: &'static [(&'static str, &'static str, Form)],
     pub forced: &'static [Forced],
@@ -91,8 +89,10 @@ pub struct Set {
 /// The value lists a `Get` refuses: their length is another query's answer, so no fixed room holds them.
 const VARIABLE_LISTS: &[&str] = &["GL_COMPRESSED_TEXTURE_FORMATS", "GL_PROGRAM_BINARY_FORMATS", "GL_SHADER_BINARY_FORMATS"];
 
-/// The room a `Get` of a fixed count writes into: no value of OpenGL ES 3.2's state tables (chapter 21) is longer
-/// than 16 values (a 4x4 matrix), so 64 leaves room for any extension's.
+/// The room a `Get` of a fixed count writes into.
+///
+/// No value of OpenGL ES 3.2's state tables (chapter 21) is longer than 16 values (a 4x4 matrix), so 64 leaves room for
+/// any extension's.
 const GET_GUARD: usize = 64;
 
 pub const OPENGL_ES: Set = Set {
@@ -145,7 +145,7 @@ pub const OPENGL_ES: Set = Set {
         "GL_EXT_texture_compression_bptc", "GL_OES_texture_half_float", "GL_EXT_robustness", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_rgtc",
         "GL_EXT_texture_format_BGRA8888", "GL_EXT_color_buffer_float", "GL_EXT_float_blend", "GL_OES_texture_float_linear",
         "GL_EXT_depth_clamp", "GL_KHR_texture_compression_astc_ldr", "GL_EXT_texture_norm16",
-        // NEEDED-FROM-API-CRATES.md "After GI7" item 2: the values these four add, which the WebGL back end names.
+        // The values these four add are ones the WebGL back end names (crates/gpu/implementation/webgl).
         "GL_EXT_clip_cull_distance", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_mirror_clamp_to_edge",
         "GL_EXT_blend_func_extended",
     ],
@@ -190,11 +190,14 @@ pub const OPENGL_ES: Set = Set {
     left_out: &[],
 };
 
+/// The name Khronos's registry gives EGL's interface (`api`).
+pub(super) const EGL_API: &str = "egl";
+
 pub const EGL: Set = Set {
     folder: "egl",
     top: "Egl",
     summary: "EGL, the Khronos interface between OpenGL ES and the platform (ANGLE's libEGL, Mesa's), as a safe trait.",
-    api: "egl",
+    api: EGL_API,
     core_up_to: "1.5",
     command_prefix: "egl",
     value_prefix: "EGL_",
@@ -206,6 +209,7 @@ pub const EGL: Set = Set {
     inside: &[
         ("eglGetProcAddress", "loads the OpenGL ES entry points inside the OpenGL ES crate's glue; no pointer reaches safe code"),
         ("eglGetCurrentContext", "tells the OpenGL ES glue whether its context is current on the thread before each call"),
+        ("eglGetCurrentSurface", "tells the OpenGL ES glue whether its surfaces are current on the thread before each call"),
     ],
     values: &[],
     extensions: &["EGL_KHR_surfaceless_context", "EGL_ANGLE_direct_composition", "EGL_KHR_create_context", "EGL_EXT_create_context_robustness"],
@@ -235,7 +239,7 @@ pub const EGL: Set = Set {
     composed: &[],
     draws: &[],
     left_out: &[
-        ("eglCreateWindowSurface", "the native window is a loan the surface keeps: its shape is the owner's question (docs/status-graphics-implementations.md, a window given through the interface)"),
+        ("eglCreateWindowSurface", "the native window is a loan the surface keeps: no form of the interface gives one yet"),
         ("eglTerminate", "the display is the process's, shared by every context; terminating it would end every other user's objects"),
     ],
 };

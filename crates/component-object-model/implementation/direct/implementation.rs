@@ -9,6 +9,8 @@
 //! only; no lock is held while code of either side runs; the bookkeeping is sealed; every length is checked before
 //! memory is touched, and every out-parameter is written on every path; one unsafe operation per block, each marked.
 
+#[path = "bounded.rs"]
+mod bounded;
 #[path = "foreign.rs"]
 mod foreign;
 #[path = "key.rs"]
@@ -22,12 +24,13 @@ mod pointers;
 #[path = "unknown.rs"]
 mod unknown;
 
+pub use bounded::{BoundedBytes, inside};
 pub use foreign::{ForeignObject, Interface};
 pub use key::GlueKey;
 pub use lent::{ForeignLent, Shadow};
 pub use objects::{
     Address, Counted, Found, Interfaces, Record, Served, Shield, Table, Weak, add_reference, alive,
-    counted, guarded, object, peek, query, release, serve,
+    counted, guarded, known, object, query, release, serve,
 };
 pub use pointers::{
     MOST_TEXT_UNITS, read_bytes, read_only_at, read_text, writable_at, write_bytes,
@@ -47,6 +50,15 @@ pub const IID_IUNKNOWN: Guid = Guid {
 
 /// The bytes of a GUID as guiddef.h lays it out.
 pub const GUID_SIZE: usize = 16;
+
+/// The most elements an array parameter may hold before either glue refuses it, so that no count C passes can make
+/// it allocate without bound.
+pub const MOST_ELEMENTS: usize = 1 << 16;
+
+/// The most bytes a structure's field of bytes (a shader, a cached state) may hold before either glue refuses it: a limit
+/// of its own, as such bytes are not elements. (d3d12.h states no limit; a shader or a cached state past 16 MiB is
+/// refused.)
+pub const MOST_BYTES: usize = 1 << 24;
 
 /// Returns the status C sees for a result: S_OK, or the implementation's failure, which must be negative (a
 /// "failure" that reads as success is answered as E_FAIL).
@@ -109,7 +121,6 @@ pub struct GuidAbi {
 }
 
 impl GuidAbi {
-    /// Returns the GUID it holds.
     pub fn guid(self) -> Guid {
         Guid {
             data1: self.data1,
@@ -194,22 +205,6 @@ pub fn related<V: Send + Sync + 'static>(
     related_at::<V>(key, address, role, 0)
 }
 
-/// Returns a reference to the object that made our object of type `V` at `address`, if it plays `role` and lives,
-/// read with no reference to our object taken.
-pub fn made_by_of<V: Send + Sync + 'static>(
-    key: GlueKey,
-    address: usize,
-    role: &'static str,
-) -> Option<Counted> {
-    let made_by = peek::<V, Relations, Weak>(key, address, |relations| {
-        relations
-            .made_by
-            .filter(|(made_role, _)| *made_role == role)
-            .map(|(_, weak)| weak)
-    })?;
-    made_by.upgrade()
-}
-
 /// Returns a reference to the `index`th `role` our object of type `V` at `address` handed out, while it lives.
 pub fn related_at<V: Send + Sync + 'static>(
     key: GlueKey,
@@ -248,6 +243,21 @@ pub fn related_of<V>(found: &Found<V>, role: &'static str, index: u32) -> Option
 #[derive(Default)]
 pub struct Lendings(std::sync::Mutex<Vec<(u32, Option<Box<dyn core::any::Any + Send + Sync>>)>>);
 
+/// Each lending still recorded holds an implementation's value: each drops alone and caught, so that a second panicking
+/// drop never runs while the first one's panic unwinds.
+impl Drop for Lendings {
+    fn drop(&mut self) {
+        let held = core::mem::take(
+            self.0
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for entry in held {
+            guarded((), move || drop(entry));
+        }
+    }
+}
+
 impl Lendings {
     /// Marks the subresource busy, or returns none when it is lent or busy.
     pub fn reserve(&self, subresource: u32) -> Option<Reservation<'_>> {
@@ -265,7 +275,8 @@ impl Lendings {
         })
     }
 
-    /// Takes what is lent for the subresource, leaving it busy until the reservation drops; none when nothing is.
+    /// Takes what is lent for the subresource, leaving it busy until the reservation drops; none when nothing is (never
+    /// mapped, or busy: `reserve` keeps one entry per subresource, so its entry is the only one).
     pub fn begin_end(
         &self,
         subresource: u32,
@@ -276,7 +287,7 @@ impl Lendings {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let lent = held
             .iter_mut()
-            .find(|(other, lent)| *other == subresource && lent.is_some())?
+            .find(|(other, _)| *other == subresource)?
             .1
             .take()?;
         Some((
@@ -296,28 +307,23 @@ pub struct Reservation<'a> {
 }
 
 impl Reservation<'_> {
-    /// Records what is lent for the subresource, until a call that ends the lending takes it.
+    /// Records what is lent for the subresource, until a call that ends the lending takes it. The reservation's entry is
+    /// there while the reservation lives (only its drop or `settle` takes it).
     pub fn settle(self, lent: Box<dyn core::any::Any + Send + Sync>) {
-        let refused = {
+        {
             let mut held = self
                 .lendings
                 .0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match held
+            if let Some(entry) = held
                 .iter_mut()
                 .find(|(other, _)| *other == self.subresource)
             {
-                Some(entry) => {
-                    entry.1 = Some(lent);
-                    None
-                }
-                None => Some(lent),
+                entry.1 = Some(lent);
             }
-        };
+        }
         core::mem::forget(self);
-        // An implementation's value, dropped after the lock.
-        guarded((), move || drop(refused));
     }
 }
 
@@ -333,7 +339,8 @@ impl Drop for Reservation<'_> {
                 .position(|(other, _)| *other == self.subresource)
                 .map(|at| held.swap_remove(at))
         };
-        guarded((), move || drop(removed));
+        // What the entry held is nothing: `settle` forgets its reservation, and `begin_end` took what was lent.
+        drop(removed);
     }
 }
 

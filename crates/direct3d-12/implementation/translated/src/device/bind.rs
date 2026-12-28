@@ -295,15 +295,15 @@ pub(super) fn check(root: &RootSignatureDesc, bindings: &[StageBinding]) -> Resu
 /// The arguments set for one bind point (graphics or compute) of a command list.
 #[derive(Clone, Debug, Default)]
 pub(super) struct RootState {
-    pub root: Option<RootSignature>,
-    pub arguments: Vec<Option<RootArgument>>,
-    pub constants: Vec<Vec<u32>>,
+    pub(crate) root: Option<RootSignature>,
+    pub(crate) arguments: Vec<Option<RootArgument>>,
+    pub(crate) constants: Vec<Vec<u32>>,
 }
 
 impl RootState {
     /// `Set*RootSignature`: every argument is unset again, unless the same root signature is
     /// already set, whose bindings stay.
-    pub fn set_root(&mut self, root: Option<RootSignature>) {
+    pub(crate) fn set_root(&mut self, root: Option<RootSignature>) {
         let same = match (&self.root, &root) {
             (Some(a), Some(b)) => RootSignature::ptr_eq(a, b),
             _ => false,

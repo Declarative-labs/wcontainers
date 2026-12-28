@@ -30,16 +30,17 @@ enum wc_bind_result wc_nir_to_common_form(struct nir_shader *nir, uint32_t set,
  * (gl_PerVertex) split a member each first. Nothing where the IO is lowered already. */
 void wc_nir_lower_io(struct nir_shader *nir);
 
-/* Vulkan's alphaToOne in a fragment program (plan 15.4): Mesa's alpha to coverage, which demotes
+/* Vulkan's alphaToOne in a fragment program: Mesa's alpha to coverage, which demotes
  * the samples alpha does not cover, then alpha one on every colour output; IO lowered first. */
 void wc_nir_alpha_to_one(struct nir_shader *nir);
 
-/* NIR's own serialised form, the cache's key (plan 15.3). */
+/* NIR's own serialised form, the cache's key. */
 bool wc_nir_serialize(const struct nir_shader *nir, struct wc_bytes *out);
 
 /* Candidate B's preparation (out of SSA, values used outside their block in registers) and the
- * shader flattened; the arrays are the bridge's until wc_flat_free. `points_in` is a tessellation
- * program's input control points (unused for other stages). False when out of memory. */
+ * shader flattened; the arrays are the bridge's until wc_flat_free, which the caller makes whatever the result.
+ * `points_in` is a tessellation program's input control points (unused for other stages). False when out of
+ * memory. */
 bool wc_nir_flatten(struct nir_shader *nir, uint32_t points_in, struct wc_flat *out);
 
 struct nir_shader *wc_nir_clone(const struct nir_shader *nir);
@@ -79,8 +80,9 @@ void wc_nir_drop_name(struct nir_shader *nir);
 /* Every uniform block access st/mesa hands over (load_ubo, the default uniforms as block 0) as
  * derefs of one array of words a block, sized by the block variables' explicit types; the default
  * uniforms' own variables, which nothing reads after it, removed. Storage block j is bound at
- * PIPE_MAX_SHADER_IMAGES plus j, past the image units. */
-void wc_nir_uniform_blocks_as_words(struct nir_shader *nir);
+ * PIPE_MAX_SHADER_IMAGES plus j, past the image units. False when memory ran out: the program is then not to be
+ * used. */
+bool wc_nir_uniform_blocks_as_words(struct nir_shader *nir);
 
 void wc_nir_transform_position(struct nir_shader *nir, struct wc_position_transform transform);
 
@@ -177,7 +179,8 @@ bool wc_nir_storage_pass_through(struct nir_shader *last,
 
 /* The outputs `nir` streams (its transform feedback), at most `capacity` written to `outputs`, with
  * each of the first `buffers` buffers' bytes a vertex in `strides`; returns how many it streams,
- * or UINT32_MAX when one is a value the route places neither at a location nor as the position. */
+ * or UINT32_MAX when one of those is a value the route places neither at a location nor as the
+ * position. */
 uint32_t wc_nir_stream_outputs(const struct nir_shader *nir, struct wc_stream_output *outputs,
                                uint32_t capacity, uint32_t *strides, uint32_t buffers);
 

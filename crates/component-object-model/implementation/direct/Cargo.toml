@@ -11,17 +11,24 @@ path = "implementation.rs"
 [features]
 # A table of objects small enough for a test to fill: 12,288 objects instead of 16,773,120, and a quarantine of 1,024.
 small-table = []
+# Shadow memory of exactly the length lent, never rounded up to a size class: AddressSanitizer then reports a touch one
+# byte past what the glue lends (the exact C tests turn it on).
+exact-shadow = []
 
 [dependencies]
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-component-object-model = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implementation/pointer" }
+# The memory writer that reads and writes the pointer view's bytes, and its trait.
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+# The proof-only value a pointer view of memory is made with (its contents, known only to proofs).
+vstd = { version = "=0.0.0-2026-12-06-0432", default-features = false, features = ["alloc"] }
 # The C library's memcpy, which the copy out of C's read-only bytes calls, as the owner's pointer crate does.
 libc = { version = "0.2.191", default-features = false }
 
-# A C boundary: it denies unsafe code, so that each use is marked with its reason.
+# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
+# every other line is the workspace's ([workspace.lints] of the root manifest).
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

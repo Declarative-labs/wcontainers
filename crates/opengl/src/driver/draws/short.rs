@@ -458,7 +458,7 @@ fn a_frame() -> u32 {
         |gl| gl.target(),
         |gl, picture| {
             let context = Some(&gl.context);
-            gl.driver.flush_frontbuffer(context, picture, 0, 0, 7, None);
+            gl.driver.flush_frontbuffer(context, picture, 0, 0, 7, &[]);
         },
         |gl, picture| {
             let shown = gl.driver.shared.backend();

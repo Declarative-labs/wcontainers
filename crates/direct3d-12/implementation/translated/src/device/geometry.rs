@@ -22,40 +22,40 @@ use wcontainers_directx_graphics_infrastructure::{d3d, dxgi};
 /// What a pipeline with a geometry shader, stream output or hull and domain shaders adds.
 pub(super) struct Geometry<B: Gpu> {
     /// The stages' compute programs and buffers; out while a draw runs them.
-    pub stages: Option<Stages<B>>,
+    pub(crate) stages: Option<Stages<B>>,
     /// The vertex stage's helper block and its pulled streams' bindings (binding, location).
-    pub helpers: Helpers,
-    pub streams: Vec<(u32, u32)>,
+    pub(crate) helpers: Helpers,
+    pub(crate) streams: Vec<(u32, u32)>,
     /// The vertex layout of the draw after a geometry or domain stage; `None` without one.
-    pub layout: Option<B::VertexLayout>,
+    pub(crate) layout: Option<B::VertexLayout>,
     /// The pipeline streams its output out.
-    pub streamed: bool,
+    pub(crate) streamed: bool,
     /// Stream 0 is drawn (`RasterizedStream`).
-    pub rasterized: bool,
+    pub(crate) rasterized: bool,
     /// The stage run between the vertex stage and the draw (geometry or hull): its
     /// `D3D12_SHADER_VISIBILITY` and helper block.
-    pub middle: (u32, Helpers),
+    pub(crate) middle: (u32, Helpers),
     /// After a hull stage, the domain program's helper block.
-    pub domain: Option<Helpers>,
+    pub(crate) domain: Option<Helpers>,
     /// Where a geometry shader or stream output follows the domain stage, which then runs as
     /// compute work too: the geometry shader's helper block when there is one.
-    pub after_domain: Option<Option<Helpers>>,
+    pub(crate) after_domain: Option<Option<Helpers>>,
     /// The last stage writes a layer (`SV_RenderTargetArrayIndex`) and a viewport
     /// (`SV_ViewportArrayIndex`): the draw after it is drawn once per layer of the bound views
     /// (`LayerSplit`) and per viewport (`MultiViewportSplit`).
-    pub selects: Selects,
+    pub(crate) selects: Selects,
     /// The stage helper draws the vertex stage's lines alpha-antialiased
     /// (`AntialiasedLinesAsQuads`), for the first viewport's size.
-    pub antialiased_lines: bool,
+    pub(crate) antialiased_lines: bool,
 }
 
 /// Whether a geometry stage writes a layer and a viewport, and the bytes of the pass-through
 /// program's helper block naming the run (`stage::PASSTHROUGH_HELPERS`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Selects {
-    pub layer: bool,
-    pub viewport: bool,
-    pub block: u32,
+    pub(crate) layer: bool,
+    pub(crate) viewport: bool,
+    pub(crate) block: u32,
 }
 
 impl Selects {
@@ -86,17 +86,17 @@ fn run_block_size(module: &ShaderModule) -> u32 {
 /// A pipeline's stages as made: what draws need, the converted stages whose bindings the
 /// pipeline binds, and the primitives the draw after them draws.
 pub(super) struct Made<B: Gpu> {
-    pub geometry: Geometry<B>,
-    pub vertex: Converted,
+    pub(crate) geometry: Geometry<B>,
+    pub(crate) vertex: Converted,
     /// The geometry or hull stage.
-    pub shader: Option<Converted>,
-    pub domain: Option<Converted>,
+    pub(crate) shader: Option<Converted>,
+    pub(crate) domain: Option<Converted>,
     /// A geometry shader after the domain stage.
-    pub late: Option<Converted>,
-    pub output: Option<Topology>,
+    pub(crate) late: Option<Converted>,
+    pub(crate) output: Option<Topology>,
     /// What the last stage passes the pixel program: clip distances the back end lacks
     /// (`ClipDistanceInShader`) and the layer a geometry shader names; default where nothing.
-    pub linked: Link,
+    pub(crate) linked: Link,
 }
 
 /// `D3D12_SHADER_VISIBILITY_HULL` and `_DOMAIN`.
