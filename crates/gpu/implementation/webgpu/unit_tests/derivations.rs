@@ -99,6 +99,32 @@ fn only_the_three_canvas_formats_are_presented() {
     }
 }
 
+/// The texels held for a converted format are loaded with the sample type WebGPU's format table (section 26.1.1) gives the
+/// format they are held in on a device without any feature. A float is asked for unfiltered: 32-bit ones are not filterable
+/// there, and one that is binds as one that is not.
+#[test]
+fn held_texels_are_loaded_as_any_device_lets_them_be() {
+    use wgpu::TextureSampleType as S;
+    let mut unfiltered = Vec::new();
+    for format in (0..wcontainers_gpu::format::FORMAT_COUNT).map(crate::format_at) {
+        let Some(held) = crate::packed::held(format) else {
+            continue;
+        };
+        let table = crate::convert::texture_format(held).sample_type(None, None);
+        let want = match table.expect("a colour format") {
+            S::Float { filterable } => {
+                if !filterable {
+                    unfiltered.push(format);
+                }
+                S::Float { filterable: false }
+            }
+            other => other,
+        };
+        assert_eq!(crate::packed::held_sample_type(format), want, "{format:?}");
+    }
+    assert_eq!(unfiltered, [Format::Rgb32Float]);
+}
+
 /// A depth format takes depth uses only.
 ///
 /// A depth format is drawn into as depth, never as colour: never filtered, blended or resolved,
