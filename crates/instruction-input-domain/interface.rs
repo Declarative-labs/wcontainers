@@ -2,33 +2,44 @@
 
 extern crate alloc;
 
-use alloc::vec::{self, Vec};
+use alloc::vec::Vec;
 
-use itertools::{Itertools, MultiProduct};
+use vstd::prelude::*;
+use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
 
-#[allow(
-    reviewable::trait_not_verified,
-    reason = "the contract is not written yet"
-)]
+verus! {
+
+#[allow(reviewable::method_without_clause, reason = "the contract is not written yet")]
 pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
     /// The type of one input of an instruction, which does not depend on the types of its other inputs.
     type OperandType: Copy + Eq;
+
     type OperandValue: Copy;
+
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
-    type OperandTypes<'domain>: Iterator<Item = Self::OperandType>
-    where
-        Self: 'domain;
-    type CriticalValues<'domain>: Iterator<Item = Self::OperandValue>
-    where
-        Self: 'domain;
+    type OperandTypes<'domain>: InfallibleIterator<Item = Self::OperandType> where Self: 'domain;
+
+    type CriticalValues<'domain>: InfallibleIterator<Item = Self::OperandValue> where Self: 'domain;
+
+    type CriticalStates<'domain>: InfallibleIterator<
+        Item = Result<
+            ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+            Self::BuildStateError,
+        >,
+    > where Self: 'domain;
+
+    type BuildStateError;
 
     /// Returns the type of each of the instruction's operands, in the order of its signature.
-    fn list_operand_types(&self, instruction: Architecture::Instruction) -> Self::OperandTypes<'_>;
+    fn list_operand_types(&self, instruction: Architecture::Instruction) -> Self::OperandTypes<'_>
+        no_unwind
+    ;
 
     /// Returns the values of the type at which the behavior of an instruction can change.
-    fn generate_critical_values(&self, operand_type: Self::OperandType)
-    -> Self::CriticalValues<'_>;
+    fn generate_critical_values(&self, operand_type: Self::OperandType) -> Self::CriticalValues<'_>
+        no_unwind
+    ;
 
     /// Returns an execution state in which the next instruction executed is the given instruction with the given operands.
     ///
@@ -37,48 +48,20 @@ pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
         &self,
         instruction: Architecture::Instruction,
         operands: &[Self::OperandValue],
-    ) -> ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
+    ) -> Result<
+        ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+        Self::BuildStateError,
+    >
+        no_unwind
+    ;
 
     /// Returns the state of every combination of the critical values of the instruction's operands.
     fn generate_critical_states(
         &self,
         instruction: Architecture::Instruction,
-    ) -> CriticalStates<'_, Self, Architecture> {
-        CriticalStates {
-            domain: self,
-            instruction,
-            combinations: self
-                .list_operand_types(instruction)
-                .map(|operand_type| {
-                    self.generate_critical_values(operand_type)
-                        .collect::<Vec<_>>()
-                })
-                .multi_cartesian_product(),
-        }
-    }
+    ) -> Self::CriticalStates<'_>
+        no_unwind
+    ;
 }
 
-/// The state of every combination of the critical values of an instruction's operands.
-// VERUS: no name for an iterator built from closures, so the states are built by a type of the interface.
-pub struct CriticalStates<'domain, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    pub domain: &'domain Domain,
-    pub instruction: Architecture::Instruction,
-    pub combinations: MultiProduct<vec::IntoIter<Domain::OperandValue>>,
-}
-
-impl<Domain, Architecture> Iterator for CriticalStates<'_, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    type Item = ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let operands = self.combinations.next()?;
-        Some(self.domain.build_state(self.instruction, &operands))
-    }
-}
+} // verus!
