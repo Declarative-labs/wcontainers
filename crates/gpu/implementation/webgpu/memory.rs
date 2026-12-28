@@ -1815,9 +1815,7 @@ pub(crate) fn clear_buffer_impl(
 
 /// The pieces of at most `most` (above zero) that cover `0..total` in order, as (start, length).
 pub(crate) fn pieces(total: u64, most: u64) -> impl Iterator<Item = (u64, u64)> {
-    (0..total)
-        .step_by(usize::try_from(most).unwrap_or(usize::MAX))
-        .map(move |at| (at, most.min(total - at)))
+    (0..total.div_ceil(most)).map(move |n| (n * most, most.min(total - n * most)))
 }
 
 fn map_target(gpu: &WebGpu, size: u64) -> wgpu::Buffer {
