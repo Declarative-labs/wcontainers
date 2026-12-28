@@ -1011,10 +1011,15 @@ mod tests {
                 let record = Record { namespace: String::new(), name: "MADE".to_string(), kind, fields: vec![field], nested: Vec::new(), attributes: Vec::new(), underlying: None, packing: None };
                 assert_eq!(calls.fields(&record, "of->", false).as_deref(), Some(noted), "{kind:?}");
             }
+            // The parts of an integer are read by what says so of them, whatever else is said of it.
+            let parts = Field { name: format!("{PARTS}1"), ty: Type::U32, constant: None, attributes: vec![attribute("Documentation", &[]), attribute(BIT_FIELDS, &[("", Literal::Text("Usage".to_string())), ("", Literal::Integer(3)), ("", Literal::Integer(1))])] };
+            let of_parts = Record { namespace: String::new(), name: "MADE".to_string(), kind: RecordKind::Struct, fields: vec![parts], nested: Vec::new(), attributes: Vec::new(), underlying: None, packing: None };
+            assert_eq!(calls.fields(&of_parts, "of->", false).as_deref(), Some("VALUE(\"_bitfield1\", note_unsigned(((uint64_t)of->Usage << 3)));\n"));
             // An object is of the interface whose id comes before it, not of one that comes after.
             let id = |name: &str| param(name, Type::PtrConst(Box::new(named(GUID.0, GUID.1)), 1), Vec::new());
             let object = param("ppObject", Type::PtrMut(Box::new(Type::Void), 2), vec![attribute(COM_OUT_POINTER, &[])]);
-            let asked = Method { params: vec![id("first"), id("riid"), object.clone(), id("other")], ..method(Type::Void) };
+            let count = param("pCount", numbers.clone(), Vec::new());
+            let asked = Method { params: vec![id("first"), id("riid"), count, object.clone(), id("other")], ..method(Type::Void) };
             assert_eq!(calls.interface_handed_out(&asked, &object).as_deref(), Some("riid"));
             let bits = |arguments: &[(&str, Literal)]| Calls::part_of_an_integer(&attribute(BIT_FIELDS, arguments), "of->");
             assert_eq!(bits(&[("", Literal::Text("Usage".to_string())), ("", Literal::Integer(3)), ("", Literal::Integer(1))]).as_deref(), Some("((uint64_t)of->Usage << 3)"));

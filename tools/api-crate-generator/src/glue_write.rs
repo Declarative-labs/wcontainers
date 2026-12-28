@@ -2012,7 +2012,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let users = format!("{lib}{abi_text}{serving}{calling}");
     let mut data = without_unused_codecs(&data, &users);
     let (layouts, structures) = super::layouts_of(&writer.mirrors.borrow(), &data);
-    data.push(LINE_END);
     data.push_str(&layouts);
     writer.structures.borrow_mut().insert(api, structures);
     for (ident, test) in writer.union_tests.replace(Vec::new()) {

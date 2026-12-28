@@ -2334,13 +2334,14 @@ mod tests {
     #[ignore = "needs GAC_WINMD"]
     fn each_count_and_text_drawn_has_its_own_most() {
         let drawn = [
-            ("direct3d-11", "ID3D11DeviceContext::IASetVertexBuffers", 32, "count NumBuffers"),
-            ("direct3d-12", "ID3D12GraphicsCommandList::OMSetRenderTargets", 8, "count NumRenderTargetDescriptors"),
-            ("direct3d-11", "ID3D11Device::CreateVertexShader", 16_777_216, "count BytecodeLength"),
-            ("direct3d-12", "ID3D12CommandQueue::ExecuteCommandLists", 65_536, "count NumCommandLists"),
-            ("direct3d-11", "ID3DUserDefinedAnnotation::SetMarker", 65_535, "text Name"),
+            ("direct3d-11", "ID3D11DeviceContext::IASetVertexBuffers", &[(32, "count NumBuffers")][..]),
+            ("direct3d-12", "ID3D12GraphicsCommandList::OMSetRenderTargets", &[(8, "count NumRenderTargetDescriptors")]),
+            ("direct3d-11", "ID3D11Device::CreateVertexShader", &[(16_777_216, "count BytecodeLength")]),
+            ("direct3d-12", "ID3D12CommandQueue::ExecuteCommandLists", &[(65_536, "count NumCommandLists")]),
+            ("direct3d-12", "ID3D12Device::CreateComputePipelineState", &[(16_777_216, "pDesc field CS.pShaderBytecode"), (16_777_216, "pDesc field CachedPSO.pCachedBlob")]),
+            ("direct3d-11", "ID3DUserDefinedAnnotation::SetMarker", &[(65_535, "text Name")]),
         ];
-        for (folder, place, most, what) in drawn {
+        for (folder, place, drawn) in drawn {
             super::super::writing(folder, |writer| {
                 let interfaces: Vec<super::Key> = writer.g.interface_api.keys().cloned().collect();
                 let plan = super::Plan { index: interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect(), interfaces };
@@ -2348,7 +2349,7 @@ mod tests {
                 let method = writer.g.all_methods[writer.g.interface_named(interface).expect("an interface")].iter().find(|method| method.name == name).expect("a method");
                 let glued = writer.glue_of(method, place).unwrap_or_else(|why| panic!("{place}: {why}"));
                 let (_, picks) = writer.c_call(&plan, &glued, method, place, "entry", Some("this")).unwrap_or_else(|why| panic!("{place}: {why}"));
-                assert_eq!(picks.iter().map(|pick| (pick.most, pick.what.as_str())).collect::<Vec<_>>(), [(Some(most), what)], "{place}");
+                assert_eq!(picks.iter().map(|pick| (pick.most.expect("a most"), pick.what.as_str())).collect::<Vec<_>>(), drawn, "{place}");
             });
         }
     }

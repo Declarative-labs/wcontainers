@@ -899,6 +899,17 @@ fn the_c_between_the_glues_stands_for_every_export() {
         let aliases: Vec<String> = named.iter().map(|folder| format!("\"{}\"", folder.replace('-', "_"))).collect();
         assert!(main.contains(&format!("let_turn=turn();between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
     }
+    // Each structure a crate passes is laid out in its data.rs, once, and is named to C.
+    for (api, structures) in [("direct3d-common", 0), ("directx-graphics-infrastructure", 1), ("direct3d-11", 1), ("direct3d-12", 1)] {
+        let of = |file: &str| texts[&format!("{api}/implementation/direct/{file}")].as_str();
+        let laid_out = of("data.rs").split_once("= layouts! {\n").and_then(|(_, rows)| rows.split_once("\n};")).map_or("", |(rows, _)| rows);
+        let mut laid_out: Vec<&str> = laid_out.lines().filter_map(|row| row.split_once(" of ")?.1.split_once(" {")).map(|(name, _)| name).collect();
+        let mut named: Vec<&str> = of("tests/documented/names.h").split("size(").skip(1).filter_map(|row| row.split_once(')')).map(|(name, _)| name).collect();
+        laid_out.sort_unstable();
+        named.sort_unstable();
+        assert!(laid_out.len() >= structures && laid_out.windows(2).all(|two| two[0] != two[1]), "{api}: {laid_out:?}");
+        assert_eq!(laid_out, named, "{api}");
+    }
     // Only an API of objects has calls, and only one of exports a test between its glues.
     assert!(!texts.contains_key("component-object-model/implementation/direct/tests/documented/calls.h") && !texts.contains_key("direct3d-common/implementation/direct/tests/documented/documented.c"));
     let by_hand = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/documented")).expect("the C written by hand");
