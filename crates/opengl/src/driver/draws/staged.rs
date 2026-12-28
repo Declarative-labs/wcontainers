@@ -45,13 +45,30 @@ const STAGES: [values::MesaShaderStage; 5] = [
     values::MesaShaderStage::MESA_SHADER_FRAGMENT,
 ];
 
+/// How each stage's view turns its channels about.
+const TURNED: [[u32; 4]; 5] = [
+    [2, 1, 0, PIPE_SWIZZLE_1],
+    [1, 2, 3, 0],
+    [3, 0, 1, 2],
+    [0, PIPE_SWIZZLE_0, 2, 1],
+    [PIPE_SWIZZLE_1, 3, 0, 0],
+];
+
+/// The layers of each stage's array of samples, of which it reads the last.
+const LAYERS: [u32; 5] = [3, 2, 5, 4, 6];
+
 impl Way {
     /// The texel stage `at` reads this way.
     fn texel(self, at: usize) -> [u8; 4] {
         let k = at as u8;
+        let plain = [10 + k, 20, 30, 40];
         match self {
-            Way::Plain => [10 + k, 20, 30, 40],
-            Way::Turned => [30, 20, 10 + k, 255],
+            Way::Plain => plain,
+            Way::Turned => TURNED[at].map(|channel| match channel {
+                PIPE_SWIZZLE_0 => 0,
+                PIPE_SWIZZLE_1 => 255,
+                channel => plain[channel as usize],
+            }),
             Way::Samples => [90 + k, 102, 0, 255],
             Way::Border => [150 + k, 102, 153, 204],
             Way::Bias => [50 + k, 60, 70, 80],
@@ -91,7 +108,9 @@ fn reading(present: [bool; 5], reads: &[Vec<Way>; 5]) -> [String; 5] {
                 let word = WAYS.len() * at + *way as usize;
                 let (vector, component) = (word / 4, word % 4);
                 let texel = match way {
-                    Way::Samples => format!("texelFetch(s{at}_{n}, ivec3(1, 2, {at}), 1)"),
+                    Way::Samples => format!(
+                        "texelFetch(s{at}_{n}, ivec3(1, 2, textureSize(s{at}_{n}).z - 1), 1)"
+                    ),
                     Way::Border => format!("textureLod(s{at}_{n}, vec2(-1.0), 0.0)"),
                     Way::Whole => format!("vec4(textureLod(s{at}_{n}, vec2(-1.0), 0.0)) / 255.0"),
                     _ => format!("textureLod(s{at}_{n}, vec2(0.25), 0.0)"),
@@ -196,18 +215,24 @@ void main() {{
 }
 
 /// Each stage of a program, whichever others it has, is given the texels its own views and samplers name, among stages that
-/// read textures of their own at the same slots: as they are, the channels rearranged, a layer of an array of samples, the
-/// border's colour, and the level its bias moves it to.
+/// read textures of their own at the same slots, no two of which are seen alike: as they are, the channels rearranged in an order of
+/// its own, the last of so many layers of samples, the border's colour, and the level its bias moves it to.
 fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) {
     let format = PIPE_FORMAT_R8G8B8A8_UNORM;
-    let samples = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, [SIDE, SIDE, 5], 1, 4);
-    for layer in 0..5 {
-        layers_of(gl, &samples, None, [layer; 2]);
-        let texel = Way::Samples.texel(layer.into());
-        let colour = texel.map(|v| (f32::from(v) / 255.0).to_bits());
-        gl.context
-            .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
-    }
+    let samples = [0, 1, 2, 3, 4].map(|at: usize| {
+        let size = [SIDE, SIDE, LAYERS[at]];
+        let array = gl.texture(PIPE_TEXTURE_2D_ARRAY, format, size, 1, 4);
+        for layer in 0..LAYERS[at] {
+            layers_of(gl, &array, None, [layer as u16; 2]);
+            let mut texel = Way::Samples.texel(at);
+            // One of another stage's number is of no stage.
+            texel[1] += 10 * (LAYERS[at] - 1 - layer) as u8;
+            let colour = texel.map(|v| (f32::from(v) / 255.0).to_bits());
+            gl.context
+                .clear(PIPE_CLEAR_COLOR0, 0, 0, None, &colour, 0.0, 0);
+        }
+        array
+    });
     let bound: [Vec<_>; 5] = std::array::from_fn(|at| {
         let flat = gl.texture(PIPE_TEXTURE_2D, format, [2, 2, 1], 2, 0);
         gl.write(
@@ -222,13 +247,13 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
         gl.write(&whole, 0, [0, 0, 0, 2, 2, 1], &[1; 16], 8);
         let made = WAYS.map(|way| {
             let (texture, of, levels, last) = match way {
-                Way::Samples => (&samples, PIPE_TEXTURE_2D_ARRAY, [0, 0], 4),
+                Way::Samples => (&samples[at], PIPE_TEXTURE_2D_ARRAY, [0, 0], LAYERS[at] - 1),
                 Way::Whole => (&whole, PIPE_TEXTURE_2D, [0, 0], 0),
                 _ => (&flat, PIPE_TEXTURE_2D, [0, 1], 0),
             };
             let format = texture.template.format.0;
             let channels = if way == Way::Turned {
-                [2, 1, 0, PIPE_SWIZZLE_1]
+                TURNED[at]
             } else {
                 PLAIN
             };
@@ -306,7 +331,11 @@ fn each_stage_samples_as_its_views_and_samplers_say<B: HostWindows>(gl: &Gl<B>) 
         let reads = std::array::from_fn(|at| {
             let ways = WAYS.iter().copied();
             let refused = |way: &Way| refuses(at) && matches!(way, Way::Border | Way::Bias);
-            ways.filter(|way| present[at] && !refused(way)).collect()
+            let mut ways: Vec<_> = ways.filter(|way| present[at] && !refused(way)).collect();
+            // At no slot do all stages see alike.
+            let count = ways.len().max(1);
+            ways.rotate_left(at % count);
+            ways
         });
         let [first, second] = drawn_with(tessellated, geometric, &reads);
         let mut words = vec![0; 4 * 2 * SIDE as usize];
