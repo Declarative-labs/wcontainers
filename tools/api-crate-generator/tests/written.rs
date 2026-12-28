@@ -896,7 +896,7 @@ fn the_c_between_the_glues_stands_for_every_export() {
         // Each API's tables, structures and constants are held to the headers, by the crate of each.
         let held = |of: &str| within.iter().map(|folder| format!("wcontainers_{}_direct::{of}", folder.replace('-', "_"))).collect::<Vec<_>>().join(",");
         let aliases: Vec<String> = named.iter().map(|folder| format!("\"{}\"", folder.replace('-', "_"))).collect();
-        assert!(main.contains(&format!("noted();between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
+        assert!(main.contains(&format!("let_turn=turn();between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
     }
     // Only an API of objects has calls, and only one of exports a test between its glues.
     assert!(!texts.contains_key("component-object-model/implementation/direct/tests/documented/calls.h") && !texts.contains_key("direct3d-common/implementation/direct/tests/documented/documented.c"));

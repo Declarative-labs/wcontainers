@@ -22,8 +22,15 @@ unsafe extern "C" {
     safe fn between_made_up();
 }
 
-/// Held by each test while it reads C's notes, which are the whole process's.
+/// Held by each test while it reads C's notes, which are the whole process's (`turn`).
 static NOTES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Returns the turn of the one test that reads C's notes now, those that others left forgotten.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    let turn = NOTES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    noted();
+    turn
+}
 
 /// Returns C's notes since they were last read, a line each.
 fn noted() -> Vec<String> {
@@ -56,7 +63,7 @@ fn since_with_notes(from: usize) -> Vec<String> {
 #[test]
 fn every_value_that_crosses_is_what_its_documented_name_reads() {
     use @RECORDER@::{answer_failures, answer_none, answer_one_short};
-    let _alone = NOTES.lock();
+    let _turn = turn();
     let api = || {
         let library = exports(@VALUE@);
 @EXPORTS@        #[expect(unsafe_code, reason = "the C between the glues, each of its exports the one of the library's of that name")]
@@ -71,8 +78,7 @@ fn every_value_that_crosses_is_what_its_documented_name_reads() {
 /// It is where each entry of a table lies, the type of each function, each id, each constant, and the layout of each structure.
 #[test]
 fn every_name_is_what_the_headers_declare() {
-    let _alone = NOTES.lock();
-    noted();
+    let _turn = turn();
     between_facts();
     assert_eq!(facts_differing(&[@APIS@], &[@ENTRIES@], &[@LAYOUTS@], &noted()), Vec::<String>::new());
 }
@@ -124,17 +130,25 @@ const MADE_UP: &[&str] = &[
 
 #[test]
 fn c_notes_each_kind_of_value_as_it_is() {
-    let _alone = NOTES.lock();
-    noted();
+    let _turn = turn();
     between_made_up();
     assert_eq!(noted(), MADE_UP);
     assert_eq!(noted(), Vec::<String>::new(), "a note is read once");
 }
 
 #[test]
+fn a_test_reads_its_own_notes_alone() {
+    let first = turn();
+    assert!(NOTES.try_lock().is_err(), "no other test has its turn");
+    between_words();
+    drop(first);
+    let _second = turn();
+    assert_eq!(noted(), Vec::<String>::new(), "what another turn left is forgotten");
+}
+
+#[test]
 fn every_word_c_writes_is_read() {
-    let _alone = NOTES.lock();
-    noted();
+    let _turn = turn();
     between_words();
     assert_eq!(words_differing(&noted()), Vec::<String>::new());
 }

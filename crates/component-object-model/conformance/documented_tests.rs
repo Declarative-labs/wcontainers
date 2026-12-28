@@ -639,7 +639,7 @@ fn a_list_is_asked_how_many_it_holds_first() {
         of(&first, &[]),
         all(&[
             told_as(Said::NotHandedOut, &["the answer"]),
-            read_alone(&["values=null"]),
+            read_alone(&["count=0", "values=null"]),
             out_alone(&["count=2", "values=null"])
         ])
     );

@@ -267,7 +267,7 @@ fn a_list_is_asked_how_many_it_holds_first() {
     let failed = |status: &str, notes: &[&str]| misread_of("start: u32) -> Result<Vec<u32>, HResult>", &lines("start=2", "Err(HResult(-3))", &[&["in Start=2"], notes, &[&format!("out return={status}")]].concat()));
     assert_eq!(failed("-3", &["in pCount=0", "in pValues=null"]), []);
     assert_eq!(failed("-3", &["in pCount=0", "in pDesc.pValues=null"]), read_alone(&["count=0", "desc.values=null"]));
-    assert_eq!(of(&first, &[]), all(&[told_as(Said::NotHandedOut, &["the answer"]), read_alone(&["values=null"]), out_alone(&["count=2", "values=null"])]));
+    assert_eq!(of(&first, &[]), all(&[told_as(Said::NotHandedOut, &["the answer"]), read_alone(&["count=0", "values=null"]), out_alone(&["count=2", "values=null"])]));
 }
 
 #[test]
