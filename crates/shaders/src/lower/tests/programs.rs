@@ -177,9 +177,26 @@ impl Program {
         (m, reflection)
     }
 
+    /// Reads the program back from the WGSL naga writes of it, in which a value used outside the block it was made in has no
+    /// name: naga's validator does not look for one.
+    fn read_back(&self) {
+        let (m, _) = self.made(&VariantKey::default());
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&m)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let flags = naga::back::wgsl::WriterFlags::empty();
+        let text = naga::back::wgsl::write_string(&m, &info, flags).expect("WGSL is written");
+        naga::front::wgsl::parse_str(&text)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+    }
+
     /// What the program leaves in `name`, a declaration's variable, where the variables of `given`
     /// hold those values first; the program takes no inputs.
     fn leaves(&self, given: &[(&str, Value)], name: &str) -> Value {
+        self.read_back();
         let (m, _) = self.lowered(&VariantKey::default());
         let mut machine = Machine::new(&m);
         for (n, v) in given {
