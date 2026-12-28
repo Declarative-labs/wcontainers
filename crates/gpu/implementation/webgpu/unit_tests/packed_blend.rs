@@ -1091,8 +1091,8 @@ fn cleared<'a>(views: &[&'a <WebGpu as Gpu>::TextureView]) -> PassDesc<'a, WebGp
     pass
 }
 
-/// A draw of more primitives than a part holds submits each part once the next begins, and the last with what follows it; each
-/// primitive after the first is drawn after a split. On a lost device it ends with its first part, however many a guest names.
+/// A draw of more primitives than a part holds submits each part once the next begins, and waits for it, and the last with what
+/// follows it; each primitive after the first is drawn after a split. On a lost device it ends with its first part, however many a guest names.
 #[test]
 fn a_draw_of_many_primitives_is_submitted_a_part_at_a_time() {
     let part = crate::draw::PART as u32;
@@ -1130,6 +1130,11 @@ fn a_draw_of_many_primitives_is_submitted_a_part_at_a_time() {
             (parts, u64::from(splits)),
             "{what}"
         );
+        // The last part submitted was waited for, though nothing asked the device since.
+        if parts != 0 && !lost {
+            let done = b.completed.load(std::sync::atomic::Ordering::Acquire);
+            assert_eq!(done, b.serial - 1, "{what}");
+        }
         b.submit();
         let want = match lost {
             true => DeviceStatus::Lost(LossReason::Error),
