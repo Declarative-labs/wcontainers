@@ -721,6 +721,49 @@ fn generate_mips_of_an_integer_twin_reads_snorm_values_from_minus_one() {
     healthy(&mut r);
 }
 
+/// Textures read each their own way for their levels, through the sampler, in the program, or as the numbers their words stand for, take
+/// turns on one device: each is averaged as its own values are.
+#[test]
+fn levels_read_each_their_own_way_take_turns() {
+    let mut r = with_caps(|c| c.formats.uses[Format::R32Float as usize].remove(FormatUse::FILTER));
+    let words = |v: [u16; 4]| v.map(u16::to_le_bytes).concat();
+    // The format, what its values are, two texels taking turns, and their average.
+    let ways = [
+        (
+            (Format::Rgba8Unorm, Format::Rgba8Unorm),
+            [vec![10, 20, 30, 40], vec![30, 60, 90, 120]],
+            vec![20, 40, 60, 80],
+        ),
+        (
+            (Format::R32Float, Format::R32Float),
+            [2.0f32, 7.0].map(|v| v.to_le_bytes().to_vec()),
+            4.5f32.to_le_bytes().to_vec(),
+        ),
+        (
+            (Format::Rgba16Uint, Format::Rgba16Unorm),
+            [
+                words([0, 1000, 40_000, 65_535]),
+                words([200, 3000, 60_000, 65_535]),
+            ],
+            words([100, 2000, 50_000, 65_535]),
+        ),
+        (
+            (Format::Rgba16Sint, Format::Rgba16Snorm),
+            [
+                words([0, 1000, 2000, 0x8001]),
+                words([200, 3000, 4000, 0x8001]),
+            ],
+            words([100, 2000, 3000, 0x8001]),
+        ),
+    ];
+    for ((stored, values), [even, odd], average) in ways.iter().chain(&ways) {
+        let texels = [even.as_slice(), odd].concat().repeat(8);
+        let got = mipped(&mut r, *stored, *values, &texels, even.len() as u32);
+        assert_eq!(got, average.repeat(4), "{stored:?} as {values:?}");
+    }
+    healthy(&mut r);
+}
+
 /// Values in a format that is neither the texture's own, its sRGB twin nor its integer twin are
 /// refused by name: 16-bit unorm or snorm values in an `r8uint` texture.
 #[test]
