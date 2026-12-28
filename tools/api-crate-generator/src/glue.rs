@@ -672,14 +672,14 @@ impl<'g, 'a> Writer<'g, 'a> {
             let at = format!("offset_of!({mirror}, {name})");
             // (`field_places` gives each field its place.)
             let (field_at, _) = places.get(field_index).copied().unwrap_or_default();
-            if let Some((selector, union_name, members)) = selected {
-                if field.name == selector {
+            if let Some((selector, union_name, members)) = &selected {
+                if field.name == *selector {
                     let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
                     let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
                     selector_at = Some((at.clone(), field_at));
                     continue;
                 }
-                if field.name == union_name {
+                if field.name == *union_name {
                     let Type::Name(type_name) = &field.ty else { return None };
                     let nested = record.nested.iter().find(|nested| nested.name == type_name.name)?;
                     // The union as bytes of its size and alignment: no member is read but the one picked.
@@ -867,8 +867,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         let _ = writeln!(text, "/// `{}` as C lays it out: its offsets and size are this type's.\n#[derive(Clone, Copy)]\n#[repr({repr})]\npub(crate) {keyword} {mirror} {{\n{mirror_fields}}}\n", record.name);
         let mut fields = Vec::new();
         for (field, name) in record.fields.iter().zip(&mirror_names) {
-            let holds = match selected {
-                Some((_, union_name, members)) if field.name == union_name => Holds::Members(members.iter().map(|(_, member)| (*member).to_string()).collect()),
+            let holds = match &selected {
+                Some((_, union_name, members)) if field.name == *union_name => Holds::Members(members.iter().map(|(_, member)| (*member).to_string()).collect()),
                 _ if field.name.starts_with(UNNAMED) => Holds::Unnamed(self.mirror_type(&field.ty, record, rust_name)?),
                 _ => Holds::Itself,
             };
@@ -910,7 +910,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
         // (A structure every field of which the glues follow reads none of its bytes here.)
         let unread = if decode.contains("bytes") { "" } else { "    let _ = bytes;\n" };
-        if let (Some(kind), Some((selector, ..))) = (selected_kind, selected) {
+        if let (Some(kind), Some((selector, ..))) = (selected_kind, &selected) {
             // The member its field picks, each object of it none, or none for a value that picks no member; then its objects,
             // and their filling.
             let kind_type = self.kind_type(kind, API_PARAMETER);

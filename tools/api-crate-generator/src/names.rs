@@ -104,6 +104,11 @@ pub fn value_name(name: &str) -> String {
     escaped(snake_case(stripped))
 }
 
+/// Returns the header's name of the constant for `member` in the enumeration `enumeration`: the enumeration's, then the member's.
+pub fn enumerator(enumeration: &str, member: &str) -> String {
+    format!("{enumeration}_{}", snake_case(member).to_ascii_uppercase())
+}
+
 /// Returns an interface identifier's name, its prefix as the header writes it (`IID_ID3D11_DEVICE`).
 pub fn interface_id_name(prefix: &str, rest: &str) -> String {
     format!("{INTERFACE_ID_PREFIX}{}{WORD_SEPARATOR}{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
@@ -193,6 +198,7 @@ mod tests {
         // A struct tag's leading separator, a doubled one and a trailing one each add nothing.
         assert_eq!(pascal_case_of_upper_snake("_BUFFER__DESC_"), "BufferDesc");
         assert_eq!(interface_id_name("ID3D11", "Device"), "IID_ID3D11_DEVICE");
+        assert_eq!(["Transition", "UAV"].map(|member| enumerator("D3D12_RESOURCE_BARRIER_TYPE", member)), ["D3D12_RESOURCE_BARRIER_TYPE_TRANSITION", "D3D12_RESOURCE_BARRIER_TYPE_UAV"]);
     }
 
     /// Checks that a keyword gets a trailing underscore.

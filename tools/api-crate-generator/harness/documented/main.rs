@@ -40,9 +40,8 @@ fn noted() -> Vec<String> {
 /// The recorder's logs, each call's followed by what C read of it.
 const LOGS: Logs = Logs { logged: forgetting_logged, since: since_with_notes, calls: @RECORDER@::calls, lists: @RECORDER@::answer_lists_of };
 
-/// Returns how many lines the recorder logged, C's notes so far forgotten.
+/// Returns how many lines the recorder logged, C's notes of the call before forgotten.
 fn forgetting_logged() -> usize {
-    noted();
     READ.with_borrow_mut(Vec::clear);
     @RECORDER@::arguments_logged()
 }

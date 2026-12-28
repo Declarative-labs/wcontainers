@@ -71,9 +71,8 @@ const LOGS: Logs = Logs {
     lists: wcontainers_directx_graphics_infrastructure_recorder::answer_lists_of,
 };
 
-/// Returns how many lines the recorder logged, C's notes so far forgotten.
+/// Returns how many lines the recorder logged, C's notes of the call before forgotten.
 fn forgetting_logged() -> usize {
-    noted();
     READ.with_borrow_mut(Vec::clear);
     wcontainers_directx_graphics_infrastructure_recorder::arguments_logged()
 }

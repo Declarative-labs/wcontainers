@@ -266,16 +266,14 @@ impl Calls<'_, '_, '_> {
         Some(format!("VALUE(\"{name}\", {});\n", self.note(&what, place)?))
     }
 
-    /// Returns the statements that note the one member of `union` that the field `selector` of `record` picks.
-    ///
-    /// The header's constant for a member is the enumeration's name, then the member's.
+    /// Returns the statements that note the one member of `union` that the field `selector` of `record` picks, by the header's own constant.
     fn member_picked(&mut self, record: &Record, selector: &str, union: &Record, within: &str) -> Option<String> {
         let enumeration = record.fields.iter().find(|field| field.name == selector).and_then(|field| named(&field.ty))?.1;
         union
             .fields
             .iter()
             .map(|member| {
-                let picked = format!("{within}{selector} == {enumeration}_{}", names::snake_case(&member.name).to_ascii_uppercase());
+                let picked = format!("{within}{selector} == {}", names::enumerator(&enumeration, &member.name));
                 Some(format!("if ({picked}) {}", self.field(record, member, within, false)?))
             })
             .collect()

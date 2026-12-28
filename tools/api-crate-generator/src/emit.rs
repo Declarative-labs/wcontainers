@@ -545,7 +545,7 @@ fn top_names_of(apis: &[&Api], supertraits: &[Vec<usize>], interface_api: &BTree
 /// The selected-union line of a structure (src/api.rs `Exception::Selected`).
 ///
 /// Its picking field, its union field, and each value with the member it picks.
-pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
+pub(crate) type SelectedLine = (&'static str, &'static str, Vec<(i32, &'static str)>);
 
 impl<'a> Generator<'a> {
     /// Returns a generator over the APIs `apis` of the metadata `read` (`read_of`).
@@ -850,9 +850,23 @@ impl<'a> Generator<'a> {
     /// Its picking field, its union field, and each value with the member it picks.
     pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
-            Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
+            Exception::Selected { record: r, selector, union, members } if *r == record => {
+                let picked = members.iter().map(|member| Some((self.picked_by(record, selector, member)?, *member))).collect::<Option<_>>()?;
+                Some((*selector, *union, picked))
+            }
             _ => None,
         })
+    }
+
+    /// Returns the value of `record`'s field `selector` that picks the union's field `member`: the constant of its name in the field's enumeration.
+    fn picked_by(&self, record: &str, selector: &str, member: &str) -> Option<i32> {
+        let field = self.read.records.values().find(|of| of.name == record)?.fields.iter().find(|field| field.name == selector)?;
+        let enumeration = self.read.records.get(&named(&field.ty)?)?;
+        let name = names::enumerator(&enumeration.name, member);
+        match enumeration.fields.iter().find(|field| field.name == name)?.constant {
+            Some(Literal::Integer(value)) => i32::try_from(value).ok(),
+            _ => None,
+        }
     }
 
     /// Returns whether `record`'s field `field` is left out of its Rust form.
@@ -2270,6 +2284,19 @@ mod named_tests {
             assert_eq!(written(&crate::metadata::Field { constant: None, ..limit }), "");
             written(&field("D3D11_DECODER_PROFILE_MPEG2_VLD"));
             assert_eq!([generator.constants.borrow().get(&3).cloned(), generator.ids.borrow().get(&3).cloned()], [Some(vec!["D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION".to_string()]), Some(vec!["D3D11_DECODER_PROFILE_MPEG2_VLD".to_string()])]);
+        });
+    }
+
+    /// Checks which value picks each member of a resource barrier's union: TRANSITION is 0, ALIASING 1 and UAV 2.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_barrier_type>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_member_is_picked_by_the_headers_constant_of_its_name() {
+        with_a_generator(|generator| {
+            assert_eq!(generator.selected("D3D12_RESOURCE_BARRIER"), Some(("Type", "Anonymous", vec![(0, "Transition"), (1, "Aliasing"), (2, "UAV")])));
+            assert_eq!(generator.selected("D3D12_RESOURCE_DESC"), None);
+            assert_eq!([generator.picked_by("D3D12_RESOURCE_BARRIER", "Type", "MadeUp"), generator.picked_by("D3D12_RESOURCE_BARRIER", "MadeUp", "UAV"), generator.picked_by("D3D12_BOX", "left", "UAV")], [None, None, None]);
         });
     }
 
