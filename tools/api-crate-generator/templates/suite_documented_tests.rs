@@ -212,15 +212,18 @@ fn bytes_lent_are_as_many_as_c_reads() {
 /// Checks that the bytes a method wrote are those the suite reads back.
 #[test]
 fn bytes_written_are_those_c_reads() {
-    let of = |wrote: &str, notes: &[&str]| {
-        let mut lines = lines("data=\\\"3 bytes\\\"", "nothing", notes);
+    let answered = |answer: &str, wrote: &str, notes: &[&str]| {
+        let mut lines = lines("start=4, data=\\\"3 bytes\\\"", answer, &[&["in Start=4"], notes].concat());
         lines.insert(1, format!("{PLACE} wrote {wrote}"));
-        misread_of("data: component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>)", &lines)
+        misread_of(&format!("start: u32, data: component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>){}", if answer == "nothing" { "" } else { " -> Result<(), HResult>" }), &lines)
     };
+    let of = |wrote: &str, notes: &[&str]| answered("nothing", wrote, notes);
     let whole = ["in pData=room 3", "out pData=list 3", "out pData[0]=2", "out pData[1]=31", "out pData[2]=60"];
     assert_eq!(of("[2, 31, 60]", &whole), []);
     assert_eq!(of("[2, 31, 61]", &whole), all(&[told_as(Said::ByteOtherwise, &["data[2]"]), out_alone(&["data[2]=60"])]));
     assert_eq!(of("[2, 31, 60]", &[&whole[..], &["out pMore=9"]].concat()), out_alone(&["more=9"]));
+    // A call that fails writes none of them, whatever the suite then reads.
+    assert_eq!(answered("Err(HResult(-3))", "[0, 0, 0]", &["in pData=room 3", "out return=-3"]), []);
 }
 
 /// Checks that the room for a list is as many as the call then answers, and as the caller says there is room for.
@@ -323,6 +326,13 @@ fn a_call_no_implementation_writes_down_is_of_an_object_named_elsewhere() {
     assert_eq!(of(["object 13", "object 13"], "Fence"), Vec::<String>::new());
     assert_eq!(of(["object 13", "object 14"], "Fence"), [format!("{place} object 14 is where C reads an object no other call names")]);
     assert_eq!(of(["object 13", "object 13"], "Device"), [format!("{place} object 13 is where C reads an object no other call names")]);
+    // Of another object it is given the kind is not asked, and what is no object is read by C alone.
+    let place = "ID3D12CommandQueue::Signal";
+    let signal = |own: &[String], notes: &[&str]| vec![format!("{place} -> Ok(())"), format!("{place} on direct3d_12::CommandQueue: the implementation received {:?}", [own, &noted(place, &[&["in This=object 20", "in pFence=object 13"], notes, &["out return=0"]].concat())].concat())];
+    let logged = signal(&[format!("{place}(fence=#direct3d_12::Fence@0, value=5) on #direct3d_12::CommandQueue@1")], &["in Value=5"]);
+    let unlogged = |notes: &[&str]| told(misread("direct3d_12", &([logged.clone(), signal(&[], notes)].concat(), Vec::new())).0);
+    assert_eq!(unlogged(&[]), Vec::<String>::new());
+    assert_eq!(unlogged(&["in Value=6"]), [format!("{place} value=6 is read by C, and is no part of what is received")]);
 }
 
 #[test]
@@ -349,7 +359,7 @@ fn a_call_c_is_not_asked_for_is_told() {
     };
     assert_eq!(received(&[]), told_as(Said::NotReadByC, &[""]));
     assert_eq!(received(&noted(PLACE, &["in This=object 13", "in Value=2"])), []);
-    assert_eq!(received(&[noted("ID3D12Device::Draws", &["in This=object 13"]), noted(PLACE, &["in This=object 13", "in Value=2"])].concat()), told_as(Said::OfNoMethod, &["this=object 13"]), "a method of none here");
+    assert_eq!(received(&[noted("ID3D12Device::Draws", &["in This=object 13", "out return=1"]), noted(PLACE, &["in This=object 13", "in Value=2"])].concat()), told_as(Said::OfNoMethod, &["return=1", "this=object 13"]), "a method of none here");
     assert_eq!(received(&[noted(PLACE, &["in This=object 13", "in Value=2"]), vec!["C of nothing".to_string()]].concat()), told_as(Said::NoNote, &["C of nothing"]));
     // One the implementation did not receive is held by the drives through both glues.
     assert_eq!(misread_of("value: u32)", &[format!("{PLACE} on direct3d_12::Device: the implementation received []")]), []);

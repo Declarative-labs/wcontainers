@@ -2290,6 +2290,20 @@ mod named_tests {
         });
     }
 
+    /// Checks that an unnamed union of a structure is written as one, which says that its members share their bytes.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_clear_value>: a color, or a depth and a stencil.)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_unnamed_union_is_written_as_one() {
+        with_a_generator(|generator| {
+            let record = generator.read.records.values().find(|record| record.name == "D3D12_CLEAR_VALUE").expect("the structure");
+            let mut out = String::new();
+            generator.record_text(record, "ClearValue", 4, &mut out);
+            assert_eq!(out.matches("/// A C union of `D3D12_CLEAR_VALUE`: every member, each read from the same bytes.\n").count(), 1, "{out}");
+        });
+    }
+
     /// Checks a constant's text: its page, then its value; and that what is of no value is no constant, and is listed for the headers' check of neither.
     ///
     /// (<https://learn.microsoft.com/windows/win32/direct3d11/overviews-direct3d-11-resources-limits>: a texture has at most 16,384 texels a side.)
