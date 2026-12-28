@@ -454,9 +454,35 @@ mod placed_tests {
         writing("direct3d-11", |writer| {
             let traits: Vec<(String, &str)> = writer.served_traits(kind(writer, "ID3D11Buffer")).into_iter().map(|(key, api)| (key.1, writer.g.apis[api].folder)).collect();
             let names: Vec<&str> = traits.iter().map(|(name, _)| name.as_str()).collect();
-            assert_eq!(names.iter().filter(|name| name.starts_with("ID3D11")).copied().collect::<Vec<_>>(), ["ID3D11Buffer", "ID3D11Resource", "ID3D11DeviceChild"]);
+            assert_eq!(names, ["ID3D11Buffer", "ID3D11Resource", "ID3D11DeviceChild", "IDXGIObject", "IDXGIDeviceSubObject", "IDXGIResource", "IDXGIResource1", "ID3DDestructionNotifier"]);
             assert!(traits.iter().all(|(name, folder)| *folder == if name.starts_with("ID3D11") { FOLDERS[1] } else if name.starts_with("IDXGI") { FOLDERS[0] } else { "direct3d-common" }), "{traits:?}");
-            assert_eq!(names.iter().collect::<std::collections::BTreeSet<_>>().len(), names.len(), "{names:?}");
+        });
+    }
+
+    /// Checks a method of the served form: each kind's trait calls the implementation's own function, which refuses where it is left out.
+    ///
+    /// `UINT64 GetCompletedValue()` has no status and answers 0, `HRESULT Reset()` answers E_NOTIMPL, and `void ExecuteCommandLists(...)` nothing
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12>, the page of each).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_served_method_calls_the_implementations_own_and_refuses_where_it_has_none() {
+        writing("direct3d-12", |writer| {
+            let text = writer.served(api_in(writer, "direct3d-12"));
+            for line in [
+                "pub trait Serve: Sized + Send + Sync + 'static {",
+                "    type Fence: Clone + Eq + Hash + Send + Sync + 'static;",
+                "impl<S: Serve> direct3d_12::Fence for ServedFence<S> {",
+                "    fn get_completed_value(&self) -> u64 {",
+                "        S::fence_fence_get_completed_value(&self.0)",
+                "    fn fence_fence_get_completed_value(object: &Self::Fence) -> u64 {",
+                "    fn command_allocator_command_allocator_reset(object: &Self::CommandAllocator) -> Result<(), component_object_model::structures::HResult> {",
+            ] {
+                assert_eq!(text.lines().filter(|written| *written == line).count(), 1, "{line}");
+            }
+            let refusal = |function: &str| text.split_once(&format!("    fn {function}(object")).and_then(|(_, rest)| rest.lines().nth(1)).unwrap_or_default().trim().to_string();
+            let execute = "command_queue_command_queue_execute_command_lists";
+            assert_eq!(["fence_fence_get_completed_value", "command_allocator_command_allocator_reset", execute].map(refusal), [rust_types::DEFAULT_VALUE, super::NOT_IMPLEMENTED, ""]);
+            assert!(text.lines().any(|line| line.starts_with(&format!("    fn {execute}(object: &Self::CommandQueue, ")) && line.ends_with(") {")), "a method of no result answers none");
         });
     }
 

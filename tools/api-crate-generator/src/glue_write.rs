@@ -2928,6 +2928,44 @@ mod placed_tests {
         });
     }
 
+    /// Checks what the serving glue does with an object an implementation makes: it serves it as its own kind, asks it for the interface the caller named,
+    /// and refuses one of another implementation; a heap of descriptors is entered where it is made, no other object.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_made_is_served_as_its_kind_and_asked_for_its_interface() {
+        writing("direct3d-12", |writer| {
+            let entry = |place: &str| writer.serving_entry("make", method_at(writer, place).1, &glued(writer, place), Some("direct3d_12::Device"), "", place);
+            for (place, entered) in [("ID3D12Device::CreateDescriptorHeap", 1), ("ID3D12Device::CreateFence", 0)] {
+                let text = entry(place);
+                assert_eq!(text.matches("crate::heaps::enter::<").count(), entered, "{place}: {text}");
+                for kind in ["DescriptorHeap", "Fence", "Resource"] {
+                    assert!(text.contains(&format!("direct3d_12::UnknownObject::{kind}(")), "{place}: {kind}: {text}");
+                }
+                assert!(text.contains("direct3d_12::UnknownObject::Unknown(_) => { return Err(E_NOINTERFACE); }"), "{place}: {text}");
+            }
+        });
+    }
+
+    /// Checks the test of what each kind answers when asked for an interface: those of its chain and of the others it answers, by the headers' ids.
+    ///
+    /// `ID3D12Fence` is an `ID3D12Pageable`, an `ID3D12DeviceChild` and an `ID3D12Object`
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12fence>); an API of no objects has no such test.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_kind_is_asked_for_the_interfaces_of_its_chain() {
+        writing("direct3d-12", |writer| {
+            let api_in = |folder: &str| super::super::api_in(writer, folder);
+            let text = super::interface_answers(writer, api_in("direct3d-12")).expect("a test");
+            let fence = text.lines().find(|line| line.contains("answers_as_listed(\"Fence\", ")).unwrap_or_else(|| panic!("no fence: {text}"));
+            let ids: Vec<&str> = fence.split("&[").nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(", ").map(|id| id.rsplit("::").next().unwrap_or_default()).collect();
+            assert_eq!(ids, ["IID_ID3D12_DEVICE_CHILD", "IID_ID3D12_FENCE", "IID_ID3D12_OBJECT", "IID_ID3D12_PAGEABLE"]);
+            assert_eq!(text.matches("    answers_as_listed(").count(), 10);
+            assert_eq!(super::interface_answers(writer, api_in("component-object-model")), None);
+        });
+    }
+
     /// Checks the entries of a resource's Map and Unmap, which the serving glue refuses: Map writes null through its last parameter, Unmap nothing.
     ///
     /// `HRESULT Map(UINT, const D3D12_RANGE *, void **)` and `void Unmap(UINT, const D3D12_RANGE *)`

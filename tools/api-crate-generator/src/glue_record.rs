@@ -1612,6 +1612,11 @@ mod identity_tests {
             assert_eq!(identity("direct3d_12::Descriptor<'_, Self::Api>"), Some(descriptor("given")));
             assert_eq!(identity("&[direct3d_12::Descriptor<'_, Self::Api>]"), Some(format!("given.iter().map(|object| {}).collect::<Vec<_>>()", descriptor("object"))));
             assert_eq!([rust_types::U32, "direct3d_12::Other<'_, Self::Api>"].map(identity), [None, None]);
+            // One of any kind of the API it is of, or of another implementation.
+            let any = identity("direct3d_12::UnknownRef<'_, Self::Api>").expect("an object");
+            assert!(any.starts_with("match &given { direct3d_12::UnknownRef::") && any.ends_with(", direct3d_12::UnknownRef::Unknown(_) => \"foreign\".to_string() }"), "{any}");
+            assert!(any.contains("direct3d_12::UnknownRef::Fence(x) => named(direct3d_12::names::FENCE_KIND, x.identity())"), "{any}");
+            assert_eq!(any.matches("(x) => named(direct3d_12::names::").count(), 10, "{any}");
         });
         writing("direct3d-11", |writer| {
             let arms = [("Buffer", "BUFFER"), ("Texture1D", "TEXTURE_1D"), ("Texture2D", "TEXTURE_2D"), ("Texture3D", "TEXTURE_3D")].map(|(kind, name)| format!("direct3d_11::ResourceRef::{kind}(x) => named(direct3d_11::names::{name}_KIND, x.identity())"));

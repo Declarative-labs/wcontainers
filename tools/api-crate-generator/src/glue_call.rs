@@ -1583,6 +1583,25 @@ mod placed_tests {
         assert_eq!(extended.len(), own.len());
     }
 
+    /// Checks that a pointer to an object of any interface is taken from an object of each kind of the API the method is of, or from one of another
+    /// implementation: `SetPrivateDataInterface` takes "a pointer to the IUnknown-based interface"
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12object-setprivatedatainterface>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_of_any_interface_is_one_of_each_kind_of_the_methods_api() {
+        writing("direct3d-11", |writer| {
+            for (place, alias, count) in [("ID3D11DeviceChild::SetPrivateDataInterface", "direct3d_11", 49), ("IDXGIObject::SetPrivateDataInterface", "directx_graphics_infrastructure", 16)] {
+                let (interface, name) = place.split_once(super::PATH_SEPARATOR).expect("an interface and its method");
+                let slots = writer.slots(writer.g.interface_named(interface).expect("an interface"));
+                let slot = slots.iter().find(|slot| slot.method.name == name).expect("a method");
+                let (inputs, result) = writer.trait_signature(slot.method, api_in(writer, "direct3d-11"), super::API_OF_AN_OBJECT, place);
+                let text = writer.calling_method(slot.method, slot.glued.as_ref(), "set", &inputs, &result, "self.object", &slot.name, true, super::API_PARAMETER, place, None);
+                let arms = |then: &str| text.matches(&format!("(object)) => {then}")).count();
+                assert_eq!((arms("object.raw()"), text.matches(&format!("Some({alias}::UnknownRef::")).count()), (count, count + 1), "{place}: {text}");
+            }
+        });
+    }
+
     /// Checks what the calling glue records of an object it is handed: the device that made it, and of a heap of descriptors and of a buffer where they lie.
     ///
     /// Only an object a method of the device makes is so recorded, and only where the device is called by its own interface, not through another's.
