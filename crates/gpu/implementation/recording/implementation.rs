@@ -55,10 +55,14 @@ impl Recorder {
         &self.violations
     }
 
-    /// Every frame presented, in order: its window, its format, its width and height, and its texels.
-    pub fn shown(&self) -> impl Iterator<Item = (u32, Format, [u32; 2], &[u8])> {
+    /// Every frame presented, in order: its window, its format, its width and height, whether it was to
+    /// wait for the window's next refresh, and its texels.
+    pub fn shown(&self) -> impl Iterator<Item = (u32, Format, [u32; 2], bool, &[u8])> {
         let frames = self.shown.iter();
-        frames.map(|f| (f.window, f.format, [f.width, f.height], f.bytes.as_slice()))
+        frames.map(|f| {
+            let size = [f.width, f.height];
+            (f.window, f.format, size, f.vsync, f.bytes.as_slice())
+        })
     }
 }
 

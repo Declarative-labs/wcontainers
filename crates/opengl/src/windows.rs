@@ -204,11 +204,15 @@ mod tests {
         made
     }
 
+    /// The frames shown, none of which waits for its window's refresh: Gallium's window system paces them.
     fn shown(driver: &Driver<Recorder>) -> Vec<Shown> {
         let backend = driver.backend();
         let frames = backend.shown();
         frames
-            .map(|(window, format, size, texels)| (window, format, size, texels.to_vec()))
+            .map(|(window, format, size, paced, texels)| {
+                assert!(!paced, "window {window}");
+                (window, format, size, texels.to_vec())
+            })
             .collect()
     }
 

@@ -22,15 +22,13 @@ pub struct Id(pub(crate) u32);
 
 /// A frame shown by [`Gpu::present`].
 #[derive(Clone, Debug)]
-#[allow(
-    dead_code,
-    reason = "only the recorder's own tests read what a frame showed"
-)]
 pub(crate) struct Frame {
     pub(crate) window: u32,
     pub(crate) format: Format,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    /// Whether it was to wait for the window's next refresh.
+    pub(crate) vsync: bool,
     /// Rows of texels in `format`, top row first, tightly packed.
     pub(crate) bytes: Vec<u8>,
 }
@@ -102,7 +100,9 @@ pub(crate) enum Obj {
 
 pub(crate) struct SurfaceObj {
     pub(crate) window: u32,
-    pub(crate) config: Option<(Format, u32, u32)>,
+    /// The format, the width and the height of its frames, and whether they wait for the window's next
+    /// refresh.
+    pub(crate) config: Option<(Format, u32, u32, bool)>,
     pub(crate) current: Option<(Id, Id)>,
 }
 
@@ -2685,7 +2685,7 @@ impl Gpu for Recorder {
                 .and_then(Option::as_mut)
             {
                 Some(Obj::Surface(s)) => {
-                    s.config = Some((format, width, height));
+                    s.config = Some((format, width, height, vsync));
                     Ok(())
                 }
                 _ => Err(GpuError::Invalid(
@@ -2712,7 +2712,7 @@ impl Gpu for Recorder {
                     ));
                 }
             };
-            let (format, width, height) = config.ok_or(GpuError::Invalid(
+            let (format, width, height, _) = config.ok_or(GpuError::Invalid(
                 "current_texture of an unconfigured surface",
             ))?;
             let desc = TextureDesc {
@@ -2821,7 +2821,8 @@ impl Gpu for Recorder {
                     ));
                 }
             };
-            let (Some((format, width, height)), Some((texture, view))) = (config, current) else {
+            let (Some((format, width, height, vsync)), Some((texture, view))) = (config, current)
+            else {
                 violate(self, "present without a current texture");
                 return Err(GpuError::Invalid("present without a current texture"));
             };
@@ -2836,6 +2837,7 @@ impl Gpu for Recorder {
                 format,
                 width,
                 height,
+                vsync,
                 bytes,
             });
             self.objects[view.0 as usize] = None;

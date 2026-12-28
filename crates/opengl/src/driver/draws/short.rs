@@ -462,7 +462,7 @@ fn a_frame() -> u32 {
         },
         |gl, picture| {
             let shown = gl.driver.shared.backend();
-            let texels = shown.inner().shown().last().map(|frame| frame.3.to_vec());
+            let texels = shown.inner().shown().last().map(|frame| frame.4.to_vec());
             drop(shown);
             assert_eq!(texels, Some(gl.texels(picture, 0, 0, 4)));
             texels.unwrap_or_default()

@@ -584,7 +584,7 @@ fn surface_calls_keep_their_own_calls_out_of_the_stream() {
     );
 }
 
-/// The frames presented are told in their order, each with its window, format, size and texels as they were drawn.
+/// The frames presented are told in their order, each with its window, format, size, pace and texels as they were drawn.
 #[test]
 fn each_frame_presented_is_told_as_it_was_drawn() {
     let mut r = full();
@@ -614,7 +614,7 @@ fn each_frame_presented_is_told_as_it_was_drawn() {
         ),
     ];
     for (of, format, [width, height], colour, _) in frames {
-        r.configure_surface(&surfaces[of], format, width, height, false)
+        r.configure_surface(&surfaces[of], format, width, height, of == 1)
             .unwrap();
         let view = r.current_texture(&surfaces[of]).unwrap();
         let mut pass = PassDesc {
@@ -636,11 +636,11 @@ fn each_frame_presented_is_told_as_it_was_drawn() {
     }
     let told: Vec<_> = r
         .shown()
-        .map(|(w, f, s, t)| (w, f, s, t.to_vec()))
+        .map(|(w, f, s, paced, t)| (w, f, s, paced, t.to_vec()))
         .collect();
     let want = frames.map(|(of, format, size, _, texel)| {
         let texels = texel.repeat((size[0] * size[1]) as usize);
-        ([3u32, 5][of], format, size, texels)
+        ([3u32, 5][of], format, size, of == 1, texels)
     });
     assert_eq!(told, want);
     assert_eq!(r.violations, Vec::<String>::new());
