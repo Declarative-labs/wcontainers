@@ -1871,6 +1871,27 @@ fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>))
     test(&Writer::new(&generator));
 }
 
+/// Runs `test` with a writer of the whole Direct3D set, the glue of the API in `folder` being written.
+#[cfg(test)]
+fn writing(folder: &str, test: impl FnOnce(&Writer<'_, '_>)) {
+    with_writer_of(crate::api::by_name("direct3d-glue").expect("the set"), |writer| {
+        writer.current.set(api_in(writer, folder));
+        test(writer);
+    });
+}
+
+/// Returns the position in the set of the API in `folder`.
+#[cfg(test)]
+fn api_in(writer: &Writer<'_, '_>, folder: &str) -> usize {
+    writer.g.apis.iter().position(|api| api.folder == folder).expect("an API of the set")
+}
+
+/// Returns the byte form of the structure `name`.
+#[cfg(test)]
+fn coded_of(writer: &Writer<'_, '_>, name: &str) -> Coded {
+    writer.codec_of(writer.g.read.records.keys().find(|key| key.1 == name).expect("a structure")).expect("its byte form")
+}
+
 impl Writer<'_, '_> {
     /// Returns the header's constant of `value` in the enumeration the parameter `param` of `place` points at.
     ///
@@ -2181,6 +2202,47 @@ mod limit_tests {
 }
 
 #[cfg(test)]
+mod named_tests {
+    use super::{MOST_BYTES, MOST_ELEMENTS, Pointed, Writer, Writes, api_in, direct_alias, limit_number, most_of, times, upper, writing};
+    use crate::rust_types;
+
+    #[test]
+    fn a_name_is_written_as_rust_has_it() {
+        assert_eq!([upper("CreateBuffer"), direct_alias("direct3d-11"), Writer::kind_constant("direct3d_11", "DeviceContext")], ["CREATE_BUFFER", "direct3d_11_direct", "direct3d_11::names::DEVICE_CONTEXT_KIND"]);
+        assert_eq!([times("count", "1"), times("count", "4")], ["count", "count * 4"]);
+    }
+
+    /// Checks each limit of a field that points at memory: 16 MiB of bytes, 65,536 of any other element.
+    #[test]
+    fn bytes_have_a_limit_of_their_own() {
+        let kinds = [Pointed::Bytes, Pointed::Values { rust: rust_types::U32, size: 4 }];
+        assert_eq!(kinds.each_ref().map(most_of), [MOST_BYTES, MOST_ELEMENTS]);
+        assert_eq!(kinds.each_ref().map(|kind| limit_number(most_of(kind))), [16_777_216, 65_536]);
+    }
+
+    /// Checks what a refused entry writes, as each side names it: null through a pointer out, and zeros of a value's size.
+    #[test]
+    fn a_refusal_writes_the_same_bytes_in_rust_and_in_c() {
+        let writes = [Writes::Nothing, Writes::Null, Writes::Zeros(16)];
+        assert_eq!(writes.each_ref().map(Writes::bytes), [None, Some("[u8::MIN; size_of::<usize>()]".to_string()), Some("[u8::MIN; 16]".to_string())]);
+        assert_eq!(writes.each_ref().map(Writes::c_size), [None, Some("sizeof(void *)".to_string()), Some("16".to_string())]);
+    }
+
+    /// Checks the names of a kind's types: the trait's, and the calling glue's from its own crate and from another's.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_kinds_types_are_named_by_its_own_crate() {
+        writing("direct3d-11", |writer| {
+            let context = writer.g.kind_named("ID3D11DeviceContext").expect("a kind");
+            let from = ["direct3d-11", "direct3d-12"].map(|folder| api_in(writer, folder));
+            assert_eq!(writer.kind_type(context, "A"), "<A as direct3d_11::Direct3D11>::DeviceContext");
+            assert_eq!(from.map(|from| writer.system_type(context, from)), ["SystemDeviceContext", "direct3d_11_direct::SystemDeviceContext"]);
+            assert_eq!(from.map(|from| writer.interfaces_fn(context, from)), ["device_context_interfaces", "direct3d_11_direct::device_context_interfaces"]);
+        });
+    }
+}
+
+#[cfg(test)]
 mod count_limit_tests {
     use super::{Glued, MOST_BYTES, MOST_ELEMENTS, Part, ValueForm, bytes_element, count_limit};
 
@@ -2216,6 +2278,10 @@ mod count_limit_tests {
         assert_eq!(count_limit(&out, 0), Some(MOST_ELEMENTS));
         let out_bytes = glued(vec![u32_value(), Part::ValuesOut { count: 0, element: Box::new(bytes_element()), size: 1, by_pointer: false }], Vec::new());
         assert_eq!(count_limit(&out_bytes, 0), Some(MOST_ELEMENTS));
+        // A list another count counts is none of this one's.
+        for other in [values_in(1, 1), Part::ObjectsIn { count: 1, kinds: vec![0], enum_path: None, optional: true }, Part::ObjectsOut { count: 1, kind: 0 }] {
+            assert_eq!([0, 1].map(|at| count_limit(&glued(vec![count(), count(), other.clone()], Vec::new()), at).is_some()), [false, true]);
+        }
     }
 
     /// Checks that a count is taken as a `usize` as it is only when C's type of it is `SIZE_T`, a `usize`.

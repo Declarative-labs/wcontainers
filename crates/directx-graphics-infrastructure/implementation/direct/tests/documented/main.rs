@@ -164,6 +164,7 @@ fn every_name_is_what_the_headers_declare() {
 
 /// What C notes of the values and the objects it makes up itself (tests/documented/made_up.h), in order.
 const MADE_UP: &[&str] = &[
+    "C in Made::Itself=9",
     "C in Made::Values Least=-9223372036854775808",
     "C in Made::Values Less=-20",
     "C in Made::Values Zero=0",

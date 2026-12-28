@@ -21,6 +21,8 @@ void between_made_up(void) {
     static const uint16_t units[] = {104, 105, 0};
     static const uint16_t *const texts[] = {units, NULL};
     static const uint32_t numbers[] = {7, 8}, *const none = NULL, two = 2;
+    giving("Made::Itself");
+    note_unsigned(9);
     giving("Made::Values");
     VALUE("Least", note_signed(INT64_MIN));
     VALUE("Less", note_signed(-20));

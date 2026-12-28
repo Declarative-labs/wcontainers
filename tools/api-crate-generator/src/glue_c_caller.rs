@@ -47,11 +47,6 @@ struct Pick {
     what: String,
 }
 
-/// Returns a limit of src/glue.rs's, as a number.
-fn limit_number(text: &str) -> u64 {
-    if text == super::MOST_BYTES { MOST_BYTES } else { MOST }
-}
-
 /// Returns a limit of src/glue.rs's, as caller.c names it: of bytes, or of elements (what the glue keeps no limit of is counted as elements).
 fn limit_in_c(text: Option<&str>) -> &'static str {
     if text == Some(super::MOST_BYTES) { "MOST_BYTES" } else { "MOST" }
@@ -228,7 +223,7 @@ impl Writer<'_, '_> {
                         _ => None,
                     })
                 };
-                picks.push(Pick { most: most.map(limit_number).or(ranged).or_else(of_descriptors), what: format!("count {}", method.params[position].name) });
+                picks.push(Pick { most: most.map(super::limit_number).or(ranged).or_else(of_descriptors), what: format!("count {}", method.params[position].name) });
             }
             // A list of descriptors' range flag, which the list's allocation reads (the descriptor line).
             if matches!(part, Part::RangeFlag) {
@@ -306,7 +301,7 @@ impl Writer<'_, '_> {
                         // Against the glue's limit on what the field points at (src/glue.rs `most_of`).
                         let most = limit_in_c(Some(super::most_of(&item.what)));
                         let _ = writeln!(text, "        uint64_t {p}_n = pick_count_most(s, {most});\n        uint8_t *{p} = elements_most(s, {p}_n, {size}, {most});");
-                        picks.push(Pick { most: Some(limit_number(super::most_of(&item.what))), what: format!("{} field {}", method.params[position].name, item.label) });
+                        picks.push(Pick { most: Some(super::limit_number(super::most_of(&item.what))), what: format!("{} field {}", method.params[position].name, item.label) });
                         for offset in texts {
                             let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ROOM(s, {p}_n, MOST); i++) put_text(s, {p} + i * {size} + {offset});");
                         }
@@ -761,18 +756,8 @@ impl Writer<'_, '_> {
                 }
                 // A bound object is of the kind an API built on this one binds to it (an exception line).
                 Part::BoundOut { name } => {
-                    for spec in self.g.apis {
-                        for exception in spec.exceptions {
-                            if let crate::api::Exception::Binds { api: bound_api, name: bound, kind } = exception
-                                && *bound_api == self.g.apis[api].folder
-                                && bound == name
-                                && let Some(kind_key) = self.g.interface_api.keys().find(|key| key.1 == *kind)
-                                && let Some(&index) = self.g.kind_of.get(kind_key)
-                            {
-                                made.push(index);
-                            }
-                        }
-                    }
+                    let built_on = (0..self.g.apis.len()).filter(|on| *on != api).flat_map(|on| self.bound_names(api, on));
+                    made.extend(built_on.filter(|(bound, _)| bound == name).map(|(_, kind)| kind));
                 }
                 _ => {}
             }
@@ -2262,7 +2247,7 @@ int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr
 mod tests {
     use windows_metadata::Type;
 
-    use super::{Glued, Part, c_type, count_in_c, limit_in_c, null_answered};
+    use super::{Glued, OutKind, Part, c_type, compared_outs, count_in_c, limit_in_c, null_answered, optional_outs, takes_riid};
     use crate::metadata::{Method, Param};
 
     /// Checks that a limit is named as caller.c defines it, and that a count is written as wide as C's type of it.
@@ -2296,6 +2281,74 @@ mod tests {
         Part::ValueOut { size: 4, element: Box::new(value()) }
     }
 
+    /// Checks that a call takes an interface's id where one is among its parts, or where an object is handed out by the id it asks for.
+    #[test]
+    fn a_call_takes_an_id_where_a_part_is_one_or_is_asked_for_by_one() {
+        assert_eq!([vec![value(), Part::Riid], vec![Part::InterfaceOut { riid: 0 }], vec![value(), value_out()]].map(|parts| takes_riid(&glued(parts))), [true, true, false]);
+    }
+
+    /// Checks the kind of each out-pointer, by its annotation: in and out, a list another parameter counts or whose size is told, one of a fixed
+    /// length, and one alone; what is only read is of none.
+    #[test]
+    fn an_out_pointer_is_of_the_kind_its_annotation_says() {
+        use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COUNT_CONSTANT, COUNT_PARAMETER, Literal, MEMORY_SIZE};
+        let annotated = |name: &str, argument: &str| Param { attributes: vec![Attribute { name: name.to_string(), arguments: vec![(argument.to_string(), Literal::Integer(4))] }], ..param("pOut", false, true, false) };
+        let params = [param("pBoth", true, true, false), annotated(ARRAY, COUNT_PARAMETER), annotated(MEMORY_SIZE, BYTES_PARAMETER), annotated(ARRAY, COUNT_CONSTANT), param("pOut", false, true, false), param("Value", true, false, false)];
+        assert_eq!(params.each_ref().map(OutKind::of), [Some(OutKind::InOut), Some(OutKind::Counted), Some(OutKind::Counted), Some(OutKind::Array), Some(OutKind::Single), None]);
+        assert_eq!(OutKind::ALL.map(OutKind::name), ["single", "array", "counted", "in-out"]);
+    }
+
+    /// Checks which optional out-pointers are passed null while another is compared: those of a call that writes another of a fixed size.
+    ///
+    /// Its first is a value, its second and third optional outs, the third of no fixed size; and one whose only fixed out is the optional one itself.
+    #[test]
+    fn an_optional_out_is_compared_where_another_is_written() {
+        let params = vec![param("Value", true, false, false), param("pFirst", false, true, true), param("pSecond", false, true, true)];
+        assert_eq!(optional_outs(&method(params)), [(1, OutKind::Single), (2, OutKind::Single)]);
+        let call = glued(vec![value(), value_out(), Part::CountByPointer]);
+        assert_eq!(compared_outs(&call, 0b110), 0b100, "the second alone: no other of a fixed size is beside the first");
+        assert_eq!(compared_outs(&glued(vec![value(), value_out(), value_out()]), 0b110), 0b110);
+        assert_eq!([compared_outs(&call, 0b010), compared_outs(&call, 0)], [0, 0]);
+    }
+
+    /// Checks which description the glues judge: the one an exception line names, of the method it names, passed as a structure.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_description_a_line_names_is_judged() {
+        super::super::writing("direct3d-11", |writer| {
+            let judged = |place: &str, param: &str| writer.checked_param(place, param);
+            assert_eq!([judged("ID3D11Device::CreateBuffer", "pDesc"), judged("ID3D11Device::CreateBuffer", "pInitialData"), judged("ID3D11Device::CreateQuery", "pDesc")], [true, false, false]);
+            let described = |name: &str| (glued(vec![Part::StructIn { optional: false, coded: super::super::coded_of(writer, "D3D11_BUFFER_DESC") }]), method(vec![param(name, true, false, false)]));
+            let has = |(glued, method): (Glued, Method), place: &str| writer.has_checked(&glued, &method, place);
+            assert_eq!([has(described("pDesc"), "ID3D11Device::CreateBuffer"), has(described("pOther"), "ID3D11Device::CreateBuffer"), has((glued(vec![value()]), method(vec![param("pDesc", true, false, false)])), "ID3D11Device::CreateBuffer")], [true, false, false]);
+        });
+    }
+
+    /// Checks the call of each place the serving glue answers itself, and what its answer is held to.
+    ///
+    /// A buffer's address is a multiple of 64 KiB past every 32-bit number, a heap's descriptors start past 2^44, those of the GPU 16 bytes further, and
+    /// each is 32 bytes from the next (src/api.rs, the lines that say so).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_place_the_glue_answers_is_held_to_what_its_line_says() {
+        super::super::writing("direct3d-12", |writer| {
+            let call = |place: &str| {
+                let method = writer.g.all_methods.iter().flat_map(|(key, methods)| methods.iter().map(move |method| (key, method))).find(|(key, method)| format!("{}::{}", key.1, method.name) == place).expect("a method").1;
+                writer.answered_call(place, &writer.refusal(method).unwrap_or_else(|why| panic!("{place}: {why}")), "entry").expect("a call")
+            };
+            let held = [
+                ("ID3D12Resource::GetGPUVirtualAddress", "if (address && (address < (1ull << 32) || address % (1ull << 16))) s->counted[ANSWERED_WRONG]++;"),
+                ("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart", "if (value && (value < (1ull << 44) + 0u || (value - (1ull << 44) - 0u) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;"),
+                ("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart", "if (value && (value < (1ull << 44) + 16u || (value - (1ull << 44) - 16u) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;"),
+                ("ID3D12Device::GetDescriptorHandleIncrementSize", "if (increment != ((type >= 0 && type < 4) ? 32u : 0u) && !(increment == 0 && this != right)) s->counted[ANSWERED_WRONG]++;"),
+            ];
+            for (place, line) in held {
+                let text = call(place);
+                assert_eq!(held.iter().filter(|(_, line)| text.contains(line)).map(|(_, line)| *line).collect::<Vec<_>>(), [line], "{place}: {text}");
+            }
+        });
+    }
+
     #[test]
     fn the_annotations_reading_and_the_glues_must_name_the_same_out_pointers() {
         let out_read_as_in = null_answered(&glued(vec![value()]), &method(vec![param("pOut", false, true, true)]), "I::M");
@@ -2316,13 +2369,13 @@ mod tests {
 
     /// Checks that a refused entry is called with a random number of each parameter's own C type.
     ///
-    /// A floating-point parameter gets a floating-point one, whatever its width.
+    /// A floating-point parameter gets a floating-point one, whatever its width, and an id by value an id.
     #[test]
     fn a_refused_entry_is_called_with_floats_for_its_floats() {
-        let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
+        let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32, super::super::GUID_ABI].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
         let refusal = super::super::Refusal { params, returned: crate::rust_types::UNIT.to_string(), answer: String::new(), stated: String::new() };
         let called = super::refused_call(&refusal, false, "entry").expect("a form for every type");
-        assert!(called.contains("        (void)f(this, (float)pick_float(s), (double)pick_float(s), (uint32_t)pick_value(s));\n"), "{called}");
+        assert!(called.contains("        (void)f(this, (float)pick_float(s), (double)pick_float(s), (uint32_t)pick_value(s), pick_guid(s));\n"), "{called}");
     }
 
     #[test]

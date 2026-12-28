@@ -804,7 +804,7 @@ impl Writer<'_, '_> {
             return None;
         }
         let Some(crate::api::Exception::Addresses { resource, .. }) = self.g.addresses_line() else { return None };
-        let kind = self.g.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.g.kind_of.get(k)).copied()?;
+        let kind = self.g.kind_named(resource)?;
         let one = |value: &str| format!("format!(\"{{}} at byte {{}}\", named({}, {value}.resource.identity()), {value}.offset)", self.g.kind_path(kind));
         if ty.starts_with(&address) {
             return Some(one(name));
@@ -900,7 +900,7 @@ impl Writer<'_, '_> {
             return None;
         }
         let Some(crate::api::Exception::Descriptors { heap, .. }) = self.g.descriptors_line() else { return None };
-        let kind = self.g.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.g.kind_of.get(k)).copied()?;
+        let kind = self.g.kind_named(heap)?;
         Some(format!("format!(\"{{}} at {{}}\", named({}, {name}.heap.identity()), {name}.index)", self.g.kind_path(kind)))
     }
 
@@ -1392,12 +1392,7 @@ impl Writer<'_, '_> {
             let traits = g.kind_traits(k);
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {
-                let root_has_api = !g.apiless.borrow().contains(&g.chain_root(interface_key));
-                let is_root = g.chain_root(interface_key) == *interface_key;
-                let _ = writeln!(text, "impl<A: Recorded> {} for {name}<A> {{", self.trait_path(interface_key));
-                if is_root && root_has_api {
-                    let _ = writeln!(text, "    type Api = A;\n");
-                }
+                text.push_str(&self.trait_head(interface_key, "impl<A: Recorded>", &format!("{name}<A>"), "A"));
                 for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = names::path(&interface_key.1, &slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
@@ -1413,12 +1408,7 @@ impl Writer<'_, '_> {
                         continue;
                     }
                     implemented.push(interface_key.clone());
-                    let root_has_api = !g.apiless.borrow().contains(&g.chain_root(&interface_key));
-                    let is_root = g.chain_root(&interface_key) == interface_key;
-                    let _ = writeln!(text, "impl<A: Recorded> {} for {name}<A> {{", self.trait_path(&interface_key));
-                    if is_root && root_has_api {
-                        let _ = writeln!(text, "    type Api = A;\n");
-                    }
+                    text.push_str(&self.trait_head(&interface_key, "impl<A: Recorded>", &format!("{name}<A>"), "A"));
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
@@ -1436,13 +1426,7 @@ impl Writer<'_, '_> {
         if let Some(top_name) = spec.top_trait {
             let _ = writeln!(text, "/// The recorder's library: `{top_name}` and every API it extends.\n#[derive(Clone, Copy, Debug, Default)]\npub struct Recorder;\n");
             let mut top_bindings: Vec<String> = own_kinds.iter().map(|&k| format!("    type {} = Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
-            for exception in spec.exceptions {
-                if let Exception::BoundObject { name, kind, .. } = exception
-                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                {
-                    top_bindings.push(format!("    type {name} = Recorded{}<Self>;", g.kinds[kind_index].name));
-                }
-            }
+            top_bindings.extend(self.bound_names(api, api).into_iter().map(|(name, kind)| format!("    type {name} = Recorded{}<Self>;", g.kinds[kind].name)));
             // Memory a Map lends (an exception line), once for the API.
             if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
                 top_bindings.push("    type Mapped = RecordedBytes;".to_string());
@@ -1455,29 +1439,16 @@ impl Writer<'_, '_> {
             }
             let own_logs = if hostile { "" } else { LOGS_WRITTEN };
             let mut makers = own_logs.to_string();
-            for exception in spec.exceptions {
-                if let Exception::BoundObject { name, kind, .. } = exception
-                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                {
-                    let _ = write!(makers, "    fn made_{}() -> Option<Recorded{}<Self>> {{\n        {}\n    }}\n", super::snake(name), g.kinds[kind_index].name, Self::bound_made(hostile, &g.kinds[kind_index].name));
-                }
-            }
+            let maker = |(name, kind): (&str, usize)| format!("    fn made_{}() -> Option<Recorded{of}<Self>> {{\n        {}\n    }}\n", super::snake(name), Self::bound_made(hostile, &g.kinds[kind].name), of = g.kinds[kind].name);
+            makers.extend(self.bound_names(api, api).into_iter().map(maker));
             let _ = writeln!(text, "}}\n\nimpl Recorded for Recorder {{\n{makers}}}\n");
             for &other in &g.supertraits[api] {
                 let folder = &g.apis[other].folder;
                 let other_top = g.outside_top_path(other);
                 let other_recorder = recorder_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_recorder}::Recorded{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
-                for exception in spec.exceptions {
-                    if let Exception::Binds { api: bound_api, name, kind } = exception
-                        && bound_api == folder
-                        && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                    {
-                        lines.push(format!("    type {name} = Recorded{}<Self>;", g.kinds[kind_index].name));
-                    }
-                }
+                lines.extend(self.bound_names(other, api).into_iter().map(|(name, kind)| format!("    type {name} = Recorded{}<Self>;", g.kinds[kind].name)));
                 let mut functions = String::new();
-                let other_spec = g.apis[other];
                 let saved = self.current.replace(other);
                 for function in self.exported(other) {
                     let (rust_name, inputs, result) = self.export_signature(function, other);
@@ -1488,18 +1459,7 @@ impl Writer<'_, '_> {
                 self.current.set(saved);
                 let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join(LINE_BREAK));
                 let mut makers = own_logs.to_string();
-                for exception in other_spec.exceptions {
-                    let Exception::BoundObject { name, .. } = exception else { continue };
-                    for binding in spec.exceptions {
-                        if let Exception::Binds { api: bound_api, name: bound_name, kind } = binding
-                            && bound_api == folder
-                            && bound_name == name
-                            && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                        {
-                            let _ = write!(makers, "    fn made_{}() -> Option<Recorded{}<Self>> {{\n        {}\n    }}\n", super::snake(name), g.kinds[kind_index].name, Self::bound_made(hostile, &g.kinds[kind_index].name));
-                        }
-                    }
-                }
+                makers.extend(self.bound_names(other, api).into_iter().map(maker));
                 let _ = writeln!(text, "impl {other_recorder}::Recorded for Recorder {{\n{makers}}}\n");
             }
         }
@@ -1621,6 +1581,108 @@ mod answer_tests {
     fn a_bound_object_is_answered_by_its_maker() {
         assert_eq!(bound_object_answer("Result<<Self::Api as A>::Buffer, HResult>", "A::made_buffer()".to_string()), "A::made_buffer().ok_or(E_NOTIMPL)");
         assert_eq!(bound_object_answer("Option<<Self::Api as A>::Buffer>", "A::made_buffer()".to_string()), "A::made_buffer()");
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::super::hostile::Shapes;
+    use super::super::{Writer, api_in, coded_of, writing};
+    use super::{MAPPED, fallback_text, lent_shown, recorder_alias};
+    use crate::rust_types;
+
+    const FENCE: &str = "&<Self::Api as direct3d_12::Direct3D12>::Fence";
+    const NAMED_FENCE: &str = "named(direct3d_12::names::FENCE_KIND, object.identity())";
+
+    /// Checks how each form of an object argument is logged: by its kind's name and its own identity, one left out as none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_is_logged_by_its_kind_and_its_identity() {
+        writing("direct3d-12", |writer| {
+            let identity = |ty: &str| writer.identity_of("held", ty);
+            assert_eq!(identity(FENCE).as_deref(), Some("named(direct3d_12::names::FENCE_KIND, held.identity())"));
+            assert_eq!(identity(&format!("Option<{FENCE}>")), Some(format!("held.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})")));
+            assert_eq!(identity(&format!("&[Option<{FENCE}>]")), Some(format!("held.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>()")));
+            assert_eq!(identity(&format!("Option<&[Option<{FENCE}>]>")), Some(format!("held.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>())")));
+            let descriptor = |of: &str| format!("format!(\"{{}} at {{}}\", named(direct3d_12::names::DESCRIPTOR_HEAP_KIND, {of}.heap.identity()), {of}.index)");
+            assert_eq!(identity("direct3d_12::Descriptor<'_, Self::Api>"), Some(descriptor("held")));
+            assert_eq!(identity("&[direct3d_12::Descriptor<'_, Self::Api>]"), Some(format!("held.iter().map(|object| {}).collect::<Vec<_>>()", descriptor("object"))));
+            assert_eq!([rust_types::U32, "direct3d_12::Other<'_, Self::Api>"].map(identity), [None, None]);
+        });
+        writing("direct3d-11", |writer| {
+            let arms = [("Buffer", "BUFFER"), ("Texture1D", "TEXTURE_1D"), ("Texture2D", "TEXTURE_2D"), ("Texture3D", "TEXTURE_3D")].map(|(kind, name)| format!("direct3d_11::ResourceRef::{kind}(x) => named(direct3d_11::names::{name}_KIND, x.identity())"));
+            assert_eq!(writer.identity_of("held", "direct3d_11::ResourceRef<'_, Self::Api>"), Some(format!("match &held {{ {} }}", arms.join(", "))));
+        });
+    }
+
+    /// Checks how an address is logged: by its buffer's identity and its offset, in each form that holds one.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_address_is_logged_by_its_buffer_and_its_offset() {
+        writing("direct3d-12", |writer| {
+            let at = |of: &str| format!("format!(\"{{}} at byte {{}}\", named(direct3d_12::names::RESOURCE_KIND, {of}.resource.identity()), {of}.offset)");
+            let address = |ty: &str| writer.address_identity("held", ty);
+            assert_eq!(address("direct3d_12::GpuAddress<'_, Self::Api>"), Some(at("held")));
+            assert_eq!(address(rust_types::U32), None);
+            // The structures that hold one, by their codecs.
+            let [index, stream] = ["D3D12_INDEX_BUFFER_VIEW", "D3D12_STREAM_OUTPUT_BUFFER_VIEW"].map(|name| coded_of(writer, name).path.trim_end_matches("<u64>").to_string());
+            let shown_index = |of: &str| format!("format!(\"{{:?}}\", {index} {{ buffer_location: {}, size_in_bytes: {of}.size_in_bytes, format: {of}.format }})", at(&format!("{of}.buffer_location")));
+            assert_eq!(address(&format!("Option<&{index}<direct3d_12::GpuAddress<'_, Self::Api>>>")), Some(format!("held.map(|value| {})", shown_index("value"))));
+            assert_eq!(address(&format!("&{index}<direct3d_12::GpuAddress<'_, Self::Api>>")), Some(shown_index("held")));
+            let unused = |field: &str| format!("{field}: value.{field}.as_ref().map(|address| {})", at("address"));
+            assert_eq!(
+                address(&format!("&[{stream}<direct3d_12::GpuAddress<'_, Self::Api>>]")),
+                Some(format!("held.iter().map(|value| format!(\"{{:?}}\", {stream} {{ {}, size_in_bytes: value.size_in_bytes, {} }})).collect::<Vec<_>>()", unused("buffer_location"), unused("buffer_filled_size_location")))
+            );
+        });
+        writing("direct3d-11", |writer| assert!(writer.address_identity("held", "direct3d_11::Other<'_, Self::Api>").is_none()));
+    }
+
+    /// Checks how a structure that holds an object is logged: each field by its value, the object by its identity, and a union by the member picked.
+    ///
+    /// Made up: `Held` holds a number, an object and a union of `Pair`, whose one field is a number. A structure that borrows more is not shown, nor is
+    /// one passed by value or one over nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structure_that_holds_an_object_is_logged_by_each_field() {
+        writing("direct3d-12", |writer| {
+            let object = "Option<&'a <A as direct3d_12::Direct3D12>::Fence>";
+            *writer.shapes.borrow_mut() = Shapes::of_structures(&[
+                ("a::Held", &[("size", rust_types::U32), ("fence", object), ("picked", "a::Picked<'a, A>")], false),
+                ("a::Pair", &[("x", rust_types::U32)], false),
+                ("a::Borrows", &[("list", "&'a [u32]")], false),
+            ])
+            .with_variants("a::Picked", &[("Pair", "a::Pair")]);
+            let shown = |ty: &str| writer.held_identity("held", ty);
+            let fence = "held.fence.as_ref().map_or_else(|| \"none\".to_string(), |object| named(direct3d_12::names::FENCE_KIND, object.identity()))";
+            let picked = "match &held.picked { a::Picked::Pair(member) => format!(\"Pair(Pair {{ x: {:?} }})\", member.x) }";
+            assert_eq!(shown("&a::Held<'_, Self::Api>"), Some(format!("format!(\"Held {{{{ size: {{:?}}, fence: {{}}, picked: {{}} }}}}\", held.size, {fence}, {picked})")));
+            assert_eq!(["&a::Borrows<'_, Self::Api>", "a::Held<'_, Self::Api>", "&a::Held", "&a::Held<'_, u64>", "&a::Unknown<'_, Self::Api>"].map(shown), [None, None, None, None, None]);
+            // Its elements are each logged so, and it before any other form.
+            assert_eq!(writer.identity_of("held", "&a::Pair<'_, Self::Api>").as_deref(), Some("format!(\"Pair {{ x: {:?} }}\", held.x)"));
+            assert_eq!(writer.identity_of("held", "&[a::Pair<'_, Self::Api>]").as_deref(), Some("held.iter().map(|object| format!(\"Pair {{ x: {:?} }}\", object.x)).collect::<Vec<_>>()"));
+        });
+    }
+
+    /// Checks the recorder's name for a kind's object, from its own crate and from another's.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_recorded_object_is_named_by_its_own_recorder() {
+        writing("direct3d-12", |writer| {
+            let fence = writer.g.kind_named("ID3D12Fence").expect("a kind");
+            assert_eq!(["direct3d-12", "direct3d-11"].map(|from| writer.recorded_type(fence, api_in(writer, from))), ["RecordedFence", "direct3d_12_recorder::RecordedFence"]);
+            let shown = |result: &str, fallback: &str| fallback_text(writer, result, fallback);
+            assert_eq!([shown("Result<(), HResult>", "Err(E_NOTIMPL)"), shown("Option<u32>", rust_types::NONE_TEXT)], [Some("Err(HResult(-2147467263))".to_string()), Some(rust_types::NONE_TEXT.to_string())]);
+        });
+        assert_eq!(recorder_alias("direct3d-12"), "direct3d_12_recorder");
+        assert_eq!([true, false].map(|hostile| Writer::bound_made(hostile, "Surface")), [rust_types::NONE_TEXT, "answering_bound().then(RecordedSurface::new)"]);
+    }
+
+    /// Checks what is logged of the caller's bytes: how many there are; and what a Map lends, one page of 64 KiB in rows of 4 KiB.
+    #[test]
+    fn the_callers_bytes_are_logged_by_how_many_they_are() {
+        assert_eq!(["&impl VolatileBytes", "Option<&impl VolatileBytes>", rust_types::U32].map(|ty| lent_shown("data", ty)), [Some("byte_count(&data)".to_string()), Some("data.as_ref().map(|held| byte_count(held))".to_string()), None]);
+        assert_eq!(MAPPED, (65_536, 4_096, 65_536));
     }
 }
 

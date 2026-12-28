@@ -628,11 +628,33 @@ impl<'a> Generator<'a> {
         current
     }
 
+    /// Returns the interface of the set's crates of the documented name `name`.
+    fn interface_named(&self, name: &str) -> Option<&Key> {
+        self.interface_api.keys().find(|key| key.1 == name)
+    }
+
+    /// Returns the kind of the objects of the interface `name`.
+    fn kind_named(&self, name: &str) -> Option<usize> {
+        self.interface_named(name).and_then(|key| self.kind_of.get(key)).copied()
+    }
+
+    /// Returns the name of the trait of the interface `name`.
+    fn trait_named(&self, name: &str) -> Option<&str> {
+        self.trait_names.iter().find(|(key, _)| key.1 == name).map(|(_, of)| of.as_str())
+    }
+
+    /// Returns the structure the parameter `param` of the method at `place` points at.
+    fn described_by(&self, place: &str, param: &str) -> Option<Key> {
+        let (interface, name) = place.split_once(PATH_SEPARATOR)?;
+        let method = self.read.interfaces.get(self.interface_named(interface)?)?.methods.iter().find(|method| method.name == name)?;
+        named(pointee(&method.params.iter().find(|of| of.name == param)?.ty)?.0)
+    }
+
     /// Returns the interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in that order.
     ///
     /// A face naming no interface of the set's crates (one a slice left out) is not answered.
     fn face_keys(&self, kind: &Kind) -> Vec<Key> {
-        self.apis[kind.api].faces_of(&kind.root.1).into_iter().filter_map(|face| self.interface_api.keys().find(|key| key.1 == face).cloned()).collect()
+        self.apis[kind.api].faces_of(&kind.root.1).into_iter().filter_map(|face| self.interface_named(face).cloned()).collect()
     }
 
     fn bases_of(&self, interface_key: &Key) -> Vec<Key> {
@@ -664,10 +686,10 @@ impl<'a> Generator<'a> {
     /// Names the length of an array whose count the header fixes, as a constant of the crate.
     fn length_constant(&self, at: At<'_>, method: &Method, param: &Param, length: i128, place: &str) -> String {
         let owner = place.split(PATH_SEPARATOR).next().unwrap_or("");
-        let trait_name = self.trait_names.iter().find(|(k, _)| k.1 == owner).map(|(_, name)| name.clone()).unwrap_or_default();
+        let trait_name = self.trait_named(owner).unwrap_or_default();
         let name = format!(
             "{}_{}_{}_LENGTH",
-            names::snake_case(&trait_name).to_ascii_uppercase(),
+            names::snake_case(trait_name).to_ascii_uppercase(),
             names::snake_case(&method.name).to_ascii_uppercase(),
             names::value_name(&param.name).trim_end_matches(WORD_SEPARATOR).to_ascii_uppercase()
         )
@@ -922,10 +944,7 @@ impl<'a> Generator<'a> {
     /// The value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
     fn heap_type_constant(&self, heap_type: i32) -> Option<String> {
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.descriptors_line() else { return None };
-        let (interface, method) = made_by.split_once(PATH_SEPARATOR)?;
-        let method = self.read.interfaces.iter().find(|(k, _)| k.1 == interface)?.1.methods.iter().find(|m| m.name == method)?;
-        let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == *desc)?.ty)?;
-        let record = self.read.records.get(&named(inner)?)?;
+        let record = self.read.records.get(&self.described_by(made_by, desc)?)?;
         let kind_key = named(&record.fields.iter().find(|f| f.name == "Type")?.ty)?;
         let value = self.read.records.get(&kind_key)?.fields.iter().find(|f| matches!(f.constant, Some(crate::metadata::Literal::Integer(v)) if v == i128::from(heap_type)))?;
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &value.name, usize::MAX))
@@ -1671,7 +1690,7 @@ impl<'a> Generator<'a> {
         }
         for exception in spec.exceptions {
             if let Exception::BoundObject { name, kind, .. } = exception
-                && let Some(kind_key) = self.interface_api.keys().find(|k| k.1 == *kind)
+                && let Some(kind_key) = self.interface_named(kind)
             {
                 let newest = self.kind_of.get(kind_key).map_or(kind_key, |&k| &self.kinds[k].newest);
                 let _ = writeln!(out, "    /// The object an API built on this one hands out as a `{kind}` (an exception line of src/api.rs).");
@@ -1703,7 +1722,7 @@ impl<'a> Generator<'a> {
         // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
         if let Some(Exception::Descriptors { handle, gpu_handle, heap, .. }) = self.descriptors_line()
             && self.descriptor_api() == Some(api)
-            && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
+            && let Some(kind) = self.kind_named(heap)
         {
             let heap_type = self.kind_type(kind, At { api, api_type: API_PARAMETER });
             let top = self.top_name(api);
@@ -1714,7 +1733,7 @@ impl<'a> Generator<'a> {
         // The (resource, offset) GPU address line's address, in the crate of its resource's interface.
         if let Some(Exception::Addresses { resource, .. }) = self.addresses_line()
             && self.address_api() == Some(api)
-            && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.kind_of.get(k))
+            && let Some(kind) = self.kind_named(resource)
         {
             let resource_type = self.kind_type(kind, At { api, api_type: API_PARAMETER });
             let top = self.top_name(api);
@@ -2202,6 +2221,90 @@ fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
 
 pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
     generate_over(read_of(index, apis), apis, out, writes_glue)
+}
+
+#[cfg(test)]
+mod named_tests {
+    use super::{Generator, key, read_of};
+
+    /// Checks which structures are plain bits, and so copied: of numbers, handles, ids, arrays and unions of those; not one that points or names.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api>, the page of each.)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structure_of_plain_bits_is_copied() {
+        with_a_generator(|generator| {
+            let record = |name: &str| generator.read.records.values().find(|record| record.name == name).unwrap_or_else(|| panic!("no {name}"));
+            let copied = [
+                ("DXGI_RATIONAL", true),
+                ("DXGI_ADAPTER_DESC", true),            // An array of 16-bit units, and a LUID.
+                ("D3D12_CLEAR_VALUE", true),            // A union of an array and a structure.
+                ("DXGI_SWAP_CHAIN_DESC", true),         // Structures, enumerations and a window's handle.
+                ("D3D11_AUTHENTICATED_QUERY_INPUT", true), // A GUID and a handle.
+                ("D3D11_SUBRESOURCE_DATA", false),      // A pointer.
+                ("D3D12_SO_DECLARATION_ENTRY", false),  // A text.
+                ("D3D12_RESOURCE_BARRIER", false),      // A union that names resources.
+            ];
+            for (name, is_copied) in copied {
+                assert_eq!(generator.fields_copy(record(name)), is_copied, "{name}");
+            }
+        });
+    }
+
+    /// Checks a constant's text: its page, then its value; and that what is of no value is no constant, and is listed for the headers' check of neither.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/direct3d11/overviews-direct3d-11-resources-limits>: a texture has at most 16,384 texels a side.)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_constant_is_written_with_its_page_and_listed() {
+        with_a_generator(|generator| {
+            let field = |name: &str| generator.read.constants.values().find(|field| field.name == name).unwrap_or_else(|| panic!("no {name}")).clone();
+            let written = |field: &crate::metadata::Field| {
+                let mut out = String::new();
+                generator.constant_text(field, 3, &mut out);
+                out
+            };
+            let limit = field("D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION");
+            let text = written(&limit);
+            assert!(text.starts_with("/// The header's `D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION`") && text.ends_with("\npub const D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION: u32 = 0x4000;\n"), "{text}");
+            assert_eq!(written(&crate::metadata::Field { constant: None, ..limit }), "");
+            written(&field("D3D11_DECODER_PROFILE_MPEG2_VLD"));
+            assert_eq!([generator.constants.borrow().get(&3).cloned(), generator.ids.borrow().get(&3).cloned()], [Some(vec!["D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION".to_string()]), Some(vec!["D3D11_DECODER_PROFILE_MPEG2_VLD".to_string()])]);
+        });
+    }
+
+    #[test]
+    fn an_id_is_written_in_the_parts_its_registry_form_has() {
+        let guid = crate::metadata::Guid { data1: 0xc, data2: 0x1, data3: 0xffff, data4: [0xc0, 0, 0, 0, 0, 0, 0, 0x46] };
+        assert_eq!(super::guid_text(guid, "a::Guid"), "a::Guid { data1: 0x0000000c, data2: 0x0001, data3: 0xffff, data4: [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46] }");
+    }
+
+    /// Runs `test` with a generator of the whole Direct3D set.
+    fn with_a_generator(test: impl FnOnce(&Generator<'_>)) {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let set = crate::api::by_name("direct3d-glue").expect("the set");
+        test(&Generator::over(read_of(&index, set), set).expect("a generator of the set"));
+    }
+
+    /// Checks that an interface, its kind, its trait and what a method's description is are each found by the documented name, and none by another.
+    ///
+    /// `ID3D11Device5` is the newest `ID3D11Device`; `CreateDescriptorHeap` takes a `D3D12_DESCRIPTOR_HEAP_DESC`
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_is_found_by_its_documented_name() {
+        with_a_generator(|generator| {
+            let names = ["ID3D11Device", "ID3D11Device5", "ID3D12Fence", "IMadeUp"];
+            assert_eq!(names.map(|name| generator.interface_named(name).map(|key| key.0.as_str())), [Some("Windows.Win32.Graphics.Direct3D11"), Some("Windows.Win32.Graphics.Direct3D11"), Some("Windows.Win32.Graphics.Direct3D12"), None]);
+            assert_eq!(names.map(|name| generator.kind_named(name).map(|kind| generator.kinds[kind].name.as_str())), [Some("Device"), Some("Device"), Some("Fence"), None]);
+            assert_eq!(names.map(|name| generator.trait_named(name)), [Some("Device"), Some("Device5"), Some("Fence"), None]);
+            let described = |place: &str, param: &str| generator.described_by(place, param);
+            assert_eq!(described("ID3D12Device::CreateDescriptorHeap", "pDescriptorHeapDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_DESCRIPTOR_HEAP_DESC")));
+            assert_eq!(described("ID3D12Device::CreateCommittedResource", "pDesc"), Some(key("Windows.Win32.Graphics.Direct3D12", "D3D12_RESOURCE_DESC")));
+            assert_eq!([described("ID3D12Device::CreateDescriptorHeap", "pDesc"), described("ID3D12Device::MadeUp", "pDesc"), described("IMadeUp::CreateDescriptorHeap", "pDescriptorHeapDesc"), described("CreateDescriptorHeap", "pDescriptorHeapDesc")], [None, None, None, None]);
+        });
+    }
 }
 
 /// Gives `test` the generator of the trait layer of the APIs `apis`, once it has written that to `out`.

@@ -26,8 +26,7 @@ impl Writer<'_, '_> {
         if self.g.descriptor_api() != Some(api) {
             return None;
         }
-        let kind_of = |name: &str| self.g.interface_api.keys().find(|k| k.1 == name).and_then(|k| self.g.kind_of.get(k)).copied();
-        Some((kind_of(device)?, kind_of(heap)?))
+        Some((self.g.kind_named(device)?, self.g.kind_named(heap)?))
     }
 
     /// Returns the expression of the system's object for `held`, an object argument.
@@ -65,18 +64,19 @@ impl Writer<'_, '_> {
     ///
     /// The object itself for a method of the device, else the device that made the object, if any.
     fn call_device(&self, place: &str) -> String {
-        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
-        let device_kind = self.descriptor_kinds(self.current.get()).map(|(device, _)| device);
-        let of_device = super::same_present(self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)).copied(), device_kind);
-        if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
+        if self.of_descriptor_device(place) { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
     }
 
     /// Returns the calling glue's field of the table entry of the Mapped line's Unmap, for the Map at `place`.
     fn mapped_until_slot(&self, place: &str) -> Option<String> {
         let Some(Exception::Mapped { until, .. }) = self.g.mapped_line_of(place) else { return None };
-        let (interface, method) = until.split_once(PATH_SEPARATOR)?;
-        let trait_name = self.g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone())?;
-        Some(format!("{}_{}", snake(&trait_name), snake(method)))
+        self.entry_named(until)
+    }
+
+    /// Returns the name of the entry of the method at `place` in its interface's table.
+    fn entry_named(&self, place: &str) -> Option<String> {
+        let (interface, method) = place.split_once(PATH_SEPARATOR)?;
+        Some(format!("{}_{}", snake(self.g.trait_named(interface)?), snake(method)))
     }
 
     /// Returns the kinds of the GPU address line in this API, when its crate holds the line (src/api.rs `Exception::Addresses`).
@@ -88,8 +88,7 @@ impl Writer<'_, '_> {
             return None;
         }
         let (device_kind, _) = self.descriptor_kinds(api)?;
-        let resource_kind = self.g.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.g.kind_of.get(k)).copied()?;
-        Some((device_kind, resource_kind))
+        Some((device_kind, self.g.kind_named(resource)?))
     }
 
     /// Returns an expression converting the structure `value`, as the trait holds it, to its C form (`<u64>`).
@@ -903,22 +902,13 @@ impl Writer<'_, '_> {
                     let _ = writeln!(after, "        let Some({name}) = (unsafe {{ {adopt}::<{api_type}>({riid_name}, {name}) }}) else {{ return Err(E_FAIL); }};");
                     // The descriptor line: what a method of the device made records the device; a heap the line's making
                     // method made records where the system's descriptors start, their count, type and increment.
-                    if owner == self.current.get() && let Some((device_kind, _)) = self.descriptor_kinds(owner) {
-                        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
-                        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
-                        if of_device && face.is_none() {
-                            let _ = writeln!(after, "        let {name} = made_by_device({name}, &self.object);");
-                            if let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line()
-                                && *made_by == place
-                            {
-                                let _ = writeln!(after, "        let {name} = record_heap({name}, &self.object, {});", crate::names::value_name(desc));
-                            }
-                            if self.address_kinds(owner).is_some()
-                                && let Some(Exception::Addresses { made_by, desc, .. }) = self.g.addresses_line()
-                                && *made_by == place
-                            {
-                                let _ = writeln!(after, "        let {name} = record_buffer({name}, {});", crate::names::value_name(desc));
-                            }
+                    if owner == self.current.get() && self.of_descriptor_device(place) && face.is_none() {
+                        let _ = writeln!(after, "        let {name} = made_by_device({name}, &self.object);");
+                        if let Some((_, desc)) = self.made_heap(place) {
+                            let _ = writeln!(after, "        let {name} = record_heap({name}, &self.object, {desc});");
+                        }
+                        if let Some((_, desc)) = self.made_buffer(place) {
+                            let _ = writeln!(after, "        let {name} = record_buffer({name}, {desc});");
                         }
                     }
                     outs.push(name.clone());
@@ -929,11 +919,8 @@ impl Writer<'_, '_> {
                     let Some(Part::ObjectIn { enum_path: Some(enum_path), .. }) = glued.parts.get(*resource).map(|(_, part)| part) else { continue };
                     let (raw, keep) = self.ref_raw_and_keep(enum_path, resource_name);
                     let until_slot = self.g.lent_of(place).and_then(|exception| match exception {
-                        Exception::Lent { until, .. } => until.split_once(PATH_SEPARATOR),
+                        Exception::Lent { until, .. } => self.entry_named(until),
                         _ => None,
-                    }).and_then(|(interface, method)| {
-                        let trait_name = self.g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone())?;
-                        Some(format!("{}_{}", snake(&trait_name), snake(method)))
                     }).unwrap_or_default();
                     let _ = writeln!(body, "        let lent_resource: Raw = {raw};");
                     let _ = writeln!(body, "        let lent_key = (self.object.raw().addr(), lent_resource.addr(), {subresource_name});");
@@ -1141,8 +1128,8 @@ impl Writer<'_, '_> {
         // Multithread protection, turned on for each new object of a kind that needs it.
         for exception in spec.exceptions {
             let Exception::ProtectThreads { kind, interface, method } = exception else { continue };
-            let Some(kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k)).copied() else { continue };
-            let Some(interface_key) = g.interface_api.keys().find(|k| k.1 == *interface).cloned() else { continue };
+            let Some(kind_index) = g.kind_named(kind) else { continue };
+            let Some(interface_key) = g.interface_named(interface).cloned() else { continue };
             let trait_name = &g.trait_names[&interface_key];
             let table = format!("{trait_name}Table");
             let slot = format!("{}_{}", snake(trait_name), snake(method));
@@ -1273,25 +1260,10 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "        {enum_path}::{kind_name}(mut object) => {{\n            object.device = Some(std::sync::Arc::new(device.clone()));\n            {enum_path}::{kind_name}(object)\n        }}");
             }
             let _ = writeln!(text, "        other => other,\n    }}\n}}\n");
-            let slot_of = |place: &str| -> String {
-                let (interface, method) = place.split_once(PATH_SEPARATOR).unwrap_or_default();
-                let trait_name = g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone()).unwrap_or_default();
-                format!("{}_{}", snake(&trait_name), snake(method))
-            };
+            let slot_of = |place: &str| self.entry_named(place).unwrap_or_default();
             let heap_name = &g.kinds[heap_kind].name;
             // The description's type: what `desc` of the making method points at.
-            let (maker_interface, maker_method) = made_by.split_once(PATH_SEPARATOR).unwrap_or_default();
-            let desc_path = g
-                .read
-                .interfaces
-                .iter()
-                .find(|(k, _)| k.1 == maker_interface)
-                .and_then(|(_, interface)| interface.methods.iter().find(|m| m.name == maker_method))
-                .and_then(|m| m.params.iter().find(|p| p.name == *desc))
-                .and_then(|p| crate::emit::pointee(&p.ty))
-                .and_then(|(inner, _, _)| crate::emit::named(inner))
-                .map(|k| self.record_path(&k))
-                .unwrap_or_default();
+            let desc_path = g.described_by(made_by, desc).map(|of| self.record_path(&of)).unwrap_or_default();
             let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start (and, shader visible, its GPU descriptors) and\n/// the device's increment for its type (the descriptor line, src/api.rs); a heap whose start the system answers as zero\n/// gets no record, and no descriptor of it passes.");
             let _ = writeln!(text, "fn record_heap<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>, desc: &{desc_path}) -> {enum_path}<A> {{");
             let _ = writeln!(text, "    let {enum_path}::{heap_name}(mut heap) = made else {{ return made; }};");
@@ -1312,18 +1284,7 @@ impl Writer<'_, '_> {
                 && let Some(Exception::Addresses { address, made_by, desc, .. }) = g.addresses_line()
             {
                 let resource_name = &g.kinds[resource_kind].name;
-                let (maker_interface, maker_method) = made_by.split_once(PATH_SEPARATOR).unwrap_or_default();
-                let desc_path = g
-                    .read
-                    .interfaces
-                    .iter()
-                    .find(|(k, _)| k.1 == maker_interface)
-                    .and_then(|(_, interface)| interface.methods.iter().find(|m| m.name == maker_method))
-                    .and_then(|m| m.params.iter().find(|p| p.name == *desc))
-                    .and_then(|p| crate::emit::pointee(&p.ty))
-                    .and_then(|(inner, _, _)| crate::emit::named(inner))
-                    .map(|k| self.record_path(&k))
-                    .unwrap_or_default();
+                let desc_path = g.described_by(made_by, desc).map(|of| self.record_path(&of)).unwrap_or_default();
                 let _ = writeln!(text, "/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,\n/// src/api.rs); a resource that is no buffer (whose address d3d12.h answers as zero), or whose address the system\n/// answers as zero, gets no record, and no address of it passes.");
                 let _ = writeln!(text, "fn record_buffer<A: System>(made: {enum_path}<A>, desc: &{desc_path}) -> {enum_path}<A> {{");
                 let _ = writeln!(text, "    let {enum_path}::{resource_name}(mut resource) = made else {{ return made; }};");
@@ -1359,12 +1320,7 @@ impl Writer<'_, '_> {
             // Each trait once per type: a face's chain may share bases with the kind's or another face's.
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {
-                let root_has_api = !g.apiless.borrow().contains(&g.chain_root(interface_key));
-                let is_root = g.chain_root(interface_key) == *interface_key;
-                let _ = writeln!(text, "impl<A: System> {} for {name}<A> {{", self.trait_path(interface_key));
-                if is_root && root_has_api {
-                    let _ = writeln!(text, "    type Api = A;\n");
-                }
+                text.push_str(&self.trait_head(interface_key, "impl<A: System>", &format!("{name}<A>"), "A"));
                 let slots = self.slots(interface_key);
                 for slot in slots.iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = names::path(&interface_key.1, &slot.method.name);
@@ -1384,12 +1340,7 @@ impl Writer<'_, '_> {
                         continue;
                     }
                     implemented.push(interface_key.clone());
-                    let root_has_api = !g.apiless.borrow().contains(&g.chain_root(&interface_key));
-                    let is_root = g.chain_root(&interface_key) == interface_key;
-                    let _ = writeln!(text, "impl<A: System> {} for {name}<A> {{", self.trait_path(&interface_key));
-                    if is_root && root_has_api {
-                        let _ = writeln!(text, "    type Api = A;\n");
-                    }
+                    text.push_str(&self.trait_head(&interface_key, "impl<A: System>", &format!("{name}<A>"), "A"));
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
@@ -1428,13 +1379,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "    pub unsafe fn new({}) -> {name} {{\n        {name} {{ {} }}\n    }}\n}}\n", parameters.join(NAME_LIST_SEPARATOR), names_list.join(NAME_LIST_SEPARATOR));
             }
             let mut top_bindings: Vec<String> = own_kinds.iter().map(|&k| format!("    type {} = System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
-            for exception in spec.exceptions {
-                if let Exception::BoundObject { name, kind, .. } = exception
-                    && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                {
-                    top_bindings.push(format!("    type {name} = System{}<Self>;", g.kinds[kind_index].name));
-                }
-            }
+            top_bindings.extend(self.bound_names(api, api).into_iter().map(|(name, kind)| format!("    type {name} = System{}<Self>;", g.kinds[kind].name)));
             // Memory a Map lends (an exception line), once for the API.
             if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
                 top_bindings.push("    type Mapped = ForeignLent;".to_string());
@@ -1452,14 +1397,7 @@ impl Writer<'_, '_> {
                 let other_top = g.outside_top_path(other);
                 let other_direct = direct_alias(folder);
                 let mut lines: Vec<String> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == other).map(|k| format!("    type {} = {other_direct}::System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
-                for exception in spec.exceptions {
-                    if let Exception::Binds { api: bound_api, name, kind } = exception
-                        && bound_api == folder
-                        && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
-                    {
-                        lines.push(format!("    type {name} = System{}<Self>;", g.kinds[kind_index].name));
-                    }
-                }
+                lines.extend(self.bound_names(other, api).into_iter().map(|(name, kind)| format!("    type {name} = System{}<Self>;", g.kinds[kind].name)));
                 let mut other_functions = String::new();
                 let other_spec = g.apis[other];
                 let mut listed: Vec<&Method> = g
@@ -1550,6 +1488,139 @@ fn count_kept(glued: &Glued, count: usize) -> bool {
 /// Returns whether the part named `name` is a value passed as a newtype (its number is the newtype's field).
 fn newtype_value(glued: &Glued, name: &str) -> bool {
     glued.parts.iter().any(|(n, part)| n == name && matches!(part, Part::Value { form: super::ValueForm::Newtype, .. }))
+}
+
+#[cfg(test)]
+mod placed_tests {
+    use std::collections::BTreeSet;
+
+    use super::super::{api_in, coded_of, writing};
+    use crate::emit::Key;
+
+    const REFUSED: &str = "return Err(E_INVALIDARG);";
+
+    /// Checks which kinds the Direct3D 12 glue judges by their device: every kind of the API but the device's, and none of another API.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12devicechild>: each is "a child of" the device that made it.)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn every_child_of_a_device_is_judged_by_it() {
+        writing("direct3d-12", |writer| {
+            let api = api_in(writer, "direct3d-12");
+            let judged: BTreeSet<&str> = writer.descriptor_device_kinds(api).into_iter().map(|kind| writer.g.kinds[kind].name.as_str()).collect();
+            assert_eq!(judged, BTreeSet::from(["CommandAllocator", "CommandQueue", "DescriptorHeap", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"]));
+            assert!(writer.descriptor_device_kinds(api_in(writer, "direct3d-11")).is_empty());
+            let name = |kind: usize| writer.g.kinds[kind].name.as_str();
+            assert_eq!(writer.descriptor_kinds(api).map(|(device, heap)| [name(device), name(heap)]), Some(["Device", "DescriptorHeap"]));
+            assert_eq!(writer.address_kinds(api).map(|(device, resource)| [name(device), name(resource)]), Some(["Device", "Resource"]));
+        });
+    }
+
+    /// Checks what the calling glue holds beside each kind of object: the device that made it, and a heap's and a buffer's record; none for the device.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_is_held_with_its_maker_and_its_record() {
+        writing("direct3d-12", |writer| {
+            let kinds = ["ID3D12Device", "ID3D12Fence", "ID3D12DescriptorHeap", "ID3D12Resource"].map(|name| writer.g.kind_named(name).expect("a kind"));
+            let fields = |kind: usize| writer.kind_fields(kind).into_iter().map(|(field, _)| field).collect::<Vec<_>>();
+            assert_eq!(kinds.map(fields), [vec![], vec!["device"], vec!["device", "descriptors"], vec!["device", "buffer"]]);
+            assert_eq!(kinds.map(|kind| writer.new_fields(kind)), ["", ", device: None", ", device: None, descriptors: None", ", device: None, buffer: None"]);
+        });
+    }
+
+    /// Checks how the system's object is taken from the calling glue's: one of the calls' device, or of any where its kind is judged by none.
+    ///
+    /// Of an argument several kinds are, it is that of whichever is given.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_is_passed_only_to_its_own_device() {
+        writing("direct3d-12", |writer| {
+            let [fence, device] = ["ID3D12Fence", "ID3D12Device"].map(|name| writer.g.kind_named(name).expect("a kind"));
+            let same = |of: &str| format!("if !crate::heaps::same_owner(held.device.as_ref().map(|device| device.raw()), {of}) {{ {REFUSED} }} ");
+            assert_eq!(writer.owned_raw(&[fence], None, "ID3D12Device::CreateHeap", REFUSED), format!("{{ {}held.raw() }}", same("Some(self.object.raw())")));
+            assert_eq!(writer.owned_raw(&[fence], None, "ID3D12CommandQueue::Signal", REFUSED), format!("{{ {}held.raw() }}", same("self.device.as_ref().map(|device| device.raw())")));
+            assert_eq!([writer.owned_raw(&[device], None, "ID3D12CommandQueue::Signal", REFUSED), writer.owned_raw(&[], None, "ID3D12CommandQueue::Signal", REFUSED)], ["held.raw()", "held.raw()"]);
+        });
+        writing("direct3d-11", |writer| {
+            let each = |then: &str| ["Buffer", "Texture1D", "Texture2D", "Texture3D"].map(|kind| format!("direct3d_11::ResourceRef::{kind}(object) => {then}")).join(", ");
+            assert_eq!(writer.owned_raw(&[], Some("direct3d_11::ResourceRef"), "ID3D11DeviceContext::CopyResource", REFUSED), format!("match held {{ {} }}", each("object.raw()")));
+            let (raw, kept) = writer.ref_raw_and_keep("direct3d_11::ResourceRef", "resource");
+            assert_eq!([raw, kept], [each("object.raw()"), each("Box::new((*object).clone())")].map(|arms| format!("match &resource {{ {arms} }}")));
+        });
+    }
+
+    /// Checks the name of a method's entry in its interface's table, and which gives back the memory a resource's Map lends: that of the pair's Unmap.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-unmap>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_maps_memory_is_given_back_by_the_entry_of_unmap() {
+        writing("direct3d-12", |writer| {
+            assert_eq!(["ID3D12Resource::Map", "ID3D12Resource::Unmap", "ID3D12Device::CreateFence"].map(|place| writer.mapped_until_slot(place)), [Some("resource_unmap".to_string()), Some("resource_unmap".to_string()), None]);
+            assert_eq!(["ID3D11DeviceContext::Unmap", "IMadeUp::Unmap", "Unmap"].map(|place| writer.entry_named(place)), [Some("device_context_unmap".to_string()), None, None]);
+        });
+    }
+
+    /// Checks how an index buffer's and a stream output's addresses are passed to the system: each of a buffer of the call's device that holds what is
+    /// read there, and of a stream output of no size as zero.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_stream_output_buffer_view>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_address_is_converted_with_what_is_read_there() {
+        writing("direct3d-12", |writer| {
+            let system = |address: &str, need: &str| format!("crate::buffers::system_buffer_address({address}.resource.buffer.as_deref(), {address}.resource.device.as_ref().map(|device| device.raw()), device, {address}.offset, {need})");
+            let index = writer.addresses_converted(&coded_of(writer, "D3D12_INDEX_BUFFER_VIEW"), "view", "device");
+            assert!(index.starts_with(&format!("({}).map(|a0| ", system("view.buffer_location", "u64::from(view.size_in_bytes)"))), "{index}");
+            assert!(index.ends_with(" { buffer_location: a0, size_in_bytes: view.size_in_bytes, format: view.format })"), "{index}");
+            let stream = writer.addresses_converted(&coded_of(writer, "D3D12_STREAM_OUTPUT_BUFFER_VIEW"), "view", "device");
+            let unless_unused = |field: &str, need: &str| format!("if view.size_in_bytes == 0 {{ Some(0) }} else {{ view.{field}.as_ref().and_then(|address| {}) }}", system("address", need));
+            assert!(stream.starts_with(&format!("match ({}, {},) {{ (Some(a0), Some(a1),) => Some(", unless_unused("buffer_location", "view.size_in_bytes"), unless_unused("buffer_filled_size_location", "4_u64"))), "{stream}");
+            assert!(stream.ends_with(" { buffer_location: a0, size_in_bytes: view.size_in_bytes, buffer_filled_size_location: a1 }), _ => None }"), "{stream}");
+        });
+    }
+
+    /// Checks that a count beside a pointer is written in its own C type: a program's length is a `SIZE_T`, a stream output's count of strides a `UINT`.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_graphics_pipeline_state_desc>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_count_beside_a_pointer_is_written_in_its_own_type() {
+        writing("direct3d-12", |writer| {
+            let coded = coded_of(writer, "D3D12_GRAPHICS_PIPELINE_STATE_DESC");
+            let mut body = String::new();
+            writer.indirect_written(&mut body, &coded, "desc", "ID3D12Device::CreateGraphicsPipelineState", REFUSED);
+            let written = |label: &str| {
+                let at = coded.indirect.iter().position(|item| item.label == label).unwrap_or_else(|| panic!("no {label}"));
+                let line = body.lines().find(|line| line.contains(&format!("let Some(desc_{at}_count) = "))).unwrap_or_else(|| panic!("{label} is not counted: {body}"));
+                (line.contains(".and_then(|count| u32::try_from(count).ok())"), body.contains(&format!("put_usize(&mut desc_bytes.0, POINTED_{}[{at}].1, desc_{at}_count);", coded.ident.to_ascii_uppercase())))
+            };
+            assert_eq!([written("VS.pShaderBytecode"), written("StreamOutput.pBufferStrides")], [(false, true), (true, false)]);
+        });
+    }
+
+    /// Checks the function that takes over an object several kinds are: the API's own that has the interface, named from another by its crate.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_object_of_several_kinds_is_taken_over_by_its_own_api() {
+        for (folder, named) in [("direct3d-11", "resource_object_of"), ("direct3d-12", "direct3d_11_direct::resource_object_of")] {
+            writing(folder, |writer| {
+                let resource: Key = writer.g.interface_named("ID3D11Resource").expect("an interface").clone();
+                assert_eq!(writer.several_of(&resource), named, "from {folder}");
+            });
+        }
+    }
+
+    /// Checks the value that holds nothing of a handle, which is its zero, and of a structure, which is read from zero bytes.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_handle_that_holds_nothing_is_zero_and_a_structure_is_read_from_none() {
+        writing("directx-graphics-infrastructure", |writer| {
+            let nothing = |name: &str| writer.nothing_of_one(&writer.record_path(writer.g.read.records.keys().find(|key| key.1 == name).expect("a type"))).expect("a value");
+            assert_eq!(nothing("HMONITOR"), "Default::default()");
+            assert!(nothing("DXGI_RATIONAL").starts_with("decode_windows_win32_graphics_dxgi_common_dxgi_rational(&[u8::MIN; size_of::<"), "{}", nothing("DXGI_RATIONAL"));
+        });
+    }
 }
 
 #[cfg(test)]
