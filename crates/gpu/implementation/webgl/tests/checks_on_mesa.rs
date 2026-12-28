@@ -46,6 +46,15 @@ mod host {
     pub fn shown(_: &mut Backend, _: u32) -> Vec<u8> {
         unreachable!("no check run on this host presents")
     }
+
+    /// A clock's reading.
+    pub fn milliseconds() -> f64 {
+        START.elapsed().as_secs_f64() * 1000.0
+    }
+
+    /// When the clock was first read.
+    static START: std::sync::LazyLock<std::time::Instant> =
+        std::sync::LazyLock::new(std::time::Instant::now);
 }
 
 #[allow(
@@ -73,6 +82,11 @@ fn reached(check: fn()) {
 #[test]
 fn signed_normalised_texels_drawn_then_copied() {
     reached(checks::signed_normalised_texels_drawn_then_copied);
+}
+
+#[test]
+fn a_wait_for_a_fence_ends_with_the_work_before_it() {
+    reached(checks::a_wait_for_a_fence_ends_with_the_work_before_it);
 }
 
 #[test]

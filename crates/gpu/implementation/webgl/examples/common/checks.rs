@@ -9,8 +9,8 @@ use wcontainers_gpu::{
 
 /// What these checks need of the host that runs them is the module `host` of the crate including
 /// this file: `Backend`, the device type; `make()`, a new device; `window(&mut b)`, a window to present
-/// into as the host's graphics hook names it; and `shown(&mut b, window)`, the texels last shown in it,
-/// rows top first, tightly packed in the surface's format. These checks make two devices and read a
+/// into as the host's graphics hook names it; `shown(&mut b, window)`, the texels last shown in it,
+/// rows top first, tightly packed in the surface's format; and `milliseconds()`, a clock. These checks make two devices and read a
 /// window, which the conformance suite, taking one value per test, does not.
 use crate::host;
 
@@ -8368,6 +8368,85 @@ pub fn timestamps_and_their_disjoint_flag() {
         "timestamps {t0} then {t1}, not disjoint"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A fragment program of many steps a pixel, each on the last one's value, so none can be left out.
+const SLOW: &str = "
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    var x = u32(p.x) + 64u * u32(p.y);
+    for (var i = 0u; i < 4096u; i++) { x = x * 1664525u + 1013904223u; }
+    return vec4<u32>(x);
+}
+";
+
+/// A fence waited for is one the GPU has reached: of the time a long draw takes, the wait holds more than the
+/// read of its target after it, which has the draw's texels to hand. The draws double until the two
+/// take a fifth of a second together.
+pub fn a_wait_for_a_fence_ends_with_the_work_before_it() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, SLOW, "vs", "fs");
+    let f = Format::R32Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let size = [64, 64, 1];
+    let t = kit::texture(&mut b, TextureDimension::D2, f, size, 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    let whole = [kit::viewport(0.0, 0.0, 64.0, 64.0)];
+    let want: Vec<u32> = (0..64 * 64)
+        .map(|at| {
+            (0..4096).fold(at, |x: u32, _| {
+                x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+            })
+        })
+        .collect();
+    let mut draws = 1;
+    loop {
+        b.begin_pass(&kit::pass(&v, [0; 4], None));
+        for _ in 0..draws {
+            let list = Topology::TriangleList;
+            b.draw(&kit::call(&k, &program, None, &whole, list, 3));
+        }
+        b.end_pass();
+        let start = host::milliseconds();
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        let waited = host::milliseconds() - start;
+        let mut texels = vec![0; 64 * 64 * 4];
+        b.read_back_now(
+            &ReadSource::Texture {
+                region: TextureRegion {
+                    texture: &t,
+                    mip: 0,
+                    layer: 0,
+                    origin: Origin::default(),
+                    stencil: false,
+                },
+                extent: Extent {
+                    width: 64,
+                    height: 64,
+                    depth_or_layers: 1,
+                },
+            },
+            &mut texels,
+        )
+        .expect("read_back_now");
+        let read = host::milliseconds() - start - waited;
+        assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+        assert!(b.fence_done(&fence), "a fence waited for");
+        assert!(texels == words(&want), "{draws} draws");
+        if waited + read >= 200.0 {
+            assert!(
+                waited > read,
+                "{draws} draws: {waited} ms in the wait, {read} ms in the read after it"
+            );
+            break;
+        }
+        draws *= 2;
+    }
 }
 
 /// Half of a 4 by 4 target, cut by its diagonal through pixel centres, so the pixels on it are partly

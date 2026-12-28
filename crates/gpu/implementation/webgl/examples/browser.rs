@@ -60,6 +60,9 @@ extern "C" {
     /// Gives the last canvas made a drawing buffer of this size, as a host sizes the window it hands over.
     #[wasm_bindgen(js_namespace = window, js_name = sizeCanvas)]
     fn size_canvas(width: u32, height: u32);
+    /// The page's clock.
+    #[wasm_bindgen(js_namespace = performance, js_name = now)]
+    fn clock() -> f64;
     /// Hands the page a panic's message before the module traps.
     #[wasm_bindgen(js_namespace = window)]
     fn panicked(message: &str);
@@ -127,7 +130,7 @@ thread_local! {
 
 /// The checks' host in the browser: each device on a new canvas.
 mod host {
-    use super::{Gl, OFF, make_context, on_canvas, shown_texels, size_canvas};
+    use super::{Gl, OFF, clock, make_context, on_canvas, shown_texels, size_canvas};
 
     pub type Backend = Gl;
 
@@ -153,6 +156,10 @@ mod host {
     pub fn shown(_: &mut Gl, _: u32) -> Vec<u8> {
         shown_texels()
     }
+
+    pub fn milliseconds() -> f64 {
+        clock()
+    }
 }
 
 /// Every check of examples/common/checks.rs, by name; the shared suite's programs are [`shared::PROGRAMS`].
@@ -169,6 +176,7 @@ macro_rules! suite {
 }
 
 suite!(
+    a_wait_for_a_fence_ends_with_the_work_before_it,
     vertex_and_instance_numbers_include_the_bases,
     streams_read_at_their_offsets,
     fans_and_rewritten_indices_keep_their_numbers,

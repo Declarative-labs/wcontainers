@@ -35,6 +35,11 @@ fn sampled(check: fn()) {
 mod kit;
 
 #[test]
+fn a_wait_for_a_fence_ends_with_the_work_before_it() {
+    sampled(checks::a_wait_for_a_fence_ends_with_the_work_before_it);
+}
+
+#[test]
 fn vertex_and_instance_numbers_include_the_bases() {
     sampled(checks::vertex_and_instance_numbers_include_the_bases);
 }

@@ -5091,10 +5091,24 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let Some(sync) = fence.sync.as_ref().filter(|_| !fence.done.get()) else {
             return;
         };
+        // A browser tells a fence's state between its tasks alone, and Chromium's `finish` only flushes: what
+        // waits there is a read of the canvas, which follows all the work before it.
         #[cfg(target_arch = "wasm32")]
         {
             let _ = sync;
-            self.gl.finish();
+            if self.applied.read_framebuffer != Some(0) {
+                self.gl.bind_framebuffer(gles::READ_FRAMEBUFFER, 0);
+                self.applied.read_framebuffer = Some(0);
+            }
+            self.gl.read_pixels(
+                0,
+                0,
+                1,
+                1,
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                PixelPack::Bytes(&mut [0; 4]),
+            );
         }
         #[cfg(not(target_arch = "wasm32"))]
         while self

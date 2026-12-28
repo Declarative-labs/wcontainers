@@ -64,6 +64,15 @@ pub fn shown(_: &mut Backend, _: u32) -> Vec<u8> {
     })
 }
 
+/// A clock's reading.
+pub fn milliseconds() -> f64 {
+    START.elapsed().as_secs_f64() * 1000.0
+}
+
+/// When the clock was first read.
+static START: std::sync::LazyLock<std::time::Instant> =
+    std::sync::LazyLock::new(std::time::Instant::now);
+
 thread_local! {
     /// The test's window: a 4 by 4 popup on the device thread, read as the compositor shows it.
     static OPEN: RefCell<Option<Win32TestWindow>> = const { RefCell::new(None) };
