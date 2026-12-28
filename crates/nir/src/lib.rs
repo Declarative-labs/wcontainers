@@ -1,4 +1,4 @@
-//! Turns NIR, the shader form Mesa's OpenGL and Vulkan drivers receive, into the common form of
+//! Turns NIR, the shader form Mesa's OpenGL drivers receive, into the common form of
 //! `wcontainers-gpu` (a validated naga module): NIR read straight into naga (`direct`, route
 //! B). The parts that read NIR link the pinned Mesa and are built when `WCONTAINERS_MESA`
 //! names its build (`mesa/build`).
@@ -8,7 +8,7 @@ pub mod bind;
 pub mod direct;
 #[cfg(mesa)]
 pub mod mesa;
-pub mod spirv;
+pub mod valid;
 
 /// Why a shader did not reach the common form.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

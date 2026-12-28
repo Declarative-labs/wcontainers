@@ -1089,12 +1089,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glam"
-version = "0.30.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1105,18 +1099,6 @@ name = "glow"
 version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29038e1c483364cc6bb3cf78feee1816002e127c331a1eec55a4d202b9e1adb5"
-dependencies = [
- "js-sys",
- "slotmap",
- "wasm-bindgen",
- "web-sys",
-]
-
-[[package]]
-name = "glow"
-version = "0.18.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "263218b0ba2b0715c3370fb04674f5f8aa331594b521c94ff0a8e4a8472d1386"
 dependencies = [
  "js-sys",
  "slotmap",
@@ -4688,23 +4670,17 @@ dependencies = [
 name = "wcontainers-nir"
 version = "0.1.0"
 dependencies = [
- "ash",
  "blake3",
- "glam",
- "glow 0.18.0",
- "khronos-egl",
- "libloading",
  "naga",
- "rand 0.9.5",
- "rand_chacha",
  "serde",
  "serde_json",
- "spirv",
  "thiserror",
  "wcontainers-gpu",
+ "wcontainers-gpu-webgpu",
  "wcontainers-mesa-compiler",
  "wcontainers-mesa-compiler-direct",
  "wcontainers-shaders",
+ "wgpu",
  "zerocopy",
 ]
 
@@ -5306,7 +5282,7 @@ dependencies = [
  "bytemuck",
  "cfg-if",
  "cfg_aliases",
- "glow 0.17.0",
+ "glow",
  "glutin_wgl_sys",
  "gpu-allocator",
  "hashbrown 0.17.1",

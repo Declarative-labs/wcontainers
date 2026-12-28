@@ -977,7 +977,7 @@ fn convert<B: Gpu>(backend: &mut B, shader: &Drawn, variant: &Variant) -> Result
     {
         let slow_paths = std::mem::take(&mut routed.slow_paths);
         let module = wcontainers_nir::direct::plain(routed).map_err(|e| e.to_string())?;
-        let info = wcontainers_nir::spirv::validate(&module).map_err(|e| e.to_string())?;
+        let info = wcontainers_nir::valid::validate(&module).map_err(|e| e.to_string())?;
         let entry_point = module
             .entry_points
             .first()
@@ -1148,7 +1148,8 @@ fn convert_geometry<B: Gpu>(
         .ok_or("a geometry program without its pass-through")?
         .clone();
     crate::position::transform(&mut drawn.module, drawn_from_records(variant.transform))?;
-    drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
+    crate::position::unclipped(&mut drawn.module, variant.unclipped);
+    drawn.info = wcontainers_nir::valid::validate(&drawn.module).map_err(|e| e.to_string())?;
     let shader = backend
         .create_shader(&drawn)
         .map_err(|e| format!("{e:?}"))?;
@@ -1206,7 +1207,8 @@ fn convert_evaluation<B: Gpu>(
         .first_mut()
         .ok_or("an evaluation program without its vertex form")?;
     meet_inputs(&mut drawn.module, &variant.interpolation);
-    drawn.info = wcontainers_nir::spirv::validate(&drawn.module).map_err(|e| e.to_string())?;
+    crate::position::unclipped(&mut drawn.module, variant.unclipped);
+    drawn.info = wcontainers_nir::valid::validate(&drawn.module).map_err(|e| e.to_string())?;
     converted.reflection.outputs = stream::outputs(&drawn.module);
     let shader = backend.create_shader(drawn).map_err(|e| format!("{e:?}"))?;
     let set = wcontainers_nir::bind::stage_set(ShaderStage::Vertex);

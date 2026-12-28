@@ -1,30 +1,12 @@
-//! OpenGL's buffers as candidate B takes them (each block an array of words, read and written at
-//! byte offsets), run: a GLSL compute program reading a std140 uniform block and writing a std430
-//! storage block goes through Mesa's GLSL compiler, the common form and naga's SPIR-V writer, runs
-//! on lavapipe, and is held to what GLSL's layout rules and arithmetic give, computed here.
+//! OpenGL's buffers as route B takes them (each block an array of words, read and written at byte offsets), run: a GLSL compute program
+//! reading a std140 uniform block and writing a std430 storage block goes through Mesa's GLSL compiler and the common form, runs on the
+//! WebGPU back end, and is held to what GLSL's layout rules and arithmetic give, computed here.
 #![cfg(all(mesa, feature = "standalone"))]
 
-#[allow(
-    dead_code,
-    reason = "the corpus harness; this test runs one compute program through it"
-)]
-#[path = "corpus/compare.rs"]
-mod compare;
-#[allow(
-    dead_code,
-    reason = "the corpus harness; this test runs one compute program through it"
-)]
-#[path = "corpus/interface.rs"]
-mod interface;
-#[allow(
-    dead_code,
-    reason = "the corpus harness; this test runs one compute program through it"
-)]
-#[path = "corpus/lavapipe.rs"]
-mod lavapipe;
+#[path = "support/device.rs"]
+mod device;
 
-use ash::vk;
-use lavapipe::{Descriptor, Element, Job, Lavapipe};
+use device::{Bound, computed};
 use wcontainers_gpu::reflect::SlotKind;
 use wcontainers_nir::mesa::{DrawSettings, Stage};
 
@@ -145,54 +127,28 @@ fn opengl_buffers_as_words_compute_what_glsl_says() {
         .expect("it flattens");
     let reflection = drawn.bindings;
     let module = wcontainers_nir::direct::module(drawn.flat).expect("route B takes it");
-    wcontainers_nir::spirv::validate(&module).expect("it validates");
-    let entry = module.entry_points[0].name.clone();
-    let words = compare::write_spirv(
-        &module,
-        naga::ShaderStage::Compute,
-        &entry,
-        naga::back::spv::WriterFlags::empty(),
-    )
-    .expect("naga writes the module");
-
     let word = size_of::<u32>();
     let results = vec![0; word + INVOCATIONS * VALUES_EACH * word];
     // Every uniform block is given the inputs (the default block, unused here, among them).
-    let descriptors: Vec<Descriptor> = reflection
+    let buffers: Vec<Bound> = reflection
         .iter()
         .map(|r| {
-            let (kind, bytes) = match r.kind {
-                SlotKind::Uniform => (vk::DescriptorType::UNIFORM_BUFFER, inputs()),
-                SlotKind::Storage => (vk::DescriptorType::STORAGE_BUFFER, results.clone()),
+            let (storage, bytes) = match r.kind {
+                SlotKind::Uniform => (false, inputs()),
+                SlotKind::Storage => (true, results.clone()),
                 other => panic!("the program has no {other:?}"),
             };
-            Descriptor {
+            Bound {
                 set: r.set,
                 binding: r.binding,
-                kind,
-                elements: vec![Element::Buffer(bytes)],
+                storage,
+                bytes,
             }
         })
         .collect();
-    let lavapipe = Lavapipe::open().expect("lavapipe");
-    let out = lavapipe
-        .run(&Job {
-            stage: lavapipe::Stage::Compute,
-            words: &words,
-            entry: &entry,
-            descriptors: &descriptors,
-            immediates: &[],
-            groups: [1, 1, 1],
-            vertices: 0,
-            attributes: &[],
-            feeder: None,
-            capture_stride: 0,
-            targets: &[],
-            depth: false,
-            clear: [0; 4],
-        })
-        .expect("the module runs");
-    let storage = &out.storage[0];
+    let held = computed(module, &buffers, 1);
+    let written = buffers.iter().position(|b| b.storage).expect("the block");
+    let storage = &held[written];
     let calls = u32::from_le_bytes(storage[..word].try_into().expect("a word"));
     let sums: Vec<f32> = storage[word..]
         .chunks_exact(word)

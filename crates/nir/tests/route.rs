@@ -1,7 +1,4 @@
-//! Both candidates end to end: programs naga writes as SPIR-V read for Vulkan, NIR's serialised key,
-//! the common form's step, then Zink's SPIR-V and naga's reader (A) or NIR read straight into naga
-//! (B), each validated; and GLSL programs as the OpenGL driver takes them (received, prepared, a
-//! draw's variant) through route B.
+//! GLSL programs as the OpenGL driver takes them (received, prepared, a draw's variant) through route B, each module validated.
 #![cfg(all(mesa, feature = "standalone"))]
 
 #[path = "support/programs.rs"]
@@ -9,94 +6,20 @@ mod programs;
 use programs::{CONTROL, POINT_GEOMETRY, POINT_VERTEX, SHADED_FRAGMENT};
 
 use wcontainers_gpu::{reflect::SLOT_KINDS, reflect::SlotKind, shader::ShaderStage};
-use wcontainers_mesa_compiler::Flat;
 use wcontainers_nir::ConvertError;
 use wcontainers_nir::bind::stage_set;
 use wcontainers_nir::mesa::{
     Assembled, DrawSettings, Flattened, GlslNameKind, NearestSampler, Squares, Stage, Wrap,
 };
-use wcontainers_shaders::ENTRY_POINT;
 
 /// Mesa's compiler through our bridge.
 type Bridge = wcontainers_mesa_compiler_direct::Bridge;
-/// A program read from SPIR-V, owned by the compiler.
-type SpirvProgram = wcontainers_nir::mesa::SpirvProgram<Bridge>;
-/// One stage of a GLSL program as the driver receives it, owned the same way.
+/// One stage of a GLSL program as the driver receives it, owned by the compiler.
 type GlslStage = wcontainers_nir::mesa::GlslStage<Bridge>;
 /// A stage the driver prepared.
 type Prepared = wcontainers_nir::mesa::Prepared<Bridge>;
 /// A program the driver's steps made.
 type Made = wcontainers_nir::mesa::Made<Bridge>;
-
-const COMPUTE: &str = "
-@group(0) @binding(0) var<storage, read_write> data: array<u32>;
-@compute @workgroup_size(1)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    data[id.x] = data[id.x] * 3u + 1u;
-}
-";
-
-fn spirv(wgsl: &str) -> Vec<u32> {
-    let module = naga::front::wgsl::parse_str(wgsl).expect("the test program parses");
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .expect("the test program validates");
-    naga::back::spv::write_vec(&module, &info, &naga::back::spv::Options::default(), None)
-        .expect("naga writes SPIR-V")
-}
-
-const SAMPLED: &str = "
-@group(2) @binding(0) var<uniform> tint: vec4<f32>;
-@group(0) @binding(3) var picture: texture_2d<f32>;
-@group(0) @binding(1) var nearest: sampler;
-@fragment
-fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
-    return textureSample(picture, nearest, at) * tint;
-}
-";
-
-const TRANSLUCENT: &str = "
-@fragment
-fn main(@location(0) colour: vec4<f32>) -> @location(0) vec4<f32> {
-    return colour;
-}
-";
-
-/// A fragment program passing its colour on and writing a sample mask (spirv/masked.frag): from glslang, since
-/// naga writes the mask as a scalar, which Vulkan's SPIR-V (and so the bridge's validator) refuses.
-const MASKED: &[u8] = include_bytes!("spirv/masked.spv");
-
-/// SPIR-V's words from its bytes, little-endian as glslang writes them.
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|w| u32::from_le_bytes(*w))
-        .collect()
-}
-
-/// The sample mask among a fragment entry point's results, and whether colour 0's alpha is the
-/// constant one.
-fn sample_mask_and_alpha_one(module: &naga::Module) -> (bool, bool) {
-    let entry = &module.entry_points[0].function;
-    let result = entry.result.as_ref().expect("a fragment program returns");
-    let naga::TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
-        panic!("route B returns a struct");
-    };
-    let mask = members
-        .iter()
-        .filter(|m| m.binding == Some(naga::Binding::BuiltIn(naga::BuiltIn::SampleMask)))
-        .count();
-    let one = entry
-        .expressions
-        .iter()
-        .any(|(_, e)| matches!(e, naga::Expression::Literal(naga::Literal::F32(v)) if *v == 1.0));
-    (mask == 1, one)
-}
 
 const GLSL_VERTEX: &str = "#version 450
 layout(location = 0) in vec4 corner;
@@ -422,17 +345,6 @@ void main() {
 }
 ";
 
-/// One entry point of `words` read for Vulkan.
-fn read(words: &[u32], stage: Stage) -> SpirvProgram {
-    SpirvProgram::read(words, stage, ENTRY_POINT, false).unwrap()
-}
-
-/// One entry point of `words` read, in the common form of `stage`, flattened: candidate B's input.
-fn flat_of(words: &[u32], stage: Stage) -> Flat {
-    let (common, _) = read(words, stage).to_common_form(stage).unwrap();
-    common.flatten().unwrap()
-}
-
 /// The linked GLSL program of `sources`.
 fn compile(sources: &[(Stage, &str)]) -> Vec<GlslStage> {
     GlslStage::compile(sources).unwrap()
@@ -458,77 +370,70 @@ fn drawn(program: &Prepared) -> Flattened {
         .unwrap()
 }
 
-#[test]
-fn a_compute_program_is_serialized_and_reaches_route_b() {
-    let program = read(&spirv(COMPUTE), Stage::Compute);
-    assert!(!program.serialized().unwrap().is_empty());
-    let (common, _) = program.to_common_form(Stage::Compute).unwrap();
-    let module = wcontainers_nir::direct::module(common.flatten().unwrap()).unwrap();
-    wcontainers_nir::spirv::validate(&module).unwrap();
-    assert_eq!(module.entry_points.len(), 1);
-    assert_eq!(module.entry_points[0].stage, naga::ShaderStage::Compute);
-}
-
+/// The resources a program declares, whatever numbers it gives them, are numbered by kind in its stage's set, as its module declares
+/// them.
 #[test]
 fn resources_are_numbered_by_kind_in_the_stage_set() {
-    let (common, mut bindings) = read(&spirv(SAMPLED), Stage::Fragment)
-        .to_common_form(Stage::Fragment)
-        .unwrap();
+    let program = prepared(
+        Stage::Fragment,
+        "#version 450
+layout(std140, binding = 3) uniform Tint { vec4 tint; };
+layout(binding = 5) uniform sampler2D picture;
+layout(std430, binding = 2) buffer Seen { uint seen[]; };
+layout(location = 0) in vec2 at;
+layout(location = 0) out vec4 colour;
+void main() { seen[0] = 1u; colour = texture(picture, at) * tint; }
+",
+    );
+    let Flattened {
+        flat, mut bindings, ..
+    } = drawn(&program);
     bindings.sort_by_key(|b| b.binding);
     let set = stage_set(ShaderStage::Fragment);
     let found: Vec<_> = bindings
         .iter()
-        .map(|b| (b.kind, b.space, b.register, b.set, b.binding))
+        .map(|b| (b.kind, b.set, b.binding))
         .collect();
-    let first = |kind: SlotKind| SLOT_KINDS[kind as usize].first_binding;
+    let nth = |kind: SlotKind, n| (kind, set, SLOT_KINDS[kind as usize].first_binding + n);
+    let first = |kind| nth(kind, 0);
+    // The default block comes before the program's own.
     assert_eq!(
         found,
         [
-            (SlotKind::Uniform, 2, 0, set, first(SlotKind::Uniform)),
-            (SlotKind::Sampler, 0, 1, set, first(SlotKind::Sampler)),
-            (SlotKind::Texture, 0, 3, set, first(SlotKind::Texture)),
+            first(SlotKind::Uniform),
+            nth(SlotKind::Uniform, 1),
+            first(SlotKind::Sampler),
+            first(SlotKind::Texture),
+            first(SlotKind::Storage),
         ]
     );
-    let module = wcontainers_nir::direct::module(common.flatten().unwrap()).unwrap();
-    wcontainers_nir::spirv::validate(&module).unwrap();
+    let module = wcontainers_nir::direct::module(flat).unwrap();
     assert_eq!(module.entry_points[0].stage, naga::ShaderStage::Fragment);
-    let mut bound: Vec<_> = module
+    let bound = module
         .global_variables
         .iter()
-        .filter_map(|(_, g)| g.binding)
-        .map(|b| (b.group, b.binding))
-        .collect();
+        .filter_map(|(_, g)| g.binding);
+    let mut bound: Vec<_> = bound.map(|b| (b.group, b.binding)).collect();
     bound.sort();
     let expected: Vec<_> = bindings.iter().map(|b| (b.set, b.binding)).collect();
     assert_eq!(bound, expected);
 }
 
+/// What a program is kept by follows what it does, and nothing else.
 #[test]
 fn the_key_follows_the_nir() {
-    let key = |wgsl| read(&spirv(wgsl), Stage::Compute).key().unwrap();
-    assert_eq!(key(COMPUTE), key(COMPUTE));
-    assert_ne!(key(COMPUTE), key(&COMPUTE.replace("3u", "5u")));
-}
-
-#[test]
-fn candidate_b_reads_a_compute_program() {
-    let module = wcontainers_nir::direct::module(flat_of(&spirv(COMPUTE), Stage::Compute)).unwrap();
-    wcontainers_nir::spirv::validate(&module).unwrap();
-    assert_eq!(module.entry_points[0].workgroup_size, [1, 1, 1]);
-}
-
-#[test]
-fn alpha_to_one_gives_route_b_a_sample_mask_and_alpha_one() {
-    for program in [spirv(TRANSLUCENT), words(MASKED)] {
-        let alpha_to_one = true;
-        let (common, _) = SpirvProgram::read(&program, Stage::Fragment, ENTRY_POINT, alpha_to_one)
-            .unwrap()
-            .to_common_form(Stage::Fragment)
-            .unwrap();
-        let module = wcontainers_nir::direct::module(common.flatten().unwrap()).unwrap();
-        wcontainers_nir::spirv::validate(&module).unwrap();
-        assert_eq!(sample_mask_and_alpha_one(&module), (true, true));
-    }
+    let text = |by: u32| {
+        format!(
+            "#version 450
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer Data {{ uint data[]; }};
+void main() {{ data[gl_GlobalInvocationID.x] = data[gl_GlobalInvocationID.x] * {by}u + 1u; }}
+"
+        )
+    };
+    let key = |by| drawn(&prepared(Stage::Compute, &text(by))).key;
+    assert_eq!(key(3), key(3));
+    assert_ne!(key(3), key(5));
 }
 
 #[test]
@@ -581,7 +486,7 @@ fn route_b_reads_a_linked_glsl_program() {
     {
         let Flattened { flat, bindings, .. } = drawn(&received.prepare().unwrap());
         let module = wcontainers_nir::direct::module(flat).unwrap();
-        wcontainers_nir::spirv::validate(&module).unwrap();
+        wcontainers_nir::valid::validate(&module).unwrap();
         let kinds = |kind| bindings.iter().filter(|b| b.kind == kind).count();
         match stage {
             // The default block, the uniform block, the storage block.
@@ -640,7 +545,7 @@ fn vertex_module(vertex: &str) -> naga::Module {
     .swap_remove(0);
     let flat = drawn(&stage.received.prepare().unwrap()).flat;
     let module = wcontainers_nir::direct::module(flat).unwrap();
-    wcontainers_nir::spirv::validate(&module).unwrap();
+    wcontainers_nir::valid::validate(&module).unwrap();
     module
 }
 
@@ -716,7 +621,7 @@ fn rewritten(
         &key,
     )
     .unwrap();
-    wcontainers_nir::spirv::validate(&module.module).unwrap();
+    wcontainers_nir::valid::validate(&module.module).unwrap();
     (module, reflection)
 }
 
@@ -818,7 +723,7 @@ fn an_integer_cube_map_array_sampled_is_loaded_from_a_2d_array_of_its_faces() {
         .unwrap()
         .flat;
     let module = wcontainers_nir::direct::module(flat).unwrap();
-    wcontainers_nir::spirv::validate(&module).unwrap();
+    wcontainers_nir::valid::validate(&module).unwrap();
     let textures: Vec<_> = module
         .global_variables
         .iter()
@@ -850,7 +755,7 @@ fn at_samples(program: &Prepared, samples: u32) -> Result<naga::Module, ConvertE
     };
     let flat = program.variant(&settings, &[], &[])?.flatten(0)?.flat;
     let module = wcontainers_nir::direct::module(flat)?;
-    wcontainers_nir::spirv::validate(&module).unwrap();
+    wcontainers_nir::valid::validate(&module).unwrap();
     Ok(module)
 }
 
@@ -942,7 +847,7 @@ void main() {{ imageStore(colours, int(gl_GlobalInvocationID.x), vec4(0.25)); }}
         let routed = wcontainers_nir::direct::route(flat).unwrap();
         let made = wcontainers_nir::direct::rewrite(routed, bindings, &named, &key);
         made.map(|(module, _)| {
-            wcontainers_nir::spirv::validate(&module.module).unwrap();
+            wcontainers_nir::valid::validate(&module.module).unwrap();
             let entry = &module.module.entry_points[0].function;
             format!("{:?} {:?}", entry, module.module.functions)
         })
@@ -977,7 +882,7 @@ fn an_image_without_a_format_is_declared_in_the_format_the_variant_names() {
         ..wcontainers_gpu::reflect::VariantKey::default()
     };
     let (module, _) = wcontainers_nir::direct::rewrite(routed(), bindings, &named, &key).unwrap();
-    wcontainers_nir::spirv::validate(&module.module).unwrap();
+    wcontainers_nir::valid::validate(&module.module).unwrap();
     let mut formats: Vec<_> = module
         .module
         .global_variables
@@ -1019,7 +924,7 @@ fn an_array_of_integer_textures_indexed_at_run_time_is_loaded_alike_through_ever
     // The array split into its elements, each loaded where the index names it.
     let unnamed = wcontainers_gpu::reflect::VariantKey::default();
     let (module, _) = wcontainers_nir::direct::rewrite(routed, bindings, &unnamed, &key).unwrap();
-    wcontainers_nir::spirv::validate(&module.module).unwrap();
+    wcontainers_nir::valid::validate(&module.module).unwrap();
     // Elements sampled two ways are left sampled, which the route refuses by name.
     let clamped = NearestSampler {
         wrap: [Wrap::ClampToEdge; naga::VectorSize::Tri as usize],
@@ -1037,7 +942,7 @@ fn the_two_sources_of_a_blend_are_as_wide_as_a_texel() {
     let colours = |text: &str| {
         let flat = drawn(&prepared(Stage::Fragment, text)).flat;
         let module = wcontainers_nir::direct::module(flat).unwrap();
-        wcontainers_nir::spirv::validate(&module).unwrap();
+        wcontainers_nir::valid::validate(&module).unwrap();
         let result = module.entry_points[0].function.result.as_ref().unwrap();
         let naga::TypeInner::Struct { members, .. } = &module.types[result.ty].inner else {
             panic!("route B returns a struct");
@@ -1127,7 +1032,7 @@ fn through_the_stage_helper(made: Flattened) {
     let unnamed = wcontainers_gpu::reflect::VariantKey::default();
     let converted = wcontainers_nir::direct::geometry(routed, bindings, &unnamed, &key).unwrap();
     for form in &converted.modules {
-        wcontainers_nir::spirv::validate(&form.module).unwrap();
+        wcontainers_nir::valid::validate(&form.module).unwrap();
     }
 }
 
@@ -1380,7 +1285,7 @@ fn a_tessellation_pair_from_glsl_goes_through_route_b_and_the_stage_helper() {
     let hull =
         wcontainers_nir::direct::hull(routed, bindings, tessellator, &unnamed, &key).unwrap();
     for form in domain.modules.iter().chain(&hull.modules) {
-        wcontainers_nir::spirv::validate(&form.module).unwrap();
+        wcontainers_nir::valid::validate(&form.module).unwrap();
     }
 }
 

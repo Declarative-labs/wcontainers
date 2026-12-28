@@ -18,8 +18,8 @@ use wcontainers_nir::bind::{BEYOND_LIMIT, OUT_OF_MEMORY, UNBOUNDED};
 use wcontainers_nir::direct::FLATTEN;
 use wcontainers_nir::mesa::{
     CONVERTER_VERSION, DrawSettings, GLSL_INTERPOLATION, GLSL_NAME_KIND, GlslName, GlslNameKind,
-    Interpolation, NIR_SERIALIZE, SLOT_KIND, SPIRV_TO_NIR, SQUARES_KIND, Stage, StreamedOutput,
-    StreamedOutputs, Swizzle, VARIANT_RESULT, Wrap,
+    Interpolation, NIR_SERIALIZE, SLOT_KIND, SQUARES_KIND, Stage, StreamedOutput, StreamedOutputs,
+    Swizzle, VARIANT_RESULT, Wrap,
 };
 
 /// The stand-in's programs: a number naming each, so a record says which program a call was given.
@@ -34,46 +34,22 @@ const TESS_CONTROL: Tag = 14;
 const TESS_EVALUATION: Tag = 15;
 /// What the stand-in's prepare steps give: the program of the received one, plus this.
 const PREPARED: Tag = 100;
-/// The program `spirv_read` gives and the common form made of it.
-const READ: Tag = 1;
-const COMMON: Tag = 2;
 /// The variant the variant steps give.
 const VARIANT: Tag = 40;
 
-/// Every stage, its received program and the bridge's number for it (`enum wc_stage`).
-const STAGES: [(Stage, Tag, u32); 6] = [
-    (Stage::Vertex, VERTEX, constants::STAGE_VERTEX),
-    (Stage::Fragment, FRAGMENT, constants::STAGE_FRAGMENT),
-    (Stage::Compute, COMPUTE, constants::STAGE_COMPUTE),
-    (Stage::Geometry, GEOMETRY, constants::STAGE_GEOMETRY),
-    (
-        Stage::TessControl,
-        TESS_CONTROL,
-        constants::STAGE_TESS_CONTROL,
-    ),
-    (
-        Stage::TessEvaluation,
-        TESS_EVALUATION,
-        constants::STAGE_TESS_EVALUATION,
-    ),
+/// Every stage and its received program.
+const STAGES: [(Stage, Tag); 6] = [
+    (Stage::Vertex, VERTEX),
+    (Stage::Fragment, FRAGMENT),
+    (Stage::Compute, COMPUTE),
+    (Stage::Geometry, GEOMETRY),
+    (Stage::TessControl, TESS_CONTROL),
+    (Stage::TessEvaluation, TESS_EVALUATION),
 ];
 
 /// One call the stand-in received, with its arguments.
 #[derive(Clone, Debug, PartialEq)]
 enum Call {
-    SpirvRead {
-        words: Vec<u32>,
-        stage: u32,
-        entry: String,
-        alpha_to_one: bool,
-    },
-    SpirvKey(Tag),
-    CommonForm {
-        shader: Tag,
-        set: u32,
-        ranges: [SlotRange; 4],
-    },
-    CommonFlatten(Tag),
     GlslToNir([Option<String>; 6]),
     Prepare {
         step: &'static str,
@@ -104,9 +80,7 @@ enum Call {
 /// What the stand-in answers, each taken by the next call of its step (its default otherwise).
 #[derive(Default)]
 struct Answers {
-    read: Option<Option<Tag>>,
     key: Option<Option<Vec<u8>>>,
-    common: Option<SpirvCommonForm<Tag>>,
     flat: Option<Option<Flat>>,
     glsl: Option<Result<GlslProgram<Tag, Tag, Tag, Tag, Tag, Tag>, Vec<u8>>>,
     prepared: Option<PreparedForm<Tag, Tag>>,
@@ -257,45 +231,22 @@ impl MesaCompiler for Recorder {
     fn new() -> Recorder {
         Recorder
     }
-    fn spirv_read(
-        &self,
-        words: &[u32],
-        stage: u32,
-        entry_point: &CStr,
-        alpha_to_one: bool,
-    ) -> Option<Tag> {
-        record(Call::SpirvRead {
-            words: words.to_vec(),
-            stage,
-            entry: entry_point.to_string_lossy().into_owned(),
-            alpha_to_one,
-        });
-        take(|a| a.read.take()).unwrap_or(Some(READ))
+    // No program is read from SPIR-V.
+    fn spirv_read(&self, _: &[u32], _: u32, _: &CStr, _: bool) -> Option<Tag> {
+        None
     }
-    fn spirv_shader_key(&self, shader: &Tag) -> Option<Vec<u8>> {
-        record(Call::SpirvKey(*shader));
-        take(|a| a.key.take()).unwrap_or(Some(Vec::new()))
+    fn spirv_shader_key(&self, _: &Tag) -> Option<Vec<u8>> {
+        None
     }
-    fn spirv_to_common_form(
-        &self,
-        shader: Tag,
-        set: u32,
-        ranges: &[SlotRange; 4],
-    ) -> SpirvCommonForm<Tag> {
-        record(Call::CommonForm {
-            shader,
-            set,
-            ranges: ranges.clone(),
-        });
-        take(|a| a.common.take()).unwrap_or(SpirvCommonForm {
-            shader: Some(COMMON),
+    fn spirv_to_common_form(&self, _: Tag, _: u32, _: &[SlotRange; 4]) -> SpirvCommonForm<Tag> {
+        SpirvCommonForm {
+            shader: None,
             bindings: Vec::new(),
             result: constants::BIND_OK,
-        })
+        }
     }
-    fn spirv_common_flatten(&self, shader: Tag) -> Option<Flat> {
-        record(Call::CommonFlatten(shader));
-        take(|a| a.flat.take()).unwrap_or(None)
+    fn spirv_common_flatten(&self, _: Tag) -> Option<Flat> {
+        None
     }
     fn glsl_to_nir(
         &self,
@@ -426,7 +377,6 @@ impl MesaCompiler for Recorder {
     }
 }
 
-type SpirvProgram = wcontainers_nir::mesa::SpirvProgram<Recorder>;
 type GlslStage = wcontainers_nir::mesa::GlslStage<Recorder>;
 type Prepared = wcontainers_nir::mesa::Prepared<Recorder>;
 type Made = wcontainers_nir::mesa::Made<Recorder>;
@@ -595,148 +545,6 @@ fn each_stage_binds_as_the_stage_its_doc_comment_names() {
 }
 
 #[test]
-fn read_hands_the_compiler_its_words_the_bridges_stage_number_its_entry_and_alpha_to_one() {
-    for (stage, _, number) in STAGES {
-        for alpha_to_one in [false, true] {
-            assert!(SpirvProgram::read(&[3, 1, 4], stage, "main_entry", alpha_to_one).is_ok());
-            assert_eq!(
-                calls(),
-                [Call::SpirvRead {
-                    words: vec![3, 1, 4],
-                    stage: number,
-                    entry: "main_entry".into(),
-                    alpha_to_one,
-                }],
-                "{stage:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn a_read_the_compiler_refuses_or_an_entry_with_a_nul_is_refused_at_spirv_read() {
-    answer(|a| a.read = Some(None));
-    let refused = SpirvProgram::read(&[], Stage::Vertex, "main", false).map(|_| ());
-    assert_eq!(refused, Err(ConvertError::Mesa(SPIRV_TO_NIR)));
-    calls();
-    let refused = SpirvProgram::read(&[], Stage::Vertex, "ma\0in", false).map(|_| ());
-    assert_eq!(refused, Err(ConvertError::Mesa(SPIRV_TO_NIR)));
-    assert!(calls().is_empty(), "the compiler is not asked");
-}
-
-#[test]
-fn a_read_programs_bytes_and_key_are_the_compilers_bytes_and_their_hash_with_the_version() {
-    let program = SpirvProgram::read(&[], Stage::Compute, "main", false).unwrap();
-    calls();
-    answer(|a| a.key = Some(Some(vec![9, 8, 7])));
-    assert_eq!(program.serialized(), Ok(vec![9, 8, 7]));
-    assert_eq!(calls(), [Call::SpirvKey(READ)]);
-    answer(|a| a.key = Some(Some(vec![9, 8, 7])));
-    assert_eq!(program.key(), Ok(key_of(&[9, 8, 7])));
-    answer(|a| a.key = Some(None));
-    assert_eq!(program.serialized(), Err(ConvertError::Mesa(NIR_SERIALIZE)));
-    answer(|a| a.key = Some(None));
-    assert_eq!(program.key(), Err(ConvertError::Mesa(NIR_SERIALIZE)));
-}
-
-#[test]
-fn the_common_form_is_asked_in_the_stages_set_with_the_documented_ranges_and_reflects_each_field() {
-    for (stage, _, _) in STAGES {
-        let program = SpirvProgram::read(&[], stage, "main", false).unwrap();
-        calls();
-        answer(|a| {
-            a.common = Some(SpirvCommonForm {
-                shader: Some(COMMON),
-                bindings: one_binding_of_each_kind(),
-                result: constants::BIND_OK,
-            });
-        });
-        let (common, bindings) = program
-            .to_common_form(stage)
-            .unwrap_or_else(|_| panic!("made"));
-        assert_eq!(
-            calls(),
-            [Call::CommonForm {
-                shader: READ,
-                set: documented_set(stage),
-                ranges: documented_ranges()
-            }],
-            "{stage:?}"
-        );
-        assert_eq!(bindings, reflected_in(documented_set(stage)), "{stage:?}");
-        answer(|a| a.flat = Some(Some(flat(5))));
-        assert_eq!(common.flatten(), Ok(flat(5)));
-        assert_eq!(calls(), [Call::CommonFlatten(COMMON)]);
-    }
-}
-
-#[test]
-fn a_common_forms_result_is_refused_by_its_documented_reason() {
-    let cases = [
-        (
-            constants::BIND_BEYOND_LIMIT,
-            Some(COMMON),
-            ConvertError::Bindings(BEYOND_LIMIT),
-        ),
-        (
-            constants::BIND_UNBOUNDED,
-            Some(COMMON),
-            ConvertError::Bindings(UNBOUNDED),
-        ),
-        (
-            constants::BIND_OUT_OF_MEMORY,
-            Some(COMMON),
-            ConvertError::Bindings(OUT_OF_MEMORY),
-        ),
-        (
-            4,
-            Some(COMMON),
-            ConvertError::Unknown("enum wc_bind_result", 4),
-        ),
-        (
-            constants::BIND_OK,
-            None,
-            ConvertError::Bindings(OUT_OF_MEMORY),
-        ),
-    ];
-    for (result, shader, refused) in cases {
-        let program = SpirvProgram::read(&[], Stage::Compute, "main", false).unwrap();
-        answer(|a| {
-            a.common = Some(SpirvCommonForm {
-                shader,
-                bindings: Vec::new(),
-                result,
-            })
-        });
-        assert_eq!(
-            program.to_common_form(Stage::Compute).map(|_| ()),
-            Err(refused)
-        );
-    }
-    let program = SpirvProgram::read(&[], Stage::Compute, "main", false).unwrap();
-    let mut beyond = one_binding_of_each_kind();
-    beyond[2].kind = 4;
-    answer(|a| {
-        a.common = Some(SpirvCommonForm {
-            shader: Some(COMMON),
-            bindings: beyond,
-            result: 0,
-        })
-    });
-    assert_eq!(
-        program.to_common_form(Stage::Compute).map(|_| ()),
-        Err(ConvertError::Unknown(SLOT_KIND, 4))
-    );
-    let program = SpirvProgram::read(&[], Stage::Compute, "main", false).unwrap();
-    let (common, _) = program
-        .to_common_form(Stage::Compute)
-        .unwrap_or_else(|_| panic!("made"));
-    answer(|a| a.flat = Some(None));
-    assert_eq!(common.flatten(), Err(ConvertError::Mesa(FLATTEN)));
-    calls();
-}
-
-#[test]
 fn compile_hands_each_source_in_the_bridges_order_of_stages() {
     let stages = GlslStage::compile(&[
         (Stage::TessEvaluation, "e"),
@@ -758,7 +566,7 @@ fn compile_hands_each_source_in_the_bridges_order_of_stages() {
     let order: Vec<Stage> = stages.iter().map(|s| s.stage).collect();
     assert_eq!(
         order,
-        STAGES.map(|(s, _, _)| s),
+        STAGES.map(|(s, _)| s),
         "every stage the compiler gave, in its order"
     );
 }
@@ -940,7 +748,7 @@ fn each_stage_is_prepared_by_its_own_step_and_keeps_its_stage() {
         "tess control",
         "tess evaluation",
     ];
-    for ((stage, tag, _), step) in STAGES.into_iter().zip(steps) {
+    for ((stage, tag), step) in STAGES.into_iter().zip(steps) {
         let received = received(stage);
         let prepared = received
             .received
@@ -1179,7 +987,7 @@ fn each_stages_variant_is_asked_of_its_own_step_with_every_setting_swizzle_and_s
         "tess control",
         "tess evaluation",
     ];
-    for ((stage, tag, _), step) in STAGES.into_iter().zip(steps) {
+    for ((stage, tag), step) in STAGES.into_iter().zip(steps) {
         let program = prepared(stage);
         for samples in [0, 1, 2, 4] {
             program
@@ -1203,7 +1011,7 @@ fn each_stages_variant_is_asked_of_its_own_step_with_every_setting_swizzle_and_s
 
 #[test]
 fn a_variant_carries_its_key_and_its_bindings_in_its_stages_set() {
-    for (stage, _, _) in STAGES {
+    for (stage, _) in STAGES {
         let program = prepared(stage);
         answer(|a| {
             a.variant = Some(VariantForm {
@@ -1338,7 +1146,7 @@ fn squares_tags(
 
 #[test]
 fn points_as_squares_ask_the_vertex_or_evaluation_step_with_the_location_and_largest_size() {
-    for (stage, tag, _) in STAGES {
+    for (stage, tag) in STAGES {
         let program = prepared(stage);
         let step = match stage {
             Stage::Vertex => "vertex",
@@ -1370,7 +1178,7 @@ fn points_as_squares_ask_the_vertex_or_evaluation_step_with_the_location_and_lar
 
 #[test]
 fn a_geometry_programs_squares_ask_its_step_with_the_location_largest_size_and_block() {
-    for (stage, tag, _) in STAGES {
+    for (stage, tag) in STAGES {
         let program = prepared(stage);
         let asked = program.geometry_points_as_squares(2, 32.0, 5);
         if stage == Stage::Geometry {
@@ -1484,7 +1292,7 @@ fn a_made_programs_key_layer_and_variant_are_asked_of_it() {
     answer(|a| a.named_layer = Some(u32::MAX));
     assert_eq!(geometry.named_layer_location(), None);
     calls();
-    for (stage, _, _) in STAGES {
+    for (stage, _) in STAGES {
         geometry
             .variant(stage, &settings(2), &[swizzle()], &[sampler()])
             .map(|_| ())
@@ -1535,7 +1343,7 @@ fn a_stage_received_through_the_gallium_trait_is_prepared_by_its_own_step() {
             Stage::TessEvaluation,
         ),
     ];
-    for ((shader, step, stage), (_, tag, _)) in stages.into_iter().zip(STAGES) {
+    for ((shader, step, stage), (_, tag)) in stages.into_iter().zip(STAGES) {
         let prepared = Received::new(Recorder, shader)
             .prepare()
             .unwrap_or_else(|_| panic!("prepared"));

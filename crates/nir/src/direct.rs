@@ -60,8 +60,6 @@ const ATOMIC_COMPARE: usize = 1;
 const WIDTH: u8 = 4;
 /// NIR's booleans are one bit wide.
 const BOOL_BITS: u32 = 1;
-/// What a 16-bit shift takes of its count, as NIR's 16-bit shifts do.
-const NARROW_SHIFT_MASK: u32 = u16::BITS - 1;
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, TryFromBytes)]
@@ -762,9 +760,6 @@ enum Value {
     Register(Handle<LocalVariable>, bool),
     /// A buffer resource by its set and binding, with its index in an array of them.
     Resource(u32, u32, u32),
-    /// A column of a row-major matrix: the pointer to its rows, the column's index, and the flat
-    /// type of the matrix.
-    RowMajorColumn(Handle<Expression>, Handle<Expression>, u32),
 }
 
 /// An open `if` or loop.
@@ -808,8 +803,6 @@ struct Builder<'a> {
     atomic_images: Vec<u32>,
     /// The derefs into those signed words, whose loads, stores and atomics take signed values.
     signed_derefs: std::collections::HashSet<u32>,
-    /// The samples `demote_samples` has left, ANDed into the sample mask output on return.
-    kept_samples: Option<Handle<LocalVariable>>,
     /// What only the shaders crate's rewrites make fit for the common form.
     rewrites: Rewrites,
     /// A geometry program's stage values and the functions its emits and ends call.
@@ -880,22 +873,12 @@ pub struct ControlProgram {
     pub values: Vec<StageVariable>,
 }
 
-/// The tessellator's declarations, which OpenGL makes in the evaluation program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The tessellator's declarations, which OpenGL makes in the evaluation program, and a driver keys the control programs it converts by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Tessellator {
     pub domain: TessellationDomain,
     pub partitioning: Partitioning,
     pub output: TessellatorOutput,
-}
-
-/// By its declarations, for a driver keying the control programs it converts by them (the shaders
-/// crate's enums have no hash of their own).
-impl std::hash::Hash for Tessellator {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(&self.domain).hash(state);
-        std::mem::discriminant(&self.partitioning).hash(state);
-        std::mem::discriminant(&self.output).hash(state);
-    }
 }
 
 /// Route B's module and what it needs of the rewrites; a geometry or tessellation program's
@@ -1004,7 +987,6 @@ pub fn route(flat: wcontainers_mesa_compiler::Flat) -> Result<Routed, ConvertErr
         signed_block_fields: Vec::new(),
         atomic_images: Vec::new(),
         signed_derefs: std::collections::HashSet::new(),
-        kept_samples: None,
         rewrites: Rewrites::default(),
         staged: None,
         helpers: Vec::new(),
@@ -1041,12 +1023,6 @@ pub fn route(flat: wcontainers_mesa_compiler::Flat) -> Result<Routed, ConvertErr
     }
     b.emitter.start(&b.function.expressions);
     b.variables()?;
-    if instrs
-        .iter()
-        .any(|i| i.kind == Kind::Intrinsic && intrinsic_op(i.op) == Intrinsic::DemoteSamples)
-    {
-        b.keep_samples();
-    }
     for instr in instrs {
         b.instr(instr)?;
     }
@@ -1095,17 +1071,17 @@ fn scalar_of(s: FlatScalar) -> Result<Scalar, ConvertError> {
 
 fn dimension(d: Dim) -> Result<ImageDimension, ConvertError> {
     Ok(match d {
-        Dim::D1 => ImageDimension::D1,
         Dim::D2 => ImageDimension::D2,
         Dim::D3 => ImageDimension::D3,
         Dim::Cube => ImageDimension::Cube,
+        Dim::D1 => return Err(unsupported(format_args!("a texture of one row"))),
         Dim::Buffer => return Err(unsupported(format_args!("a texel buffer"))),
         Dim::Subpass => return Err(unsupported(format_args!("a subpass input"))),
         Dim::Other => return Err(unsupported(format_args!("a texture of another dimension"))),
     })
 }
 
-/// The components of a position in an image of `dim`, its layer apart.
+/// The components of a position in a texture of `dim`, its layer apart.
 fn coordinate_size(dim: ImageDimension) -> u32 {
     match dim {
         ImageDimension::D1 => 1,
@@ -1114,21 +1090,24 @@ fn coordinate_size(dim: ImageDimension) -> u32 {
     }
 }
 
-/// The components of an image's size, its layers apart (a cube's is its faces' width and height).
-fn size_components(dim: ImageDimension) -> u32 {
-    match dim {
-        ImageDimension::Cube => VectorSize::Bi as u32,
-        other => coordinate_size(other),
-    }
+/// The components of an image's size, its layers apart, and of a position in one: a cube's are its faces' width and height, and its
+/// faces its layers.
+fn size_components(dim: Dim) -> Result<u32, ConvertError> {
+    Ok(match dim {
+        Dim::D1 => 1,
+        Dim::D2 | Dim::Cube => VectorSize::Bi as u32,
+        other => coordinate_size(dimension(other)?),
+    })
 }
 
 /// The dimension and arrayedness a storage image takes in the common form: a cube or cube array
 /// is a 2D array of its faces (the common form has no storage cubes; Vulkan and OpenGL address a
-/// storage cube's faces as layers).
+/// storage cube's faces as layers), and an image of one row is a 2D one, as the host's textures are.
 fn storage_dimension(t: FlatType) -> Result<(ImageDimension, bool), ConvertError> {
-    Ok(match dimension(t.dim)? {
-        ImageDimension::Cube => (ImageDimension::D2, true),
-        other => (other, t.arrayed != 0),
+    Ok(match t.dim {
+        Dim::D1 => (ImageDimension::D2, t.arrayed != 0),
+        Dim::Cube => (ImageDimension::D2, true),
+        other => (dimension(other)?, t.arrayed != 0),
     })
 }
 
@@ -1292,22 +1271,9 @@ impl Builder<'_> {
                 size: vector_size(t.components)?,
                 scalar: scalar_of(t.scalar)?,
             },
+            // OpenGL's blocks, the only matrices kept by rows, are words by then.
             TypeKind::Matrix if t.row_major != 0 => {
-                // naga has no row-major matrices: the rows, as an array of vectors in memory;
-                // loads gather the columns.
-                let row = self.add_type(TypeInner::Vector {
-                    size: vector_size(t.columns)?,
-                    scalar: scalar_of(t.scalar)?,
-                });
-                let stride = self.element_stride(row, t.stride)?;
-                TypeInner::Array {
-                    base: row,
-                    size: naga::ArraySize::Constant(
-                        std::num::NonZeroU32::new(t.components)
-                            .ok_or_else(|| unsupported(format_args!("a matrix without rows")))?,
-                    ),
-                    stride,
-                }
+                return Err(unsupported(format_args!("a matrix kept by rows")));
             }
             TypeKind::Matrix => TypeInner::Matrix {
                 columns: vector_size(t.columns)?,
@@ -1359,15 +1325,10 @@ impl Builder<'_> {
             TypeKind::Texture => TypeInner::Image {
                 dim: dimension(t.dim)?,
                 arrayed: t.arrayed != 0,
-                class: if t.shadow != 0 {
-                    ImageClass::Depth {
-                        multi: t.multisampled != 0,
-                    }
-                } else {
-                    ImageClass::Sampled {
-                        kind: scalar_of(t.sampled)?.kind,
-                        multi: t.multisampled != 0,
-                    }
+                // One compared is made a depth texture where it is (`make_depth`).
+                class: ImageClass::Sampled {
+                    kind: scalar_of(t.sampled)?.kind,
+                    multi: t.multisampled != 0,
                 },
             },
             TypeKind::Image | TypeKind::Other => {
@@ -1666,7 +1627,7 @@ impl Builder<'_> {
             None
         };
         if let (Intrinsic::ImageDerefSize, Some(layout)) = (op, layout) {
-            let e = self.texel_layout_size(t, layout, i.components)?;
+            let e = self.texel_layout_size(i, t, layout)?;
             self.set(i, Value::Expr(e, ScalarKind::Uint));
             return Ok(());
         }
@@ -1699,29 +1660,32 @@ impl Builder<'_> {
             (Intrinsic::ImageDerefStore, None) => (typed.store, vec![index_ty, element_ty], None),
             _ => (typed.length, Vec::new(), Some(index_ty)),
         };
-        let function = made.unwrap_or_else(|| {
-            let stand_in = Function {
-                arguments: arguments
-                    .iter()
-                    .map(|&ty| FunctionArgument {
-                        name: None,
-                        ty,
-                        binding: None,
-                    })
-                    .collect(),
-                result: result.map(|ty| naga::FunctionResult { ty, binding: None }),
-                ..Function::default()
-            };
-            self.module.functions.append(stand_in, Span::UNDEFINED)
-        });
-        let typed = &mut self.typed.buffers[at];
-        match (op, atomic) {
-            (_, Some(a)) if made.is_none() => typed.atomics.push((a, function)),
-            (_, Some(_)) => {}
-            (Intrinsic::ImageDerefLoad, None) => typed.load = Some(function),
-            (Intrinsic::ImageDerefStore, None) => typed.store = Some(function),
-            _ => typed.length = Some(function),
-        }
+        let function = match made {
+            Some(function) => function,
+            None => {
+                let stand_in = Function {
+                    arguments: arguments
+                        .iter()
+                        .map(|&ty| FunctionArgument {
+                            name: None,
+                            ty,
+                            binding: None,
+                        })
+                        .collect(),
+                    result: result.map(|ty| naga::FunctionResult { ty, binding: None }),
+                    ..Function::default()
+                };
+                let function = self.module.functions.append(stand_in, Span::UNDEFINED);
+                let typed = &mut self.typed.buffers[at];
+                match (op, atomic) {
+                    (_, Some(a)) => typed.atomics.push((a, function)),
+                    (Intrinsic::ImageDerefLoad, None) => typed.load = Some(function),
+                    (Intrinsic::ImageDerefStore, None) => typed.store = Some(function),
+                    _ => typed.length = Some(function),
+                }
+                function
+            }
+        };
         // A negative element's bits are past every length.
         let mut values = Vec::new();
         match layout {
@@ -1951,15 +1915,9 @@ impl Builder<'_> {
                     per_primitive: false,
                 }
             }
-            FlatBuiltIn::PointCoord
-                if self.stage == ShaderStage::Fragment && var.mode == VarMode::Input =>
-            {
-                POINT_COORD_BINDING
-            }
+            // The screen takes it as a value of the system's (`fs_point_is_sysval`).
             FlatBuiltIn::PointCoord => {
-                return Err(unsupported(format_args!(
-                    "gl_PointCoord outside a fragment program"
-                )));
+                return Err(unsupported(format_args!("gl_PointCoord as a stage value")));
             }
             FlatBuiltIn::Layer | FlatBuiltIn::ViewportIndex | FlatBuiltIn::PrimitiveId => {
                 return Err(unsupported(format_args!(
@@ -2039,7 +1997,7 @@ impl Builder<'_> {
                     }
                     self.add(Expression::LocalVariable(local))
                 }
-                VarMode::Other => {
+                VarMode::Immediate | VarMode::Other => {
                     return Err(unsupported(format_args!("a variable of another mode")));
                 }
                 _ => {
@@ -2057,7 +2015,6 @@ impl Builder<'_> {
                             );
                             AddressSpace::Storage { access }
                         }
-                        VarMode::Immediate => AddressSpace::Immediate,
                         VarMode::Workgroup => AddressSpace::WorkGroup,
                         VarMode::Private => AddressSpace::Private,
                         _ => AddressSpace::Handle,
@@ -2240,7 +2197,7 @@ impl Builder<'_> {
                 self.convert(e, k, kind)
             }
             Value::Pointer(e, _) => e,
-            Value::Resource(..) | Value::RowMajorColumn(..) => {
+            Value::Resource(..) => {
                 return Err(unsupported(format_args!(
                     "a resource index used as a value"
                 )));
@@ -2258,10 +2215,8 @@ impl Builder<'_> {
     }
 
     fn components(&self, def: u32) -> Result<u32, ConvertError> {
-        Ok(match self.value(def)? {
-            Value::Const(_, n, _) => n,
-            _ => self.counts[def as usize],
-        })
+        self.value(def)?;
+        Ok(self.counts[def as usize])
     }
 
     /// The bits of `e` (of kind `from`) as `to`.
@@ -2271,7 +2226,8 @@ impl Builder<'_> {
         from: ScalarKind,
         to: ScalarKind,
     ) -> Handle<Expression> {
-        if from == to || to == ScalarKind::Bool || from == ScalarKind::Bool {
+        // Truths are compared and chosen between as they are.
+        if from == to || from == ScalarKind::Bool {
             e
         } else {
             self.add(Expression::As {
@@ -2460,7 +2416,6 @@ fn reduce_size(op: Alu) -> u32 {
 /// The components each source of an operation takes when they are not the result's.
 fn source_count(op: Alu, components: u32) -> u32 {
     match op {
-        Alu::Vec2 | Alu::Vec3 | Alu::Vec4 => 1,
         Alu::Fdot2 => VectorSize::Bi as u32,
         Alu::Fdot3 => VectorSize::Tri as u32,
         Alu::Fdot4 => VectorSize::Quad as u32,
@@ -2624,8 +2579,8 @@ impl Builder<'_> {
 
     fn alu(&mut self, i: &FlatInstr) -> Result<(), ConvertError> {
         let op = alu_op(i.op);
-        if i.bits == u16::BITS || matches!(op, Alu::U2u16 | Alu::U2u32) {
-            return self.narrow(i);
+        if i.bits != BOOL_BITS && i.bits != u32::from(WIDTH) * u8::BITS {
+            return Err(unsupported(format_args!("a {}-bit {}", i.bits, name(i))));
         }
         let n = i.components;
         let (e, kind) = match op {
@@ -2986,21 +2941,14 @@ impl Builder<'_> {
         kind: ScalarKind,
     ) -> Result<Handle<Expression>, ConvertError> {
         let base = self.src_component(i, 0, c, kind)?;
-        let insert = op == Alu::BitfieldInsert;
-        let fun = if insert {
-            MathFunction::InsertBits
-        } else {
-            MathFunction::ExtractBits
+        let fun = match op {
+            Alu::BitfieldInsert => MathFunction::InsertBits,
+            _ => MathFunction::ExtractBits,
         };
-        // An insert's bits are of the base's kind; every offset and count is a u32.
+        // What an insert takes is of words, and every offset and count is one.
         let mut args = Vec::new();
         for s in 1..i.sources as usize {
-            let k = if insert && s == 1 {
-                kind
-            } else {
-                ScalarKind::Uint
-            };
-            args.push(self.src_component(i, s, c, k)?);
+            args.push(self.src_component(i, s, c, ScalarKind::Uint)?);
         }
         let mut args = args.into_iter();
         Ok(self.add(Expression::Math {
@@ -3057,39 +3005,6 @@ impl Builder<'_> {
         }
     }
 
-    fn is_row_major(&self, ty: u32) -> bool {
-        let t = self.types[ty as usize];
-        t.kind == TypeKind::Matrix && t.row_major != 0
-    }
-
-    /// Column `column` of the row-major matrix of flat type `ty` whose rows `rows` points at.
-    fn row_major_column(
-        &mut self,
-        rows: Handle<Expression>,
-        column: Handle<Expression>,
-        ty: u32,
-    ) -> Result<Handle<Expression>, ConvertError> {
-        let t = self.types[ty as usize];
-        let parts = (0..t.components)
-            .map(|r| {
-                let row = self.add(Expression::AccessIndex {
-                    base: rows,
-                    index: r,
-                });
-                let pointer = self.add(Expression::Access {
-                    base: row,
-                    index: column,
-                });
-                self.add(Expression::Load { pointer })
-            })
-            .collect();
-        let ty = self.scalar_type(ScalarKind::Float, t.components)?;
-        Ok(self.add(Expression::Compose {
-            ty,
-            components: parts,
-        }))
-    }
-
     fn pointer(&self, def: u32) -> Result<(Handle<Expression>, u32), ConvertError> {
         match self.value(def)? {
             Value::Pointer(e, ty) => Ok((e, ty)),
@@ -3110,25 +3025,7 @@ impl Builder<'_> {
             Deref::Var => self.places[i.value[0] as usize]
                 .ok_or_else(|| unsupported(format_args!("a variable the module does not have")))?,
             Deref::Array => {
-                if let Value::RowMajorColumn(rows, column, _) = self.value(i.src[0].def)? {
-                    let row = self.src(i, 1, 1, ScalarKind::Uint)?;
-                    let row = self.add(Expression::Access {
-                        base: rows,
-                        index: row,
-                    });
-                    let e = self.add(Expression::Access {
-                        base: row,
-                        index: column,
-                    });
-                    self.set(i, Value::Pointer(e, i.ty));
-                    return Ok(());
-                }
-                let (base, ty) = self.pointer(i.src[0].def)?;
-                if self.is_row_major(ty) {
-                    let column = self.src(i, 1, 1, ScalarKind::Uint)?;
-                    self.set(i, Value::RowMajorColumn(base, column, ty));
-                    return Ok(());
-                }
+                let (base, _) = self.pointer(i.src[0].def)?;
                 match self.value(i.src[1].def)? {
                     Value::Const(v, _, _) => {
                         self.add(Expression::AccessIndex { base, index: v[0] })
@@ -3187,23 +3084,10 @@ impl Builder<'_> {
     }
 
     fn ret(&mut self) {
-        let value = if self.outputs.is_empty() && self.kept_samples.is_none()
-            || self.stage == ShaderStage::Compute
-        {
+        let value = if self.outputs.is_empty() || self.stage == ShaderStage::Compute {
             None
         } else {
-            let mut outputs = self.outputs.clone();
-            let sample_mask = Binding::BuiltIn(BuiltIn::SampleMask);
-            let kept = self.kept_samples.map(|kept| {
-                let pointer = self.add(Expression::LocalVariable(kept));
-                (kept, self.add(Expression::Load { pointer }))
-            });
-            if let Some((kept, _)) = kept
-                && !outputs.iter().any(|o| o.2 == sample_mask)
-            {
-                let ty = self.function.local_variables[kept].ty;
-                outputs.push((kept, ty, sample_mask.clone()));
-            }
+            let outputs = self.outputs.clone();
             let mut members = Vec::new();
             let mut parts = Vec::new();
             let mut end = 0;
@@ -3214,18 +3098,7 @@ impl Builder<'_> {
                 {
                     self.flip_y(pointer);
                 }
-                let mut part = self.add(Expression::Load { pointer });
-                // The program's own mask, where it writes one, keeps only what is not demoted.
-                if let Some((kept, kept_value)) = kept
-                    && binding == sample_mask
-                    && local != kept
-                {
-                    part = self.add(Expression::Binary {
-                        op: BinaryOperator::And,
-                        left: part,
-                        right: kept_value,
-                    });
-                }
+                let part = self.add(Expression::Load { pointer });
                 // The host blends by two sources of one type, each as wide as the texel it goes into.
                 let (part, ty) = match binding {
                     Binding::Location {
@@ -3408,92 +3281,6 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// The samples `demote_samples` leaves, all of them at the start.
-    fn keep_samples(&mut self) {
-        let ty = self.add_type(TypeInner::Scalar(Scalar::U32));
-        let local = self.function.local_variables.append(
-            LocalVariable {
-                name: None,
-                ty,
-                init: None,
-            },
-            Span::UNDEFINED,
-        );
-        let pointer = self.add(Expression::LocalVariable(local));
-        let value = self.add(Expression::Literal(Literal::U32(u32::MAX)));
-        self.statement(Statement::Store { pointer, value });
-        self.kept_samples = Some(local);
-    }
-
-    /// The 16-bit integer operations of Mesa's alpha-to-coverage pass, carried in 32-bit words
-    /// holding the zero-extended value: the same bits as 16-bit operations.
-    fn narrow(&mut self, i: &FlatInstr) -> Result<(), ConvertError> {
-        let n = i.components;
-        let op = alu_op(i.op);
-        let a = self.src(i, 0, n, ScalarKind::Uint)?;
-        let binary = |b: &mut Self, op, left, right| b.add(Expression::Binary { op, left, right });
-        let e = match op {
-            Alu::Mov | Alu::U2u32 => a,
-            Alu::U2u16 => self.low_bits(a, n)?,
-            Alu::Iand | Alu::Ior | Alu::Imul => {
-                let b = self.src(i, 1, n, ScalarKind::Uint)?;
-                let o = match op {
-                    Alu::Iand => BinaryOperator::And,
-                    Alu::Ior => BinaryOperator::InclusiveOr,
-                    _ => BinaryOperator::Multiply,
-                };
-                let e = binary(self, o, a, b);
-                if op == Alu::Imul {
-                    self.low_bits(e, n)?
-                } else {
-                    e
-                }
-            }
-            Alu::Ishl | Alu::Ushr => {
-                let count = self.src(i, 1, n, ScalarKind::Uint)?;
-                let mask = self.splat_u32(NARROW_SHIFT_MASK, n)?;
-                let count = binary(self, BinaryOperator::And, count, mask);
-                if op == Alu::Ishl {
-                    let e = binary(self, BinaryOperator::ShiftLeft, a, count);
-                    self.low_bits(e, n)?
-                } else {
-                    binary(self, BinaryOperator::ShiftRight, a, count)
-                }
-            }
-            _ => {
-                return Err(unsupported(format_args!("a {}-bit {}", u16::BITS, name(i))));
-            }
-        };
-        self.set(i, Value::Expr(e, ScalarKind::Uint));
-        Ok(())
-    }
-
-    /// `value`'s low 16 bits, each of its `n` components.
-    fn low_bits(
-        &mut self,
-        value: Handle<Expression>,
-        n: u32,
-    ) -> Result<Handle<Expression>, ConvertError> {
-        let mask = self.splat_u32(u32::from(u16::MAX), n)?;
-        Ok(self.add(Expression::Binary {
-            op: BinaryOperator::And,
-            left: value,
-            right: mask,
-        }))
-    }
-
-    fn splat_u32(&mut self, value: u32, n: u32) -> Result<Handle<Expression>, ConvertError> {
-        let value = self.add(Expression::Literal(Literal::U32(value)));
-        Ok(if n == 1 {
-            value
-        } else {
-            self.add(Expression::Splat {
-                size: vector_size(n)?,
-                value,
-            })
-        })
-    }
-
     /// The local a stage value's slot is kept in, and its flat type.
     fn stage_value(&self, i: &FlatInstr) -> Result<(Handle<Expression>, u32), ConvertError> {
         let var = i.value[0] as usize;
@@ -3516,7 +3303,7 @@ impl Builder<'_> {
         count: u32,
     ) -> Result<Handle<Expression>, ConvertError> {
         let t = self.types[ty as usize];
-        if t.kind == TypeKind::Scalar || (first == 0 && count == t.components) {
+        if t.kind == TypeKind::Scalar {
             return Ok(whole);
         }
         if count == 1 {
@@ -3574,41 +3361,13 @@ impl Builder<'_> {
         use ScalarKind::{Bool, Float, Uint};
         match intrinsic_op(i.op) {
             Intrinsic::LoadDeref => {
-                if let Value::RowMajorColumn(rows, column, ty) = self.value(i.src[0].def)? {
-                    let e = self.row_major_column(rows, column, ty)?;
-                    self.set(i, Value::Expr(e, Float));
-                    return Ok(());
-                }
                 let (pointer, ty) = self.pointer(i.src[0].def)?;
-                if self.is_row_major(ty) {
-                    let t = self.types[ty as usize];
-                    let columns = (0..t.columns)
-                        .map(|c| {
-                            let c = self.add(Expression::Literal(Literal::U32(c)));
-                            self.row_major_column(pointer, c, ty)
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let matrix = self.add_type(TypeInner::Matrix {
-                        columns: vector_size(t.columns)?,
-                        rows: vector_size(t.components)?,
-                        scalar: scalar_of(t.scalar)?,
-                    });
-                    let e = self.add(Expression::Compose {
-                        ty: matrix,
-                        components: columns,
-                    });
-                    self.set(i, Value::Expr(e, Float));
-                    return Ok(());
-                }
                 let kind = self.pointer_kind(i.src[0].def, ty);
                 let e = self.add(Expression::Load { pointer });
                 self.set(i, Value::Expr(e, kind));
             }
             Intrinsic::StoreDeref => {
                 let (pointer, ty) = self.pointer(i.src[0].def)?;
-                if self.is_row_major(ty) {
-                    return Err(unsupported(format_args!("a store into a row-major matrix")));
-                }
                 let kind = self.pointer_kind(i.src[0].def, ty);
                 let (value, components) = self.whole(i.src[1].def, kind)?;
                 self.store(pointer, value, components, i.value[2]);
@@ -3662,7 +3421,7 @@ impl Builder<'_> {
             Intrinsic::LoadSampleId => self.system_value(i, BuiltIn::SampleIndex, Uint)?,
             Intrinsic::LoadSampleMaskIn => self.system_value(i, BuiltIn::SampleMask, Uint)?,
             // The common form has no helper query: a helper invocation covers no sample.
-            Intrinsic::LoadHelperInvocation if self.stage == ShaderStage::Fragment => {
+            Intrinsic::LoadHelperInvocation => {
                 let mask = self.builtin(BuiltIn::SampleMask, TypeInner::Scalar(Scalar::U32));
                 let none = self.scalar_constant(Uint, 0);
                 let e = self.add(Expression::Binary {
@@ -3670,11 +3429,6 @@ impl Builder<'_> {
                     left: mask,
                     right: none,
                 });
-                self.set(i, Value::Expr(e, Bool));
-            }
-            // Only fragment programs run helper invocations.
-            Intrinsic::LoadHelperInvocation => {
-                let e = self.add(Expression::Literal(Literal::Bool(false)));
                 self.set(i, Value::Expr(e, Bool));
             }
             Intrinsic::LoadLocalInvocationId => {
@@ -3745,7 +3499,7 @@ impl Builder<'_> {
                 let e = self.add(Expression::Derivative { axis, ctrl, expr });
                 self.set(i, Value::Expr(e, Float));
             }
-            Intrinsic::LoadPointCoord if self.stage == ShaderStage::Fragment => {
+            Intrinsic::LoadPointCoord => {
                 let inner = TypeInner::Vector {
                     size: VectorSize::Bi,
                     scalar: Scalar::F32,
@@ -3753,7 +3507,6 @@ impl Builder<'_> {
                 let e = self.argument(BuiltIn::PointCoord, POINT_COORD_BINDING, inner);
                 self.set(i, Value::Expr(e, Float));
             }
-            Intrinsic::LoadPointCoord => self.system_value(i, BuiltIn::PointCoord, Float)?,
             Intrinsic::ImageDerefLoad
             | Intrinsic::ImageDerefStore
             | Intrinsic::ImageDerefSize
@@ -3812,11 +3565,7 @@ impl Builder<'_> {
             }
             Intrinsic::ImageDerefSize => {
                 let (image, t) = self.image(i)?;
-                let e = if dimension(t.dim)? == ImageDimension::Cube {
-                    self.storage_cube_size(image, t.arrayed != 0)?
-                } else {
-                    self.image_size(image, dimension(t.dim)?, t.arrayed != 0, None)?
-                };
+                let e = self.image_size(i, image, t.dim, t.arrayed != 0, None)?;
                 self.set(i, Value::Expr(e, Uint));
             }
             Intrinsic::DerefAtomic | Intrinsic::DerefAtomicSwap => self.atomic(i)?,
@@ -3876,24 +3625,6 @@ impl Builder<'_> {
                     self.statement(Statement::Store { pointer, value });
                 }
             }
-            Intrinsic::DemoteSamples => {
-                let kept = self
-                    .kept_samples
-                    .expect("made where the program demotes samples");
-                let pointer = self.add(Expression::LocalVariable(kept));
-                let left = self.add(Expression::Load { pointer });
-                let demoted = self.src(i, 0, 1, Uint)?;
-                let right = self.add(Expression::Unary {
-                    op: UnaryOperator::BitwiseNot,
-                    expr: demoted,
-                });
-                let value = self.add(Expression::Binary {
-                    op: BinaryOperator::And,
-                    left,
-                    right,
-                });
-                self.statement(Statement::Store { pointer, value });
-            }
             Intrinsic::LoadPrimitiveId => self.staged_input(i, StagedBuiltIn::PrimitiveId)?,
             Intrinsic::LoadInvocationId => {
                 let builtin = match self.staged.as_ref().map(|s| s.form) {
@@ -3942,7 +3673,7 @@ impl Builder<'_> {
                     result: None,
                 });
             }
-            Intrinsic::Unsupported => return Err(unsupported(name(i))),
+            Intrinsic::DemoteSamples | Intrinsic::Unsupported => return Err(unsupported(name(i))),
         }
         Ok(())
     }
@@ -3969,9 +3700,13 @@ impl Builder<'_> {
         i: &FlatInstr,
         t: FlatType,
     ) -> Result<(Handle<Expression>, Option<Handle<Expression>>), ConvertError> {
-        let (dim, arrayed) = storage_dimension(t)?;
-        let space = coordinate_size(dim);
-        let position = self.src(i, 1, space, ScalarKind::Sint)?;
+        let (_, arrayed) = storage_dimension(t)?;
+        let space = size_components(t.dim)?;
+        let mut position = self.src(i, 1, space, ScalarKind::Sint)?;
+        if t.dim == Dim::D1 {
+            let row = self.add(Expression::Literal(Literal::I32(0)));
+            position = self.composed(ScalarKind::Sint, vec![position, row])?;
+        }
         let layer = if arrayed {
             let mut instr = i.clone();
             instr.src[1].swizzle[0] = u8::try_from(space).expect("a component");
@@ -4002,86 +3737,52 @@ impl Builder<'_> {
         })
     }
 
-    /// An image's size, with its layer count after it when it is arrayed.
+    /// An image's size, a cube's its faces' width and height, with its layers after it when it is arrayed, or its cubes.
     fn image_size(
         &mut self,
+        i: &FlatInstr,
         image: Handle<Expression>,
-        dim: ImageDimension,
+        dim: Dim,
         arrayed: bool,
         level: Option<Handle<Expression>>,
     ) -> Result<Handle<Expression>, ConvertError> {
-        let space = size_components(dim);
         let size = self.add(Expression::ImageQuery {
             image,
             query: naga::ImageQuery::Size { level },
         });
-        if !arrayed {
-            return Ok(size);
-        }
-        let layers = self.add(Expression::ImageQuery {
-            image,
-            query: naga::ImageQuery::NumLayers,
+        let parts = (0..size_components(dim)?)
+            .map(|index| self.add(Expression::AccessIndex { base: size, index }))
+            .collect();
+        let layers = arrayed.then(|| {
+            self.add(Expression::ImageQuery {
+                image,
+                query: naga::ImageQuery::NumLayers,
+            })
         });
-        let parts = if space == 1 {
-            vec![size, layers]
-        } else {
-            let mut parts: Vec<_> = (0..space)
-                .map(|c| {
-                    self.add(Expression::AccessIndex {
-                        base: size,
-                        index: c,
-                    })
-                })
-                .collect();
-            parts.push(layers);
-            parts
-        };
-        let ty = self.scalar_type(ScalarKind::Uint, space + 1)?;
-        Ok(self.add(Expression::Compose {
-            ty,
-            components: parts,
-        }))
+        self.size_of(i, parts, layers, dim)
     }
 
-    /// A storage cube's size, held as a 2D array of its faces (`storage_dimension`): its faces'
-    /// size, and for a cube array the cubes after it.
-    fn storage_cube_size(
+    /// The size `parts` and the `layers` an image has after them, of a cube's as many cubes, as many of its numbers as `i` takes.
+    fn size_of(
         &mut self,
-        image: Handle<Expression>,
-        arrayed: bool,
+        i: &FlatInstr,
+        mut parts: Vec<Handle<Expression>>,
+        layers: Option<Handle<Expression>>,
+        dim: Dim,
     ) -> Result<Handle<Expression>, ConvertError> {
-        let size = self.add(Expression::ImageQuery {
-            image,
-            query: naga::ImageQuery::Size { level: None },
-        });
-        if !arrayed {
-            return Ok(size);
+        if let Some(mut layers) = layers {
+            if dim == Dim::Cube {
+                let faces = self.add(Expression::Literal(Literal::U32(CUBE_FACES)));
+                layers = self.add(Expression::Binary {
+                    op: BinaryOperator::Divide,
+                    left: layers,
+                    right: faces,
+                });
+            }
+            parts.push(layers);
         }
-        let layers = self.add(Expression::ImageQuery {
-            image,
-            query: naga::ImageQuery::NumLayers,
-        });
-        let faces = self.add(Expression::Literal(Literal::U32(CUBE_FACES)));
-        let cubes = self.add(Expression::Binary {
-            op: BinaryOperator::Divide,
-            left: layers,
-            right: faces,
-        });
-        let space = size_components(ImageDimension::Cube);
-        let mut parts: Vec<_> = (0..space)
-            .map(|c| {
-                self.add(Expression::AccessIndex {
-                    base: size,
-                    index: c,
-                })
-            })
-            .collect();
-        parts.push(cubes);
-        let ty = self.scalar_type(ScalarKind::Uint, space + 1)?;
-        Ok(self.add(Expression::Compose {
-            ty,
-            components: parts,
-        }))
+        parts.truncate(i.components as usize);
+        self.composed(ScalarKind::Uint, parts)
     }
 
     /// An atomic operation on a buffer's or workgroup variable's scalar (`mark_atomics` made its
@@ -4369,8 +4070,7 @@ impl Builder<'_> {
                 };
                 let level = match op {
                     TexOp::Gather => SampleLevel::Zero,
-                    // Outside the fragment stage an implicit level is the base level.
-                    TexOp::Sample if self.stage != ShaderStage::Fragment => base_level(self),
+                    // Mesa names the level outside the fragment stage.
                     TexOp::Sample => SampleLevel::Auto,
                     TexOp::Bias => SampleLevel::Bias(
                         scalar_src(self, TexSrc::Bias, Float)?
@@ -4455,7 +4155,7 @@ impl Builder<'_> {
             }
             TexOp::Size => {
                 let level = scalar_src(self, TexSrc::Lod, Sint)?;
-                self.image_size(image, dim, arrayed, level)?
+                self.image_size(i, image, i.dim, arrayed, level)?
             }
             TexOp::Levels => self.add(Expression::ImageQuery {
                 image,
@@ -4642,8 +4342,8 @@ impl Builder<'_> {
                 "an atomic on a multisampled image"
             )));
         }
-        let (dim, arrayed) = storage_dimension(t)?;
-        let space = coordinate_size(dim);
+        let (_, arrayed) = storage_dimension(t)?;
+        let space = size_components(t.dim)?;
         let parts = space + u32::from(arrayed);
         // A negative coordinate's bits are past every size.
         let coordinate = self.src(i, 1, parts, Uint)?;
@@ -4717,40 +4417,16 @@ impl Builder<'_> {
     /// cube's faces' width and height, a cube array's cubes after them.
     fn texel_layout_size(
         &mut self,
+        i: &FlatInstr,
         t: FlatType,
         layout: Handle<Expression>,
-        components: u32,
     ) -> Result<Handle<Expression>, ConvertError> {
-        let dim = dimension(t.dim)?;
         let [_, _, width, height, layers] = self.layout_words(layout);
-        let mut parts = vec![width, height];
-        parts.truncate(size_components(dim) as usize);
-        if t.arrayed != 0 || dim == ImageDimension::D3 {
-            parts.push(if dim == ImageDimension::Cube {
-                let faces = self.add(Expression::Literal(Literal::U32(CUBE_FACES)));
-                self.add(Expression::Binary {
-                    op: BinaryOperator::Divide,
-                    left: layers,
-                    right: faces,
-                })
-            } else {
-                layers
-            });
-        }
-        if parts.len() != components as usize {
-            return Err(unsupported(format_args!(
-                "an image size of {components} components"
-            )));
-        }
-        Ok(if components == 1 {
-            parts[0]
-        } else {
-            let ty = self.scalar_type(ScalarKind::Uint, components)?;
-            self.add(Expression::Compose {
-                ty,
-                components: parts,
-            })
-        })
+        // A volume's third number is its slices, which the layout holds as its layers.
+        let across = size_components(t.dim)?.min(VectorSize::Bi as u32);
+        let parts = [width, height].into_iter().take(across as usize).collect();
+        let layered = t.arrayed != 0 || t.dim == Dim::D3;
+        self.size_of(i, parts, layered.then_some(layers), t.dim)
     }
 
     /// The helper constant `value`, loaded from route B's helper block, which gets a member for
@@ -5275,7 +4951,9 @@ fn staged_parts(
 /// block rounds them.
 fn helper_size(helpers: &[HelperSlot]) -> u32 {
     let bytes = |value: HelperValue| match value {
-        HelperValue::TexelLayout { .. } => TEXEL_LAYOUT_ROWS * HELPER_ROW_BYTES,
+        HelperValue::TexelLayout { .. } => {
+            size_of::<[[u32; VectorSize::Quad as usize]; TEXEL_LAYOUT_ROWS as usize]>() as u32
+        }
         _ => size_of::<[u32; VectorSize::Bi as usize]>() as u32,
     };
     let end = helpers
@@ -5306,26 +4984,18 @@ fn pixel_extras(module: &Module) -> StageExtras {
     fn kills(block: &Block) -> bool {
         block.iter().any(|s| match s {
             Statement::Kill => true,
-            Statement::Block(b) => kills(b),
             Statement::If { accept, reject, .. } => kills(accept) || kills(reject),
-            Statement::Loop {
-                body, continuing, ..
-            } => kills(body) || kills(continuing),
-            Statement::Switch { cases, .. } => cases.iter().any(|c| kills(&c.body)),
+            Statement::Loop { body, .. } => kills(body),
             _ => false,
         })
     }
     let per_sample = module.entry_points.iter().any(|ep| {
-        let bindings = ep.function.arguments.iter().flat_map(|a| match a.binding {
-            Some(ref b) => vec![b.clone()],
-            None => match module.types[a.ty].inner {
-                TypeInner::Struct { ref members, .. } => {
-                    members.iter().filter_map(|m| m.binding.clone()).collect()
-                }
-                _ => Vec::new(),
-            },
-        });
-        bindings.into_iter().any(|b| {
+        let mut bindings = ep
+            .function
+            .arguments
+            .iter()
+            .filter_map(|a| a.binding.as_ref());
+        bindings.any(|b| {
             matches!(
                 b,
                 Binding::BuiltIn(BuiltIn::SampleIndex)
@@ -5377,7 +5047,6 @@ pub fn rewrite(
     let routed_rewrites = VariantKey {
         flags: variant.flags & VariantFlags::COUNTING,
         storage_formats: variant.storage_formats.clone(),
-        texels_through_buffer: variant.texels_through_buffer,
         pulled: variant.pulled.clone(),
         border_in_shader: variant.border_in_shader,
         lod_bias: variant.lod_bias,

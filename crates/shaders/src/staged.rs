@@ -33,7 +33,7 @@ pub enum GeometryOutput {
 }
 
 /// The domain a tessellator divides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TessellationDomain {
     Triangle,
     Quad,
@@ -41,7 +41,7 @@ pub enum TessellationDomain {
 }
 
 /// How the tessellator spaces its divisions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Partitioning {
     Integer,
     FractionalOdd,
@@ -49,7 +49,7 @@ pub enum Partitioning {
 }
 
 /// The primitives the tessellator makes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TessellatorOutput {
     Points,
     Lines,

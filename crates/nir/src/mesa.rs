@@ -44,19 +44,6 @@ impl Stage {
             Stage::Compute | Stage::Geometry | Stage::TessControl => ShaderStage::Compute,
         }
     }
-
-    /// The stage's number in the bridge's `enum wc_stage`.
-    #[cfg(feature = "standalone")]
-    const fn bridge(self) -> u32 {
-        match self {
-            Stage::Vertex => constants::STAGE_VERTEX,
-            Stage::Fragment => constants::STAGE_FRAGMENT,
-            Stage::Compute => constants::STAGE_COMPUTE,
-            Stage::Geometry => constants::STAGE_GEOMETRY,
-            Stage::TessControl => constants::STAGE_TESS_CONTROL,
-            Stage::TessEvaluation => constants::STAGE_TESS_EVALUATION,
-        }
-    }
 }
 
 /// A stage's program as a value of the compiler's type for that stage.
@@ -412,19 +399,6 @@ fn bridge_samplers(samplers: &[NearestSampler]) -> Vec<wcontainers_mesa_compiler
         .collect()
 }
 
-/// A program read from SPIR-V for Vulkan, owned by Mesa's compiler `M` and given back when dropped:
-/// the corpus's first step.
-pub struct SpirvProgram<M: MesaCompiler> {
-    compiler: M,
-    shader: M::SpirvShader,
-}
-
-/// A program read from SPIR-V in the common form, which either candidate converts.
-pub struct CommonProgram<M: MesaCompiler> {
-    compiler: M,
-    shader: M::SpirvCommon,
-}
-
 /// One stage of a linked GLSL program as the OpenGL driver receives it, with its names.
 pub struct GlslStage<M: MesaCompiler> {
     pub stage: Stage,
@@ -508,72 +482,6 @@ pub enum Squares<M: MesaCompiler> {
         before: Option<Made<M>>,
         geometry: Made<M>,
     },
-}
-
-impl<M: MesaCompiler + Clone> SpirvProgram<M> {
-    #[cfg(feature = "standalone")]
-    /// The NIR of one entry point of a Vulkan SPIR-V module, with Vulkan's `alphaToOne` made in a
-    /// fragment program where `alpha_to_one` (`AlphaToOneInShader`).
-    pub fn read(
-        words: &[u32],
-        stage: Stage,
-        entry_point: &str,
-        alpha_to_one: bool,
-    ) -> Result<SpirvProgram<M>, ConvertError> {
-        let compiler = M::new();
-        let entry = CString::new(entry_point).map_err(|_| ConvertError::Mesa(SPIRV_TO_NIR))?;
-        let shader = compiler
-            .spirv_read(words, stage.bridge(), &entry, alpha_to_one)
-            .ok_or(ConvertError::Mesa(SPIRV_TO_NIR))?;
-        Ok(SpirvProgram { compiler, shader })
-    }
-
-    /// NIR's serialised bytes, taken before the common form.
-    pub fn serialized(&self) -> Result<Vec<u8>, ConvertError> {
-        self.compiler
-            .spirv_shader_key(&self.shader)
-            .ok_or(ConvertError::Mesa(NIR_SERIALIZE))
-    }
-
-    /// The cache's key of what a route converts from this program.
-    pub fn key(&self) -> Result<[u8; blake3::OUT_LEN], ConvertError> {
-        Ok(keyed(&self.serialized()?))
-    }
-
-    /// The program of `stage` given the common form's meaning (sampled array layers rounded to
-    /// integers) and its binding rule ([`crate::bind`]), combined image samplers split, with each
-    /// resource's reflection.
-    pub fn to_common_form(
-        self,
-        stage: Stage,
-    ) -> Result<(CommonProgram<M>, Vec<ReflectedBinding>), ConvertError> {
-        let set = bind::stage_set(stage.shader_stage());
-        let SpirvProgram { compiler, shader } = self;
-        let made = compiler.spirv_to_common_form(shader, set, &slot_ranges());
-        match made.result {
-            constants::BIND_OK => {}
-            constants::BIND_BEYOND_LIMIT => return Err(ConvertError::Bindings(bind::BEYOND_LIMIT)),
-            constants::BIND_UNBOUNDED => return Err(ConvertError::Bindings(bind::UNBOUNDED)),
-            constants::BIND_OUT_OF_MEMORY => {
-                return Err(ConvertError::Bindings(bind::OUT_OF_MEMORY));
-            }
-            other => return Err(ConvertError::Unknown(BIND_RESULT, other)),
-        }
-        let bindings = reflected(&made.bindings, set)?;
-        let shader = made
-            .shader
-            .ok_or(ConvertError::Bindings(bind::OUT_OF_MEMORY))?;
-        Ok((CommonProgram { compiler, shader }, bindings))
-    }
-}
-
-impl<M: MesaCompiler + Clone> CommonProgram<M> {
-    /// Route B's first step: the program out of SSA and flattened.
-    pub fn flatten(self) -> Result<wcontainers_mesa_compiler::Flat, ConvertError> {
-        self.compiler
-            .spirv_common_flatten(self.shader)
-            .ok_or(ConvertError::Mesa(FLATTEN))
-    }
 }
 
 impl<M: MesaCompiler + Clone> GlslStage<M> {
@@ -938,22 +846,10 @@ pub const CONVERTER_VERSION: &str = concat!(
     env!("WCONTAINERS_MESA_MADE_FROM")
 );
 
-#[cfg(feature = "standalone")]
-/// Lavapipe, Mesa's Vulkan driver on the processor, built with the Mesa this crate links: the
-/// reference the corpus run holds the routes to.
-pub const LAVAPIPE: &str = env!("WCONTAINERS_LAVAPIPE");
-
-#[cfg(feature = "standalone")]
-/// Mesa's EGL from the same build, through which llvmpipe, Mesa's OpenGL driver on the processor,
-/// is reached: the reference for GLSL programs.
-pub const EGL: &str = env!("WCONTAINERS_EGL");
-
 /// The steps named in `ConvertError::Mesa`.
-pub const SPIRV_TO_NIR: &str = "spirv_read";
 pub const NIR_SERIALIZE: &str = "nir_serialize";
 
 /// The enumerations named in `ConvertError::Unknown`.
-pub const BIND_RESULT: &str = "enum wc_bind_result";
 pub const VARIANT_RESULT: &str = "enum wc_variant_result";
 pub const SQUARES_KIND: &str = "enum wc_squares_kind";
 pub const SLOT_KIND: &str = "enum wc_slot_kind";

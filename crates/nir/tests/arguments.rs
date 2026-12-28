@@ -22,8 +22,6 @@ type GlslStage = wcontainers_nir::mesa::GlslStage<Bridge>;
 type Prepared = wcontainers_nir::mesa::Prepared<Bridge>;
 /// A program the driver's steps made.
 type Made = wcontainers_nir::mesa::Made<Bridge>;
-/// A program read from SPIR-V.
-type SpirvProgram = wcontainers_nir::mesa::SpirvProgram<Bridge>;
 
 /// The largest point size the tests draw squares with, and another.
 const LARGEST: f32 = 64.0;
@@ -305,43 +303,6 @@ fn an_evaluation_programs_squares_follow_their_location_and_largest_size() {
     };
     assert_ne!(flat(at, LARGEST), flat(at + 2, LARGEST));
     assert_ne!(flat(at, LARGEST), flat(at, SMALLER));
-}
-
-/// Two fragment entry points of one module, each its own colour.
-const TWO_ENTRY_POINTS: &str = "
-@fragment
-fn main() -> @location(0) vec4<f32> {
-    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
-}
-@fragment
-fn other() -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, 1.0, 0.0, 1.0);
-}
-";
-
-/// The SPIR-V naga writes for a WGSL program.
-fn spirv(wgsl: &str) -> Vec<u32> {
-    let module = naga::front::wgsl::parse_str(wgsl).expect("the test program parses");
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .expect("the test program validates");
-    naga::back::spv::write_vec(&module, &info, &naga::back::spv::Options::default(), None)
-        .expect("naga writes SPIR-V")
-}
-
-#[test]
-fn the_entry_point_read_is_the_one_named() {
-    let words = spirv(TWO_ENTRY_POINTS);
-    let key = |entry| {
-        SpirvProgram::read(&words, Stage::Fragment, entry, false)
-            .unwrap()
-            .key()
-            .unwrap()
-    };
-    assert_ne!(key("main"), key("other"));
 }
 
 /// A fragment program sampling two float textures, at units 0 and 1.

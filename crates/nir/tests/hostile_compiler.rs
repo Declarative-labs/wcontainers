@@ -11,10 +11,8 @@ use wcontainers_mesa_compiler::{
 };
 use wcontainers_nir::ConvertError;
 use wcontainers_nir::mesa::{
-    BIND_RESULT, DrawSettings, GLSL_NAME_KIND, GlslStage, SLOT_KIND, SQUARES_KIND, SpirvProgram,
-    Stage, VARIANT_RESULT,
+    DrawSettings, GLSL_NAME_KIND, GlslStage, SLOT_KIND, SQUARES_KIND, Stage, VARIANT_RESULT,
 };
-use wcontainers_shaders::ENTRY_POINT;
 
 /// The stages a GLSL program has a source for (`enum wc_stage`).
 const STAGES: usize = constants::STAGES as usize;
@@ -23,7 +21,6 @@ const STAGES: usize = constants::STAGES as usize;
 #[derive(Clone)]
 struct Given {
     flat: Option<Flat>,
-    common_form_result: u32,
     bindings: Vec<Binding>,
     glsl_names: Vec<GlslName>,
     variant_result: u32,
@@ -35,7 +32,6 @@ impl Default for Given {
     fn default() -> Given {
         Given {
             flat: None,
-            common_form_result: constants::BIND_OK,
             bindings: Vec::new(),
             glsl_names: Vec::new(),
             variant_result: constants::VARIANT_MADE,
@@ -85,11 +81,10 @@ impl MesaCompiler for Hostile {
         Some(Vec::new())
     }
     fn spirv_to_common_form(&self, _: (), _: u32, _: &[SlotRange; 4]) -> SpirvCommonForm<()> {
-        let given = given();
         SpirvCommonForm {
-            shader: Some(()),
-            bindings: given.bindings,
-            result: given.common_form_result,
+            shader: None,
+            bindings: Vec::new(),
+            result: constants::BIND_OK,
         }
     }
     fn spirv_common_flatten(&self, _: ()) -> Option<Flat> {
@@ -149,7 +144,7 @@ impl MesaCompiler for Hostile {
             shader: Some(()),
             result: given().variant_result,
             key: Vec::new(),
-            bindings: Vec::new(),
+            bindings: given().bindings,
         }
     }
     fn prepared_vertex_points_as_squares(&self, _: &(), _: u32, _: f32) -> Squares<()> {
@@ -257,15 +252,6 @@ impl MesaCompiler for Hostile {
     }
 }
 
-/// A program the stand-in read, in the common form with its bindings checked.
-fn common_form() -> Result<(), ConvertError> {
-    let alpha_to_one = false;
-    SpirvProgram::<Hostile>::read(&[], Stage::Compute, ENTRY_POINT, alpha_to_one)
-        .expect("the stand-in makes one")
-        .to_common_form(Stage::Compute)
-        .map(|_| ())
-}
-
 /// The stand-in's GLSL program, prepared.
 fn prepared() -> wcontainers_nir::mesa::Prepared<Hostile> {
     GlslStage::<Hostile>::compile(&[(Stage::Compute, "void main() {}")])
@@ -367,15 +353,6 @@ fn a_geometry_input_outside_its_enumeration_is_refused_by_name() {
 }
 
 #[test]
-fn a_binding_result_outside_its_enumeration_is_refused_by_name() {
-    GIVEN.with(|g| g.borrow_mut().common_form_result = BEYOND);
-    assert_eq!(
-        common_form(),
-        Err(ConvertError::Unknown(BIND_RESULT, BEYOND))
-    );
-}
-
-#[test]
 fn a_binding_kind_outside_its_enumeration_is_refused_by_name() {
     let binding = Binding {
         kind: BEYOND,
@@ -386,7 +363,10 @@ fn a_binding_kind_outside_its_enumeration_is_refused_by_name() {
         stride: 0,
     };
     GIVEN.with(|g| g.borrow_mut().bindings = vec![binding]);
-    assert_eq!(common_form(), Err(ConvertError::Unknown(SLOT_KIND, BEYOND)));
+    let refused = prepared()
+        .variant(&DrawSettings::default(), &[], &[])
+        .map(|_| ());
+    assert_eq!(refused, Err(ConvertError::Unknown(SLOT_KIND, BEYOND)));
 }
 
 #[test]

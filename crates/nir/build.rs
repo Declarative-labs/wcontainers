@@ -1,5 +1,5 @@
 //! Hands the crate what it reads of the pinned Mesa's build when `WCONTAINERS_MESA` names the Meson build folder
-//! `mesa/build` made: the converter's version and, with the `standalone` feature, the reference renderers' files.
+//! `mesa/build` made: the converter's version.
 //! The bridge over Mesa's compiler and its link are built by wcontainers-mesa-compiler-direct, the crate that calls
 //! it; without `WCONTAINERS_MESA` the crate builds without the parts that read NIR.
 
@@ -12,19 +12,10 @@ use meson_build::{
     ASSIGN, CFG, CHECK_CFG, MESA_VARIABLE, RERUN_IF_CHANGED, RERUN_IF_ENV_CHANGED, RUSTC_ENV,
 };
 
-/// Set by cargo when the `standalone` feature is on.
-const STANDALONE_FEATURE: &str = "CARGO_FEATURE_STANDALONE";
 /// What `mesa/build` records of the Mesa it built (the commit and the options), and the variable
 /// that hands it to the crate, part of the converter's version.
 const MADE_FROM: &str = "wcontainers-made-from";
 const MESA_BUILD_VARIABLE: &str = "WCONTAINERS_MESA_MADE_FROM";
-/// Lavapipe, the corpus run's Vulkan reference, by its Meson target, and the variable naming its file.
-const LAVAPIPE_TARGET: &str = "vulkan_lvp";
-const LAVAPIPE_VARIABLE: &str = "WCONTAINERS_LAVAPIPE";
-/// Mesa's EGL, through which the corpus run reaches llvmpipe, its OpenGL reference.
-const EGL_TARGET: &str = "EGL";
-const EGL_VARIABLE: &str = "WCONTAINERS_EGL";
-const INTROSPECTED_TARGETS: &str = "meson-info/intro-targets.json";
 /// Between the parts of the version.
 const VERSION_PARTS: &str = "+";
 /// The converter's own sources (this crate's Rust, the bridge over Mesa's compiler in the direct crate that
@@ -62,17 +53,6 @@ fn main() {
         converter_sources_hash()
     );
     println!("{CFG}");
-    if env::var_os(STANDALONE_FEATURE).is_none() {
-        return;
-    }
-    println!(
-        "{RUSTC_ENV}{LAVAPIPE_VARIABLE}{ASSIGN}{}",
-        target_file(build, LAVAPIPE_TARGET).display()
-    );
-    println!(
-        "{RUSTC_ENV}{EGL_VARIABLE}{ASSIGN}{}",
-        target_file(build, EGL_TARGET).display()
-    );
 }
 
 /// BLAKE3 of every file under `CONVERTER_SOURCES`, each path then its bytes, in path order.
@@ -96,22 +76,4 @@ fn converter_sources_hash() -> String {
         hasher.update(&std::fs::read(&file).expect("a converter source file"));
     }
     hasher.finalize().to_hex().to_string()
-}
-
-/// The file Meson builds for a target, from its introspection of the build.
-fn target_file(build: &Path, name: &str) -> PathBuf {
-    #[derive(serde::Deserialize)]
-    struct Target {
-        name: String,
-        filename: Vec<PathBuf>,
-    }
-    let path = build.join(INTROSPECTED_TARGETS);
-    println!("{RERUN_IF_CHANGED}{}", path.display());
-    let text = std::fs::read_to_string(&path).expect("Mesa's build has Meson's introspection");
-    let targets: Vec<Target> = serde_json::from_str(&text).expect("introspection is JSON");
-    targets
-        .into_iter()
-        .find(|t| t.name == name)
-        .and_then(|t| t.filename.into_iter().next())
-        .unwrap_or_else(|| panic!("Mesa's build has no target {name}"))
 }
