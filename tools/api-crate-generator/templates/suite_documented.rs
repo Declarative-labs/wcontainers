@@ -168,18 +168,20 @@ fn bits_of(text: &str) -> Option<u64> {
     in_32_bits.map(u64::from).or(i64::try_from(number).ok().map(i64::cast_unsigned)).or(u64::try_from(number).ok())
 }
 
-/// Returns the value of `constant` as C notes it; none of one that is no text, no id and no number.
-fn noted_as(constant: &Constant<'_>) -> Option<String> {
-    if let Some(text) = constant.text() {
-        return Some(Word::Text.with(text));
-    }
-    if let Some(id) = constant.id() {
-        return Some(Word::Id.with(id.iter().map(i128::to_string).collect::<Vec<_>>().join(&BETWEEN.to_string())));
-    }
-    match constant.number()? {
-        Number::Whole(number) => Some(number.to_string()),
-        Number::Float(value) => Some(Word::Float.with(value.to_bits())),
-        Number::Double(value) => Some(Word::Double.with(value.to_bits())),
+impl Constant<'_> {
+    /// Returns its value as C notes it; none of one that is no text, no id and no number.
+    fn noted(&self) -> Option<String> {
+        if let Some(text) = self.text() {
+            return Some(Word::Text.with(text));
+        }
+        if let Some(id) = self.id() {
+            return Some(Word::Id.with(id.iter().map(i128::to_string).collect::<Vec<_>>().join(&BETWEEN.to_string())));
+        }
+        match self.number()? {
+            Number::Whole(number) => Some(number.to_string()),
+            Number::Float(value) => Some(Word::Float.with(value.to_bits())),
+            Number::Double(value) => Some(Word::Double.with(value.to_bits())),
+        }
     }
 }
 
@@ -239,7 +241,7 @@ pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[
     }
     for constant in aliases.iter().flat_map(|alias| constants_of(alias)) {
         let of = if constant.is_a_length() { Word::Length } else { Word::Constant };
-        facts.hold(of, constant.documented, "", &noted_as(&constant).unwrap_or_default());
+        facts.hold(of, constant.documented, "", &constant.noted().unwrap_or_default());
     }
     let Facts { unused, mut found, .. } = facts;
     unused.iter().for_each(|(of, name)| found.say(name, of.text(), Said::OfNothingHere));
@@ -262,6 +264,11 @@ impl Read<'_> {
     /// Returns the number after `word`; none of a value of another word.
     fn after(&self, word: Word) -> Option<&str> {
         self.value.strip_prefix(word.text())?.strip_prefix(BETWEEN)
+    }
+
+    /// Returns whether it and `other` are two values of one structure, or of one call.
+    fn is_beside(&self, other: &Read<'_>) -> bool {
+        owner(&self.key) == owner(&other.key)
     }
 
     /// Returns whether it is a pointer to nothing.
@@ -494,10 +501,10 @@ impl Reader<'_> {
         // (A call that fails hands nothing out: its room is as many as a number beside it says.)
         let is_room = read.after(Word::Room).is_some_and(|room| match one.handed_out.iter().find(|out| out.key == read.key) {
             Some(out) => out.after(Word::List) == Some(room),
-            None => one.given.iter().any(|count| counts_beside(count, read) && count.value == room),
+            None => one.given.iter().any(|count| count.is_beside(read) && count.value == room),
         });
         // (Asked how many there are, a call is given no list, and a count of nothing beside it: where it is asked for them next, or fails.)
-        let is_with = |is_so: fn(&Read<'_>) -> bool| one.given.iter().any(|beside| is_so(beside) && counts_beside(beside, read));
+        let is_with = |is_so: fn(&Read<'_>) -> bool| one.given.iter().any(|beside| is_so(beside) && beside.is_beside(read));
         let is_zero = |read: &Read<'_>| read.value == NOTHING;
         let is_asked_how_many = (next.is_some() || one.has_failed()) && (read.is_nothing() && is_with(is_zero) || is_zero(read) && is_with(|beside| beside.is_nothing()));
         is_a_count || is_lent || is_room || is_asked_how_many
@@ -564,11 +571,6 @@ impl Reader<'_> {
         }
         own.iter().filter(|(_, lines)| !lines.is_empty()).for_each(|(place, _)| self.found.say(place, "", Said::NotReadByC));
     }
-}
-
-/// Returns whether `count` and `list` are two values of one structure, or of one call.
-fn counts_beside(count: &Read<'_>, list: &Read<'_>) -> bool {
-    owner(&count.key) == owner(&list.key)
 }
 
 /// The lines a drive notes of its compared calls, and every call's answer.

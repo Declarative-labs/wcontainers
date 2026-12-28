@@ -1126,7 +1126,7 @@ pub const IID_I_THING: component_object_model::structures::Guid =
     };
 ";
     let constants: Vec<(&str, Option<String>)> = constants_in(text)
-        .map(|constant| (constant.documented, noted_as(&constant)))
+        .map(|constant| (constant.documented, constant.noted()))
         .collect();
     let noted = [
         ("PATH", "text Software\\Microsoft"),
@@ -1145,11 +1145,12 @@ pub const IID_I_THING: component_object_model::structures::Guid =
         noted.map(|(documented, noted)| (documented, Some(noted.to_string())))
     );
     assert_eq!(
-        noted_as(&Constant {
+        Constant {
             documented: "X",
             ty: "u32",
             value: "more"
-        }),
+        }
+        .noted(),
         None
     );
     // One number in as many bits, whatever its sign: 32 of them where they hold it.
@@ -1200,7 +1201,7 @@ fn of_com(entries: &[Entry<'_>], layouts: &[Layout<'_>], other: &[(&str, &str)])
             "{OF_C}{} {}={}",
             word(constant).text(),
             constant.documented,
-            noted_as(constant).expect("a value")
+            constant.noted().expect("a value")
         )
     });
     let otherwise = |line: String| {

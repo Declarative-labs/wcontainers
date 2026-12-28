@@ -1981,7 +1981,9 @@ mod layout_tests {
         Mirror { record: record.to_string(), is_nested, name: name.to_string(), fields }
     }
 
-    /// Checks each form of field: one of a name of its own, those of a member left unnamed at any depth, the members of a union kept as bytes, and the
+    /// Checks the place of each form of field, by the name C reads it by.
+    ///
+    /// They are one of a name of its own, those of a member left unnamed at any depth, the members of a union kept as bytes, and the
     /// parts of an integer, which have no place. A mirror the crate does not hold, or of a record in another, is none.
     #[test]
     fn each_field_is_laid_out_by_the_name_c_reads_it_by() {
@@ -2199,6 +2201,35 @@ mod limit_tests {
         assert_eq!(defined(super::MOST_BYTES).and_then(shifted), Some(super::MOST_BYTES_NUMBER));
         assert_eq!(super::MOST_ELEMENTS_NUMBER, 65_536);
         assert_eq!(super::MOST_BYTES_NUMBER, 16_777_216);
+    }
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::{coded_of, fields_by_name, writing};
+
+    /// Checks the fields C reads of three structures as they are laid out, by the names the header gives each.
+    ///
+    /// A clear value's union and a barrier's have no name, so their members are the structure's own; a barrier's `Type` picks one of them
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier>).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structure_is_laid_out_by_the_names_of_its_header() {
+        writing("direct3d-12", |writer| {
+            let laid_out: [(&str, &[&str]); 3] = [
+                ("D3D12_BOX", &["left", "top", "front", "right", "bottom", "back"]),
+                ("D3D12_CLEAR_VALUE", &["Format", "Color", "DepthStencil"]),
+                ("D3D12_RESOURCE_BARRIER", &["Type", "Flags", "Transition", "Aliasing", "UAV"]),
+            ];
+            for (name, fields) in laid_out {
+                let coded = coded_of(writer, name);
+                let mirrors = writer.mirrors.borrow();
+                let mirror = mirrors.iter().find(|mirror| mirror.record == name).unwrap_or_else(|| panic!("no mirror of {name}"));
+                assert_eq!((mirror.is_nested, &mirror.name), (false, &coded.mirror), "{name}");
+                assert_eq!(fields_by_name(&mirrors, mirror, "").into_iter().map(|(documented, _)| documented).collect::<Vec<_>>(), fields, "{name}");
+            }
+            assert!(writer.mirrors.borrow().iter().any(|mirror| mirror.is_nested), "the clear value's union is of no structure's own name");
+        });
     }
 }
 

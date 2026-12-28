@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use super::write::Head;
 use super::{BYTES, GLUED, Glued, MOST_ELEMENTS, Part, VALUE, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, HELD_BYTES_TYPE, Key, alias};
@@ -14,6 +15,9 @@ use crate::metadata::{COM_OUT_POINTER, Method};
 ///
 /// Null in the first, the room in the second.
 const ASKED_ARRAY: &str = "@ASKED@";
+
+/// How this glue implements a trait.
+const HEAD: Head = Head { implemented: "impl<A: System>", generic: "A", api: "A" };
 
 impl Writer<'_, '_> {
     fn system_path(&self, kind: usize, api_type: &str) -> String {
@@ -1320,7 +1324,7 @@ impl Writer<'_, '_> {
             // Each trait once per type: a face's chain may share bases with the kind's or another face's.
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {
-                text.push_str(&self.trait_head(interface_key, "impl<A: System>", &format!("{name}<A>"), "A"));
+                text.push_str(&self.trait_head(interface_key, &HEAD, &name));
                 let slots = self.slots(interface_key);
                 for slot in slots.iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = names::path(&interface_key.1, &slot.method.name);
@@ -1340,7 +1344,7 @@ impl Writer<'_, '_> {
                         continue;
                     }
                     implemented.push(interface_key.clone());
-                    text.push_str(&self.trait_head(&interface_key, "impl<A: System>", &format!("{name}<A>"), "A"));
+                    text.push_str(&self.trait_head(&interface_key, &HEAD, &name));
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
@@ -1495,6 +1499,7 @@ mod placed_tests {
     use std::collections::BTreeSet;
 
     use super::super::{api_in, coded_of, writing};
+    use super::NAME_LIST_SEPARATOR;
     use crate::emit::Key;
 
     const REFUSED: &str = "return Err(E_INVALIDARG);";
@@ -1542,7 +1547,7 @@ mod placed_tests {
             assert_eq!([writer.owned_raw(&[device], None, "ID3D12CommandQueue::Signal", REFUSED), writer.owned_raw(&[], None, "ID3D12CommandQueue::Signal", REFUSED)], ["held.raw()", "held.raw()"]);
         });
         writing("direct3d-11", |writer| {
-            let each = |then: &str| ["Buffer", "Texture1D", "Texture2D", "Texture3D"].map(|kind| format!("direct3d_11::ResourceRef::{kind}(object) => {then}")).join(", ");
+            let each = |then: &str| ["Buffer", "Texture1D", "Texture2D", "Texture3D"].map(|kind| format!("direct3d_11::ResourceRef::{kind}(object) => {then}")).join(NAME_LIST_SEPARATOR);
             assert_eq!(writer.owned_raw(&[], Some("direct3d_11::ResourceRef"), "ID3D11DeviceContext::CopyResource", REFUSED), format!("match held {{ {} }}", each("object.raw()")));
             let (raw, kept) = writer.ref_raw_and_keep("direct3d_11::ResourceRef", "resource");
             assert_eq!([raw, kept], [each("object.raw()"), each("Box::new((*object).clone())")].map(|arms| format!("match &resource {{ {arms} }}")));
@@ -1561,9 +1566,9 @@ mod placed_tests {
         });
     }
 
-    /// Checks how an index buffer's and a stream output's addresses are passed to the system: each of a buffer of the call's device that holds what is
-    /// read there, and of a stream output of no size as zero.
+    /// Checks how the addresses of an index buffer and of a stream output are passed to the system.
     ///
+    /// Each is of a buffer of the call's device that holds what is read there; those of a stream output of no size are zero
     /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_stream_output_buffer_view>)
     #[test]
     #[ignore = "needs GAC_WINMD"]
@@ -1617,7 +1622,7 @@ mod placed_tests {
     fn a_handle_that_holds_nothing_is_zero_and_a_structure_is_read_from_none() {
         writing("directx-graphics-infrastructure", |writer| {
             let nothing = |name: &str| writer.nothing_of_one(&writer.record_path(writer.g.read.records.keys().find(|key| key.1 == name).expect("a type"))).expect("a value");
-            assert_eq!(nothing("HMONITOR"), "Default::default()");
+            assert_eq!(nothing("HMONITOR"), super::DEFAULT_VALUE);
             assert!(nothing("DXGI_RATIONAL").starts_with("decode_windows_win32_graphics_dxgi_common_dxgi_rational(&[u8::MIN; size_of::<"), "{}", nothing("DXGI_RATIONAL"));
         });
     }

@@ -210,25 +210,27 @@ fn bits_of(text: &str) -> Option<u64> {
         .or(u64::try_from(number).ok())
 }
 
-/// Returns the value of `constant` as C notes it; none of one that is no text, no id and no number.
-fn noted_as(constant: &Constant<'_>) -> Option<String> {
-    if let Some(text) = constant.text() {
-        return Some(Word::Text.with(text));
-    }
-    if let Some(id) = constant.id() {
-        return Some(
-            Word::Id.with(
-                id.iter()
-                    .map(i128::to_string)
-                    .collect::<Vec<_>>()
-                    .join(&BETWEEN.to_string()),
-            ),
-        );
-    }
-    match constant.number()? {
-        Number::Whole(number) => Some(number.to_string()),
-        Number::Float(value) => Some(Word::Float.with(value.to_bits())),
-        Number::Double(value) => Some(Word::Double.with(value.to_bits())),
+impl Constant<'_> {
+    /// Returns its value as C notes it; none of one that is no text, no id and no number.
+    fn noted(&self) -> Option<String> {
+        if let Some(text) = self.text() {
+            return Some(Word::Text.with(text));
+        }
+        if let Some(id) = self.id() {
+            return Some(
+                Word::Id.with(
+                    id.iter()
+                        .map(i128::to_string)
+                        .collect::<Vec<_>>()
+                        .join(&BETWEEN.to_string()),
+                ),
+            );
+        }
+        match self.number()? {
+            Number::Whole(number) => Some(number.to_string()),
+            Number::Float(value) => Some(Word::Float.with(value.to_bits())),
+            Number::Double(value) => Some(Word::Double.with(value.to_bits())),
+        }
     }
 }
 
@@ -328,7 +330,7 @@ pub fn facts_differing(
             of,
             constant.documented,
             "",
-            &noted_as(&constant).unwrap_or_default(),
+            &constant.noted().unwrap_or_default(),
         );
     }
     let Facts {
@@ -359,6 +361,11 @@ impl Read<'_> {
     /// Returns the number after `word`; none of a value of another word.
     fn after(&self, word: Word) -> Option<&str> {
         self.value.strip_prefix(word.text())?.strip_prefix(BETWEEN)
+    }
+
+    /// Returns whether it and `other` are two values of one structure, or of one call.
+    fn is_beside(&self, other: &Read<'_>) -> bool {
+        owner(&self.key) == owner(&other.key)
     }
 
     /// Returns whether it is a pointer to nothing.
@@ -766,14 +773,14 @@ impl Reader<'_> {
                 None => one
                     .given
                     .iter()
-                    .any(|count| counts_beside(count, read) && count.value == room),
+                    .any(|count| count.is_beside(read) && count.value == room),
             }
         });
         // (Asked how many there are, a call is given no list, and a count of nothing beside it: where it is asked for them next, or fails.)
         let is_with = |is_so: fn(&Read<'_>) -> bool| {
             one.given
                 .iter()
-                .any(|beside| is_so(beside) && counts_beside(beside, read))
+                .any(|beside| is_so(beside) && beside.is_beside(read))
         };
         let is_zero = |read: &Read<'_>| read.value == NOTHING;
         let is_asked_how_many = (next.is_some() || one.has_failed())
@@ -906,11 +913,6 @@ impl Reader<'_> {
             .filter(|(_, lines)| !lines.is_empty())
             .for_each(|(place, _)| self.found.say(place, "", Said::NotReadByC));
     }
-}
-
-/// Returns whether `count` and `list` are two values of one structure, or of one call.
-fn counts_beside(count: &Read<'_>, list: &Read<'_>) -> bool {
-    owner(&count.key) == owner(&list.key)
 }
 
 /// The lines a drive notes of its compared calls, and every call's answer.

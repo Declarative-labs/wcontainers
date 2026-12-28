@@ -2287,8 +2287,9 @@ mod tests {
         assert_eq!([vec![value(), Part::Riid], vec![Part::InterfaceOut { riid: 0 }], vec![value(), value_out()]].map(|parts| takes_riid(&glued(parts))), [true, true, false]);
     }
 
-    /// Checks the kind of each out-pointer, by its annotation: in and out, a list another parameter counts or whose size is told, one of a fixed
-    /// length, and one alone; what is only read is of none.
+    /// Checks the kind of each out-pointer, by its annotation; what is only read is of none.
+    ///
+    /// It is in and out, a list another parameter counts or whose size is told, one of a fixed length, or one alone.
     #[test]
     fn an_out_pointer_is_of_the_kind_its_annotation_says() {
         use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COUNT_CONSTANT, COUNT_PARAMETER, Literal, MEMORY_SIZE};

@@ -851,7 +851,7 @@ impl<'a> Generator<'a> {
     pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
             Exception::Selected { record: r, selector, union, members } if *r == record => {
-                let picked = members.iter().map(|member| Some((self.picked_by(record, selector, member)?, *member))).collect::<Option<_>>()?;
+                let picked = members.iter().map(|member| Some((self.picked_by(r, selector, member)?, *member))).collect::<Option<_>>()?;
                 Some((*selector, *union, picked))
             }
             _ => None,
@@ -2026,6 +2026,19 @@ impl<'a> Generator<'a> {
         out.push(LINE_END);
     }
 
+    /// Returns the constant of the id of the interface `interface_key` of API `api`, and lists it; none of an interface that has none.
+    fn interface_id(&self, interface_key: &Key, api: usize) -> Option<String> {
+        let interface = &self.read.interfaces[interface_key];
+        let guid = interface.guid?;
+        let prefix = self.apis[api].interface_prefixes.iter().find(|p| interface_key.1.starts_with(**p)).copied().unwrap_or("");
+        let rest = &interface_key.1[prefix.len()..];
+        let path = self.guid_path(api);
+        let documented = format!("IID_{}", interface_key.1);
+        let page = doc_line("", &documented, documentation(&interface.attributes).as_deref());
+        self.ids.borrow_mut().entry(api).or_default().push(documented);
+        Some(format!("{page}pub const {}: {path} = {};\n", names::interface_id_name(prefix, rest), guid_text(guid, &path)))
+    }
+
     fn constant_text(&self, field: &Field, api: usize, out: &mut String) {
         let mut text = String::new();
         self.constant_body(field, api, &mut text);
@@ -2300,6 +2313,40 @@ mod named_tests {
         });
     }
 
+    /// Checks an interface's id, with its page, and that it is listed for the headers' check: d3d11.h's `ID3D11Buffer` is
+    /// 48570b85-d1ee-4fcd-a250-eb350722b037.
+    ///
+    /// (<https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11buffer>)
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_interfaces_id_is_written_with_its_page_and_listed() {
+        with_a_generator(|generator| {
+            let api = generator.apis.iter().position(|api| api.folder == "direct3d-11").expect("the API");
+            let buffer = generator.interface_named("ID3D11Buffer").expect("an interface");
+            let guid = "component_object_model::structures::Guid";
+            let page = "/// The header's `IID_ID3D11Buffer`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nn-d3d11-id3d11buffer).";
+            let id = format!("pub const IID_ID3D11_BUFFER: {guid} = {guid} {{ data1: 0x48570b85, data2: 0xd1ee, data3: 0x4fcd, data4: [0xa2, 0x50, 0xeb, 0x35, 0x07, 0x22, 0xb0, 0x37] }};");
+            assert_eq!(generator.interface_id(buffer, api), Some(format!("{page}\n{id}\n")));
+            assert_eq!(generator.ids.borrow().get(&api), Some(&vec!["IID_ID3D11Buffer".to_string()]));
+        });
+    }
+
+    /// Checks the name of an array's length, which a parameter points at: its interface's, its method's and its own, and that it is listed with what C
+    /// names it by.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_arrays_length_is_named_by_its_parameter() {
+        with_a_generator(|generator| {
+            let context = generator.interface_named("ID3D11DeviceContext").expect("an interface");
+            let method = generator.read.interfaces[context].methods.iter().find(|method| method.name == "OMSetBlendState").expect("a method");
+            let factor = method.params.iter().find(|param| param.name == "BlendFactor").expect("a parameter");
+            let length = generator.length_constant(super::At { api: 3, api_type: super::API_OF_AN_OBJECT }, method, factor, 4, "ID3D11DeviceContext::OMSetBlendState");
+            assert_eq!(length, "crate::constants::DEVICE_CONTEXT_OM_SET_BLEND_STATE_BLEND_FACTOR_LENGTH");
+            let listed: Vec<(String, i128, String)> = generator.lengths.borrow()[&3].iter().map(|(name, (length, documented, _))| (name.clone(), *length, documented.clone())).collect();
+            assert_eq!(listed, [("DEVICE_CONTEXT_OM_SET_BLEND_STATE_BLEND_FACTOR_LENGTH".to_string(), 4, "ID3D11DeviceContext::OMSetBlendState(BlendFactor)".to_string())]);
+        });
+    }
+
     #[test]
     fn an_id_is_written_in_the_parts_its_registry_form_has() {
         let guid = crate::metadata::Guid { data1: 0xc, data2: 0x1, data3: 0xffff, data4: [0xc0, 0, 0, 0, 0, 0, 0, 0x46] };
@@ -2419,16 +2466,7 @@ fn write_over(generator: &Generator<'_>, apis: &[&Api], out: &Path, writes_glue:
         }
     }
     for (interface_key, &api) in &generator.interface_api {
-        if let Some(guid) = generator.read.interfaces[interface_key].guid {
-            let spec = apis[api];
-            let prefix = spec.interface_prefixes.iter().find(|p| interface_key.1.starts_with(**p)).copied().unwrap_or("");
-            let rest = &interface_key.1[prefix.len()..];
-            let path = generator.guid_path(api);
-            let documented = format!("IID_{}", interface_key.1);
-            constants[api].push_str(&doc_line("", &documented, documentation(&generator.read.interfaces[interface_key].attributes).as_deref()));
-            let _ = writeln!(constants[api], "pub const {}: {path} = {};", names::interface_id_name(prefix, rest), guid_text(guid, &path));
-            generator.ids.borrow_mut().entry(api).or_default().push(documented);
-        }
+        constants[api].extend(generator.interface_id(interface_key, api));
     }
     for (api, lengths) in generator.lengths.borrow().iter() {
         for (name, (length, c_name, link)) in lengths {

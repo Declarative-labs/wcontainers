@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::Writer;
+use super::write::Head;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
@@ -114,6 +115,9 @@ struct ServedMethod {
     serve_result: String,
     place: String,
 }
+
+/// How this glue implements a trait.
+const HEAD: Head = Head { implemented: "impl<S: Serve>", generic: "S", api: "Served<S>" };
 
 impl Writer<'_, '_> {
     /// Returns the APIs a served crate of API `api` implements: its own, then each it extends.
@@ -243,7 +247,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(wrappers, "impl<S: Serve> PartialEq for {wrapper}<S> {{\n    fn eq(&self, other: &{wrapper}<S>) -> bool {{\n        self.0 == other.0\n    }}\n}}\n\nimpl<S: Serve> Eq for {wrapper}<S> {{}}\n");
             let _ = writeln!(wrappers, "impl<S: Serve> Hash for {wrapper}<S> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        self.0.hash(state);\n    }}\n}}\n");
             for (interface_key, trait_api) in self.served_traits(kind) {
-                wrappers.push_str(&self.trait_head(&interface_key, "impl<S: Serve>", &format!("{wrapper}<S>"), "Served<S>"));
+                wrappers.push_str(&self.trait_head(&interface_key, &HEAD, &wrapper));
                 let trait_part = if trait_api == g.kinds[kind].api { super::snake(&g.trait_names[&interface_key]) } else { format!("{}_{}", alias(g.apis[trait_api]), super::snake(&g.trait_names[&interface_key])) };
                 for method in self.served_methods(&interface_key, trait_api) {
                     let function = format!("{}_{trait_part}_{}", super::snake(&prefix), method.rust_name);
@@ -419,9 +423,9 @@ mod placed_tests {
         });
     }
 
-    /// Checks what a swap chain's buffer is: DXGI's surface in its own crate, Direct3D 11's texture in that of the API built on it, nothing in one that
-    /// binds none.
+    /// Checks what a swap chain's buffer is in the crate of each API.
     ///
+    /// It is DXGI's surface in DXGI's, Direct3D 11's texture in Direct3D 11's, and nothing in one that binds none
     /// (<https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getbuffer>)
     #[test]
     #[ignore = "needs GAC_WINMD"]

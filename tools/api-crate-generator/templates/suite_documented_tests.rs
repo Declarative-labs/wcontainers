@@ -433,7 +433,7 @@ pub const IID_I_THING: component_object_model::structures::Guid =
         data4: [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x10],
     };
 ";
-    let constants: Vec<(&str, Option<String>)> = constants_in(text).map(|constant| (constant.documented, noted_as(&constant))).collect();
+    let constants: Vec<(&str, Option<String>)> = constants_in(text).map(|constant| (constant.documented, constant.noted())).collect();
     let noted = [
         ("PATH", "text Software\\Microsoft"),
         ("LEVEL", "-5"),
@@ -447,7 +447,7 @@ pub const IID_I_THING: component_object_model::structures::Guid =
         ("IID_IThing", "id 10 11 12 1 2 3 4 5 6 7 16"),
     ];
     assert_eq!(constants, noted.map(|(documented, noted)| (documented, Some(noted.to_string()))));
-    assert_eq!(noted_as(&Constant { documented: "X", ty: "u32", value: "more" }), None);
+    assert_eq!(Constant { documented: "X", ty: "u32", value: "more" }.noted(), None);
     // One number in as many bits, whatever its sign: 32 of them where they hold it.
     assert_eq!(["-1", "4294967295", "-4294967296", "18446744069414584320", "5", "x"].map(bits_of), [Some(4294967295), Some(4294967295), Some(18446744069414584320), Some(18446744069414584320), Some(5), None]);
 }
@@ -460,7 +460,7 @@ const OF_METHODS: &[&str] = &["C entry I::A=24", "C type I::A=1", "C size S=12",
 fn of_com(entries: &[Entry<'_>], layouts: &[Layout<'_>], other: &[(&str, &str)]) -> Vec<String> {
     let constants = constants_of(COM);
     let word = |constant: &Constant<'_>| if constant.is_a_length() { Word::Length } else { Word::Constant };
-    let declared = constants.iter().map(|constant| format!("{OF_C}{} {}={}", word(constant).text(), constant.documented, noted_as(constant).expect("a value")));
+    let declared = constants.iter().map(|constant| format!("{OF_C}{} {}={}", word(constant).text(), constant.documented, constant.noted().expect("a value")));
     let otherwise = |line: String| {
         let note = note_of(&line).expect("a note");
         other.iter().find(|(name, _)| *name == note.name).map_or(line.clone(), |(_, value)| format!("{OF_C}{} {}={value}", note.of.text(), note.name))

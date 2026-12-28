@@ -8,6 +8,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::write::Head;
 use super::{ATOMIC_INVARIANT_DEPENDENCY, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer};
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
@@ -671,6 +672,9 @@ fn named(kind: &str, identity: u64) -> String {
 /// The objects of the APIs one extends are types of those APIs' own recorder crates, each with a log of its own.
 const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String, receiver: &str);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n    /// Whether each method that may fail fails now (`answer_failures`).\n    fn answering_failures() -> bool;\n    /// Whether each method answers nothing now (`answer_none`).\n    fn answering_none() -> bool;\n    /// Whether each list of objects ends in none now (`answer_last_none`).\n    fn answering_last_none() -> bool;\n    /// How many objects fewer than asked each list of them holds now (`answer_one_short`).\n    fn answered_short_by() -> u32;\n";
 const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String, receiver: &str) {\n        record_arguments(call, receiver);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n    fn answering_failures() -> bool {\n        answering_failures()\n    }\n    fn answering_none() -> bool {\n        answering_none()\n    }\n    fn answering_last_none() -> bool {\n        answering_last_none()\n    }\n    fn answered_short_by() -> u32 {\n        answered_short_by()\n    }\n";
+
+/// How this glue implements a trait.
+const HEAD: Head = Head { implemented: "impl<A: Recorded>", generic: "A", api: "A" };
 
 impl Writer<'_, '_> {
     /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default.
@@ -1392,7 +1396,7 @@ impl Writer<'_, '_> {
             let traits = g.kind_traits(k);
             let mut implemented: Vec<Key> = traits.clone();
             for interface_key in &traits {
-                text.push_str(&self.trait_head(interface_key, "impl<A: Recorded>", &format!("{name}<A>"), "A"));
+                text.push_str(&self.trait_head(interface_key, &HEAD, &name));
                 for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = names::path(&interface_key.1, &slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
@@ -1408,7 +1412,7 @@ impl Writer<'_, '_> {
                         continue;
                     }
                     implemented.push(interface_key.clone());
-                    text.push_str(&self.trait_head(&interface_key, "impl<A: Recorded>", &format!("{name}<A>"), "A"));
+                    text.push_str(&self.trait_head(&interface_key, &HEAD, &name));
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
@@ -1599,19 +1603,19 @@ mod identity_tests {
     #[ignore = "needs GAC_WINMD"]
     fn an_object_is_logged_by_its_kind_and_its_identity() {
         writing("direct3d-12", |writer| {
-            let identity = |ty: &str| writer.identity_of("held", ty);
-            assert_eq!(identity(FENCE).as_deref(), Some("named(direct3d_12::names::FENCE_KIND, held.identity())"));
-            assert_eq!(identity(&format!("Option<{FENCE}>")), Some(format!("held.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})")));
-            assert_eq!(identity(&format!("&[Option<{FENCE}>]")), Some(format!("held.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>()")));
-            assert_eq!(identity(&format!("Option<&[Option<{FENCE}>]>")), Some(format!("held.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>())")));
+            let identity = |ty: &str| writer.identity_of("given", ty);
+            assert_eq!(identity(FENCE).as_deref(), Some("named(direct3d_12::names::FENCE_KIND, given.identity())"));
+            assert_eq!(identity(&format!("Option<{FENCE}>")), Some(format!("given.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})")));
+            assert_eq!(identity(&format!("&[Option<{FENCE}>]")), Some(format!("given.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>()")));
+            assert_eq!(identity(&format!("Option<&[Option<{FENCE}>]>")), Some(format!("given.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {NAMED_FENCE})).collect::<Vec<_>>())")));
             let descriptor = |of: &str| format!("format!(\"{{}} at {{}}\", named(direct3d_12::names::DESCRIPTOR_HEAP_KIND, {of}.heap.identity()), {of}.index)");
-            assert_eq!(identity("direct3d_12::Descriptor<'_, Self::Api>"), Some(descriptor("held")));
-            assert_eq!(identity("&[direct3d_12::Descriptor<'_, Self::Api>]"), Some(format!("held.iter().map(|object| {}).collect::<Vec<_>>()", descriptor("object"))));
+            assert_eq!(identity("direct3d_12::Descriptor<'_, Self::Api>"), Some(descriptor("given")));
+            assert_eq!(identity("&[direct3d_12::Descriptor<'_, Self::Api>]"), Some(format!("given.iter().map(|object| {}).collect::<Vec<_>>()", descriptor("object"))));
             assert_eq!([rust_types::U32, "direct3d_12::Other<'_, Self::Api>"].map(identity), [None, None]);
         });
         writing("direct3d-11", |writer| {
             let arms = [("Buffer", "BUFFER"), ("Texture1D", "TEXTURE_1D"), ("Texture2D", "TEXTURE_2D"), ("Texture3D", "TEXTURE_3D")].map(|(kind, name)| format!("direct3d_11::ResourceRef::{kind}(x) => named(direct3d_11::names::{name}_KIND, x.identity())"));
-            assert_eq!(writer.identity_of("held", "direct3d_11::ResourceRef<'_, Self::Api>"), Some(format!("match &held {{ {} }}", arms.join(", "))));
+            assert_eq!(writer.identity_of("given", "direct3d_11::ResourceRef<'_, Self::Api>"), Some(format!("match &given {{ {} }}", arms.join(super::NAME_LIST_SEPARATOR))));
         });
     }
 
@@ -1621,21 +1625,21 @@ mod identity_tests {
     fn an_address_is_logged_by_its_buffer_and_its_offset() {
         writing("direct3d-12", |writer| {
             let at = |of: &str| format!("format!(\"{{}} at byte {{}}\", named(direct3d_12::names::RESOURCE_KIND, {of}.resource.identity()), {of}.offset)");
-            let address = |ty: &str| writer.address_identity("held", ty);
-            assert_eq!(address("direct3d_12::GpuAddress<'_, Self::Api>"), Some(at("held")));
+            let address = |ty: &str| writer.address_identity("given", ty);
+            assert_eq!(address("direct3d_12::GpuAddress<'_, Self::Api>"), Some(at("given")));
             assert_eq!(address(rust_types::U32), None);
             // The structures that hold one, by their codecs.
             let [index, stream] = ["D3D12_INDEX_BUFFER_VIEW", "D3D12_STREAM_OUTPUT_BUFFER_VIEW"].map(|name| coded_of(writer, name).path.trim_end_matches("<u64>").to_string());
             let shown_index = |of: &str| format!("format!(\"{{:?}}\", {index} {{ buffer_location: {}, size_in_bytes: {of}.size_in_bytes, format: {of}.format }})", at(&format!("{of}.buffer_location")));
-            assert_eq!(address(&format!("Option<&{index}<direct3d_12::GpuAddress<'_, Self::Api>>>")), Some(format!("held.map(|value| {})", shown_index("value"))));
-            assert_eq!(address(&format!("&{index}<direct3d_12::GpuAddress<'_, Self::Api>>")), Some(shown_index("held")));
+            assert_eq!(address(&format!("Option<&{index}<direct3d_12::GpuAddress<'_, Self::Api>>>")), Some(format!("given.map(|value| {})", shown_index("value"))));
+            assert_eq!(address(&format!("&{index}<direct3d_12::GpuAddress<'_, Self::Api>>")), Some(shown_index("given")));
             let unused = |field: &str| format!("{field}: value.{field}.as_ref().map(|address| {})", at("address"));
             assert_eq!(
                 address(&format!("&[{stream}<direct3d_12::GpuAddress<'_, Self::Api>>]")),
-                Some(format!("held.iter().map(|value| format!(\"{{:?}}\", {stream} {{ {}, size_in_bytes: value.size_in_bytes, {} }})).collect::<Vec<_>>()", unused("buffer_location"), unused("buffer_filled_size_location")))
+                Some(format!("given.iter().map(|value| format!(\"{{:?}}\", {stream} {{ {}, size_in_bytes: value.size_in_bytes, {} }})).collect::<Vec<_>>()", unused("buffer_location"), unused("buffer_filled_size_location")))
             );
         });
-        writing("direct3d-11", |writer| assert!(writer.address_identity("held", "direct3d_11::Other<'_, Self::Api>").is_none()));
+        writing("direct3d-11", |writer| assert!(writer.address_identity("given", "direct3d_11::Other<'_, Self::Api>").is_none()));
     }
 
     /// Checks how a structure that holds an object is logged: each field by its value, the object by its identity, and a union by the member picked.
@@ -1653,14 +1657,14 @@ mod identity_tests {
                 ("a::Borrows", &[("list", "&'a [u32]")], false),
             ])
             .with_variants("a::Picked", &[("Pair", "a::Pair")]);
-            let shown = |ty: &str| writer.held_identity("held", ty);
-            let fence = "held.fence.as_ref().map_or_else(|| \"none\".to_string(), |object| named(direct3d_12::names::FENCE_KIND, object.identity()))";
-            let picked = "match &held.picked { a::Picked::Pair(member) => format!(\"Pair(Pair {{ x: {:?} }})\", member.x) }";
-            assert_eq!(shown("&a::Held<'_, Self::Api>"), Some(format!("format!(\"Held {{{{ size: {{:?}}, fence: {{}}, picked: {{}} }}}}\", held.size, {fence}, {picked})")));
+            let shown = |ty: &str| writer.held_identity("given", ty);
+            let fence = "given.fence.as_ref().map_or_else(|| \"none\".to_string(), |object| named(direct3d_12::names::FENCE_KIND, object.identity()))";
+            let picked = "match &given.picked { a::Picked::Pair(member) => format!(\"Pair(Pair {{ x: {:?} }})\", member.x) }";
+            assert_eq!(shown("&a::Held<'_, Self::Api>"), Some(format!("format!(\"Held {{{{ size: {{:?}}, fence: {{}}, picked: {{}} }}}}\", given.size, {fence}, {picked})")));
             assert_eq!(["&a::Borrows<'_, Self::Api>", "a::Held<'_, Self::Api>", "&a::Held", "&a::Held<'_, u64>", "&a::Unknown<'_, Self::Api>"].map(shown), [None, None, None, None, None]);
             // Its elements are each logged so, and it before any other form.
-            assert_eq!(writer.identity_of("held", "&a::Pair<'_, Self::Api>").as_deref(), Some("format!(\"Pair {{ x: {:?} }}\", held.x)"));
-            assert_eq!(writer.identity_of("held", "&[a::Pair<'_, Self::Api>]").as_deref(), Some("held.iter().map(|object| format!(\"Pair {{ x: {:?} }}\", object.x)).collect::<Vec<_>>()"));
+            assert_eq!(writer.identity_of("given", "&a::Pair<'_, Self::Api>").as_deref(), Some("format!(\"Pair {{ x: {:?} }}\", given.x)"));
+            assert_eq!(writer.identity_of("given", "&[a::Pair<'_, Self::Api>]").as_deref(), Some("given.iter().map(|object| format!(\"Pair {{ x: {:?} }}\", object.x)).collect::<Vec<_>>()"));
         });
     }
 

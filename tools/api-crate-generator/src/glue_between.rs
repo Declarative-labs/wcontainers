@@ -1,7 +1,7 @@
 //! C between the two glues: what crosses, read by the header's own names, and what the headers say of each name the glues take.
 //!
-//! Both glues are written from one table, so a fault they share is right between them and wrong to Windows. The C is compiled against the headers, and
-//! notes what crosses and what they declare by documented names. The names alone are written here.
+//! Both glues are written from one table: a fault they share is right between them and wrong to Windows. The C notes, by the headers' names, what crosses
+//! and what they declare. The names alone are written here.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -24,9 +24,8 @@ const TEXTS: &[(&str, &str)] = &[("PSTR", "note_text"), ("PCSTR", "note_text"), 
 /// The fields of a texture's description that say how many subresources it has.
 const MIP_LEVELS: &str = "MipLevels";
 const ARRAY_SIZE: &str = "ArraySize";
-/// What a function returns is noted as, and how the C that stands for it returns that.
+/// What a function returns is noted as.
 const RESULT: &str = "return";
-const ANSWERS: &str = "return answer;\n";
 /// The attribute of a structure whose fields are parts of one integer.
 const BIT_FIELDS: &str = "NativeBitfield";
 /// The attribute of a method whose structure C returns by the pointer it is written through.
@@ -54,11 +53,10 @@ const CALLS_FILE: &str = "calls.h";
 const C_FILE: &str = "documented.c";
 const SIGNATURES_FILE: &str = "signatures.c";
 /// The lists of an API's documented names, each with what it gives every name to.
-const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), (METHODS, ROW), (EXPORTS, ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
+const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
 /// The lists of functions, whose types are compared by themselves (signatures.h).
-const METHODS: &str = "METHODS";
-const EXPORTS: &str = "EXPORTS";
+const OF_FUNCTIONS: &[&str] = &["METHODS", "EXPORTS"];
 /// The columns a line of a list is kept within.
 const WIDTH: usize = 150;
 /// The test and what builds it, written once for every API: what stands in their place is each API's own.
@@ -346,9 +344,10 @@ impl Calls<'_, '_, '_> {
             }
         }
         let call = format!("{callee}({})", passed.join(NAME_LIST_SEPARATOR));
+        let answers = "return answer;\n";
         let (result, call, end) = if attribute_named(&method.attributes, RETURNS_POINTER).is_some() {
             let written = &method.params.first()?.name;
-            (ADDRESS.to_string(), format!("{ADDRESS}answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", note_unsigned(answer == {written}));\n"), ANSWERS)
+            (ADDRESS.to_string(), format!("{ADDRESS}answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", note_unsigned(answer == {written}));\n"), answers)
         } else if method.return_type == Type::Void {
             (c_types::VOID.to_string(), format!("{call};\nhanding_out(\"{place}\");\n"), "")
         } else {
@@ -358,7 +357,7 @@ impl Calls<'_, '_, '_> {
             let noted = self.note(&what, Place { value: "answer", name: RESULT, in_a_union: false })?;
             let failed = if named(&method.return_type).is_some_and(|name| name.1 == STATUS_TYPE) { "if (answer < 0) return answer;\n" } else { "" };
             let call = format!("{result} answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", {noted});\n{failed}");
-            (result, call, ANSWERS)
+            (result, call, answers)
         };
         let parameters = if parameters.is_empty() { c_types::VOID.to_string() } else { parameters.join(NAME_LIST_SEPARATOR) };
         Some(format!("{result} STDMETHODCALLTYPE {function}({parameters}) {{\n{}}}\n\n", indented(&format!("giving(\"{place}\");\n{before}{call}{after}{end}"))))
@@ -563,7 +562,7 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
             lists_of(&named, &every)
         );
         write(documented(spec.folder).join(C_FILE), &c)?;
-        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, &[METHODS, EXPORTS]));
+        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, OF_FUNCTIONS));
         write(documented(spec.folder).join(SIGNATURES_FILE), &signatures)?;
         // The test: C's function in place of each export.
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());

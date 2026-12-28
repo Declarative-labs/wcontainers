@@ -103,18 +103,21 @@ pub(crate) enum Number {
 pub(crate) const HEXADECIMAL: &str = "0x";
 pub(crate) const HEXADECIMAL_BASE: u32 = 16;
 /// How the name of each type of a whole number starts, which no digit does, and the types of the others.
-const STARTS_OF_A_WHOLE_TYPE: [char; 2] = ['u', 'i'];
-const FLOAT: &str = "f32";
-const DOUBLE: &str = "f64";
+const STARTS_OF_A_WHOLE_TYPE: &[char] = &['u', 'i'];
+const FLOATS: &[(&str, ReadNumber)] = &[
+    ("f32", |digits| digits.parse().ok().map(Number::Float)),
+    ("f64", |digits| digits.parse().ok().map(Number::Double)),
+];
+type ReadNumber = fn(&str) -> Option<Number>;
 /// The type of a constant that is an array's length.
-const ARRAY_LENGTH: &str = "usize";
+const LENGTHS: &[&str] = &["usize"];
 /// The mark a text writes before itself, or before a quote in it.
 const ESCAPE: char = '\\';
 
 impl Constant<'_> {
     /// Returns whether it says how many elements an array has.
     pub(crate) fn is_a_length(&self) -> bool {
-        self.ty == ARRAY_LENGTH
+        LENGTHS.contains(&self.ty)
     }
 
     /// Returns the text it is; none of any other.
@@ -156,16 +159,14 @@ impl Constant<'_> {
             .split_whitespace()
             .next()?
             .trim_end_matches(ROUND_CLOSE);
-        let float = || {
-            written
-                .strip_suffix(self.ty)
-                .unwrap_or(written)
-                .trim_end_matches(WORD_SEPARATOR)
-        };
-        match self.ty {
-            FLOAT => float().parse().ok().map(Number::Float),
-            DOUBLE => float().parse().ok().map(Number::Double),
-            _ => whole_number(
+        match FLOATS.iter().find(|(ty, _)| *ty == self.ty) {
+            Some((ty, read)) => read(
+                written
+                    .strip_suffix(ty)
+                    .unwrap_or(written)
+                    .trim_end_matches(WORD_SEPARATOR),
+            ),
+            None => whole_number(
                 written
                     .split(STARTS_OF_A_WHOLE_TYPE)
                     .next()?

@@ -21,6 +21,13 @@ fn refusal(status: bool) -> &'static str {
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
 
+/// How a glue implements a trait: what stands before the trait, what its types are generic over, and the API value they are of.
+pub(super) struct Head {
+    pub(super) implemented: &'static str,
+    pub(super) generic: &'static str,
+    pub(super) api: &'static str,
+}
+
 /// One entry of a C table: the slot's name and its glue, if glued.
 pub(super) struct Slot<'m> {
     pub(super) interface: Key,
@@ -34,14 +41,15 @@ impl Writer<'_, '_> {
         names::path(&alias(self.g.apis[self.g.interface_api[interface_key]]), &self.g.trait_names[interface_key])
     }
 
-    /// Returns the first lines of the implementation `implemented` of the trait of `interface_key` for `object`, over the API value `api`.
+    /// Returns the first lines of the trait of `interface_key` implemented for the type `object`, as `head` says.
     ///
     /// A chain's first trait names its API, but where no crate of the set has one for it.
-    pub(super) fn trait_head(&self, interface_key: &Key, implemented: &str, object: &str, api: &str) -> String {
+    pub(super) fn trait_head(&self, interface_key: &Key, head: &Head, object: &str) -> String {
+        let Head { implemented, generic, api } = head;
         let root = self.g.chain_root(interface_key);
         let names_it = root == *interface_key && !self.g.apiless.borrow().contains(&root);
         let api_line = if names_it { format!("    type Api = {api};\n\n") } else { String::new() };
-        format!("{implemented} {} for {object} {{\n{api_line}", self.trait_path(interface_key))
+        format!("{implemented} {} for {object}<{generic}> {{\n{api_line}", self.trait_path(interface_key))
     }
 
     pub(super) fn method_name(method: &Method) -> String {
@@ -2626,13 +2634,15 @@ mod value_tests {
         Coded { size: 8, mirror: String::new(), ident: ident.to_string(), path: String::new(), texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), selected: None }
     }
 
-    /// Checks that a BOOL is true where it is not 0, and passes as 1 or 0; a newtype holds C's number in its one field; a GUID by value is guiddef.h's
-    /// structure; and any other value is C's own.
+    /// Checks how C's value becomes Rust's and back, by its form.
+    ///
+    /// A BOOL is true where it is not 0, and passes as 1 or 0; a newtype holds C's number in its one field; a GUID by value is guiddef.h's structure; any
+    /// other value is C's own.
     #[test]
     fn each_form_of_a_value_becomes_its_rust_value_and_back() {
-        let forms = [value("i32", "bool", ValueForm::Bool), value("i32", "Level", ValueForm::Newtype), value("GuidAbi", "Guid", ValueForm::Guid), value("u32", "u32", ValueForm::Same)];
+        let forms = [value(rust_types::I32, rust_types::BOOL, ValueForm::Bool), value(rust_types::I32, "Level", ValueForm::Newtype), value("GuidAbi", "Id", ValueForm::Guid), value(rust_types::U32, rust_types::U32, ValueForm::Same)];
         assert_eq!(forms.each_ref().map(|part| Writer::convert_in(part, "raw")), ["raw != 0", "Level(raw)", "raw.guid()", "raw"]);
-        assert_eq!(forms.each_ref().map(|part| Writer::convert_out(part, "held")), ["i32::from(held)", "held.0", "component_object_model_direct::GuidAbi::of(&held)", "held"]);
+        assert_eq!(forms.each_ref().map(|part| Writer::convert_out(part, "given")), ["i32::from(given)", "given.0", "component_object_model_direct::GuidAbi::of(&given)", "given"]);
     }
 
     /// Checks that an element is read from its bytes and written to them as the type C has: a structure by its codec, a value by its width.
@@ -2640,9 +2650,9 @@ mod value_tests {
     /// A value is copied out of the reference to it; a newtype's field is reached through it.
     #[test]
     fn an_element_crosses_in_its_own_bytes() {
-        let elements = [Part::StructIn { optional: false, coded: coded("rect") }, value("u16", "u16", ValueForm::Same), value("i32", "Level", ValueForm::Newtype), Part::Riid];
-        assert_eq!(elements.each_ref().map(|element| Writer::element_read(element, "bytes")), ["decode_rect(bytes)", "get_u16(bytes, usize::MIN)", "Level(get_i32(bytes, usize::MIN))", "get_u32(bytes, usize::MIN)"]);
-        assert_eq!(elements.each_ref().map(|element| Writer::element_write(element, "one", "bytes")), ["encode_rect(one, bytes);", "put_u16(bytes, usize::MIN, *one);", "put_i32(bytes, usize::MIN, one.0);", ""]);
+        let elements = [Part::StructIn { optional: false, coded: coded("rect") }, value(rust_types::U16, rust_types::U16, ValueForm::Same), value(rust_types::I32, "Level", ValueForm::Newtype), Part::Riid];
+        assert_eq!(elements.each_ref().map(|element| Writer::element_read(element, "at")), ["decode_rect(at)", "get_u16(at, usize::MIN)", "Level(get_i32(at, usize::MIN))", "get_u32(at, usize::MIN)"]);
+        assert_eq!(elements.each_ref().map(|element| Writer::element_write(element, "one", "at")), ["encode_rect(one, at);", "put_u16(at, usize::MIN, *one);", "put_i32(at, usize::MIN, one.0);", ""]);
     }
 
     /// Checks that an input may be left out exactly where its own annotation says so, whatever its form; a value never may.
@@ -2663,7 +2673,7 @@ mod value_tests {
         };
         assert_eq!(forms(true).each_ref().map(may_be_absent), [true; 9]);
         assert_eq!(forms(false).each_ref().map(may_be_absent), [false; 9]);
-        assert!(!may_be_absent(&value("u32", "u32", ValueForm::Same)));
+        assert!(!may_be_absent(&value(rust_types::U32, rust_types::U32, ValueForm::Same)));
     }
 
     fn refusal(params: &[(&str, &str, Writes)], returned: &str, answer: &str) -> Refusal {
@@ -2676,7 +2686,7 @@ mod value_tests {
     /// One that writes nothing is safe to call, and one of no result returns none.
     #[test]
     fn a_refused_entry_writes_what_its_failure_leaves() {
-        let writing = refusal_entry("make", "IA::Make", &refusal(&[("Flags", "u32", Writes::Nothing), ("ppMade", "*mut Raw", Writes::Null), ("pSize", "*mut u8", Writes::Zeros(4))], rust_types::I32, "E_NOTIMPL.0"));
+        let writing = refusal_entry("make", "IA::Make", &refusal(&[("Flags", rust_types::U32, Writes::Nothing), ("ppMade", "*mut Raw", Writes::Null), ("pSize", rust_types::WRITTEN_BYTES, Writes::Zeros(4))], rust_types::I32, "E_NOTIMPL.0"));
         let lines: Vec<&str> = writing.lines().filter(|line| line.contains("fn make") || line.contains("SAFETY") || line.contains("write_bytes")).collect();
         assert_eq!(
             lines,
@@ -2689,7 +2699,7 @@ mod value_tests {
             ]
         );
         assert!(writing.ends_with("    E_NOTIMPL.0\n}\n\n"), "{writing}");
-        let quiet = refusal_entry("set", "IA::Set", &refusal(&[("Flags", "u32", Writes::Nothing)], rust_types::UNIT, ""));
+        let quiet = refusal_entry("set", "IA::Set", &refusal(&[("Flags", rust_types::U32, Writes::Nothing)], rust_types::UNIT, ""));
         assert!(quiet.ends_with("answers . The call is counted (`refusals_reached`).\npub extern \"system\" fn set(_this: Raw, _p0: u32) {\n    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);\n    \n}\n\n"), "{quiet}");
     }
 
@@ -2699,7 +2709,7 @@ mod value_tests {
     #[test]
     fn each_export_that_answers_is_called_with_what_it_may_be_given() {
         let entry = |name: &str, field: &str, parameters: &[(&str, &str)], returned: &str| -> LibraryEntry { (name.to_string(), field.to_string(), (parameters.iter().map(|(name, c)| (name.to_string(), c.to_string())).collect(), returned.to_string())) };
-        let entries = [entry("MakeIt", "make_it", &[("adapter", "Raw"), ("levels", "*const u8"), ("desc", "*const u8"), ("made", "*mut Raw"), ("flags", "u32")], rust_types::I32), entry("ForgetIt", "forget_it", &[("flags", "u32")], rust_types::UNIT)];
+        let entries = [entry("MakeIt", "make_it", &[("adapter", super::RAW), ("levels", rust_types::READ_BYTES), ("desc", rust_types::READ_BYTES), ("made", "*mut Raw"), ("flags", rust_types::U32)], rust_types::I32), entry("ForgetIt", "forget_it", &[("flags", rust_types::U32)], rust_types::UNIT)];
         let text = modules_test("Direct3D11", "wcontainers_direct3d_11", &entries, &[vec![false, true, false, false, false], vec![false]], &|name| format!("\"{name}\""));
         assert!(text.contains("    extern \"system\" fn first_make_it(_adapter: Raw, _levels: *const u8, _desc: *const u8, _made: *mut Raw, _flags: u32) -> i32 { FIRST.0 }\n"), "{text}");
         assert!(text.contains("    extern \"system\" fn second_forget_it(_flags: u32) {}\n"), "{text}");
@@ -2727,7 +2737,7 @@ mod placed_tests {
 
     /// Returns the method at `place` as the metadata has it, with the interface that declares it.
     fn method_at<'g>(writer: &Writer<'g, '_>, place: &str) -> (crate::emit::Key, &'g Method) {
-        let (interface, name) = place.split_once("::").expect("an interface and its method");
+        let (interface, name) = place.split_once(super::PATH_SEPARATOR).expect("an interface and its method");
         let (key, methods) = writer.g.all_methods.iter().find(|(key, _)| key.1 == interface).expect("an interface");
         (key.clone(), methods.iter().find(|method| method.name == name).expect("a method"))
     }
@@ -2784,8 +2794,9 @@ mod placed_tests {
         });
     }
 
-    /// The places the serving glue answers itself, each with the function of its own that answers: where a heap's descriptors start, how far apart
-    /// they lie, and where a buffer lies.
+    /// The places the serving glue answers itself, each with the function of its own that answers.
+    ///
+    /// They are where a heap's descriptors start, how far apart they lie, and where a buffer lies.
     const ANSWERED: [(&str, &str); 4] = [
         ("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart", "crate::heaps::served_start_of("),
         ("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart", "crate::heaps::served_gpu_start_of("),
@@ -2854,7 +2865,7 @@ mod placed_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_chains_first_trait_names_the_api() {
         writing("direct3d-11", |writer| {
-            let head = |name: &str| writer.trait_head(writer.g.interface_named(name).expect("an interface"), "impl<A: Of>", "Held<A>", "A");
+            let head = |name: &str| writer.trait_head(writer.g.interface_named(name).expect("an interface"), &super::Head { implemented: "impl<A: Of>", generic: "A", api: "A" }, "Held");
             assert_eq!(head("ID3D11Texture2D"), "impl<A: Of> direct3d_11::Texture2D for Held<A> {\n");
             assert_eq!(head("ID3D11DeviceChild"), "impl<A: Of> direct3d_11::DeviceChild for Held<A> {\n    type Api = A;\n\n");
             writer.g.apiless.borrow_mut().insert(writer.g.interface_named("ID3D11DeviceChild").expect("an interface").clone());
@@ -2885,13 +2896,13 @@ mod placed_tests {
         writing("direct3d-12", |writer| {
             let index = coded_of(writer, "D3D12_INDEX_BUFFER_VIEW");
             assert_eq!(writer.addresses_judged(&index, "view"), "(crate::buffers::served_buffer(view.buffer_location, u64::from(view.size_in_bytes), call_device.as_ref())).map(|a0| (a0,))");
-            let built = writer.addresses_built(&index, "view", "held");
-            assert!(built.ends_with(" { buffer_location: direct3d_12::GpuAddress { resource: held.0.0.value(), offset: held.0.1 }, size_in_bytes: view.size_in_bytes, format: view.format }"), "{built}");
+            let built = writer.addresses_built(&index, "view", "found");
+            assert!(built.ends_with(" { buffer_location: direct3d_12::GpuAddress { resource: found.0.0.value(), offset: found.0.1 }, size_in_bytes: view.size_in_bytes, format: view.format }"), "{built}");
             let stream = coded_of(writer, "D3D12_STREAM_OUTPUT_BUFFER_VIEW");
             let judged = |field: &str, need: &str| format!("if view.size_in_bytes == 0 {{ Some(None) }} else {{ crate::buffers::served_buffer(view.{field}, {need}, call_device.as_ref()).map(Some) }}");
             assert_eq!(writer.addresses_judged(&stream, "view"), format!("match ({}, {},) {{ (Some(a0), Some(a1),) => Some((a0, a1,)), _ => None }}", judged("buffer_location", "view.size_in_bytes"), judged("buffer_filled_size_location", "4_u64")));
-            let built = writer.addresses_built(&stream, "view", "held");
-            let held = |field: &str, at: usize| format!("{field}: held.{at}.as_ref().map(|(found, offset)| direct3d_12::GpuAddress {{ resource: found.value(), offset: *offset }})");
+            let built = writer.addresses_built(&stream, "view", "found");
+            let held = |field: &str, at: usize| format!("{field}: found.{at}.as_ref().map(|(found, offset)| direct3d_12::GpuAddress {{ resource: found.value(), offset: *offset }})");
             assert!(built.ends_with(&format!(" {{ {}, size_in_bytes: view.size_in_bytes, {} }}", held("buffer_location", 0), held("buffer_filled_size_location", 1))), "{built}");
         });
     }
