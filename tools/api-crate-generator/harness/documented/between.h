@@ -253,11 +253,7 @@ static void fill_IUnknown(void *table) {
     ENTRY(entries, Release, between_IUnknown_Release);
 }
 
-/* What the Rust test reads: the next character noted, or -1 after the last, when the notes start anew. */
-int32_t between_next(void) {
-    if (handed < noted) return (uint8_t)notes[handed++];
-    handed = noted = 0;
-    return -1;
-}
+/* What the Rust test reads: the next character noted, or -1 after the last. */
+int32_t between_next(void) { return handed < noted ? (uint8_t)notes[handed++] : -1; }
 
 #endif

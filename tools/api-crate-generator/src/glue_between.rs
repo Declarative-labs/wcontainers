@@ -1,8 +1,7 @@
 //! C between the two glues: what crosses, read by the header's own names, and what the headers say of each name the glues take.
 //!
-//! Both glues are written from one table, so a fault they share is right between them and wrong to Windows. C compiled against the headers
-//! stands between them and notes each argument and field by its documented name; and it notes, of every name of the table, what the headers
-//! declare: where an entry or a field lies, a function's type, an id, a constant, a size. The names alone are written here, and no number.
+//! Both glues are written from one table, so a fault they share is right between them and wrong to Windows. The C is compiled against the headers, and
+//! notes what crosses and what they declare by documented names. The names alone are written here.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -11,22 +10,23 @@ use std::path::Path;
 use windows_metadata::Type;
 
 use super::super::{GUID, HEADER, Key, UNKNOWN, enum_integer, integer_argument, named, newtype_integer, package, pointee, primitive, text_argument};
-use super::{PARTS, UNNAMED, Writer};
+use super::{PARTS, UNNAMED, Writer, direct_alias};
 use crate::api::Exception;
 use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Field, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
 use crate::names::{self, NAME_LIST_SEPARATOR};
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, TESTS_FOLDER};
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RECORDER_FOLDER, TESTS_FOLDER};
 use crate::{c_types, rust_types};
 
 /// The folder of a direct crate's C between the glues, under its tests.
 const FOLDER: &str = "documented";
 /// The types that are a text, with what notes each.
-const TEXTS: [(&str, &str); 4] = [("PSTR", "note_text"), ("PCSTR", "note_text"), ("PWSTR", "note_units"), ("PCWSTR", "note_units")];
+const TEXTS: &[(&str, &str)] = &[("PSTR", "note_text"), ("PCSTR", "note_text"), ("PWSTR", "note_units"), ("PCWSTR", "note_units")];
 /// The fields of a texture's description that say how many subresources it has.
 const MIP_LEVELS: &str = "MipLevels";
 const ARRAY_SIZE: &str = "ArraySize";
-/// What a function returns is noted as.
+/// What a function returns is noted as, and how the C that stands for it returns that.
 const RESULT: &str = "return";
+const ANSWERS: &str = "return answer;\n";
 /// The attribute of a structure whose fields are parts of one integer.
 const BIT_FIELDS: &str = "NativeBitfield";
 /// The attribute of a method whose structure C returns by the pointer it is written through.
@@ -38,7 +38,7 @@ const GUID_LENGTH: &str = "row(\"GUID::Data4\", GUID, Data4, uint8_t)";
 const GUID_IN_C: &str = "GUID";
 const ADDRESS: &str = "void *";
 /// The files written by hand, which the C of every API includes.
-const BY_HAND: [(&str, &str); 8] = [
+const BY_HAND: &[(&str, &str)] = &[
     ("windows_types.h", include_str!("../harness/documented/windows_types.h")),
     ("absent_constants.h", include_str!("../harness/documented/absent_constants.h")),
     ("absent.h", include_str!("../harness/documented/absent.h")),
@@ -54,10 +54,20 @@ const CALLS_FILE: &str = "calls.h";
 const C_FILE: &str = "documented.c";
 const SIGNATURES_FILE: &str = "signatures.c";
 /// The lists of an API's documented names, each with what it gives every name to.
-const LISTS: [(&str, &str); 7] = [("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
+const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), (METHODS, ROW), (EXPORTS, ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
+/// The lists of functions, whose types are compared by themselves (signatures.h).
+const METHODS: &str = "METHODS";
+const EXPORTS: &str = "EXPORTS";
 /// The columns a line of a list is kept within.
 const WIDTH: usize = 150;
+/// The test and what builds it, written once for every API: what stands in their place is each API's own.
+const TEST: &str = include_str!("../harness/documented/main.rs");
+const BUILD: &str = include_str!("../harness/documented/build.rs");
+/// What stands in `TEST` for what is each API's own, in the order `write_between` gives it.
+const MARKS: [&str; 13] = ["@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
+/// The folder of an API's conformance suite.
+const SUITE_FOLDER: &str = "conformance";
 /// The feature under which the C is compiled, and the other files of the test.
 const TEST_FILE: &str = "main.rs";
 const BUILD_FILE: &str = "build.rs";
@@ -337,10 +347,10 @@ impl Calls<'_, '_, '_> {
                 after.push_str(&handed_out);
             }
         }
-        let call = format!("{callee}({})", passed.join(", "));
+        let call = format!("{callee}({})", passed.join(NAME_LIST_SEPARATOR));
         let (result, call, end) = if attribute_named(&method.attributes, RETURNS_POINTER).is_some() {
             let written = &method.params.first()?.name;
-            (ADDRESS.to_string(), format!("{ADDRESS}answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", note_unsigned(answer == {written}));\n"), "return answer;\n")
+            (ADDRESS.to_string(), format!("{ADDRESS}answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", note_unsigned(answer == {written}));\n"), ANSWERS)
         } else if method.return_type == Type::Void {
             (c_types::VOID.to_string(), format!("{call};\nhanding_out(\"{place}\");\n"), "")
         } else {
@@ -350,9 +360,9 @@ impl Calls<'_, '_, '_> {
             let noted = self.note(&what, Place { value: "answer", name: RESULT, in_a_union: false })?;
             let failed = if named(&method.return_type).is_some_and(|name| name.1 == STATUS_TYPE) { "if (answer < 0) return answer;\n" } else { "" };
             let call = format!("{result} answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", {noted});\n{failed}");
-            (result, call, "return answer;\n")
+            (result, call, ANSWERS)
         };
-        let parameters = if parameters.is_empty() { c_types::VOID.to_string() } else { parameters.join(", ") };
+        let parameters = if parameters.is_empty() { c_types::VOID.to_string() } else { parameters.join(NAME_LIST_SEPARATOR) };
         Some(format!("{result} STDMETHODCALLTYPE {function}({parameters}) {{\n{}}}\n\n", indented(&format!("giving(\"{place}\");\n{before}{call}{after}{end}"))))
     }
 }
@@ -375,8 +385,9 @@ impl<'g> Writer<'g, '_> {
     }
 }
 
-/// Returns C's type of what is of type `ty`, as the headers declare it, less what is constant of it (signatures.h compares none); none for a type
-/// they have no name of.
+/// Returns C's type of what is of type `ty`, as the headers declare it; none for a type they have no name of.
+///
+/// What is constant of it is left out, which signatures.h does not compare.
 fn declared(writer: &Writer<'_, '_>, ty: &Type) -> Option<String> {
     let (inner, depth, _) = pointee(ty).unwrap_or((ty, 0, false));
     let name = match (inner, primitive(inner)) {
@@ -554,25 +565,38 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
             lists_of(&named, &every)
         );
         write(documented(spec.folder).join(C_FILE), &c)?;
-        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, &["METHODS", "EXPORTS"]));
+        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, &[METHODS, EXPORTS]));
         write(documented(spec.folder).join(SIGNATURES_FILE), &signatures)?;
         // The test: C's function in place of each export.
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());
         for (at, (name, field, (parameters, returned))) in entries.iter().enumerate() {
             let parameters: Vec<String> = parameters.iter().map(|(name, ty)| format!("{name}: {ty}")).collect();
-            let _ = writeln!(declared, "    #[link_name = \"between_{name}\"]\n    fn between_{field}({}){};", parameters.join(", "), returning(returned));
+            let _ = writeln!(declared, "    #[link_name = \"between_{name}\"]\n    fn between_{field}({}){};", parameters.join(NAME_LIST_SEPARATOR), returning(returned));
             let _ = writeln!(exports, "        between_export({at}, library.{field} as *const core::ffi::c_void);");
             fields.push(format!("{field}: between_{field}"));
         }
         let crate_of = |form: &str| format!("{}_{form}", names::crate_name(&package(spec)));
-        let (value, taken) = super::hostile::recorder_value(spec, &crate_of("recorder"));
-        let laid_out = |list: &str| within.iter().map(|folder| format!("wcontainers_{}_direct::{list}", names::crate_name(folder))).collect::<Vec<String>>().join(NAME_LIST_SEPARATOR);
-        let of_the_set: Vec<String> = named.iter().map(|folder| format!("\"{}\"", names::crate_name(folder))).collect();
-        let test = [("@ENTRIES@", laid_out("ENTRIES")), ("@LAYOUTS@", laid_out("LAYOUTS")), ("@APIS@", of_the_set.join(NAME_LIST_SEPARATOR)), ("@FOLDER@", spec.folder.to_string()), ("@DECLARED@", declared), ("@EXPORTS@", exports), ("@FIELDS@", fields.join(", ")), ("@SYSTEM@", format!("System{top}")), ("@TAKEN@", taken), ("@VALUE@", value), ("@DIRECT@", crate_of("direct")), ("@RECORDER@", crate_of("recorder")), ("@SUITE@", crate_of("conformance"))]
-            .iter()
-            .fold(include_str!("../harness/documented/main.rs").to_string(), |text, (mark, with)| text.replace(mark, with));
+        let (value, taken) = super::hostile::recorder_value(spec, &crate_of(RECORDER_FOLDER));
+        let laid_out = |list: &str| within.iter().map(|folder| format!("wcontainers_{}::{list}", direct_alias(folder))).collect::<Vec<String>>().join(NAME_LIST_SEPARATOR);
+        let of_the_set: Vec<String> = named.iter().map(|folder| format!("{:?}", names::crate_name(folder))).collect();
+        let own: [String; MARKS.len()] = [
+            laid_out("ENTRIES"),
+            laid_out("LAYOUTS"),
+            of_the_set.join(NAME_LIST_SEPARATOR),
+            spec.folder.to_string(),
+            declared,
+            exports,
+            fields.join(NAME_LIST_SEPARATOR),
+            format!("System{top}"),
+            taken,
+            value,
+            crate_of(DIRECT_FOLDER),
+            crate_of(RECORDER_FOLDER),
+            crate_of(SUITE_FOLDER),
+        ];
+        let test = MARKS.iter().zip(&own).fold(TEST.to_string(), |text, (mark, with)| text.replace(mark, with));
         write(documented(spec.folder).join(TEST_FILE), &format!("//! {HEADER}\n//!\n{test}"))?;
-        write(direct.join(BUILD_FILE), include_str!("../harness/documented/build.rs"))?;
+        write(direct.join(BUILD_FILE), BUILD)?;
         let path = direct.join(crate::tree::MANIFEST_FILE);
         let manifest = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         write(path, &with_the_test(&manifest, spec.folder, &within))?;
@@ -594,7 +618,7 @@ fn with_the_test(manifest: &str, folder: &str, within: &[&str]) -> String {
     let mut whole = manifest.to_string();
     whole.insert_str(at, &section);
     let own = [
-        ("wcontainers-component-object-model-conformance".to_string(), "../../../component-object-model/conformance".to_string()),
+        (super::hostile::SUITE_CHECKS_PACKAGE.to_string(), "../../../component-object-model/conformance".to_string()),
         (format!("wcontainers-{folder}-conformance"), "../../conformance".to_string()),
         (format!("wcontainers-{folder}-recorder"), "../recorder".to_string()),
     ];

@@ -5744,6 +5744,7 @@ macro_rules! layouts {
 }
 
 /// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+///
 /// The C between the glues (tests/documented) says how the header lays out each.
 pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
     WindowsWin32GraphicsDirect3d12D3d12DescriptorHeapDescLayout of D3D12_DESCRIPTOR_HEAP_DESC { Type at type_, NumDescriptors at num_descriptors, Flags at flags, NodeMask at node_mask, }

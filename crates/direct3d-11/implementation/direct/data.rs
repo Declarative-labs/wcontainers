@@ -12649,6 +12649,7 @@ macro_rules! layouts {
 }
 
 /// How each structure this crate passes is laid out: its documented name, its size and alignment, and where each of its fields lies.
+///
 /// The C between the glues (tests/documented) says how the header lays out each.
 pub const LAYOUTS: &[(&str, [usize; 2], &[(&str, usize)])] = layouts! {
     WindowsWin32GraphicsDirect3d11D3d11RenderTargetBlendDescLayout of D3D11_RENDER_TARGET_BLEND_DESC { BlendEnable at blend_enable, SrcBlend at src_blend, DestBlend at dest_blend, BlendOp at blend_op, SrcBlendAlpha at src_blend_alpha, DestBlendAlpha at dest_blend_alpha, BlendOpAlpha at blend_op_alpha, RenderTargetWriteMask at render_target_write_mask, }

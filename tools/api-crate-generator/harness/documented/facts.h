@@ -27,6 +27,7 @@ static fill *filled_by(const GUID *id) {
 /* (signatures.h, whose C is compiled by itself, notes by this.) */
 void between_same_type(const char *name, int is_same) { FACT(SAME_TYPE, name, note_signed(is_same)) }
 void between_signatures(void);
+void between_made_up_types(void);
 
 /* Notes every fact, a line each. */
 void between_facts(void) {

@@ -28,4 +28,20 @@ void between_signatures(void) {
     EXPORTS(EXPORT_TYPE)
 }
 
+/* Two functions made up here, declared as the headers declare one and as a function of no system's convention, each compared with its own type or
+ * with one that differs in one way: main.rs states which are the same. */
+struct made_functions {
+    HRESULT (STDMETHODCALLTYPE *system)(IUnknown *This, const UINT *values, UINT count);
+    HRESULT (*other)(IUnknown *This, const UINT *values, UINT count);
+};
+#define MADE_TYPE(name, function, given) SAME("Made::" name, ((struct made_functions *)0)->function, given)
+void between_made_up_types(void) {
+    MADE_TYPE("Itself", system, HRESULT (SYSTEM_CONVENTION *)(IUnknown *This, UINT *values, UINT count))
+    MADE_TYPE("OfAnotherParameter", system, HRESULT (SYSTEM_CONVENTION *)(IUnknown *This, UINT *values, INT count))
+    MADE_TYPE("OfAnotherOrder", system, HRESULT (SYSTEM_CONVENTION *)(IUnknown *This, UINT count, UINT *values))
+    MADE_TYPE("OfAParameterLess", system, HRESULT (SYSTEM_CONVENTION *)(IUnknown *This, UINT *values))
+    MADE_TYPE("OfAnotherResult", system, UINT (SYSTEM_CONVENTION *)(IUnknown *This, UINT *values, UINT count))
+    MADE_TYPE("OfAnotherConvention", other, HRESULT (SYSTEM_CONVENTION *)(IUnknown *This, UINT *values, UINT count))
+}
+
 #endif

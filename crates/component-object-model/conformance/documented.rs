@@ -2,8 +2,8 @@
 //!
 //! What C reads of each call by the header's own names, and what the headers say of each name, held to what the glues have.
 //!
-//! C stands between the two glues (tests/documented of each direct crate). A note of it is `C`, what it is a note of, the name of that, the
-//! path of the value in it, `=`, and the value. Every note is compared with something here, or is told.
+//! C stands between the glues (tests/documented of each direct crate). A note is `C`, what it is of, the name of that, the path of the value in it, `=`
+//! and the value (between.h). Each is compared here, or told.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -11,9 +11,10 @@ use super::exceptions::{
     ANSWER, LENGTHS_OF_PARAMETERS, OTHER_THAN_THE_HEADERS, READ_BY_C_ALONE, READY_OR_NOT, named_of,
 };
 use super::interfaces::{
-    Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST as LIST_TYPE, Method, NUMBERS,
-    PATH, RESULT, Type, constants_of, exports_of, key_of, letters, part_of,
+    Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS, Number, RESULT,
+    Type, constants_of, exports_of, key_of, letters, part_of,
 };
+use super::otherwise::code;
 use super::said::{Said, told};
 use super::whole::{
     ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, bare, calls, differences_from, holds_bytes,
@@ -21,43 +22,98 @@ use super::whole::{
 };
 use super::{OF_C, is_of_c, logged_lines, place_of};
 
-/// What a note is of: what a call was given, and what it handed out.
-const GIVEN: &str = "in";
-const HANDED_OUT: &str = "out";
-/// What a note is of that says what the headers declare: where an entry of a table lies, whether a function is of the type given for it, a
-/// constant's value, how many elements an array has, a structure's size and alignment, where a field lies.
-const ENTRY: &str = "entry";
-const TYPE: &str = "type";
-const CONSTANT: &str = "constant";
-const LENGTH: &str = "length";
-const SIZE: &str = "size";
-const ALIGNMENT: &str = "alignment";
-const FIELD: &str = "field";
-/// What a note is of that names a word a note may hold.
-const WORD: &str = "word";
-/// How a value starts that is no number: a pointer to nothing, one to memory the header says no more of, an object, a text, an id, a list of as
-/// many elements, one there is room for, and a float and a double by their bits.
-const NULL: &str = "null";
-const MEMORY: &str = "memory";
-const OBJECT: &str = "object";
-const TEXT: &str = "text";
-const ID: &str = "id";
-const LIST: &str = "list";
-const ROOM: &str = "room";
-const FLOAT: &str = "float";
-const DOUBLE: &str = "double";
+/// A word of C's notes: what a note is of, or how a value starts that is no number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Word {
+    /// Of a call: what it was given, and what it handed out.
+    Given,
+    HandedOut,
+    /// Of what the headers declare: where an entry of a table lies, and whether a function is of the type given for it.
+    Entry,
+    Type,
+    /// A constant's value, and how many elements an array has.
+    Constant,
+    Length,
+    /// A structure's size and alignment, and where a field lies.
+    Size,
+    Alignment,
+    Field,
+    /// Of a word a note may hold.
+    Itself,
+    /// A pointer to nothing, and one to memory the header says no more of.
+    Nothing,
+    Memory,
+    Object,
+    Text,
+    Id,
+    /// A list of as many elements, and one there is room for.
+    List,
+    Room,
+    /// A float and a double, by their bits.
+    Float,
+    Double,
+}
 
-/// Every word read here.
-const WORDS: [&str; 19] = [
-    GIVEN, HANDED_OUT, ENTRY, TYPE, CONSTANT, LENGTH, SIZE, ALIGNMENT, FIELD, WORD, NULL, MEMORY,
-    OBJECT, TEXT, ID, LIST, ROOM, FLOAT, DOUBLE,
+/// Each word as C writes it.
+const WORDS: &[(Word, &str)] = &[
+    (Word::Given, "in"),
+    (Word::HandedOut, "out"),
+    (Word::Entry, "entry"),
+    (Word::Type, "type"),
+    (Word::Constant, "constant"),
+    (Word::Length, "length"),
+    (Word::Size, "size"),
+    (Word::Alignment, "alignment"),
+    (Word::Field, "field"),
+    (Word::Itself, "word"),
+    (Word::Nothing, "null"),
+    (Word::Memory, "memory"),
+    (Word::Object, "object"),
+    (Word::Text, "text"),
+    (Word::Id, "id"),
+    (Word::List, "list"),
+    (Word::Room, "room"),
+    (Word::Float, "float"),
+    (Word::Double, "double"),
 ];
+
+impl Word {
+    /// Returns the word C writes as `text`.
+    fn of(text: &str) -> Option<Word> {
+        WORDS
+            .iter()
+            .find(|(_, written)| *written == text)
+            .map(|(word, _)| *word)
+    }
+
+    /// Returns the word as C writes it.
+    fn text(self) -> &'static str {
+        WORDS
+            .iter()
+            .find(|(word, _)| *word == self)
+            .map_or("", |(_, written)| written)
+    }
+
+    /// Returns whether `value` is this word alone.
+    fn is(self, value: &str) -> bool {
+        value == self.text()
+    }
+
+    /// Returns the word followed by `value`, as C writes a value of two parts.
+    fn with(self, value: impl std::fmt::Display) -> String {
+        format!("{} {value}", self.text())
+    }
+}
+
+/// The marks between the parts of a note, and before its value.
+const BETWEEN: char = ' ';
+const BEFORE_A_VALUE: char = '=';
 
 /// The object a method is called on, which each call's notes start with.
 const THIS: &str = "This";
 /// What a function returns, noted before what it hands out through its pointers.
 const RETURNED: &str = "return";
-/// The pointer C writes a structure through that a method returns: C notes that the method returns that pointer.
+/// The pointer C writes a structure through that a method returns: C notes that it returns that pointer.
 const RETURNED_THROUGH: &str = "retval";
 /// The one field of a descriptor's handle.
 const HANDLE: &str = ".ptr";
@@ -67,17 +123,19 @@ const NOTHING: &str = "0";
 const S_OK: &str = "0";
 const S_FALSE: &str = "1";
 const RIGHT: &str = "1";
-/// The type of the constants that say how many elements an array has.
-const ARRAY_LENGTH: &str = "usize";
 /// How the answer that what was asked for was not ready is shown.
 const NOT_READY: &str = "Ok(false)";
+/// How a negative number starts.
+const NEGATIVE: char = '-';
 /// How an answer shows a Boolean.
 const TRUE: &str = "true";
 const FALSE: &str = "false";
+/// What stands between the names of one address.
+const NAMES_BETWEEN: &str = ", ";
 /// The mark before an element's place in a list.
 const OPENING: char = '[';
 /// What a pointer's name starts with in the headers' own notation, and no Rust name does.
-const POINTERS: [&str; 2] = ["pp", "p"];
+const POINTERS: &[&str] = &["pp", "p"];
 /// What the Rust name of a member the header leaves unnamed starts with.
 const UNNAMED: &str = "anonymous";
 /// What stands before the object a call was logged on, and after its kind.
@@ -87,7 +145,7 @@ const AFTER_A_KIND: char = '@';
 /// A line of C's: what it is a note of, the name of that, the path of the value in it (none: all of it), and the value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Note<'a> {
-    of: &'a str,
+    of: Word,
     name: &'a str,
     path: &'a str,
     value: &'a str,
@@ -95,11 +153,11 @@ struct Note<'a> {
 
 /// Returns the note `line` is; none of a line that is of no note's form.
 fn note_of(line: &str) -> Option<Note<'_>> {
-    let (of, rest) = line.strip_prefix(OF_C)?.split_once(' ')?;
-    let (named, value) = rest.split_once('=')?;
-    let (name, path) = named.split_once(' ').unwrap_or((named, ""));
+    let (of, rest) = line.strip_prefix(OF_C)?.split_once(BETWEEN)?;
+    let (named, value) = rest.split_once(BEFORE_A_VALUE)?;
+    let (name, path) = named.split_once(BETWEEN).unwrap_or((named, ""));
     Some(Note {
-        of,
+        of: Word::of(of)?,
         name,
         path,
         value,
@@ -119,10 +177,10 @@ pub fn words_differing(noted: &[String]) -> Vec<String> {
     let written: BTreeSet<&str> = noted
         .iter()
         .filter_map(|line| note_of(line))
-        .filter(|note| note.of == WORD)
+        .filter(|note| note.of == Word::Itself)
         .map(|note| note.name)
         .collect();
-    let read = BTreeSet::from(WORDS);
+    let read: BTreeSet<&str> = WORDS.iter().map(|(_, word)| *word).collect();
     let none_reads = written
         .difference(&read)
         .map(|word| Said::WordNotRead.of(word, ""));
@@ -152,75 +210,42 @@ fn bits_of(text: &str) -> Option<u64> {
         .or(u64::try_from(number).ok())
 }
 
-/// Returns the words of `text` that are numbers in base 16, as the crates write the parts of an id and of a status.
-fn in_base_16(text: &str) -> Vec<i128> {
-    text.split(|character: char| !character.is_ascii_alphanumeric())
-        .filter_map(|word| i128::from_str_radix(word.strip_prefix("0x")?, 16).ok())
-        .collect()
-}
-
 /// Returns the value of `constant` as C notes it; none of one that is no text, no id and no number.
 fn noted_as(constant: &Constant<'_>) -> Option<String> {
-    if let Some(text) = constant.value.strip_prefix('"') {
-        return Some(format!(
-            "{TEXT} {}",
-            text.strip_suffix('"')?.replace("\\\\", "\\")
-        ));
+    if let Some(text) = constant.text() {
+        return Some(Word::Text.with(text));
     }
-    if constant.ty.ends_with(INTERFACE_ID.rsplit(PATH).next()?) {
+    if let Some(id) = constant.id() {
         return Some(
-            in_base_16(constant.value)
-                .iter()
-                .fold(ID.to_string(), |id, part| format!("{id} {part}")),
+            Word::Id.with(
+                id.iter()
+                    .map(i128::to_string)
+                    .collect::<Vec<_>>()
+                    .join(&BETWEEN.to_string()),
+            ),
         );
     }
-    // The number alone, or in the brackets of its type: before the name of its Rust type, where that follows.
-    let number = constant
-        .value
-        .rsplit('(')
-        .next()?
-        .trim()
-        .split([' ', ')', ','])
-        .next()?;
-    let bare = |ty: &str| {
-        number
-            .strip_suffix(ty)
-            .unwrap_or(number)
-            .trim_end_matches('_')
-            .to_string()
-    };
-    match constant.ty {
-        "f32" => bare("f32")
-            .parse()
-            .ok()
-            .map(|value: f32| format!("{FLOAT} {}", value.to_bits())),
-        "f64" => bare("f64")
-            .parse()
-            .ok()
-            .map(|value: f64| format!("{DOUBLE} {}", value.to_bits())),
-        _ => in_base_16(&bare("u32"))
-            .first()
-            .map(i128::to_string)
-            .or_else(|| {
-                bare("u32")
-                    .parse::<i128>()
-                    .ok()
-                    .map(|number| number.to_string())
-            }),
+    match constant.number()? {
+        Number::Whole(number) => Some(number.to_string()),
+        Number::Float(value) => Some(Word::Float.with(value.to_bits())),
+        Number::Double(value) => Some(Word::Double.with(value.to_bits())),
     }
 }
+
+/// What tells a structure's alignment from its size.
+const ALIGNED_AT: &str = "aligned at ";
 
 /// What the headers say of each name, by what it is said of; what nothing here was held to yet; and what is found wrong of the glues' own.
 struct Facts {
-    declared: BTreeMap<(String, String), String>,
-    unused: BTreeSet<(String, String)>,
+    declared: BTreeMap<(Word, String), String>,
+    unused: BTreeSet<(Word, String)>,
     found: Found,
 }
 
 impl Facts {
     /// Holds what is `ours` of `name`, in `within` of it, to what the headers say.
-    fn hold(&mut self, of: &str, name: &str, within: &str, ours: &str) {
-        let key = (of.to_string(), name.to_string());
+    fn hold(&mut self, of: Word, name: &str, within: &str, ours: &str) {
+        let key = (of, name.to_string());
         self.unused.remove(&key);
         let is_same = |declared: &str| {
             declared == ours || bits_of(declared).is_some_and(|bits| Some(bits) == bits_of(ours))
@@ -232,16 +257,15 @@ impl Facts {
                 &format!("{within}{ours} and {declared}"),
                 Said::OtherThanTheHeader,
             ),
-            None => self.found.say(name, of, Said::NotInTheHeaders),
+            None => self.found.say(name, of.text(), Said::NotInTheHeaders),
         }
     }
 }
 
 /// Returns each thing both glues take from the generator's table that the headers have otherwise, and each they have that is of nothing here.
 ///
-/// It is of the crates of the APIs `aliases`, the last the one tested: their constants and ids; where each entry of their tables lies (`entries`),
-/// and that each method and export has the type and the calling convention declared; and how their structures are laid out (`layouts`). `noted`
-/// is what C notes of the headers (between_facts).
+/// It is of the APIs `aliases`, the last the one tested: their constants, their tables' `entries`, their functions' types and their structures'
+/// `layouts`. `noted` is what C notes of the headers (between_facts).
 pub fn facts_differing(
     aliases: &[&str],
     entries: &[&[Entry<'_>]],
@@ -249,25 +273,22 @@ pub fn facts_differing(
     noted: &[String],
 ) -> Vec<String> {
     let mut found = Found::default();
-    let mut declared: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut declared: BTreeMap<(Word, String), String> = BTreeMap::new();
     for line in noted {
         match note_of(line).filter(|note| note.path.is_empty()) {
-            Some(note) => drop(declared.insert(
-                (note.of.to_string(), note.name.to_string()),
-                note.value.to_string(),
-            )),
+            Some(note) => {
+                drop(declared.insert((note.of, note.name.to_string()), note.value.to_string()))
+            }
             None => found.say(line, "", Said::NoFact),
         }
     }
     let lengths = LENGTHS_OF_PARAMETERS
         .iter()
         .filter(|(alias, ..)| aliases.contains(alias));
-    declared.extend(lengths.map(|(_, name, length)| {
-        (
-            (LENGTH.to_string(), (*name).to_string()),
-            (*length).to_string(),
-        )
-    }));
+    declared.extend(
+        lengths
+            .map(|(_, name, length)| ((Word::Length, (*name).to_string()), (*length).to_string())),
+    );
     let mut facts = Facts {
         unused: declared.keys().cloned().collect(),
         declared,
@@ -275,28 +296,33 @@ pub fn facts_differing(
     };
     for (table, method, at) in entries.iter().copied().flatten() {
         facts.hold(
-            ENTRY,
+            Word::Entry,
             method,
             &format!("in the table of {table} at "),
             &at.to_string(),
         );
-        facts.hold(TYPE, method, "", RIGHT);
+        facts.hold(Word::Type, method, "", RIGHT);
     }
     for export in aliases.iter().flat_map(|alias| exports_of(alias)) {
-        facts.hold(TYPE, export, "", RIGHT);
+        facts.hold(Word::Type, export, "", RIGHT);
     }
     for (structure, [size, alignment], fields) in layouts.iter().copied().flatten() {
-        facts.hold(SIZE, structure, "", &size.to_string());
-        facts.hold(ALIGNMENT, structure, "aligned at ", &alignment.to_string());
+        facts.hold(Word::Size, structure, "", &size.to_string());
+        facts.hold(
+            Word::Alignment,
+            structure,
+            ALIGNED_AT,
+            &alignment.to_string(),
+        );
         for (field, at) in *fields {
-            facts.hold(FIELD, &part_of(structure, field), "at ", &at.to_string());
+            facts.hold(Word::Field, &part_of(structure, field), "", &at.to_string());
         }
     }
     for constant in aliases.iter().flat_map(|alias| constants_of(alias)) {
-        let of = if constant.ty == ARRAY_LENGTH {
-            LENGTH
+        let of = if constant.is_a_length() {
+            Word::Length
         } else {
-            CONSTANT
+            Word::Constant
         };
         facts.hold(
             of,
@@ -310,7 +336,7 @@ pub fn facts_differing(
     } = facts;
     unused
         .iter()
-        .for_each(|(of, name)| found.say(name, of, Said::OfNothingHere));
+        .for_each(|(of, name)| found.say(name, of.text(), Said::OfNothingHere));
     differences_from(
         found,
         &named_of(OTHER_THAN_THE_HEADERS, aliases.last().unwrap_or(&"")),
@@ -327,12 +353,17 @@ struct Read<'a> {
 impl Read<'_> {
     /// Returns the value as it is told.
     fn shown(&self) -> String {
-        format!("{}={}", self.key, self.value)
+        format!("{}{BEFORE_A_VALUE}{}", self.key, self.value)
     }
 
     /// Returns the number after `word`; none of a value of another word.
-    fn after(&self, word: &str) -> Option<&str> {
-        self.value.strip_prefix(word)?.strip_prefix(' ')
+    fn after(&self, word: Word) -> Option<&str> {
+        self.value.strip_prefix(word.text())?.strip_prefix(BETWEEN)
+    }
+
+    /// Returns whether it is a pointer to nothing.
+    fn is_nothing(&self) -> bool {
+        Word::Nothing.is(self.value)
     }
 }
 
@@ -349,7 +380,7 @@ impl Asked<'_> {
     fn has_failed(&self) -> bool {
         self.handed_out
             .iter()
-            .any(|read| read.key == RETURNED && read.value.starts_with('-'))
+            .any(|read| read.key == RETURNED && read.value.starts_with(NEGATIVE))
     }
 
     /// Returns whether this call is asked how many elements a list holds, which `next` then has room for.
@@ -357,13 +388,13 @@ impl Asked<'_> {
         let is_none = |key: &str| {
             self.given
                 .iter()
-                .any(|read| read.key == key && read.value == NULL)
+                .any(|read| read.key == key && read.is_nothing())
         };
         self.place == next.place
             && next
                 .given
                 .iter()
-                .any(|read| read.after(ROOM).is_some() && is_none(&read.key))
+                .any(|read| read.after(Word::Room).is_some() && is_none(&read.key))
     }
 }
 
@@ -371,13 +402,13 @@ impl Asked<'_> {
 fn asked<'a>(lines: &[&'a str], mut say: impl FnMut(&str)) -> Vec<Asked<'a>> {
     let mut asked: Vec<Asked<'a>> = Vec::new();
     for line in lines {
-        let Some(note) = note_of(line)
-            .filter(|note| [GIVEN, HANDED_OUT].contains(&note.of) && !note.path.is_empty())
-        else {
+        let Some(note) = note_of(line).filter(|note| {
+            [Word::Given, Word::HandedOut].contains(&note.of) && !note.path.is_empty()
+        }) else {
             say(line);
             continue;
         };
-        let is_given = note.of == GIVEN;
+        let is_given = note.of == Word::Given;
         // (What a call is given comes before what it hands out, the object it is called on first.)
         let is_anew = |last: &Asked<'_>| {
             last.place != note.name
@@ -434,12 +465,14 @@ fn is_read(read: &str, leaf: &Leaf) -> bool {
             .filter_map(|word| word.parse::<u64>().ok())
             .collect::<Vec<_>>()
     };
-    let (word, rest) = read.split_once(' ').unwrap_or(("", read));
+    let (word, rest) = read
+        .split_once(BETWEEN)
+        .map_or((None, read), |(word, rest)| (Word::of(word), rest));
     match word {
-        LIST | ROOM => leaf.ty == HELD_BYTES && rest == leaf.text,
-        FLOAT => rest.parse().ok() == leaf.text.parse::<f32>().ok().map(f32::to_bits),
-        ID => leaf.ty == INTERFACE_ID && numbers(rest) == numbers(&leaf.text),
-        TEXT => rest == leaf.text,
+        Some(Word::List | Word::Room) => leaf.ty == HELD_BYTES && rest == leaf.text,
+        Some(Word::Float) => rest.parse().ok() == leaf.text.parse::<f32>().ok().map(f32::to_bits),
+        Some(Word::Id) => leaf.ty == INTERFACE_ID && numbers(rest) == numbers(&leaf.text),
+        Some(Word::Text) => rest == leaf.text,
         _ => leaf.ty != HELD_BYTES && read == leaf.text,
     }
 }
@@ -473,7 +506,7 @@ fn hold(
     };
     for (path, name) in &shown.named_at {
         let key = key(path);
-        let is_given = |value: &str| value != NULL;
+        let is_given = |value: &str| !Word::Nothing.is(value);
         let found = find(&key, &is_given).or_else(|| find(&format!("{key}{HANDLE}"), &is_given));
         if let Some(at) = found {
             named
@@ -498,13 +531,13 @@ fn hold(
         // The elements of memory the header says no more of: C reads that there is some.
         let is_in_memory = key
             .rsplit_once(OPENING)
-            .is_some_and(|(list, _)| find(list, &|value| value == MEMORY).is_some());
+            .is_some_and(|(list, _)| find(list, &|value| Word::Memory.is(value)).is_some());
         if !is_in_memory {
             told(&leaf.path, find(&key, &|value| is_read(value, leaf)));
         }
     }
     for path in &shown.nones {
-        told(path, find(&key(path), &|value| value == NULL));
+        told(path, find(&key(path), &|value| Word::Nothing.is(value)));
     }
     for Listed { path, count, .. } in shown.lists.iter().filter(|list| {
         !shown
@@ -513,7 +546,9 @@ fn hold(
             .any(|leaf| is_within(&list.path, &leaf.path))
     }) {
         let holds = |value: &str| {
-            value == MEMORY || value == format!("{LIST} {count}") || *count == 0 && value == NULL
+            Word::Memory.is(value)
+                || value == Word::List.with(count)
+                || *count == 0 && Word::Nothing.is(value)
         };
         told(path, find(&key(path), &holds));
     }
@@ -536,15 +571,8 @@ fn returns_a_status(ty: &Type) -> bool {
 
 /// Returns the status that says what the method at `place` answered, `answer`: its own for a failure, else S_OK, or S_FALSE where it says so.
 fn status_of(place: &str, answer: &str) -> Option<String> {
-    if let Some(failure) = answer.strip_prefix(FAILED) {
-        let code = failure.trim_end_matches(')').rsplit('(').next()?;
-        return bits_of(
-            &in_base_16(code)
-                .first()
-                .map_or(code.to_string(), i128::to_string),
-        )
-        .and_then(|bits| u32::try_from(bits).ok())
-        .map(|bits| bits.cast_signed().to_string());
+    if answer.starts_with(FAILED) {
+        return code(answer).map(|code| code.cast_signed().to_string());
     }
     let is_not_ready = READY_OR_NOT.contains(&place) && answer == NOT_READY;
     Some(if is_not_ready { S_FALSE } else { S_OK }.to_string())
@@ -585,7 +613,11 @@ impl Reader<'_> {
             let status = returned.map(|at| outs[at].value);
             if status != status_of(one.place, &answer).as_deref() {
                 untold.push((
-                    format!("{RETURNED}={}", status.unwrap_or_default()),
+                    Read {
+                        key: RETURNED.to_string(),
+                        value: status.unwrap_or_default(),
+                    }
+                    .shown(),
                     Said::StatusOtherwise,
                 ));
             }
@@ -601,7 +633,7 @@ impl Reader<'_> {
                 next.given.iter().any(|read| {
                     read.key == out.key
                         && (read.value == out.value
-                            || out.value == NULL && read.after(ROOM).is_some())
+                            || out.is_nothing() && read.after(Word::Room).is_some())
                 })
             };
             held.extend((0..outs.len()).filter(|at| is_next(&outs[*at])));
@@ -671,7 +703,7 @@ impl Reader<'_> {
                 .read(
                     parameter,
                     &Type::Named(
-                        LIST_TYPE.to_string(),
+                        LIST.to_string(),
                         vec![Type::Named(NUMBERS[0].to_string(), Vec::new())],
                     ),
                     None,
@@ -686,7 +718,7 @@ impl Reader<'_> {
         // How many elements a list beside it holds.
         let is_a_count = |out: &Read<'_>| {
             outs.iter().any(|list| {
-                list.after(LIST) == Some(out.value) && owner(&list.key) == owner(&out.key)
+                list.after(Word::List) == Some(out.value) && owner(&list.key) == owner(&out.key)
             })
         };
         let rest = outs
@@ -716,10 +748,10 @@ impl Reader<'_> {
                 .nones
                 .iter()
                 .any(|none| counts(&path_key(none), NOTHING))
-            || one
-                .given
-                .iter()
-                .any(|list| list.after(ROOM).is_some_and(|room| counts(&list.key, room)))
+            || one.given.iter().any(|list| {
+                list.after(Word::Room)
+                    .is_some_and(|room| counts(&list.key, room))
+            })
             || lent().any(|leaf| counts(&path_key(&leaf.path), &leaf.text));
         let is_lent = read.value == NOTHING
             && lent().any(|leaf| {
@@ -728,9 +760,9 @@ impl Reader<'_> {
                     .is_some_and(|rest| rest.starts_with(OPENING))
             });
         // (A call that fails hands nothing out: its room is as many as a number beside it says.)
-        let is_room = read.after(ROOM).is_some_and(|room| {
+        let is_room = read.after(Word::Room).is_some_and(|room| {
             match one.handed_out.iter().find(|out| out.key == read.key) {
-                Some(out) => out.after(LIST) == Some(room),
+                Some(out) => out.after(Word::List) == Some(room),
                 None => one
                     .given
                     .iter()
@@ -738,13 +770,15 @@ impl Reader<'_> {
             }
         });
         // (Asked how many there are, a call is given no list, and a count of nothing beside it: where it is asked for them next, or fails.)
-        let is_with = |value: &str| {
+        let is_with = |is_so: fn(&Read<'_>) -> bool| {
             one.given
                 .iter()
-                .any(|beside| beside.value == value && counts_beside(beside, read))
+                .any(|beside| is_so(beside) && counts_beside(beside, read))
         };
+        let is_zero = |read: &Read<'_>| read.value == NOTHING;
         let is_asked_how_many = (next.is_some() || one.has_failed())
-            && (read.value == NULL && is_with(NOTHING) || read.value == NOTHING && is_with(NULL));
+            && (read.is_nothing() && is_with(is_zero)
+                || is_zero(read) && is_with(|beside| beside.is_nothing()));
         is_a_count || is_lent || is_room || is_asked_how_many
     }
 
@@ -783,7 +817,7 @@ impl Reader<'_> {
                     .given
                     .iter()
                     .enumerate()
-                    .filter(|(_, read)| read.after(OBJECT).is_some())
+                    .filter(|(_, read)| read.after(Word::Object).is_some())
                 {
                     held.insert(at);
                     let is_called = object.key == letters(THIS);
@@ -939,7 +973,7 @@ pub(crate) fn misread(alias: &str, (lines, every): &Drive) -> Found {
     for (address, names) in named.into_iter().filter(|(_, names)| names.len() > 1) {
         found.say(
             &address,
-            &names.into_iter().collect::<Vec<_>>().join(", "),
+            &names.into_iter().collect::<Vec<_>>().join(NAMES_BETWEEN),
             Said::OneAddressForTwo,
         );
     }

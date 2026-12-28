@@ -217,6 +217,12 @@ const MADE_UP: &[&str] = &[
     "C out Made::Objects IsNone=1",
     "C out Made::Objects Counted=5",
     "C out Made::Objects Released=4",
+    "C type Made::Itself=1",
+    "C type Made::OfAnotherParameter=0",
+    "C type Made::OfAnotherOrder=0",
+    "C type Made::OfAParameterLess=0",
+    "C type Made::OfAnotherResult=0",
+    "C type Made::OfAnotherConvention=0",
 ];
 
 #[test]

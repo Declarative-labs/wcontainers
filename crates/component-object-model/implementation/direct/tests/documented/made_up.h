@@ -71,6 +71,7 @@ void between_made_up(void) {
     VALUE("IsNone", note_unsigned(!answered));
     VALUE("Counted", note_unsigned(object->lpVtbl->AddRef(object)));
     VALUE("Released", note_unsigned(object->lpVtbl->Release(object)));
+    between_made_up_types();
 }
 
 #endif

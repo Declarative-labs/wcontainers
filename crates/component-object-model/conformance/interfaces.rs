@@ -91,6 +91,99 @@ pub(crate) struct Constant<'a> {
     pub(crate) value: &'a str,
 }
 
+/// The number a constant is: a whole one of any width and sign, or a float or a double.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Number {
+    Whole(i128),
+    Float(f32),
+    Double(f64),
+}
+
+/// How a number in base 16 starts, and the base.
+pub(crate) const HEXADECIMAL: &str = "0x";
+pub(crate) const HEXADECIMAL_BASE: u32 = 16;
+/// How the name of each type of a whole number starts, which no digit does, and the types of the others.
+const STARTS_OF_A_WHOLE_TYPE: [char; 2] = ['u', 'i'];
+const FLOAT: &str = "f32";
+const DOUBLE: &str = "f64";
+/// The type of a constant that is an array's length.
+const ARRAY_LENGTH: &str = "usize";
+/// The mark a text writes before itself, or before a quote in it.
+const ESCAPE: char = '\\';
+
+impl Constant<'_> {
+    /// Returns whether it says how many elements an array has.
+    pub(crate) fn is_a_length(&self) -> bool {
+        self.ty == ARRAY_LENGTH
+    }
+
+    /// Returns the text it is; none of any other.
+    pub(crate) fn text(&self) -> Option<String> {
+        let written = self.value.strip_prefix(QUOTE)?.strip_suffix(QUOTE)?;
+        let mut characters = written.chars();
+        Some(
+            std::iter::from_fn(|| {
+                characters.next().and_then(|one| {
+                    if one == ESCAPE {
+                        characters.next()
+                    } else {
+                        Some(one)
+                    }
+                })
+            })
+            .collect(),
+        )
+    }
+
+    /// Returns the parts of the id it is, in the order guiddef.h has them; none of any other.
+    pub(crate) fn id(&self) -> Option<Vec<i128>> {
+        let is_an_id = self.ty.ends_with(INTERFACE_ID.rsplit(PATH).next()?);
+        is_an_id.then(|| {
+            self.value
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .filter_map(whole_number)
+                .collect()
+        })
+    }
+
+    /// Returns the number it is, or its type holds; none of any other.
+    pub(crate) fn number(&self) -> Option<Number> {
+        // The number alone, or in the brackets of its type, before the name of its Rust type where that follows.
+        let written = self
+            .value
+            .rsplit(ROUND[0])
+            .next()?
+            .split_whitespace()
+            .next()?
+            .trim_end_matches(ROUND_CLOSE);
+        let float = || {
+            written
+                .strip_suffix(self.ty)
+                .unwrap_or(written)
+                .trim_end_matches(WORD_SEPARATOR)
+        };
+        match self.ty {
+            FLOAT => float().parse().ok().map(Number::Float),
+            DOUBLE => float().parse().ok().map(Number::Double),
+            _ => whole_number(
+                written
+                    .split(STARTS_OF_A_WHOLE_TYPE)
+                    .next()?
+                    .trim_end_matches(WORD_SEPARATOR),
+            )
+            .map(Number::Whole),
+        }
+    }
+}
+
+/// Returns the whole number `digits` is, in base 16 where it starts so.
+fn whole_number(digits: &str) -> Option<i128> {
+    match digits.strip_prefix(HEXADECIMAL) {
+        Some(digits) => i128::from_str_radix(digits, HEXADECIMAL_BASE).ok(),
+        None => digits.parse().ok(),
+    }
+}
+
 /// Returns the constants the file `text` declares, in order.
 pub(crate) fn constants_in(text: &str) -> impl Iterator<Item = Constant<'_>> {
     text.split(DOCUMENTED).skip(1).filter_map(|page| {

@@ -137,15 +137,15 @@ fn a_note_is_what_it_is_of_its_name_its_path_and_its_value() {
     };
     assert_eq!(
         note_of("C in I::Draw pDesc.Name=text a = b"),
-        note("in", "I::Draw", "pDesc.Name", "text a = b")
+        note(Word::Given, "I::Draw", "pDesc.Name", "text a = b")
     );
     assert_eq!(
         note_of("C constant D3D11_X=5"),
-        note("constant", "D3D11_X", "", "5")
+        note(Word::Constant, "D3D11_X", "", "5")
     );
     assert_eq!(
-        ["I::Draw(a=1)", "C in", "C in I::Draw"].map(note_of),
-        [None, None, None]
+        ["I::Draw(a=1)", "C in", "C in I::Draw", "C more I::Draw a=1"].map(note_of),
+        [None; 4]
     );
     assert_eq!(
         lines_of(b"C in a b=1\nC out a b=2\n"),
@@ -480,7 +480,7 @@ fn bytes_lent_are_as_many_as_c_reads() {
     assert_eq!(of(&["in pData=room 5"]), both(&["data"], &["data=room 5"]));
 }
 
-/// The bytes a method wrote are those the suite reads back.
+/// Checks that the bytes a method wrote are those the suite reads back.
 #[test]
 fn bytes_written_are_those_c_reads() {
     let of = |wrote: &str, notes: &[&str]| {
@@ -512,7 +512,7 @@ fn bytes_written_are_those_c_reads() {
     );
 }
 
-/// Room for a list the call answers is as many as it then holds, and as the caller says there is room for.
+/// Checks that the room for a list is as many as the call then answers, and as the caller says there is room for.
 #[test]
 fn room_is_as_many_as_the_list_answered() {
     let of = |answer: &str, notes: &[&str]| {
@@ -573,7 +573,7 @@ fn room_is_as_many_as_the_list_answered() {
     );
 }
 
-/// A list asked how many it holds is none and holds nothing at first; what the call then says is what there is room for next.
+/// Checks that a list asked how many it holds is none at first, and that what the call says is what there is room for next.
 #[test]
 fn a_list_is_asked_how_many_it_holds_first() {
     let first = [
@@ -730,7 +730,7 @@ fn an_object_is_read_as_one_address() {
     );
 }
 
-/// A call a glue answers itself is one no implementation writes down: of an object some other call names, of a kind that has the method.
+/// Checks that a call no implementation writes down is of an object some other call names, of a kind that has the method.
 #[test]
 fn a_call_no_implementation_writes_down_is_of_an_object_named_elsewhere() {
     let place = "ID3D12Fence::GetCompletedValue";
@@ -868,7 +868,7 @@ fn a_call_c_is_not_asked_for_is_told() {
     );
 }
 
-/// A call made during another is answered as the drive notes of that method somewhere.
+/// Checks that a call made during another is answered as the drive notes of that method somewhere.
 #[test]
 fn a_call_made_during_another_is_held_to_its_own_answers() {
     let of = |returned: &str, every: &[&str]| {
@@ -1043,7 +1043,7 @@ fn each_part_of_an_answer_is_a_value_handed_out() {
     );
 }
 
-/// A method's status is 0, S_OK, where it succeeds, its own where it fails, and 1, S_FALSE, where what it is asked for is not ready.
+/// Checks that a status is 0, S_OK, of a success, the failure's own of a failure, and 1, S_FALSE, where what is asked for is not ready.
 #[test]
 fn a_status_says_what_was_answered() {
     let of = |answer: &str, status: &str| {
@@ -1090,7 +1090,7 @@ fn a_status_says_what_was_answered() {
     assert_eq!(status_of(PLACE, "Err(more)"), None);
 }
 
-/// A constant of a crate, as C notes it: a text, an id, a float by its bits, and a number in base 10.
+/// Checks a crate's constants as C notes them: a text, an id, a float by its bits, and a number in base 10.
 #[test]
 fn a_constant_is_noted_as_c_has_it() {
     let text = "/// The header's `A_STRUCTURE`, [as Microsoft documents it](x).
@@ -1110,6 +1110,10 @@ pub const HALF: f32 = 0.5f32;
 pub const QUARTER: f64 = 0.25f64;
 /// The header's `MASK`, [as](x).
 pub const MASK: u32 = 0xff;
+/// The header's `FORMAT`, [as](x).
+pub const FORMAT: &str = \"a \\\"%s\\\"\";
+/// The header's `WIDE`, [as](x).
+pub const WIDE: u32 = 0xf64_u32;
 /// The header's `D::Array`, [as](x).
 pub const D_ARRAY: usize = 8;
 /// The header's `IID_IThing`, [as](x).
@@ -1131,6 +1135,8 @@ pub const IID_I_THING: component_object_model::structures::Guid =
         ("HALF", "float 1056964608"),
         ("QUARTER", "double 4598175219545276416"),
         ("MASK", "255"),
+        ("FORMAT", "text a \"%s\""),
+        ("WIDE", "3940"),
         ("D::Array", "8"),
         ("IID_IThing", "id 10 11 12 1 2 3 4 5 6 7 16"),
     ];
@@ -1166,97 +1172,98 @@ pub const IID_I_THING: component_object_model::structures::Guid =
             None
         ]
     );
-    assert_eq!(
-        in_base_16("Guid { data1: 0x0a, data4: [0x10] } 12"),
-        [10, 16]
-    );
 }
+
+/// The crate whose constants the facts made up here are of, and what C notes of the methods and the structure they are of.
+const COM: &str = "component_object_model";
+const OF_METHODS: &[&str] = &[
+    "C entry I::A=24",
+    "C type I::A=1",
+    "C size S=12",
+    "C alignment S=4",
+    "C field S.First=0",
+    "C field S.Last=8",
+];
 
 /// Returns what is told of a header that has what the COM crate declares, but for `other`: a fact's name with what the header has in its place.
 fn of_com(entries: &[Entry<'_>], layouts: &[Layout<'_>], other: &[(&str, &str)]) -> Vec<String> {
-    let constants = constants_of("component_object_model");
+    let constants = constants_of(COM);
+    let word = |constant: &Constant<'_>| {
+        if constant.is_a_length() {
+            Word::Length
+        } else {
+            Word::Constant
+        }
+    };
     let declared = constants.iter().map(|constant| {
-        (
-            if constant.ty == "usize" {
-                "length"
-            } else {
-                "constant"
-            },
+        format!(
+            "{OF_C}{} {}={}",
+            word(constant).text(),
             constant.documented,
-            noted_as(constant).expect("a value"),
+            noted_as(constant).expect("a value")
         )
     });
-    let of_methods = [
-        "C entry I::A=24",
-        "C type I::A=1",
-        "C size S=12",
-        "C alignment S=4",
-        "C field S.First=0",
-        "C field S.Last=8",
-    ]
-    .map(str::to_string);
-    let noted = declared
-        .map(|(of, name, value)| format!("C {of} {name}={value}"))
-        .chain(of_methods);
     let otherwise = |line: String| {
+        let note = note_of(&line).expect("a note");
         other
             .iter()
-            .find(|(name, _)| line.split([' ', '=']).nth(2) == Some(name))
+            .find(|(name, _)| *name == note.name)
             .map_or(line.clone(), |(_, value)| {
-                line.split_once('=')
-                    .map_or(String::new(), |(named, _)| format!("{named}={value}"))
+                format!("{OF_C}{} {}={value}", note.of.text(), note.name)
             })
     };
+    let more = other
+        .iter()
+        .map(|(_, more)| *more)
+        .filter(|more| more.starts_with(OF_C))
+        .map(str::to_string);
     facts_differing(
-        &["component_object_model"],
+        &[COM],
         &[entries],
         &[layouts],
-        &noted
+        &declared
+            .chain(OF_METHODS.iter().map(ToString::to_string))
             .map(otherwise)
-            .chain(
-                other
-                    .iter()
-                    .filter(|(_, more)| more.starts_with("C "))
-                    .map(|(_, more)| more.to_string()),
-            )
+            .chain(more)
             .collect::<Vec<_>>(),
     )
 }
 
-const TABLE: &[Entry<'static>] = &[("I", "I::A", 24), ("J", "I::A", 24)];
-const LAID_OUT: &[Layout<'static>] = &[("S", [12, 4], &[("First", 0), ("Last", 8)])];
-
 #[test]
 fn each_name_is_what_the_headers_declare() {
-    assert_eq!(of_com(TABLE, LAID_OUT, &[]), Vec::<String>::new());
+    let (table, laid_out) = (
+        [("I", "I::A", 24), ("J", "I::A", 24)],
+        [("S", [12, 4], &[("First", 0), ("Last", 8)][..])],
+    );
+    assert_eq!(of_com(&table, &laid_out, &[]), Vec::<String>::new());
     let otherwise = |name: &str, both: &str| {
         vec![format!(
             "{name} {both} are what it is here and what the header has, and nothing says why"
         )]
     };
     assert_eq!(
-        of_com(TABLE, LAID_OUT, &[("E_FAIL", "-3")]),
+        of_com(&table, &laid_out, &[("E_FAIL", "-3")]),
         otherwise("efail", "2147500037 and -3")
     );
     assert_eq!(
-        of_com(TABLE, LAID_OUT, &[("E_FAIL", "-2147467259")]),
+        of_com(&table, &laid_out, &[("E_FAIL", "-2147467259")]),
         Vec::<String>::new(),
         "a status, whose bits are 0x80004005"
     );
     assert_eq!(
-        of_com(TABLE, LAID_OUT, &[("GUID::Data4", "7")]),
+        of_com(&table, &laid_out, &[("GUID::Data4", "7")]),
         otherwise("guid::data4", "8 and 7")
     );
     assert_eq!(
-        of_com(&[("I", "I::A", 24), ("J", "I::A", 32)], LAID_OUT, &[]),
+        of_com(&[("I", "I::A", 24), ("J", "I::A", 32)], &laid_out, &[]),
         otherwise("i::a", "in the table of J at 32 and 24")
     );
     assert_eq!(
-        of_com(TABLE, &[("S", [16, 8], &[("First", 4), ("Last", 8)])], &[]),
+        of_com(&table, &[("S", [16, 8], &[("First", 4), ("Last", 8)])], &[]),
         [
             otherwise("s", "16 and 12"),
             otherwise("s", "aligned at 8 and 4"),
-            otherwise("s.first", "at 4 and 0")
+            otherwise("s.first", "4 and 0")
         ]
         .concat()
     );
@@ -1270,17 +1277,17 @@ fn each_name_is_what_the_headers_declare() {
         format!("{name} {of} is what the headers say nothing of, and nothing says why")
     };
     assert_eq!(
-        of_com(&[], LAID_OUT, &[]),
+        of_com(&[], &laid_out, &[]),
         [of_nothing("i::a", "entry"), of_nothing("i::a", "type")]
     );
     assert_eq!(
-        of_com(&[TABLE, &[("I", "I::B", 32)]].concat(), LAID_OUT, &[]),
+        of_com(&[&table[..], &[("I", "I::B", 32)]].concat(), &laid_out, &[]),
         [not_there("i::b", "entry"), not_there("i::b", "type")]
     );
     assert_eq!(
         of_com(
-            TABLE,
-            LAID_OUT,
+            &table,
+            &laid_out,
             &[
                 ("", "C constant E_MORE=1"),
                 ("", "C more"),
@@ -1325,14 +1332,21 @@ fn every_word_is_both_written_and_read() {
                 .collect::<Vec<_>>(),
         )
     };
-    assert_eq!(written(&WORDS), Vec::<String>::new());
+    let words: Vec<&str> = WORDS.iter().map(|(_, word)| *word).collect();
+    assert_eq!(written(&words), Vec::<String>::new());
     assert_eq!(
-        written(&WORDS[1..]),
+        written(&words[1..]),
         ["in is a word read, and C writes it never"]
     );
     assert_eq!(
-        written(&[&WORDS[..], &["more"]].concat()),
+        written(&[&words[..], &["more"]].concat()),
         ["more is a word C writes, and none reads"]
+    );
+    assert!(
+        WORDS
+            .iter()
+            .all(|(word, written)| word.text() == *written && Word::of(written) == Some(*word)),
+        "each word has one text, and each text one word"
     );
 }
 
