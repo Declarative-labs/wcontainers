@@ -170,13 +170,18 @@ fn ran(
 
 /// A nearest sample of each shape of texture, at a level it names, reads the one texel it falls in,
 /// moved by its texel offset, on its layer (clamped to the layers, a signed index or not); a depth
-/// texture gives the depth.
+/// texture gives the depth. A border on every axis, the third too where the texture has none, is no part
+/// of a texel within.
 #[test]
 fn a_nearest_sample_reads_the_texel_it_falls_in() {
     // (0.6, 0.7, 0.8) falls in (9, 5, 3) of 16 by 8 by 4, and in (2, 1, 0) of 4 by 2 by 1.
     let xy = "vec2<f32>(0.6, 0.7)";
     let xyz = "vec3<f32>(0.6, 0.7, 0.8)";
     let moved = "vec2<i32>(3, -2)";
+    let bordered = State {
+        modes: [AddressMode::Border; 3],
+        ..PLAIN
+    };
     for (value, slot, want) in [
         (
             format!("textureSampleLevel(t, s, {xy}, 0.0)"),
@@ -229,8 +234,10 @@ fn a_nearest_sample_reads_the_texel_it_falls_in() {
             texel([2, 1, 0], 2),
         ),
     ] {
-        let got = taken(&value, slot, false, &PLAIN, &VariantKey::default());
-        assert_eq!(got, want, "{value}");
+        for state in [PLAIN, bordered] {
+            let got = taken(&value, slot, false, &state, &VariantKey::default());
+            assert_eq!(got, want, "{value}, {:?}", state.modes);
+        }
     }
     for (value, slot, [x, y, layer], level) in [
         (format!("depth, s, {xy}, 0"), DEPTH, [9, 5, 0], 0),
@@ -239,8 +246,10 @@ fn a_nearest_sample_reads_the_texel_it_falls_in() {
     ] {
         let value = format!("vec4<f32>(textureSampleLevel({value}))");
         let want = depth_of(texel([x, y, layer], level));
-        let got = taken(&value, slot, true, &PLAIN, &VariantKey::default());
-        assert_eq!(got, [want; 4], "{value}");
+        for state in [PLAIN, bordered] {
+            let got = taken(&value, slot, true, &state, &VariantKey::default());
+            assert_eq!(got, [want; 4], "{value}, {:?}", state.modes);
+        }
     }
 }
 
