@@ -1222,6 +1222,10 @@ fn a_vertex_program_is_run_for_a_buffer_and_for_none<B: HostWindows>(gl: &Gl<B>)
     let shown = gl.target();
     gl.framebuffer(&[&shown], None);
     gl.vertices(&[], &[]);
+    // What is drawn is then the position as written, as what is streamed is: turned over by nothing, from depth nought, and clipped by
+    // every distance.
+    gl.raster_of(|state| (state.clip_halfz, state.clip_plane_enable) = (1, 0xff));
+    viewport_of(gl, false, (0.0, 1.0), true);
     streaming(
         gl,
         &Sources {
@@ -1229,7 +1233,7 @@ fn a_vertex_program_is_run_for_a_buffer_and_for_none<B: HostWindows>(gl: &Gl<B>)
                 "#version 430
 layout(location = 0) out float told;
 void main() {
-    gl_Position = vec4((float(gl_VertexID) + 0.5) / 2.0 - 1.0, -0.75, 0.0, 1.0);
+    gl_Position = vec4((float(gl_VertexID) + 0.5) / 2.0 - 1.0, 0.75, 0.0, 1.0);
     told = float(gl_VertexID) / 5.0;
 }",
             ),
@@ -1272,12 +1276,6 @@ void main() { colour = vec4(told, 0.0, 0.0, 1.0); }",
         );
     }
     stream_into(gl, &[], None);
-    // What is streamed is the position as written, and what is drawn the position turned: the two differ in that too.
-    let of_later = |v: &Variant| v.apart(&Variant::default()).contains(&"streamed".into());
-    let streamed = uses.made.iter().filter(|(_, v)| of_later(v));
-    assert_eq!(streamed.count(), 1);
-    uses.told
-        .insert((Stage::Vertex as usize, "streamed".into()));
     uses.told("a_vertex_program_is_run_for_a_buffer_and_for_none");
     gl.ok();
 }
