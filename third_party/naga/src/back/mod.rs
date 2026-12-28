@@ -37,7 +37,9 @@ pub const COMPONENTS: &[char] = &['x', 'y', 'z', 'w'];
 /// Indent for backends.
 pub const INDENT: &str = "    ";
 /// An opening and a closing parenthesis in written code.
+#[cfg(any(glsl_out, hlsl_out))]
 pub(crate) const OPEN: &str = "(";
+#[cfg(any(glsl_out, hlsl_out))]
 pub(crate) const CLOSE: &str = ")";
 
 /// Expressions that need baking.
