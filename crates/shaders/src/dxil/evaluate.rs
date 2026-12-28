@@ -1801,6 +1801,17 @@ mod tests {
             let refused = Err(malformed(NO_PROGRAM));
             assert_eq!(made(samples, ""), refused, "{samples}");
         }
+        for (call, want) in [("shader();", Ok(())), ("", Err(malformed(NO_PROGRAM)))] {
+            let text = format!(
+                "var<private> v: vec4f; var<private> r: vec4f;
+                 fn shader() {{ r = v; }}
+                 @fragment fn main(@builtin(position) p: vec4f) -> @location(0) vec4f {{
+                     v = p; {call} return r; }}"
+            );
+            let mut m = naga::front::wgsl::parse_str(&text).expect("parses");
+            let made = inputs(&mut m, 4, Some(Sampling::Centroid)).map(|_| ());
+            assert_eq!(made, want, "the position, {call}");
+        }
     }
 
     /// Each evaluation gives its own input at its own place, in whichever function the program makes it and beside

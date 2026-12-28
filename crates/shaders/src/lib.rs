@@ -142,6 +142,16 @@ pub fn convert(
     )
 }
 
+/// The interface's name of an entry point's stage; one it has not is refused.
+pub(crate) fn stage_of(stage: naga::ShaderStage) -> Result<ShaderStage, ConvertError> {
+    match stage {
+        naga::ShaderStage::Vertex => Ok(ShaderStage::Vertex),
+        naga::ShaderStage::Fragment => Ok(ShaderStage::Fragment),
+        naga::ShaderStage::Compute => Ok(ShaderStage::Compute),
+        _ => Err(ConvertError::Unsupported(crate::refusal::STAGE)),
+    }
+}
+
 /// The rewrites a variant asks of a program in the common form, its stage's form already made: a
 /// vertex program without a position given one outside every clip volume, then the variant's rewrites.
 fn varied(
@@ -247,12 +257,7 @@ pub fn rewrite(
     let (module, reflection, stage) = contained(move || {
         let (mut module, mut reflection) = (module, reflection);
         let stage = match module.entry_points.as_slice() {
-            [ep] if ep.name == ENTRY_POINT => match ep.stage {
-                naga::ShaderStage::Vertex => ShaderStage::Vertex,
-                naga::ShaderStage::Fragment => ShaderStage::Fragment,
-                naga::ShaderStage::Compute => ShaderStage::Compute,
-                _ => return Err(ConvertError::Unsupported(crate::refusal::STAGE)),
-            },
+            [ep] if ep.name == ENTRY_POINT => stage_of(ep.stage)?,
             _ => return Err(ConvertError::Malformed(ONE_ENTRY_POINT.into())),
         };
         early_tests(&mut module, &mut reflection)?;

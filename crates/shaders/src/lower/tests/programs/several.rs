@@ -97,10 +97,28 @@ fn a_struct_of_outputs_ends_on_its_largest_alignment() {
     assert_eq!((offsets, *span), (vec![0, 16], 32));
 }
 
-/// A value made in one block is there in the next, whichever operand of an instruction it is beside one the block made itself.
+/// A value made in one block is there in the next, and one made in a loop after it, whichever operand of an instruction it
+/// is beside one the block made itself.
 #[test]
 fn a_value_of_the_block_before_is_any_operand() {
     for order in [["x", "y"], ["y", "x"]] {
+        let mut code = vec![
+            label("start"),
+            branch("loop"),
+            loops("loop", "done", "loop"),
+            load("x", ty(F32, 1), "a", ""),
+            load("again", ty(BOOL, 1), "more", ""),
+            either("again", "loop", "done"),
+            label("done"),
+            load("y", ty(F32, 1), "b", ""),
+        ];
+        code.extend(sum(1, &order));
+        code.extend([store("o", "", "s"), returns()]);
+        let mut held = ["a", "b", "o"].map(|n| lds(n, ty(F32, 1))).to_vec();
+        held.push(lds("more", ty(BOOL, 1)));
+        let p = compute(&held, &code);
+        let left = p.leaves(&[("a", f(2.5)), ("b", f(4.0)), ("more", b(false))], "o");
+        assert_eq!(left, f(6.5), "after a loop, {order:?}");
         let mut code = vec![
             label("first"),
             load("x", ty(F32, 1), "a", ""),
@@ -119,6 +137,13 @@ fn a_value_of_the_block_before_is_any_operand() {
 /// is written once.
 #[test]
 fn values_that_go_to_one_block_share_its_case() {
+    for (default, past) in [("one", 10), ("two", 20)] {
+        shared_cases(default, past);
+    }
+}
+
+/// The above where a value of no case goes to `default`, which leaves `past`.
+fn shared_cases(default: &str, past: u32) {
     let p = compute(
         &[lds("i", ty(I32, 1)), lds("o", ty(U32, 1))],
         &[
@@ -129,7 +154,7 @@ fn values_that_go_to_one_block_share_its_case() {
                 code::SWITCH,
                 VOID,
                 &[
-                    "v", "two", "1i", "one", "2i", "two", "3i", "one", "4i", "two", "5i", "one",
+                    "v", default, "1i", "one", "2i", "two", "3i", "one", "4i", "two", "5i", "one",
                 ],
                 &[],
             ),
@@ -143,8 +168,12 @@ fn values_that_go_to_one_block_share_its_case() {
             returns(),
         ],
     );
-    for (v, want) in [(1, 10), (2, 20), (3, 10), (4, 20), (5, 10), (6, 20)] {
-        assert_eq!(p.leaves(&[("i", i(v))], "o"), u(want), "{v}");
+    for (v, want) in [(1, 10), (2, 20), (3, 10), (4, 20), (5, 10), (6, past)] {
+        assert_eq!(
+            p.leaves(&[("i", i(v))], "o"),
+            u(want),
+            "{v}, else {default}"
+        );
     }
     let (m, _) = p.lowered(&VariantKey::default());
     let mut written = 0;
@@ -273,6 +302,51 @@ fn a_resource_array_is_as_long_as_its_kinds_slots() {
         assert_eq!(length(slots), Ok(slots), "{kind:?}");
         let past = refusal(crate::refusal::BINDINGS_BEYOND_LIMIT);
         assert_eq!(length(slots + 1).err(), past, "{kind:?}");
+    }
+}
+
+/// Inputs that share a location are interpolated once, at the centre, though all are evaluated at the samples; one with a
+/// location of its own is interpolated at its sample beside them, wherever each is declared.
+#[test]
+fn inputs_of_one_location_are_not_interpolated_at_the_samples() {
+    use naga::{Interpolation as I, Sampling as S};
+    let (centre, sample) = (
+        (Some(I::Perspective), Some(S::Center)),
+        (Some(I::Perspective), Some(S::Sample)),
+    );
+    for (places, want) in [
+        ([(1, 0), (2, 0), (2, 1)], [(1, sample), (2, centre)]),
+        ([(1, 0), (1, 1), (2, 0)], [(1, centre), (2, sample)]),
+    ] {
+        let mut declared: Vec<Row> = ["a", "b", "c"]
+            .into_iter()
+            .zip(places)
+            .map(|(name, (location, component))| {
+                let lits = [location, component, 0];
+                op(name, code::DCL_INPUT, ty(F32, 1), &["main"], &lits)
+            })
+            .collect();
+        declared.push(built_in("index", ty(U32, 1), builtin::SAMPLE_ID, 0));
+        declared.push(output("o", ty(F32, 1), 0));
+        let mut code = vec![read("n", ty(U32, 1), "index")];
+        for (name, of) in [("x", "a"), ("y", "b"), ("z", "c")] {
+            let refs = [of, "", "n"];
+            code.push(op(
+                name,
+                code::INTERPOLATE_AT_SAMPLE,
+                ty(F32, 1),
+                &refs,
+                &[],
+            ));
+        }
+        code.extend(sum(1, &["x", "y", "z"]));
+        code.extend([write("o", "s"), returns()]);
+        let (m, _) = pixel(&declared, &code).lowered(&VariantKey {
+            samples: 4,
+            ..Default::default()
+        });
+        let taken = want.map(|(at, _)| (at, super::super::taken_at(&m, at)));
+        assert_eq!(taken, want, "{places:?}");
     }
 }
 

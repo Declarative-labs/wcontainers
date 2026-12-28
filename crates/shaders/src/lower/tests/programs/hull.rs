@@ -176,3 +176,19 @@ fn a_hull_programs_control_points_and_constants_are_its_own() {
         assert_eq!(refused(points), counts, "{points:?}");
     }
 }
+
+/// A control point or a patch constant declared of no type is malformed, going in or coming out, the first of its kind or
+/// the second.
+#[test]
+fn a_hull_programs_values_have_a_type() {
+    let settings = [primitive::LINES, 0, 0];
+    let refused = broken("a declaration without a type");
+    for value in ["in", "rows", "out", "whole"] {
+        let mut p = hull(primitive::QUADS, settings, [4, 3]);
+        // An operation's number counts from one.
+        let at = p.id(value) as usize - 1;
+        assert_eq!(p.ir.ops[at].ty.members.len(), 1, "{value}");
+        p.ir.ops[at].ty.members.clear();
+        assert_eq!(p.refused(&VariantKey::default()), refused, "{value}");
+    }
+}

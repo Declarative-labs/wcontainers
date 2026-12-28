@@ -505,4 +505,58 @@ mod tests {
         }
         assert_eq!(taken, 4 * 2 + 1 + 2);
     }
+
+    /// An input of a type no register holds is refused by the stage's own name for it, whichever of the inputs it is.
+    #[test]
+    fn an_input_no_register_holds_is_refused() {
+        let dxil = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/gs_values_tess.dxil"
+        ));
+        let (words, _) = super::super::to_spirv(dxil, 0).unwrap();
+        let mut spirv = staged::load(&words).unwrap();
+        let declared = prepare(&mut spirv, dxil)
+            .unwrap()
+            .expect("a geometry shader");
+        let options = naga::front::spv::Options {
+            adjust_coordinate_space: false,
+            strict_capabilities: false,
+            block_ctx_dump_prefix: None,
+        };
+        let read = super::super::widths::read(&spirv, &options).unwrap();
+        let signatures = [
+            crate::container::signature(dxil, &crate::container::ISG1),
+            crate::container::signature(dxil, &crate::container::OSG1),
+        ];
+        let made = |wrong: Option<usize>| {
+            let mut module = read.clone();
+            if let Some(k) = wrong {
+                let var = staged::value_variable(&module, VALUE_NAME, k).unwrap();
+                let matrix = module.types.insert(
+                    naga::Type {
+                        name: None,
+                        inner: naga::TypeInner::Matrix {
+                            columns: naga::VectorSize::Bi,
+                            rows: naga::VectorSize::Bi,
+                            scalar: naga::Scalar::F32,
+                        },
+                    },
+                    naga::Span::UNDEFINED,
+                );
+                module.global_variables.get_mut(var).ty = matrix;
+            }
+            let [inputs, outputs] = &signatures;
+            let plain = VariantKey::default();
+            finish(&mut module, &declared, &plain, [inputs, outputs]).map(|_| ())
+        };
+        assert_eq!(made(None), Ok(()));
+        let inputs: Vec<usize> = (0..declared.entry.values.len())
+            .filter(|&k| declared.entry.values[k].side == Side::Input)
+            .collect();
+        assert!(inputs.len() > 1);
+        for k in inputs {
+            let shape = crate::refusal::GEOMETRY_INPUT_SHAPE;
+            assert_eq!(made(Some(k)), Err(ConvertError::Unsupported(shape)), "{k}");
+        }
+    }
 }

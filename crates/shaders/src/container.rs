@@ -1250,12 +1250,21 @@ mod tests {
     }
 
     /// A program converts to the same modules and reflection whichever order its container's chunks stand in: a compiler puts
-    /// the program last, and here the signatures and the pipeline state come after it.
+    /// the program last, and here each of the others comes last too, a patch's kind and the system values' registers among
+    /// what they say.
     #[test]
     fn a_programs_chunks_are_read_in_any_order() {
         let own = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own");
         let mut read = 0;
-        for name in ["vs_patch", "gs_lines", "hs_quad_even_cw", "ds_quad"] {
+        for name in [
+            "vs_patch",
+            "gs_lines",
+            "gs_patch",
+            "hs_quad_even_cw",
+            "ds_quad",
+            "vs_ids",
+            "ps_numbered",
+        ] {
             for form in ["dxbc", "dxil"] {
                 let path = own.join(alloc::format!("{name}.{form}"));
                 let whole = std::fs::read(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
@@ -1271,13 +1280,20 @@ mod tests {
                     (modules, made.reflection)
                 };
                 let same = repacked(&whole, |_| {});
-                let turned = repacked(&whole, |held| held.reverse());
-                assert_ne!(same, turned, "{name}.{form} has several chunks");
-                let (want, got) = (made(&whole), made(&turned));
+                let want = made(&whole);
                 assert_eq!(made(&same).1, want.1, "{name}.{form} packed again");
-                assert_eq!(got.1, want.1, "{name}.{form}");
-                assert!(got.0 == want.0, "{name}.{form}: another module");
-                read += got.1.inputs.len();
+                let count = chunk_list(&whole).expect("a container").count();
+                assert!(count > 1, "{name}.{form} has several chunks");
+                for by in 0..count {
+                    let turned = repacked(&whole, |held| {
+                        held.reverse();
+                        held.rotate_left(by);
+                    });
+                    let got = made(&turned);
+                    assert_eq!(got.1, want.1, "{name}.{form}, {by}");
+                    assert!(got.0 == want.0, "{name}.{form}, {by}: another module");
+                }
+                read += want.1.inputs.len();
             }
         }
         assert!(read > 0, "a program that reads something");

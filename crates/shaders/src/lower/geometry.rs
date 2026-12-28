@@ -254,7 +254,6 @@ const REPLAY_VARIABLES: [&str; 7] = [
 /// The replay form's arguments.
 const VERTEX_ARGUMENT: &str = "replay_vertex";
 const INSTANCE_ARGUMENT: &str = "replay_instance";
-pub(super) const INPUT_WITHOUT_TYPE: &str = "an input without a type";
 
 /// A geometry shader's counts its entry points step by.
 #[derive(Clone, Copy)]
@@ -723,10 +722,9 @@ impl GeometryPass<'_> {
             let position = self
                 .built_ins(Side::Output)
                 .find(|io| io.builtin == Some(builtin::POSITION) && io.stream == stream as u32)
-                .map(|io| (io.var, io.ty.basic()));
-            if let Some((pos_var, member)) = position {
-                member.ok_or(unsupported(crate::refusal::BUILT_IN_ARRAY))?;
-                let p = b.global(pos_var);
+                .map(|io| io.var);
+            if let Some(position) = position {
+                let p = b.global(position);
                 slots.push(b.load(p));
             } else {
                 // A shader feeding only stream output writes no position: the record carries (0, 0, 0,
@@ -1447,7 +1445,7 @@ impl GeometryPass<'_> {
                 .ty
                 .members
                 .first()
-                .ok_or_else(|| malformed(INPUT_WITHOUT_TYPE.into()))?;
+                .ok_or_else(|| malformed(super::NO_TYPE.into()))?;
             let to = Lowering::scalar(member.scalar)?;
             let system = match (location, bi) {
                 (Some(_), None) => None,

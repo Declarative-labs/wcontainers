@@ -206,6 +206,30 @@ fn a_target_is_combined_beside_one_of_another_kind() {
     let out = program.outputs(end);
     assert_eq!(located(&out, 0), &parts(u, &[5 ^ 3, 6 ^ 1]));
     assert_eq!(located(&out, 1), &parts(f, &[0.5, 0.25]));
+    // Signed integers beside unsigned ones, into a target of unsigned ones, which keeps their bits.
+    let program = super::program(
+        ShaderStage::Fragment,
+        &[],
+        "struct O { @location(1) other: vec2<u32>, @location(0) own: vec2<i32> }
+         @fragment fn main() -> O { return O(vec2<u32>(5u, 6u), vec2<i32>(-5, 6)); }",
+    )
+    .rewritten(&VariantKey {
+        samples: 1,
+        targets_in_shader: alloc::vec![TargetInShader {
+            target: 0,
+            format: Format::Rg32Uint,
+            combine: true,
+        }],
+        ..Default::default()
+    });
+    let mut machine = program
+        .machine(|_| block.clone())
+        .textured(|_| parts(u, &[3, 1, 0, 1]));
+    let end = machine.enter(program.arguments(|_| vec4([20.5, 9.5, 0.25, 1.0])));
+    let out = program.outputs(end);
+    let bits = [-5i32 as u32 ^ 3, 6 ^ 1];
+    assert_eq!(located(&out, 0), &parts(u, &bits));
+    assert_eq!(located(&out, 1), &parts(u, &[5, 6]));
 }
 
 /// The program's output at its combined target `target`, its inputs `values` in order and the target's old

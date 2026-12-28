@@ -1619,4 +1619,38 @@ mod tests {
             }
         }
     }
+
+    /// An array of typed buffers is told by its own declaration, wherever among those of the other images it is.
+    #[test]
+    fn an_array_of_typed_buffers_is_found_among_other_images() {
+        let dxil = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/cs_typed_array.dxil"
+        ));
+        let (words, resources) = super::super::to_spirv(dxil, 0).unwrap();
+        let mut spirv = super::super::staged::load(&words).unwrap();
+        let declared = super::super::images::prepare(&mut spirv);
+        assert!(declared.len() > 1, "{declared:?}");
+        let options = naga::front::spv::Options {
+            adjust_coordinate_space: false,
+            strict_capabilities: false,
+            block_ctx_dump_prefix: None,
+        };
+        let module = super::super::widths::read(&spirv, &options).unwrap();
+        // The arrays without a length are as long as the root signature says.
+        let variant = VariantKey {
+            register_ranges: alloc::vec![
+                (crate::dxil::SlotKind::Texture, 0, 3..6),
+                (crate::dxil::SlotKind::Storage, 0, 0..4),
+            ],
+            ..Default::default()
+        };
+        for turn in 0..declared.len() {
+            let mut declared = declared.clone();
+            declared.rotate_left(turn);
+            let (mut module, mut resources) = (module.clone(), resources.clone());
+            let done = split(&mut module, &mut resources, &mut declared, &variant);
+            assert_eq!(done, Ok(()), "{turn}");
+        }
+    }
 }

@@ -740,16 +740,19 @@ fn drawn_outputs(source: &wcontainers_gpu::shader::ShaderModule) -> Result<Drawn
                 passed.push((*location, scalar.kind, None, binding.clone()));
             }
             (
-                Binding::BuiltIn(b),
+                Binding::BuiltIn(BuiltIn::ClipDistances),
                 TypeInner::Array {
                     size: naga::ArraySize::Constant(n),
                     ..
                 },
-            ) => match b {
-                BuiltIn::ClipDistances => clip = n.get(),
-                BuiltIn::CullDistance => cull = n.get(),
-                _ => return Err(ConvertError::Unsupported(VERTEX_OUTPUT_SHAPE)),
-            },
+            ) => clip = n.get(),
+            (
+                Binding::BuiltIn(BuiltIn::CullDistance),
+                TypeInner::Array {
+                    size: naga::ArraySize::Constant(n),
+                    ..
+                },
+            ) => cull = n.get(),
             (Binding::BuiltIn(BuiltIn::Position { .. }), _) => {}
             _ => return Err(ConvertError::Unsupported(VERTEX_OUTPUT_FOR_GEOMETRY)),
         }

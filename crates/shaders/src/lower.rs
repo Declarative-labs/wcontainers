@@ -72,6 +72,9 @@ fn unsupported(what: &'static str) -> ConvertError {
     ConvertError::Unsupported(what)
 }
 
+/// Why a declaration is malformed whose type has no member.
+const NO_TYPE: &str = "a declaration without a type";
+
 fn malformed(what: String) -> ConvertError {
     ConvertError::Malformed(what)
 }
@@ -508,7 +511,7 @@ impl<'a> Lowering<'a> {
     fn ir_ty_of(&mut self, t: &Ty, atomic: bool) -> Result<Handle<Type>> {
         let member = match t.members[..] {
             [member] => member,
-            [] => return Err(malformed("a declaration without a type".into())),
+            [] => return Err(malformed(NO_TYPE.into())),
             _ if atomic => return Err(unsupported(crate::refusal::STRUCT_ATOMIC)),
             // A struct (dxbc-spirv's structured group-shared memory of members of several types),
             // each member at the next offset its alignment allows.

@@ -18,29 +18,28 @@ use super::texel::vertex_format;
 use super::*;
 use crate::build::{ALPHA, VEC4};
 
-/// A normalised format's kind and each component's bits, which an output is encoded by.
-type Encoding = (Kind, Vec<u32>);
-
-/// The scalar target `t` takes from the program and, for a normalised format, how the output is
-/// encoded into the integers of the same bits. A normalised format no integer format holds is refused
-/// by name.
-fn target_scalar(t: &TargetInShader) -> Result<(Scalar, Option<Encoding>)> {
+/// The scalar target `t` takes from the program, the bits of each of its components and, for a
+/// normalised format, as which kind the output is encoded into the integers of the same bits. A
+/// normalised format no integer format holds is refused by name.
+fn target_scalar(t: &TargetInShader) -> Result<(Scalar, Vec<u32>, Option<Kind>)> {
     let format = t.format;
-    match FORMAT_FACTS[format as usize].kind {
-        FormatKind::Uint => Ok((Scalar::U32, None)),
-        FormatKind::Sint => Ok((Scalar::I32, None)),
-        FormatKind::Float => match vertex_format(format).map(layout) {
-            Some((Kind::Float, _, _)) => Ok((Scalar::F32, None)),
-            _ => {
-                let (kind, bits) = super::decoded::decoding(format)
-                    .map_err(|_| ConvertError::Unsupported(crate::refusal::NORM_AS_INTEGER))?;
-                let to = match kind {
-                    Kind::Snorm => Scalar::I32,
-                    _ => Scalar::U32,
-                };
-                Ok((to, Some((kind, bits))))
-            }
-        },
+    let bits = |components: Vec<super::pull::Component>| components.iter().map(|c| c.2).collect();
+    match (
+        FORMAT_FACTS[format as usize].kind,
+        vertex_format(format).map(layout),
+    ) {
+        (FormatKind::Uint, Some((_, own, _))) => Ok((Scalar::U32, bits(own), None)),
+        (FormatKind::Sint, Some((_, own, _))) => Ok((Scalar::I32, bits(own), None)),
+        (FormatKind::Float, Some((Kind::Float, own, _))) => Ok((Scalar::F32, bits(own), None)),
+        (FormatKind::Float, _) => {
+            let (kind, bits) = super::decoded::decoding(format)
+                .map_err(|_| ConvertError::Unsupported(crate::refusal::NORM_AS_INTEGER))?;
+            let to = match kind {
+                Kind::Snorm => Scalar::I32,
+                _ => Scalar::U32,
+            };
+            Ok((to, bits, Some(kind)))
+        }
         _ => Err(ConvertError::Unsupported(crate::refusal::TARGETS_IN_SHADER)),
     }
 }
@@ -52,7 +51,7 @@ fn retyped(
     ty: Handle<Type>,
     t: &TargetInShader,
 ) -> Result<Option<(Scalar, u32, u32)>> {
-    let (to, encoding) = target_scalar(t)?;
+    let (to, _, encoding) = target_scalar(t)?;
     let (own_count, own_scalar) = match module.types[ty].inner {
         TypeInner::Scalar(s) => (1, s),
         TypeInner::Vector { size, scalar } => (size as u32, scalar),
@@ -117,7 +116,7 @@ pub(super) fn targets_in_shader(
         let Some((to, count, own_count)) = retyped(module, w.outputs[at].ty, t)? else {
             continue;
         };
-        let (_, encoding) = target_scalar(t)?;
+        let (_, bits, encoding) = target_scalar(t)?;
         if t.combine {
             combine(
                 module,
@@ -133,13 +132,13 @@ pub(super) fn targets_in_shader(
         }
         let (f, body) = (&mut w.f, &mut w.body);
         let mut value = w.outputs[at].value;
-        if let Some((kind, bits)) = &encoding {
+        if let Some(kind) = encoding {
             value = encoded(
                 module,
                 f,
                 body,
                 value,
-                (*kind, bits),
+                (kind, &bits),
                 (to, count, own_count),
             );
         } else if module.types[w.outputs[at].ty].inner.scalar() != Some(to) {
@@ -467,12 +466,7 @@ fn combine(
             ));
         }
     }
-    let (_, encoding) = target_scalar(t)?;
-    let bits: Vec<u32> = match (&encoding, vertex_format(t.format).map(layout)) {
-        (Some((_, bits)), _) => bits.clone(),
-        (None, Some((_, components, _))) => components.iter().map(|c| c.2).collect(),
-        (None, None) => return Err(ConvertError::Unsupported(crate::refusal::TARGETS_IN_SHADER)),
-    };
+    let (_, bits, encoding) = target_scalar(t)?;
     let blends = encoding.is_some() || to.kind == ScalarKind::Float;
     let logic = to.kind != ScalarKind::Float;
     let vec4f = vector(module, VEC4 as u8, Scalar::F32);
@@ -590,7 +584,7 @@ fn combine(
     );
     let old_bits = bitcast(f, body, old, to, ScalarKind::Uint);
     let mut new_bits = if blends {
-        let range = encoding.as_ref().map(|(kind, _)| match kind {
+        let range = encoding.map(|kind| match kind {
             Kind::Snorm => -1.0,
             _ => 0.0,
         });
@@ -644,7 +638,7 @@ fn combine(
         );
         let k = bitcast(f, body, constant_row, Scalar::U32, ScalarKind::Float);
         let k = clamped(f, body, k);
-        let d = match &encoding {
+        let d = match encoding {
             Some(_) => super::decoded::texel(f, body, old, t.format, vec4f)?,
             None => old,
         };
@@ -670,10 +664,10 @@ fn combine(
             word_of(core::mem::offset_of!(TargetCombineValue, alpha)),
         );
         let b = call(f, body, blended, alloc::vec![s, s1, d, k, color, alpha]);
-        match &encoding {
-            Some((kind, bits)) => {
+        match encoding {
+            Some(kind) => {
                 let b = clamped(f, body, b);
-                let e = encoded(module, f, body, b, (*kind, bits), (to, VEC4, VEC4));
+                let e = encoded(module, f, body, b, (kind, &bits), (to, VEC4, VEC4));
                 bitcast(f, body, e, to, ScalarKind::Uint)
             }
             None => bitcast(f, body, b, Scalar::F32, ScalarKind::Uint),

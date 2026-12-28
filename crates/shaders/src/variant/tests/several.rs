@@ -654,3 +654,27 @@ fn a_texture_that_is_no_slot_is_left_as_it_is() {
     assert_eq!(value, &vec4([0.5, 0.25, 0.75, 1.0]));
     assert_eq!((*image, *sampler), (named("held"), named("s")));
 }
+
+/// A sampler whose border the program applies filters each texture by the texture's own helper values: one that is no slot
+/// has none, and is refused by name, first or second of those sampled.
+#[test]
+fn a_border_beside_a_texture_that_is_no_slot_is_refused() {
+    let of = |first: &str, second: &str| {
+        pixel(&format!(
+            "@group(1) @binding(33) var own: texture_2d<f32>;
+             @group(2) @binding(35) var held: texture_2d<f32>;
+             @group(1) @binding(18) var s: sampler;
+             @fragment fn main(@location(0) v: vec4<f32>) -> @location(0) vec4<f32> {{
+                 return textureSample({first}, s, v.xy) + textureSample({second}, s, v.xy);
+             }}"
+        ))
+        .refused(&VariantKey {
+            border_in_shader: u16::MAX,
+            ..Default::default()
+        })
+    };
+    let refused = Some(ConvertError::Unsupported(crate::refusal::TEXTURE_ARGUMENT));
+    assert_eq!(of("own", "own"), None);
+    assert_eq!(of("own", "held"), refused);
+    assert_eq!(of("held", "own"), refused);
+}

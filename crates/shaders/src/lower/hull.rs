@@ -5,7 +5,7 @@
 //! vertex number picks a point, which names its patch, whose record gives its inputs. Both routes use
 //! these passes: each describes its program's stage values ([`TessellationValue`]) and functions.
 
-use super::geometry::{INPUT_WITHOUT_TYPE, Reflected, Side};
+use super::geometry::{Reflected, Side};
 use super::{Lowering, Result, malformed, unsupported};
 use crate::build::{self, Builder, Expr};
 use crate::ir::{self, Basic, Ty, builtin, code, primitive};
@@ -74,7 +74,6 @@ pub(crate) const DOMAIN_VERTEX_ARGUMENT: &str = "domain_vertex";
 const OUTSIDE_TESSELLATION: &str = "a tessellation declaration outside hull and domain";
 const NO_PATCH_CONSTANTS: &str = "a hull shader without its patch constant function";
 const POINT_COUNTS: &str = "a hull shader's control point counts";
-const OUTPUT_WITHOUT_TYPE: &str = "an output without a type";
 const NO_DOMAIN_ENTRY: &str = "a domain program without its entry point";
 
 /// One stage value of a hull or domain shader: the private variable the program reads or writes, and
@@ -122,12 +121,13 @@ impl TessellationValue {
         self.within().first().copied().unwrap_or(1)
     }
 
-    fn member(&self, why: &str) -> Result<Basic> {
+    /// Its number or vector; a declaration of none was refused before (`Lowering::ir_ty`).
+    fn member(&self) -> Result<Basic> {
         self.ty
             .members
             .first()
             .copied()
-            .ok_or_else(|| malformed(why.into()))
+            .ok_or_else(|| malformed(super::NO_TYPE.into()))
     }
 }
 
@@ -318,7 +318,7 @@ impl HullPass<'_> {
                 Some(&(i, row)) => {
                     let v = &self.values[i];
                     let (_, comp) = v.location.unwrap();
-                    let m = v.member(OUTPUT_WITHOUT_TYPE)?;
+                    let m = v.member()?;
                     let p = b.global(v.var);
                     let p = match element {
                         Some(k) => b.field(p, k),
@@ -477,7 +477,7 @@ impl HullPass<'_> {
                 continue;
             }
             let (var, location, bi) = (value.var, value.location, value.builtin);
-            let member = value.member(INPUT_WITHOUT_TYPE)?;
+            let member = value.member()?;
             let to = Lowering::scalar(member.scalar)?;
             let reflect = |location, component, system| Reflected {
                 value: i,
@@ -811,7 +811,7 @@ impl DomainPass<'_> {
                 Some(builtin::POSITION) => (Some((tess::LOCATIONS, 0)), None),
                 b => (v.location, b),
             };
-            let member = v.member(INPUT_WITHOUT_TYPE)?;
+            let member = v.member()?;
             let to = Lowering::scalar(member.scalar)?;
             if to == Scalar::BOOL {
                 return Err(unsupported(crate::refusal::DOMAIN_INPUT_SHAPE));

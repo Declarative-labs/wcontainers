@@ -264,11 +264,11 @@ pub(crate) fn lower(
         .entry_points
         .first()
         .ok_or(ConvertError::Malformed("no entry point".into()))?;
-    let (stage, source_stage, set) = match ep.stage {
-        naga::ShaderStage::Vertex => (ShaderStage::Vertex, SourceStage::Vertex, 0),
-        naga::ShaderStage::Fragment => (ShaderStage::Fragment, SourceStage::Pixel, 1),
-        naga::ShaderStage::Compute => (ShaderStage::Compute, SourceStage::Compute, 0),
-        _ => return Err(ConvertError::Unsupported(crate::refusal::STAGE)),
+    let stage = crate::stage_of(ep.stage)?;
+    let (source_stage, set) = match stage {
+        ShaderStage::Vertex => (SourceStage::Vertex, 0),
+        ShaderStage::Fragment => (SourceStage::Pixel, 1),
+        ShaderStage::Compute => (SourceStage::Compute, 0),
     };
     let extras = match stage {
         ShaderStage::Compute => StageExtras::Compute {

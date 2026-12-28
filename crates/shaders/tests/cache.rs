@@ -131,6 +131,17 @@ fn caches_merge_by_union_in_either_order() {
     assert_eq!(again.bytes(), ab.bytes());
 }
 
+/// An entry a file holds twice is one entry, and disagrees with nothing.
+#[test]
+fn an_entry_a_file_holds_twice_is_one() {
+    let once = made(0, 4);
+    let mut bytes = once.bytes().to_vec();
+    bytes.extend_from_slice(&once.bytes()[16..]);
+    let (loaded, dropped) = Cache::load(bytes).unwrap();
+    assert_eq!((loaded.disagreements(), dropped), (0, 0));
+    assert_eq!(contents(&loaded), contents(&once));
+}
+
 #[test]
 fn a_disagreeing_payload_is_counted_and_the_first_kept() {
     let mut a = made(0, 4);

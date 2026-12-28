@@ -456,12 +456,12 @@ fn streamed_records_append_to_each_buffer_from_its_own_end() {
         words_of(&bytes)
     };
     const HELD: u32 = 999;
-    // Buffer 1 holds eight words, two of them filled: three pairs more.
+    // Buffer 1 holds eight words, four of them filled: two pairs more.
     for first_bound in [true, false] {
         let mut b = recorder();
         let out = made(&mut b, &captured);
         let buffers = [made(&mut b, &[HELD; 6]), made(&mut b, &[HELD; 8])];
-        let filled = made(&mut b, &[4, 8, 0, 0, 77, 77]);
+        let filled = made(&mut b, &[4, 16, 0, 0, 77, 77]);
         let range = |buffer, words: u64| BufferRange {
             buffer,
             offset: 0,
@@ -496,13 +496,13 @@ fn streamed_records_append_to_each_buffer_from_its_own_end() {
         );
         assert_eq!(done, Ok(()));
         let first = match first_bound {
-            true => [HELD, 0, 10, 20, HELD, HELD],
+            true => [HELD, 0, 10, HELD, HELD, HELD],
             false => [HELD; 6],
         };
         assert_eq!(read(&mut b, &buffers[0], 6), first);
-        let second = [HELD, HELD, 1, 2, 11, 12, 21, 22];
+        let second = [HELD, HELD, HELD, HELD, 1, 2, 11, 12];
         assert_eq!(read(&mut b, &buffers[1], 8), second);
-        let ends = [if first_bound { 16 } else { 4 }, 32, 0, 0, 3, 5];
+        let ends = [if first_bound { 12 } else { 4 }, 32, 0, 0, 2, 5];
         assert_eq!(read(&mut b, &filled, 6), ends);
         assert_eq!(b.violations(), [""; 0]);
     }
