@@ -591,3 +591,32 @@ in opengl-es/Cargo.toml
 + [dependencies] wcontainers-egl = { path = "../egl" }
 in egl/implementation/direct/Cargo.toml
 + name = "wcontainers-egl-direct"
+
+# ---- Mesa's compiler, by the bridge's own headers (crates/mesa-compiler/implementation/direct/bridge: bridge.h, flat.h).
+
+# wc_prepared_points_as_squares takes a shader of the vertex or the tessellation evaluation stage, wc_prepared_geometry_points_as_squares one of the geometry stage: a method
+# for each, of a shader of that stage. wc_received_prepare and wc_prepared_variant take one of any stage.
+in mesa-compiler/interface.rs
++ fn prepared_vertex_points_as_squares(&self, vs: &Self::PreparedVertex, at: u32, largest: f32) -> Squares<Self::Made>;
+in mesa-compiler/implementation/direct/implementation.rs
++ fn prepared_tess_evaluation_points_as_squares(&self, vs: &PreparedTessEvaluation, at: u32, largest: f32) -> Squares<Made> {
++ impl TakesPreparedPointsAsSquares for Vertex {} impl TakesPreparedPointsAsSquares for TessEvaluation {}
++ impl TakesPreparedGeometryPointsAsSquares for Geometry {}
++ fn received_prepare<S>(taken: Received<S>) -> PreparedForm<Prepared<S>, Made> {
++ fn prepared_variant<S>(shader: &Prepared<S>, settings: VariantSettings,
++ reason = "bridge.h: wc_received_prepare takes the types declared there; taken is a Received<S> of ours, of the type the function names, of the stage its type names (wc_glsl_to_nir
+
+# What a call gives is freed by the bridge's own function for it: a prepared shader by its stage's type, a made one by one for all.
++ PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())),
++ before: Made::owning(core::mem::replace(&mut self.before, core::ptr::null_mut())),
+
+# A `size_t` is a usize, a `uint32_t` a u32 and a `bool` one byte. The bridge declares wc_init(void).
++ pub(crate) size: usize,
++ pub(crate) type_count: u32,
++ fn wc_spirv_read(words: *const u32, count: usize, stage: u32, entry_point: *const core::ffi::c_char, alpha_to_one: u8) -> *mut c_void;
++ fn wc_prepared_points_as_squares(vs: *const c_void, at: u32, largest: f32, out: *mut SquaresMirror);
++ fn wc_init();
+
+# flat.h says what the length, the stride and the element of a type are.
+in mesa-compiler/interface.rs
++ /// An array's length (0: sized at run time) or a struct's field count.

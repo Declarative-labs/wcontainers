@@ -1,7 +1,7 @@
 //! What the written crates say because of a documented fact: each line entries.txt names stands in the text it names, and none it rules out.
 //!
-//! It needs `GAC_WINMD` (the pinned metadata) and `GAC_KHRONOS` (the pinned registries, one per line), so it is ignored unless
-//! asked for (`--include-ignored`).
+//! It needs `GAC_WINMD` (the pinned metadata), `GAC_KHRONOS` (the pinned registries, one per line) and `GAC_TREE` (the
+//! repository's root, whose bridge to Mesa's compiler is read), so it is ignored unless asked for (`--include-ignored`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -108,12 +108,14 @@ fn untrue(facts: &str, texts: &BTreeMap<String, String>) -> (Vec<String>, usize)
 }
 
 #[test]
-#[ignore = "needs GAC_WINMD and GAC_KHRONOS"]
+#[ignore = "needs GAC_WINMD, GAC_KHRONOS and GAC_TREE"]
 fn each_line_that_follows_from_a_documented_fact_is_written() {
     let winmd = std::env::var("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
     let mut texts = written("generate", &[winmd, "direct3d-glue".to_string()]);
     texts.extend(written("khronos", &registries));
+    let tree = std::env::var("GAC_TREE").expect("GAC_TREE (the repository's root) must be set");
+    texts.extend(written("mesa-compiler", &["flat.h", "bridge.h"].map(|header| format!("{tree}/crates/mesa-compiler/implementation/direct/bridge/{header}"))));
     let (wrong, held) = untrue(FACTS, &texts);
     assert_eq!(wrong, Vec::<String>::new());
     assert_eq!(held, FACTS.lines().filter(|line| line.starts_with(['+', '-'])).count(), "every line is held");
