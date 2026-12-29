@@ -1,7 +1,6 @@
-//! What the script that builds a direct crate's C tests (harness/documented/build.rs) tells cargo and the C compiler, on a machine with zig's Windows
-//! headers and on one without.
+//! What the script that builds a direct crate's C tests tells cargo and the C compiler, where zig's Windows headers are and where not.
 //!
-//! The script is compiled with a stand-in for the `cc` crate, which writes down what each build is told, and is run in a crate's folder made up here.
+//! The script (harness/documented/build.rs) is compiled with a stand-in for the `cc` crate, which writes down what each build is told, and is run in a crate's folder made up here.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

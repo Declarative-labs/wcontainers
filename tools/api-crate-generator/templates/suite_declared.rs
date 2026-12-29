@@ -94,7 +94,7 @@ fn is_a_name(word: &str) -> bool {
 }
 
 /// Returns `base` with `rest`, the marks of its pointers and its array.
-fn typed(base: &str, rest: &str) -> String {
+fn type_with(base: &str, rest: &str) -> String {
     [base, rest].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SPACE)
 }
 
@@ -115,11 +115,11 @@ impl Reader {
     }
 
     /// Passes the group of words just opened, whose end is `end`, and returns them.
-    fn group(&mut self, end: &str) -> Vec<String> {
+    fn read_group(&mut self, end: &str) -> Vec<String> {
         let mut within = Vec::new();
         while let Some(word) = self.words.next().filter(|word| word != end) {
             if let Some([_, end]) = GROUPS.iter().find(|[start, _]| *start == word) {
-                within.extend(self.group(end));
+                within.extend(self.read_group(end));
             }
             within.push(word);
         }
@@ -133,7 +133,7 @@ impl Reader {
         }
         let is_told = self.words.next_if(|word| TOLD_THE_COMPILER.contains(&word.as_str())).is_some();
         if is_told && self.next_is(ROUND[0]) {
-            self.group(ROUND[1]);
+            self.read_group(ROUND[1]);
         }
         is_told
     }
@@ -243,7 +243,7 @@ impl Reader {
     fn pass(&mut self) {
         let opened = self.words.next().and_then(|word| GROUPS.iter().find(|[start, _]| *start == word));
         if let Some([_, end]) = opened {
-            self.group(end);
+            self.read_group(end);
         }
     }
 
@@ -260,11 +260,11 @@ impl Reader {
         while is_in_brackets && self.next_is(POINTER) {}
         let name = self.next_name().unwrap_or_default();
         if is_in_brackets {
-            self.group(ROUND[1]);
+            self.read_group(ROUND[1]);
         }
         let mut lengths = Vec::new();
         while self.next_is(SQUARE[0]) {
-            lengths.push(self.group(SQUARE[1]).iter().find_map(|word| word.trim_end_matches(char::is_alphabetic).parse::<usize>().ok()).unwrap_or_default());
+            lengths.push(self.read_group(SQUARE[1]).iter().find_map(|word| word.trim_end_matches(char::is_alphabetic).parse::<usize>().ok()).unwrap_or_default());
         }
         if !lengths.is_empty() {
             rest += &[SQUARE[0], &lengths.iter().product::<usize>().to_string(), SQUARE[1]].concat();
@@ -275,7 +275,7 @@ impl Reader {
         }
         let takes = self.next_is(ROUND[0]).then(|| self.parameters());
         while self.is_of_no_type() {}
-        (Member { name, ty: typed(base, &rest), dimensions: lengths.len(), is_bits }, takes)
+        (Member { name, ty: type_with(base, &rest), dimensions: lengths.len(), is_bits }, takes)
     }
 
     /// Reads what a function takes, to the end of its brackets.
@@ -411,9 +411,9 @@ impl Declared {
         match self.names.get(base) {
             Some(of) => {
                 let (of, before) = split(of);
-                self.resolved(&typed(of, &[before, marks].concat()))
+                self.resolved(&type_with(of, &[before, marks].concat()))
             }
-            None => typed(base, &marks),
+            None => type_with(base, &marks),
         }
     }
 
@@ -564,7 +564,7 @@ impl Declared {
         let mut found = Found::default();
         let mut unsigned: BTreeSet<&str> = BTreeSet::new();
         let mut hold = |place: &str, ty: &str, header: &Member| {
-            let (ty, theirs) = (typed(split(ty).0, &split(ty).1), self.resolved(&header.ty));
+            let (ty, theirs) = (type_with(split(ty).0, &split(ty).1), self.resolved(&header.ty));
             if ty != header.ty && ours(&ty) != theirs {
                 found.say(place, &format!("{ty} and {}", header.ty), Said::TypeOtherwise);
             }

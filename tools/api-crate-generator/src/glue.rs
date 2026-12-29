@@ -139,7 +139,7 @@ fn direct_alias(api_folder: &str) -> String {
 }
 
 /// The start of the name of a member the header leaves unnamed: its own members are those of what it is in.
-const UNNAMED: &str = "Anonymous";
+pub(super) const UNNAMED: &str = "Anonymous";
 /// The start of the name the metadata gives an integer whose parts alone the header names.
 const PARTS: &str = "_bitfield";
 
@@ -2012,9 +2012,9 @@ mod layout_tests {
         let unnamed = |name: &str| Holds::Unnamed(name.to_string());
         let mirrors = [
             mirror("Anonymous_e__Struct", "InnerLayout", true, vec![("Deep", "deep", Holds::Itself)]),
-            mirror("Anonymous_e__Union", "UnionLayout", true, vec![("Wide", "wide", Holds::Itself), ("Anonymous", "anonymous", unnamed("InnerLayout"))]),
-            mirror("MADE", "MadeLayout", false, vec![("First", "first", Holds::Itself), ("Anonymous", "anonymous1", unnamed("UnionLayout")), ("_bitfield1", "bitfield1", Holds::Itself), ("_11", "_11", Holds::Itself)]),
-            mirror("PICKED", "PickedLayout", false, vec![("Type", "type_", Holds::Itself), ("Anonymous", "anonymous", Holds::Members(vec!["One".to_string(), "Other".to_string()]))]),
+            mirror("Anonymous_e__Union", "UnionLayout", true, vec![("Wide", "wide", Holds::Itself), (super::UNNAMED, "anonymous", unnamed("InnerLayout"))]),
+            mirror("MADE", "MadeLayout", false, vec![("First", "first", Holds::Itself), (super::UNNAMED, "anonymous1", unnamed("UnionLayout")), ("_bitfield1", "bitfield1", Holds::Itself), ("_11", "_11", Holds::Itself)]),
+            mirror("PICKED", "PickedLayout", false, vec![("Type", "type_", Holds::Itself), (super::UNNAMED, "anonymous", Holds::Members(vec!["One".to_string(), "Other".to_string()]))]),
             mirror("DROPPED", "DroppedLayout", false, vec![("A", "a", Holds::Itself)]),
             mirror("NONE", "NoneLayout", false, Vec::new()),
         ];
@@ -2939,7 +2939,7 @@ mod made_up_tests {
         let made = |read: &mut crate::metadata::Namespaces| {
             let template = template(read);
             let of_its_own = record("", "_Anonymous_e__Union", RecordKind::Union, vec![("Deep", Type::U64)], Vec::new());
-            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64), ("Anonymous", named_type(&template, "", "_Anonymous_e__Union"))], vec![of_its_own]);
+            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64), (super::UNNAMED, named_type(&template, "", "_Anonymous_e__Union"))], vec![of_its_own]);
             let t = record("Made", "T", RecordKind::Struct, vec![("Long", Type::U64), ("Inner", named_type(&template, "Made", "S"))], Vec::new());
             for made in [s, t] {
                 read.records.insert((made.namespace.clone(), made.name.clone()), made);

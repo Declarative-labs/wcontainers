@@ -2330,7 +2330,7 @@ mod named_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_member_is_picked_by_the_headers_constant_of_its_name() {
         with_a_generator(|generator| {
-            assert_eq!(generator.selected("D3D12_RESOURCE_BARRIER"), Some(("Type", "Anonymous", vec![(0, "Transition"), (1, "Aliasing"), (2, "UAV")])));
+            assert_eq!(generator.selected("D3D12_RESOURCE_BARRIER"), Some(("Type", super::glue::UNNAMED, vec![(0, "Transition"), (1, "Aliasing"), (2, "UAV")])));
             assert_eq!(generator.selected("D3D12_RESOURCE_DESC"), None);
             assert_eq!([generator.picked_by("D3D12_RESOURCE_BARRIER", "Type", "MadeUp"), generator.picked_by("D3D12_RESOURCE_BARRIER", "MadeUp", "UAV"), generator.picked_by("D3D12_BOX", "left", "UAV")], [None, None, None]);
         });
@@ -2343,7 +2343,7 @@ mod named_tests {
     fn a_status_code_is_coms_and_any_other_constant_its_apis() {
         let set = crate::api::by_name("direct3d-glue").expect("the set");
         let of = |namespace: &str, name: &str| super::api_of_constant(set, &key(&format!("Windows.Win32.{namespace}"), name)).map(|api| set[api].folder);
-        assert_eq!([of("Foundation", "E_FAIL"), of("Foundation", "ERROR_ACCESS_DENIED"), of("Made.Up", "E_FAIL")], [Some("component-object-model"), None, None]);
+        assert_eq!([of("Foundation", super::FAILURE), of("Foundation", "ERROR_ACCESS_DENIED"), of("Made.Up", super::FAILURE)], [Some("component-object-model"), None, None]);
         assert_eq!([of("Graphics.Direct3D11", "D3D11_MAX_DEPTH"), of("Graphics.Direct3D11", "D3DX11_DEFAULT")], [Some("direct3d-11"), None]);
     }
 
@@ -4372,8 +4372,8 @@ mod exception_pair_tests {
         };
         let _ = rows();
         let cases = [
-            ("D3D11_SHADER_RESOURCE_VIEW_DESC", "Anonymous", Row::UnionField),
-            ("D3D12_RESOURCE_BARRIER", "Anonymous", Row::SelectedUnion),
+            ("D3D11_SHADER_RESOURCE_VIEW_DESC", super::glue::UNNAMED, Row::UnionField),
+            ("D3D12_RESOURCE_BARRIER", super::glue::UNNAMED, Row::SelectedUnion),
             ("D3D11_AUTHENTICATED_PROTECTION_FLAGS", "Flags", Row::StructureByValue),
             ("D3D11_SUBRESOURCE_DATA", "SysMemPitch", Row::Scalar),
             ("D3D11_VIDEO_PROCESSOR_STREAM", "ppPastSurfaces", Row::ObjectField),

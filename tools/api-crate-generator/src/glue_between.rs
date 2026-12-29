@@ -62,7 +62,7 @@ const SIGNATURES_FILE: &str = "signatures.c";
 const LAID_OUT_FILE: &str = "laid_out.rs";
 /// What says where each entry and each field of a direct crate lies, in its own files compiled again: what stands in it is each crate's own.
 const LAID_OUT: &str = include_str!("../harness/documented/laid_out.rs");
-const LAID_OUT_MARKS: [&str; 3] = ["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
+const LAID_OUT_MARKS: &[&str] = &["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
 /// The lists of an API's documented names, each with what it gives every name to.
 const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("FIELDS", ROW), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
@@ -1038,7 +1038,7 @@ mod tests {
         ("direct3d-12", "METHODS", "row(ID3D12Fence, GetCompletedValue, uint64_t)"),
         ("directx-graphics-infrastructure", "EXPORTS", "row(DXGIDeclareAdapterRemovalSupport, HRESULT, void)"),
         ("directx-graphics-infrastructure", "EXPORTS", "row(CreateDXGIFactory2, HRESULT, DXGI_CREATE_FACTORY_FLAGS, GUID *, void **)"),
-        ("component-object-model", "LENGTHS", "row(\"GUID::Data4\", GUID, Data4, uint8_t)"),
+        ("component-object-model", "LENGTHS", super::GUID_LENGTH),
         ("direct3d-11", "LENGTHS", "row(\"D3D11_BLEND_DESC::RenderTarget\", D3D11_BLEND_DESC, RenderTarget, D3D11_RENDER_TARGET_BLEND_DESC)"),
         ("direct3d-11", "LENGTHS", "row(\"D3D11_TRACE_REGISTER::_Anonymous_e__Union::Index2D\", D3D11_TRACE_REGISTER, Index2D, uint16_t)"),
         ("direct3d-11", "IDS", "row(IID_ID3D11Buffer)"),
