@@ -92,6 +92,14 @@ fn converted_shaders_round_trip_through_the_file() {
         assert_eq!(again.reflection, converted.reflection, "{name}");
         let keys_of = |c: &Converted| c.modules.iter().map(|m| m.key).collect::<Vec<_>>();
         assert_eq!(keys_of(&again), keys_of(&converted), "{name}");
+        // What was validated of each module is of that module.
+        let known = |c: &Converted| {
+            format!(
+                "{:?}",
+                c.modules.iter().map(|m| &m.info).collect::<Vec<_>>()
+            )
+        };
+        assert_eq!(known(&again), known(&converted), "{name}");
         // A root signature is refused although the program is in the cache.
         let refused = cache::convert_cached(&mut c, source, &variant, Some(&[])).err();
         let layout = ConvertError::Unsupported(refusal::ROOT_SIGNATURE_LAYOUT);

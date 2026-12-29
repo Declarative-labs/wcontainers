@@ -162,6 +162,24 @@ mod tests {
         assert_eq!(t.pick(&'c', &'c', |_| true), [7]);
     }
 
+    /// A vertex shader drawn with four tuples is prepared with each of them, and the last of them serves another where it was drawn most.
+    #[test]
+    fn each_of_four_tuples_is_picked_and_prepared() {
+        let mut t = CombinationTracker::<char, char, u32>::default();
+        let tuples = [10, 20, 30, 40];
+        for (tuple, draws) in tuples.into_iter().zip([1, 2, 3, 9]) {
+            t.record(&'a', &tuple, draws);
+        }
+        assert_eq!(t.pick(&'a', &'p', |_| true), tuples);
+        for tuple in tuples {
+            let c = t.combination(&'a', &'p', &tuple);
+            t.drawn(c);
+        }
+        assert_eq!(t.prepared_use(), (4, 0));
+        assert_eq!(t.pick(&'b', &'p', |_| true), [40]);
+        assert_eq!(t.pick(&'c', &'p', |&tuple| tuple != 40), [30]);
+    }
+
     #[test]
     fn the_combination_tracker_picks_the_tuples_drawn() {
         // Vertex shaders are letters, programs pairs, tuples numbers; tuple 30 has a vertex layout the

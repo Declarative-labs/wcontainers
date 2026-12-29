@@ -490,6 +490,43 @@ fn a_stream_declaration_of_direct3ds_most_entries_is_taken() {
     assert_eq!(got.strides, [44 + 507 * 255 * 4, 16, 0, 4]);
 }
 
+/// Each of four buffers has the stride declared of it where its elements fit that, and each value the slot of its location.
+#[test]
+fn each_buffer_of_four_has_its_own_stride() {
+    let [first, second] = [outputs()[0].clone(), outputs()[1].clone()];
+    let values: Vec<StageValue> = (0..4u32)
+        .map(|n| StageValue {
+            semantic: "VALUE".into(),
+            semantic_index: n,
+            location: 3 * n + 1,
+            component: 0,
+            system: None,
+            stream: 0,
+            ..if n % 2 == 0 {
+                first.clone()
+            } else {
+                second.clone()
+            }
+        })
+        .collect();
+    let declared = |strides| StreamOutput {
+        entries: (0..4)
+            .map(|n| so_entry(0, Some("VALUE"), n, 0, n as u8 + 1, n as u8))
+            .collect(),
+        strides,
+    };
+    let got = stream_declaration(&declared([4, 8, 12, 16]), &values, 1).unwrap();
+    assert_eq!(got.strides, [4, 8, 12, 16]);
+    let slots: Vec<u32> = got.entries.iter().map(|(_, [_, _, slot])| *slot).collect();
+    assert_eq!(slots, [1, 2, 3, 4]);
+    for short in 1..4 {
+        let mut strides = [4, 8, 12, 16];
+        strides[short] -= 4;
+        let refused = stream_declaration(&declared(strides), &values, 1).map(|_| ());
+        assert_eq!(refused, Err(StageError::Declaration), "buffer {short}");
+    }
+}
+
 /// The stream output program's table holds 64 elements: a declaration of 64 is taken, one of 65
 /// refused by name.
 #[test]

@@ -5300,3 +5300,32 @@ fn each_stage_after_the_tessellator_reads_its_own_constants() {
         compare_streamed(&format!("{gs:?}"), &want, &words, &filled);
     }
 }
+
+/// Helpers and replays of programs, draws and declarations of every kind, made and run one after another in one process and then again the
+/// other way round, each keep to their own: nothing one of them was made with is another's.
+#[test]
+fn helpers_of_every_kind_keep_to_their_own_one_after_another() {
+    let runs: [fn(); 18] = [
+        geometry_shaders_of_each_input_primitive_stream_as_direct3d_lists_them,
+        stream_output_of_a_vertex_shader_alone_lists_the_draws_primitives,
+        geometry_shaders_draw_the_primitives_direct3d_lists_of_them,
+        cull_distances_drop_the_primitives_direct3d_drops,
+        geometry_shaders_writing_cull_distances_draw_what_direct3d_keeps,
+        each_vertex_of_a_primitive_carries_its_number_to_a_pixel_shader_reading_it,
+        isolines_stream_out_as_direct3d_tessellates_them,
+        domain_cull_distances_drop_the_tessellated_primitives_direct3d_drops,
+        a_geometry_shader_after_tessellation_takes_its_lines_unturned,
+        each_stream_writes_its_own_buffers_and_counts_its_own_primitives,
+        each_antialiased_line_is_drawn_as_a_rectangle_around_it_with_its_first_vertexs_flat_values,
+        aliased_lines_are_drawn_as_two_triangles_with_the_first_vertexs_flat_values,
+        a_geometry_shader_writing_a_layer_selects_its_primitives_per_layer,
+        a_tessellated_draw_takes_patches,
+        a_geometry_shader_of_several_streams_draws_the_first,
+        each_instance_tessellates_its_patches_from_number_zero,
+        two_streams_after_tessellation_are_each_their_own,
+        the_replay_route_streams_out_and_draws_what_direct3d_lists,
+    ];
+    for run in runs.iter().chain(runs.iter().rev()) {
+        run();
+    }
+}
