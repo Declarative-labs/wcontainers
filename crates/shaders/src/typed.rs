@@ -22,7 +22,8 @@ use wcontainers_gpu::{
 pub struct TypedBuffer {
     /// The view: a storage buffer (`AddressSpace::Storage`, its access as the slot is bound) of any
     /// type, at the binding the reflection lists for a texture slot (read only) or a storage slot. Its
-    /// type, and for the texture route its space, become the route's.
+    /// type, and for the texture route its space, become the route's. Nothing is bound at a binding the
+    /// reflection lists none for: the view is as one of no elements, its loads all zeros.
     pub global: Handle<GlobalVariable>,
     /// The kind of value the program reads and writes, which a view of another kind gives by its bits.
     pub kind: ScalarKind,
@@ -87,11 +88,26 @@ pub fn buffers(
             return Err(malformed());
         };
         let binding = *binding;
-        let reflected = reflection
+        let stand_ins = [typed.load, typed.store, typed.length]
+            .into_iter()
+            .flatten();
+        let stand_ins = stand_ins.chain(typed.atomics.iter().map(|&(_, f)| f));
+        for f in stand_ins.clone() {
+            module.functions.try_get(f).map_err(|_| malformed())?;
+        }
+        let Some(reflected) = reflection
             .bindings
             .iter()
             .find(|r| r.set == binding.group && r.binding == binding.binding)
-            .ok_or_else(malformed)?;
+        else {
+            for f in stand_ins {
+                let f = &mut module.functions[f];
+                if let Some(result) = f.result.take() {
+                    crate::common::zeros_returned(f, result.ty);
+                }
+            }
+            continue;
+        };
         let storage = match reflected.kind {
             SlotKind::Texture => false,
             SlotKind::Storage => true,
@@ -125,12 +141,6 @@ pub fn buffers(
         let writes = typed.store.is_some() || !typed.atomics.is_empty();
         if writes && !(storage && access.contains(StorageAccess::STORE)) {
             return Err(malformed());
-        }
-        let stand_ins = [typed.load, typed.store, typed.length]
-            .into_iter()
-            .flatten();
-        for f in stand_ins.chain(typed.atomics.iter().map(|&(_, f)| f)) {
-            module.functions.try_get(f).map_err(|_| malformed())?;
         }
         let layout = TexelBuffer::layout(format)?;
         let declared = match typed.kind {

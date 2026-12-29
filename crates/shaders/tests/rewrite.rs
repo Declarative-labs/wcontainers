@@ -15,14 +15,42 @@ use wcontainers_shaders::{
 
 const ROUTE_KEY: [u8; cache::KEY_BYTES] = [0; cache::KEY_BYTES];
 
-/// A compute program's reflection, its bindings left to the module.
+/// A compute program's reflection: the bindings of its storage textures, the others' left to the module.
 fn compute_reflection(module: &Module) -> Reflection {
     let workgroup_size = module.entry_points[0].workgroup_size;
+    let kind = SlotKind::Storage;
+    let bindings = module.global_variables.iter().filter_map(|(_, g)| {
+        let at = g.binding?;
+        let (ty, count) = match module.types[g.ty].inner {
+            TypeInner::BindingArray { base, size } => match size {
+                naga::ArraySize::Constant(n) => (base, n.get()),
+                _ => return None,
+            },
+            _ => (g.ty, 1),
+        };
+        let storage = matches!(
+            module.types[ty].inner,
+            TypeInner::Image {
+                class: naga::ImageClass::Storage { .. },
+                ..
+            }
+        );
+        storage.then(|| ReflectedBinding {
+            kind,
+            space: 0,
+            register: at.binding - SLOT_KINDS[kind as usize].first_binding,
+            count,
+            set: at.group,
+            binding: at.binding,
+            added: None,
+            stride: 0,
+        })
+    });
     Reflection {
         stage: SourceStage::Compute,
         inputs: Vec::new(),
         outputs: Vec::new(),
-        bindings: Vec::new(),
+        bindings: bindings.collect(),
         helpers: Vec::new(),
         helper_size: 0,
         sampled_pairs: Vec::new(),

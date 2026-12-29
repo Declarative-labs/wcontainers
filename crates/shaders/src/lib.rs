@@ -239,7 +239,8 @@ fn finished(
 /// `module` with one entry point named [`ENTRY_POINT`], bound by the interface's rule with an array's elements
 /// at consecutive bindings from the array's, and `reflection` its reflection. A storage texture keeps
 /// the module's format unless `storage_formats` names its slot, so a route that read one without a
-/// format refuses it where the key does not name it. The reflection's sampled pairs are taken from the
+/// format refuses it where the key does not name it. One at a binding `reflection` does not list has
+/// nothing bound: it reads as zeros, its size too, and takes no writes. The reflection's sampled pairs are taken from the
 /// module. As [`convert`] gives them, a vertex program writing storage converts
 /// ([`stage::writes_storage`]), one writing no position is given one outside every clip volume, and
 /// one reading the draw's first vertex or instance (`BuiltIn::BaseVertex`, `BaseInstance`) reads them
@@ -292,8 +293,8 @@ fn early_tests(module: &mut naga::Module, reflection: &mut Reflection) -> Result
 }
 
 /// The rewrites that [`rewrite`] makes before the variant's: arrays of textures, storage
-/// textures and samplers split (the sampled pairs taken again from the module), gathers at run-time
-/// offsets moved, storage textures given the key's format.
+/// textures and samplers split (the sampled pairs taken again from the module), storage textures with
+/// nothing bound read as zeros, gathers at run-time offsets moved, storage textures given the key's format.
 fn route_rewrites(
     module: &mut naga::Module,
     reflection: &mut Reflection,
@@ -305,6 +306,7 @@ fn route_rewrites(
         // between a quad's lanes.
         lower::derivatives_anywhere(module);
     }
+    common::unbound_textures(module, reflection)?;
     reflection.sampled_pairs = common::sampled_pairs(module)?;
     common::gather_offsets(module)?;
     common::storage_textures(module, variant, stage, reflection)

@@ -97,6 +97,29 @@ fn each_stand_in_becomes_its_own_function() {
     let left = machine.global("counts").words();
     assert_eq!(left, [90, 91, 10, 11, 55, 7, 92]);
 
+    // With no binding listed for the buffer it has no elements, and the program needs no view of it.
+    let (mut m, mut reflection) = (given.clone(), bare.clone());
+    reflection.bindings.clear();
+    let counts = TypedBuffer {
+        global: given.global_variables.iter().next().expect("the buffer").0,
+        kind: ScalarKind::Uint,
+        load: Some(function("read")),
+        store: Some(function("write")),
+        length: Some(function("long")),
+        atomics: vec![(TypedAtomic::Min, function("least"))],
+    };
+    buffers(&mut m, &mut reflection, &variant, &[counts]).expect("written");
+    crate::validate(&m).expect("validates");
+    assert_eq!(reflection.helpers.len(), 0);
+    let mut machine = Machine::new(&m);
+    machine.set("counts", parts(u, &[90, 91, 92, 93]));
+    assert_eq!(machine.run("long", vec![]), Some(u(0)));
+    assert_eq!(machine.run("read", vec![u(0)]), Some(parts(u, &[0; 4])));
+    let value = parts(u, &[55, 56, 57, 58]);
+    assert_eq!(machine.run("write", vec![u(0), value]), None);
+    assert_eq!(machine.run("least", vec![u(0), u(7)]), Some(u(0)));
+    assert_eq!(machine.global("counts").words(), [90, 91, 92, 93]);
+
     // A function past the module's last.
     let mut longer = given.clone();
     let past = longer

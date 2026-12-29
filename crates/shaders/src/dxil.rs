@@ -1106,7 +1106,7 @@ fn direct3d_conversions(
 
 /// Copies of the module's functions, then of its entry points' functions, in the order an index
 /// into "functions, then entry points" names them.
-fn all_functions(module: &Module) -> Vec<Function> {
+pub(crate) fn all_functions(module: &Module) -> Vec<Function> {
     module
         .functions
         .iter()

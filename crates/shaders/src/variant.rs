@@ -1525,7 +1525,7 @@ pub(crate) fn each_block(block: &mut Block, f: &mut impl FnMut(&mut Block)) {
 }
 
 /// Every function of the module, entry points included.
-fn each_function(module: &mut Module, mut f: impl FnMut(&mut Function)) {
+pub(crate) fn each_function(module: &mut Module, mut f: impl FnMut(&mut Function)) {
     for (_, function) in module.functions.iter_mut() {
         f(function);
     }

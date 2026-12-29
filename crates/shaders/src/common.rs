@@ -1,11 +1,13 @@
 //! The rewrites made on a program another route brought into the common form: arrays of
-//! textures, storage textures and samplers split into their elements, gathers whose offset is known
-//! only at run time, and storage textures given the bound view's format.
+//! textures, storage textures and samplers split into their elements, storage textures with nothing
+//! bound read as zeros, gathers whose offset is known only at run time, and storage textures given the
+//! bound view's format.
 
 use crate::ConvertError;
 use crate::dxil::arrays::{constant, copy_constant, image_of, operands, split_with};
 use crate::dxil::images::{Declared, finish};
-use crate::dxil::{Read, outline};
+use crate::dxil::{Read, all_functions, outline};
+use crate::variant::{each_block, each_function, global_of};
 use alloc::vec::Vec;
 use naga::{
     ArraySize, BinaryOperator, Expression, Function, FunctionArgument, FunctionResult,
@@ -62,6 +64,98 @@ pub(crate) fn split_arrays(module: &mut Module) -> Result<bool> {
         },
         |_, f| Ok(f.clone()),
     )
+}
+
+/// Makes the program as it runs with nothing bound at the storage textures `reflection` lists no binding
+/// for: each read of one gives zeros, its size too, and nothing is written.
+pub(crate) fn unbound_textures(module: &mut Module, reflection: &Reflection) -> Result<()> {
+    let listed = |at: ResourceBinding| {
+        reflection
+            .bindings
+            .iter()
+            .any(|r| r.set == at.group && (r.binding..r.binding + r.count).contains(&at.binding))
+    };
+    let unbound: Vec<Handle<GlobalVariable>> = module
+        .global_variables
+        .iter()
+        .filter(|(_, g)| {
+            let storage = matches!(
+                module.types[g.ty].inner,
+                TypeInner::Image {
+                    class: ImageClass::Storage { .. },
+                    ..
+                }
+            );
+            storage && g.binding.is_some_and(|at| !listed(at))
+        })
+        .map(|(h, _)| h)
+        .collect();
+    if unbound.is_empty() {
+        return Ok(());
+    }
+    let is_unbound =
+        |f: &Function, image| global_of(f, image).is_some_and(|g| unbound.contains(&g));
+    each_function(module, |f| {
+        let mut body = core::mem::take(&mut f.body);
+        each_block(&mut body, &mut |block| {
+            for (s, span) in core::mem::take(block).span_into_iter() {
+                match s {
+                    Statement::ImageStore { image, .. } | Statement::ImageAtomic { image, .. }
+                        if is_unbound(f, image) => {}
+                    s => block.push(s, span),
+                }
+            }
+        });
+        f.body = body;
+    });
+    let mut found = Vec::new();
+    for (i, f) in all_functions(module).iter().enumerate() {
+        for (h, e) in f.expressions.iter() {
+            if let Expression::ImageLoad { image, .. } | Expression::ImageQuery { image, .. } = *e
+                && is_unbound(f, image)
+            {
+                found.push((i, h));
+            }
+        }
+    }
+    outline(module, &found, |_, _| {}, zeros_read)
+}
+
+/// The helper for one read of [`unbound_textures`]: zeros of the read's type.
+fn zeros_read(module: &mut Module, f: &Function, r: &Read) -> Result<Function> {
+    let mut typifier = naga::front::Typifier::new();
+    let ctx = naga::proc::ResolveContext::with_locals(module, &f.local_variables, &f.arguments);
+    typifier
+        .grow(r.user, &f.expressions, &ctx)
+        .map_err(|e| ConvertError::Malformed(alloc::format!("{e}")))?;
+    let inner = typifier.get(r.user, &module.types).clone();
+    let ty = module
+        .types
+        .insert(naga::Type { name: None, inner }, Span::UNDEFINED);
+    let mut h = Function {
+        arguments: r
+            .passed
+            .iter()
+            .map(|&(_, ty)| FunctionArgument {
+                name: None,
+                ty,
+                binding: None,
+            })
+            .collect(),
+        ..Function::default()
+    };
+    zeros_returned(&mut h, ty);
+    Ok(h)
+}
+
+/// Gives `f`, which has no body, the result `ty` and a body returning zeros of it.
+pub(crate) fn zeros_returned(f: &mut Function, ty: Handle<naga::Type>) {
+    f.result = Some(FunctionResult { ty, binding: None });
+    let zeros = f
+        .expressions
+        .append(Expression::ZeroValue(ty), Span::UNDEFINED);
+    f.body
+        .push(Statement::Return { value: Some(zeros) }, Span::UNDEFINED);
 }
 
 /// The (texture slot, sampler slot) pairs the program samples with, in the order its code first uses
@@ -315,6 +409,112 @@ mod tests {
     }
 
     /// Two textures and a sampler, a function sampling `given` and one gathering from `gathered`.
+    /// A storage texture at a binding the reflection lists none for gives zeros where it is loaded and measured, and takes no store
+    /// and no atomic operation, in the function a program calls as in its own. One listed is used as it was, alone or by the count
+    /// of the one before it, and so is a sampled texture whether listed or not.
+    #[test]
+    fn a_storage_texture_no_binding_is_listed_for_reads_as_zeros() {
+        use crate::evaluator::{Machine, Texture, Value, f, i, parts, u};
+        use wcontainers_gpu::reflect::{ReflectedBinding, SourceStage, StageExtras};
+        let first = SLOT_KINDS[SlotKind::Storage as usize].first_binding;
+        let text = format!(
+            "@group(0) @binding({}) var listed: texture_storage_2d<r32float, read_write>;
+             @group(0) @binding({}) var counted: texture_storage_2d<r32float, read_write>;
+             @group(0) @binding({}) var unlisted: texture_storage_2d<r32float, read_write>;
+             @group(1) @binding({first}) var elsewhere: texture_storage_3d<r32uint, read_write>;
+             @group(0) @binding({}) var summed: texture_storage_2d<r32uint, atomic>;
+             @group(0) @binding({}) var sampled: texture_2d<f32>;
+             fn loaded(at: vec2<i32>) -> vec4<f32> {{
+                 textureStore(unlisted, at, vec4<f32>(3.0));
+                 textureAtomicAdd(summed, at, 5u);
+                 return textureLoad(unlisted, at) + textureLoad(listed, at) + textureLoad(sampled, at, 0);
+             }}
+             fn far(at: vec3<i32>) -> vec4<u32> {{
+                 textureStore(elsewhere, at, vec4<u32>(3u));
+                 return textureLoad(elsewhere, at) + vec4<u32>(1u);
+             }}
+             fn measured() -> vec4<u32> {{
+                 textureStore(counted, vec2<i32>(8, 9), vec4<f32>(3.0));
+                 let size = textureDimensions(elsewhere);
+                 return vec4<u32>(textureDimensions(counted), textureDimensions(unlisted).x + size.x, size.y + size.z);
+             }}
+             @compute @workgroup_size(1) fn main() {{
+                 _ = loaded(vec2<i32>()); _ = far(vec3<i32>()); _ = measured();
+             }}",
+            first + 2,
+            first + 3,
+            first + 4,
+            first + 5,
+            SLOT_KINDS[SlotKind::Texture as usize].first_binding
+        );
+        let mut m = parsed(&text);
+        let reflection = Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: alloc::vec![ReflectedBinding {
+                kind: SlotKind::Storage,
+                space: 0,
+                register: 2,
+                count: 2,
+                set: 0,
+                binding: first + 2,
+                added: None,
+                stride: 0,
+            }],
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        unbound_textures(&mut m, &reflection).expect("rewritten");
+        crate::validate(&m).expect("validates");
+        let mut machine = Machine::new(&m);
+        let [listed, counted, sampled] = ["listed", "counted", "sampled"].map(|n| machine.named(n));
+        machine = machine.textured(move |t| match *t {
+            Texture::Load { image, .. } if image == listed => parts(f, &[7.0, 0.0, 0.0, 1.0]),
+            Texture::Load { image, .. } if image == sampled => parts(f, &[0.5, 0.25, 0.0, 1.0]),
+            Texture::Size { image, .. } if image == counted => parts(u, &[20, 30]),
+            _ => panic!("a read of another texture: {t:?}"),
+        });
+        let at = |place: &[i32]| parts(i, place);
+        let seen = |image, coordinate, level| Texture::Load {
+            image,
+            coordinate,
+            layer: None,
+            sample: None,
+            level,
+        };
+        let loaded = machine.run("loaded", alloc::vec![at(&[3, 4])]);
+        assert_eq!(loaded, Some(parts(f, &[7.5, 0.25, 0.0, 2.0])));
+        let used: Vec<Texture> = core::mem::take(&mut machine.textures);
+        let level: Option<Value> = Some(i(0));
+        assert_eq!(
+            used,
+            [
+                seen(listed, at(&[3, 4]), None),
+                seen(sampled, at(&[3, 4]), level)
+            ]
+        );
+        let far = machine.run("far", alloc::vec![at(&[1, 2, 3])]);
+        assert_eq!(far, Some(parts(u, &[1; 4])));
+        assert_eq!(machine.textures, []);
+        let measured = machine.run("measured", Vec::new());
+        assert_eq!(measured, Some(parts(u, &[20, 30, 0, 0])));
+        let stored = Texture::Store {
+            image: counted,
+            coordinate: at(&[8, 9]),
+            layer: None,
+            value: parts(f, &[3.0; 4]),
+        };
+        let size = Texture::Size {
+            image: counted,
+            level: None,
+        };
+        assert_eq!(machine.textures, [stored, size]);
+    }
+
     fn sampling(given: &str, gathered: &str) -> Module {
         let [textures, samplers] =
             [SlotKind::Texture, SlotKind::Sampler].map(|k| SLOT_KINDS[k as usize].first_binding);

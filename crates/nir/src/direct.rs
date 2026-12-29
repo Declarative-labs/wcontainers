@@ -4762,12 +4762,7 @@ pub fn geometry(
     let Some(StagedProgram::Geometry(program)) = staged else {
         return Err(unsupported(format_args!("no geometry program")));
     };
-    let named = |slot: &u32| variant.storage_formats.iter().any(|(s, _)| s == slot);
-    if !rewrites.formatless.iter().all(named) {
-        return Err(unsupported(format_args!(
-            "a storage image without a format the variant does not name"
-        )));
-    }
+    named(&rewrites, &bindings, variant)?;
     let reflection = Reflection {
         stage: SourceStage::Geometry,
         inputs: Vec::new(),
@@ -4781,6 +4776,29 @@ pub fn geometry(
     };
     wcontainers_shaders::staged::geometry(module, &program, reflection, variant, route_key)
         .map_err(|e| ConvertError::Rewrite(e.to_string()))
+}
+
+/// Refuses by name a program with a storage image without a format, bound among `bindings`, whose slot
+/// `variant` does not name.
+fn named(
+    rewrites: &Rewrites,
+    bindings: &[ReflectedBinding],
+    variant: &VariantKey,
+) -> Result<(), ConvertError> {
+    let first = SLOT_KINDS[SlotKind::Storage as usize].first_binding;
+    let unnamed = |slot: u32| !variant.storage_formats.iter().any(|&(s, _)| s == slot);
+    let bound = |slot: u32| {
+        let holds =
+            |b: &ReflectedBinding| (b.binding..b.binding + b.count).contains(&(first + slot));
+        bindings.iter().any(holds)
+    };
+    let mut formatless = rewrites.formatless.iter();
+    if formatless.any(|&slot| unnamed(slot) && bound(slot)) {
+        return Err(unsupported(format_args!(
+            "a storage image without a format the variant does not name"
+        )));
+    }
+    Ok(())
 }
 
 /// A control program of route B (`routed.staged`) in the stage helper's compute form, with the
@@ -4838,12 +4856,7 @@ fn staged_parts(
     bindings: Vec<ReflectedBinding>,
     variant: &VariantKey,
 ) -> Result<(Module, Option<StagedProgram>, Reflection), ConvertError> {
-    let named = |slot: &u32| variant.storage_formats.iter().any(|(s, _)| s == slot);
-    if !routed.rewrites.formatless.iter().all(named) {
-        return Err(unsupported(format_args!(
-            "a storage image without a format the variant does not name"
-        )));
-    }
+    named(&routed.rewrites, &bindings, variant)?;
     if !routed.helpers.is_empty() {
         return Err(unsupported(format_args!(
             "a texel buffer in a tessellation program"
@@ -4942,9 +4955,9 @@ fn pixel_extras(module: &Module) -> StageExtras {
 /// find their inputs by location; and border colours applied in the program
 /// (`VariantKey::border_in_shader`), which read the sampler's state from helper constants, and
 /// level-of-detail biases added in the program (`VariantKey::lod_bias`); and a fragment program's
-/// counting form (`VariantFlags::COUNTING`). A slot declared without a format that `variant` does
-/// not name is
-/// refused by name, as is a variant asking for more than these (its rewrites read the program's
+/// counting form (`VariantFlags::COUNTING`). An image at a binding `bindings` does not
+/// list has nothing bound: it reads as zeros. Another slot declared without a format that `variant` does
+/// not name is refused by name, as is a variant asking for more than these (its rewrites read the program's
 /// stage values, which the driver's reflection holds). `bindings` are the variant's (`Variant::bindings`),
 /// `route_key` its key (`Variant::key`). The module carries `cache::rewritten_key` of it;
 /// the reflection holds the bindings and helper constants the rewrites added.
@@ -4954,12 +4967,7 @@ pub fn rewrite(
     variant: &VariantKey,
     route_key: &[u8; cache::KEY_BYTES],
 ) -> Result<(ShaderModule, Reflection), ConvertError> {
-    let named = |slot: &u32| variant.storage_formats.iter().any(|(s, _)| s == slot);
-    if !routed.rewrites.formatless.iter().all(named) {
-        return Err(unsupported(format_args!(
-            "a storage image without a format the variant does not name"
-        )));
-    }
+    named(&routed.rewrites, &bindings, variant)?;
     // The counting form reads only the program's own outputs.
     let routed_rewrites = VariantKey {
         flags: variant.flags & VariantFlags::COUNTING,
