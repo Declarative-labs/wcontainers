@@ -94,3 +94,16 @@ fn stay_loaded() -> Option<()> {
 /// `src/gallium/targets/wgl/meson.build`).
 #[cfg(windows)]
 const DRIVER_MODULE: &str = "libgallium_wgl.dll";
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    /// The host's GPU is named, and where the host has no device contexts none of them names a window.
+    #[test]
+    fn a_host_without_device_contexts_has_a_gpu_and_no_window() {
+        let (mut backend, name) = webgpu().expect("a GPU");
+        assert_eq!(name.to_str(), Ok(backend.caps().adapter.name.as_str()));
+        assert!(!backend.add_window_of(1, std::ptr::null_mut()));
+    }
+}
