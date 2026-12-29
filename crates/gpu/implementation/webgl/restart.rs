@@ -215,6 +215,26 @@ mod tests {
         assert!(!m.any(11..11));
     }
 
+    /// An index of four bytes is the largest only where each of them is, and indices are lowered by the least of them all.
+    #[test]
+    fn every_byte_and_every_index_counts() {
+        for place in 0..4 {
+            let mut bytes = [0xff; 4];
+            bytes[place] = 0xfe;
+            let mut m = Maxima::default();
+            m.wrote(0, &bytes);
+            assert!(!m.may_hold(IndexFormat::U32, 0..4), "byte {place}");
+        }
+        for turned in 0..4 {
+            let mut numbers = [9, u32::MAX, 8, 7];
+            numbers.rotate_left(turned);
+            let bytes = |numbers: [u32; 4]| numbers.map(u32::to_le_bytes).concat();
+            let lowered = Rewrite::Widened(bytes(numbers.map(|n| n - 7)), 7);
+            let made = rewrite(&bytes(numbers), IndexFormat::U32);
+            assert_eq!(made, lowered, "{numbers:?}");
+        }
+    }
+
     #[test]
     fn rewrites_widen_or_lower_indices() {
         assert_eq!(rewrite(&[0, 1, 2], IndexFormat::U8), Rewrite::Unneeded);

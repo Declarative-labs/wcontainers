@@ -2897,6 +2897,191 @@ mod tests {
         }
     }
 
+    /// Of four linear values, one at the pixel's centre, two at the covered part's and one at each sample, each is carried beside itself and
+    /// divided by the w of its own place, which is carried once.
+    #[test]
+    fn four_linear_values_are_each_carried_with_the_w_of_their_place() {
+        let wgsl = "
+            struct V {
+                @builtin(position) p: vec4<f32>,
+                @location(0) @interpolate(linear) a: f32,
+                @location(1) @interpolate(linear, centroid) b: f32,
+                @location(2) @interpolate(linear, centroid) c: f32,
+                @location(3) @interpolate(linear, sample) d: f32,
+            }
+            @vertex fn vs(@location(0) p: vec4<f32>) -> V { return V(p, p.x, p.y, p.z, p.w); }
+            @fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.a, v.b, v.c, v.d); }";
+        let write = |entry: &str, stage| {
+            let module = module_of(wgsl, entry, stage);
+            write_glsl(&module, GlslSettings::default())
+                .expect("writes")
+                .0
+        };
+        let (vs, fs) = (
+            write("vs", ShaderStage::Vertex),
+            write("fs", ShaderStage::Fragment),
+        );
+        let lines = |text: &str, line: &str| text.lines().filter(|l| l.trim() == line).count();
+        for (location, place) in [(0, ""), (1, "centroid"), (2, "centroid"), (3, "sample")] {
+            let carried =
+                format!("_wc_linear{location} = _vs2fs_location{location} * gl_Position.w;");
+            assert_eq!(lines(&vs, &carried), 1, "{carried} in\n{vs}");
+            let divided = match place {
+                "" => format!("(_wc_linear{location} * gl_FragCoord.w)"),
+                place => format!("(_wc_linear{location} / _wc_linear_w_{place})"),
+            };
+            assert_eq!(fs.matches(&divided).count(), 1, "{divided} in\n{fs}");
+            assert!(!fs.contains(&format!("_vs2fs_location{location}")), "{fs}");
+        }
+        for place in ["centroid", "sample"] {
+            let given = format!("_wc_linear_w_{place} = gl_Position.w;");
+            assert_eq!(lines(&vs, &given), 1, "{given} in\n{vs}");
+            for (text, way) in [(&vs, "out"), (&fs, "in")] {
+                let declared = format!("{place} {way} float _wc_linear_w_{place};");
+                assert_eq!(lines(text, &declared), 1, "{declared} in\n{text}");
+            }
+        }
+    }
+
+    /// Of three entry points in one module each is known by what it reads itself: its uniform buffers, the features it needs and the
+    /// textures it samples through two samplers.
+    #[test]
+    fn each_of_three_entry_points_reads_its_own() {
+        let wgsl = "
+            @group(0) @binding(0) var<uniform> a: vec4<f32>;
+            @group(0) @binding(1) var<uniform> b: vec4<f32>;
+            @group(0) @binding(2) var<uniform> c: vec4<f32>;
+            @group(0) @binding(16) var s: sampler;
+            @group(0) @binding(17) var r: sampler;
+            @group(0) @binding(32) var t: texture_2d<f32>;
+            @group(0) @binding(33) var m: texture_multisampled_2d<f32>;
+            @fragment fn none() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
+            @fragment fn one() -> @location(0) vec4<f32> { return a + textureSampleLevel(t, s, a.xy, 0.0); }
+            @fragment fn three() -> @location(0) vec4<f32> {
+                return a + b + c + textureLoad(m, vec2<i32>(0), 0)
+                    + textureSampleLevel(t, s, a.xy, 0.0) + textureSampleLevel(t, r, a.xy, 0.0);
+            }";
+        for (entry, blocks, needed, samplers) in [
+            ("none", 0, Features::empty(), &[][..]),
+            ("one", 1, Features::empty(), &[16]),
+            ("three", 3, Features::MULTISAMPLE_READ, &[16, 17]),
+        ] {
+            let module = module_of(wgsl, entry, ShaderStage::Fragment);
+            assert_eq!(uniform_blocks(&module), blocks, "{entry}");
+            assert_eq!(needs(&module), needed, "{entry}");
+            let text = write(&module, GlslSettings::default());
+            let text = text.unwrap_or_else(|e| panic!("{entry}: {} {}", e.why, e.log));
+            let of_t = text.textures.iter().filter(|c| c.texture == (0, 32));
+            let mut through: Vec<u32> = of_t.filter_map(|c| c.sampler).map(|(_, s)| s).collect();
+            through.sort_unstable();
+            assert_eq!(through, samplers, "{entry}");
+        }
+    }
+
+    /// A value of any place among a program's is known by its need: the third given as well as the first.
+    #[test]
+    fn each_of_three_values_tells_its_need() {
+        for at in 0..3 {
+            let values: String = (0..3)
+                .map(|n| match n == at {
+                    true => format!("@location({n}) @interpolate(perspective, sample) v{n}: f32, "),
+                    false => format!("@location({n}) v{n}: f32, "),
+                })
+                .collect();
+            let wgsl = format!(
+                "@fragment fn fs({values}) -> @location(0) vec4<f32> {{ return vec4<f32>(v0, v1, v2, 1.0); }}"
+            );
+            let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
+            assert_eq!(needs(&module), Features::SAMPLE_SHADING, "value {at}");
+        }
+    }
+
+    /// A copy of a texture read through a second sampler names its own texture where two others were copied before it.
+    #[test]
+    fn a_third_textures_second_sampler_names_its_own() {
+        let names = ["a", "b", "c"];
+        for twice in 0..3u32 {
+            let declared: String = names
+                .iter()
+                .zip(32..)
+                .map(|(name, at)| {
+                    format!("@group(0) @binding({at}) var {name}: texture_depth_2d;\n")
+                })
+                .collect();
+            let read: String = names
+                .iter()
+                .map(|n| format!(" + textureSampleCompare({n}, k, p.xy, 0.5) + textureSampleLevel({n}, s, p.xy, 0)"))
+                .collect();
+            let own = names[twice as usize];
+            let wgsl = format!(
+                "@group(0) @binding(16) var s: sampler;
+                @group(0) @binding(17) var r: sampler;
+                @group(0) @binding(18) var k: sampler_comparison;
+                {declared}@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    return vec4<f32>(0.0{read} + textureSampleLevel({own}, r, p.xy, 0));
+                }}"
+            );
+            let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
+            let text = write(&module, GlslSettings::default());
+            let text = text.unwrap_or_else(|e| panic!("{own}: {} {}", e.why, e.log));
+            let through_r: Vec<Slot> = text
+                .textures
+                .iter()
+                .filter(|t| t.sampler == Some((0, 17)))
+                .map(|t| t.texture)
+                .collect();
+            assert_eq!(through_r, [(0, 32 + twice)], "{own}: {:?}", text.textures);
+        }
+    }
+
+    /// A module is written as it is alone, whatever modules were written before it: each through what is kept from none.
+    #[test]
+    fn each_module_is_written_as_if_alone() {
+        let linear = |name: &str, how: &str| {
+            format!(
+                "struct V {{ @builtin(position) p: vec4<f32>, @location(0) @interpolate({how}) v: vec2<f32> }}
+                @vertex fn {name}_v(@location(0) p: vec4<f32>) -> V {{ return V(p, p.xy); }}
+                @fragment fn {name}_f(v: V) -> @location(0) vec4<f32> {{ return v.v.xyxy; }}"
+            )
+        };
+        let depth = |kind: &str, at: u32| {
+            format!(
+                "@group(0) @binding(16) var s: sampler;
+                @group(0) @binding(17) var r: sampler;
+                @group(0) @binding({at}) var t: {kind};
+                @fragment fn reads(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {{
+                    return vec4<f32>(textureSampleLevel(t, s, p.xy, 0) + textureSampleLevel(t, r, p.yx, 0));
+                }}"
+            )
+        };
+        let (flat, varied) = (linear("a", "linear"), linear("b", "linear, sample"));
+        let (one, two) = (depth("texture_depth_2d", 32), depth("texture_depth_2d", 37));
+        let all: Vec<(String, &str, ShaderStage)> = vec![
+            (flat.clone(), "a_f", ShaderStage::Fragment),
+            (varied.clone(), "b_f", ShaderStage::Fragment),
+            (flat, "a_v", ShaderStage::Vertex),
+            (one, "reads", ShaderStage::Fragment),
+            (varied, "b_v", ShaderStage::Vertex),
+            (two, "reads", ShaderStage::Fragment),
+        ];
+        let written = |(wgsl, entry, stage): &(String, &str, ShaderStage)| {
+            let module = module_of(wgsl, entry, *stage);
+            let text = write(&module, GlslSettings::default());
+            let text = text.unwrap_or_else(|e| panic!("{entry}: {} {}", e.why, e.log));
+            (text.source.clone(), format!("{:?}", text.textures))
+        };
+        let alone: Vec<_> = std::thread::scope(|scope| {
+            let each = all.iter().map(|one| scope.spawn(|| written(one)));
+            let each: Vec<_> = each.collect();
+            each.into_iter()
+                .map(|made| made.join().expect("written"))
+                .collect()
+        });
+        for (one, alone) in all.iter().zip(&alone).chain(all.iter().zip(&alone).rev()) {
+            assert_eq!(&written(one), alone, "{}", one.1);
+        }
+    }
+
     /// With `flip_y` a vertex program negates y right after each write of `gl_Position`, so row 0
     /// is the top of the picture under GL's lower-left origin; without it, and in a fragment
     /// program, nothing is added.
@@ -3552,6 +3737,7 @@ uniform highp sampler2D b;
 void main() {
     x = _wc_gather(a, textureSize(a, 0), p, 1) + _wc_gather(b, textureSize(b, 0), p, 0);
     y = _wc_gather_offset(a, textureSize(a, 0), p, o, 0) + _wc_gather_offset(c, textureSize(c, 0), p, o, 1);
+    y = _wc_gather_offset(b, textureSize(b, 0), p, o, 0) + _wc_gather_offset(c, textureSize(c, 0), p, o, 0);
     z = texture(a, p);
 }
 ";
@@ -3565,6 +3751,7 @@ uniform highp sampler2D b_wc_gathered;
 void main() {
     x = _wc_gather(a_wc_gathered, textureSize(a_wc_gathered, 0), p, 1) + _wc_gather(b_wc_gathered, textureSize(b_wc_gathered, 0), p, 0);
     y = _wc_gather_offset(a_wc_gathered, textureSize(a_wc_gathered, 0), p, o, 0) + _wc_gather_offset(c_wc_gathered, textureSize(c_wc_gathered, 0), p, o, 1);
+    y = _wc_gather_offset(b_wc_gathered, textureSize(b_wc_gathered, 0), p, o, 0) + _wc_gather_offset(c_wc_gathered, textureSize(c_wc_gathered, 0), p, o, 0);
     z = texture(a, p);
 }
 ";
@@ -3581,12 +3768,13 @@ void main() {
 uniform highp isampler2DArray b;
 uniform highp sampler3D c;
 uniform highp usampler2D d;
+uniform highp sampler3D e;
 void main() {
     s = textureSize(a, 0); t = textureSize(b, 1); u = textureSize(c, 2);
-    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r);
+    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r); y = texelFetch(e, r, 0);
 }
 ";
-        let names = ["a", "b", "c", "d"];
+        let names = ["a", "b", "c", "d", "e"];
         let sized = sizes_from_uniforms(source.into(), &names);
         let declared = |line: &str| line.starts_with("uniform ") || line.starts_with("    ");
         let kept = |text: &str| -> Vec<String> {
@@ -3606,8 +3794,10 @@ void main() {
                 "uniform highp ivec3 c_size;",
                 "uniform highp usampler2D d;",
                 "uniform highp ivec3 d_size;",
+                "uniform highp sampler3D e;",
+                "uniform highp ivec3 e_size;",
                 "    s = _wc_size_2d(a_size, 0); t = _wc_size_array(b_size, 1); u = _wc_size_3d(c_size, 2);",
-                "    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r);",
+                "    v = texelFetch(b, p, 0); w = texelFetch(d, q, 1); x = texture(a, r); y = texelFetch(e, r, 0);",
             ]
         );
         let (out, twins) = loads_through_twins(source.into(), &names);
@@ -3620,13 +3810,15 @@ void main() {
                 "uniform highp sampler3D c;",
                 "uniform highp usampler2D d;",
                 "uniform highp usampler2D d_load;",
+                "uniform highp sampler3D e;",
+                "uniform highp sampler3D e_load;",
                 "    s = textureSize(a, 0); t = textureSize(b, 1); u = textureSize(c, 2);",
-                "    v = _wc_load(b_load, p, 0); w = _wc_load(d_load, q, 1); x = texture(a, r);",
+                "    v = _wc_load(b_load, p, 0); w = _wc_load(d_load, q, 1); x = texture(a, r); y = _wc_load(e_load, r, 0);",
             ]
         );
         assert_eq!(
             twins,
-            ["b", "d"].map(|n| (format!("{n}_load"), n.to_string()))
+            ["b", "d", "e"].map(|n| (format!("{n}_load"), n.to_string()))
         );
     }
 
@@ -3815,7 +4007,7 @@ smooth out float {CARRIED}2;
     /// A plain depth read in any case of a switch is called in that case.
     #[test]
     fn a_plain_depth_read_in_any_case_is_called_in_it() {
-        for at in 0..3 {
+        for at in 0..4 {
             let body = |n| match n == at {
                 true => "sum += textureLoad(t, vec2<i32>(p.xy), 0);",
                 false => "sum -= 1.0;",
@@ -3828,6 +4020,7 @@ smooth out float {CARRIED}2;
                         switch (i32(p.y)) {{
                             case 0: {{ {} }}
                             case 1: {{ {} }}
+                            case 2: {{ {} }}
                             default: {{ {} }}
                         }}
                     }}
@@ -3835,7 +4028,8 @@ smooth out float {CARRIED}2;
                 }}",
                 body(0),
                 body(1),
-                body(2)
+                body(2),
+                body(3)
             );
             let module = module_of(&wgsl, "fs", ShaderStage::Fragment);
             let (plain, _) = plain_depth_reads(&module)
@@ -3844,9 +4038,9 @@ smooth out float {CARRIED}2;
             let (glsl, _, _) = write_glsl(&plain, GlslSettings::default()).expect("writes");
             let main = &glsl[glsl.find(MAIN).expect("a main")..];
             let call = main.find("_wc_plain_depth_0_(").expect("a call");
-            // The two other cases take 1.0 away, before the call or after it.
+            // The three other cases take 1.0 away, before the call or after it.
             let before = main[..call].matches("- 1.0").count();
-            assert_eq!(main.matches("- 1.0").count(), 2, "{glsl}");
+            assert_eq!(main.matches("- 1.0").count(), 3, "{glsl}");
             assert_eq!(before, at, "{glsl}");
         }
     }

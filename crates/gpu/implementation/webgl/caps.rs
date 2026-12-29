@@ -22,6 +22,13 @@ pub(crate) fn format_at(i: usize) -> Format {
         .expect("every index below FORMAT_COUNT is a format")
 }
 
+/// Whether a renderer draws on the CPU: WebGL names the GPU only in its renderer string, and the software renderers say so in it.
+fn software(renderer: &str) -> bool {
+    ["SwiftShader", "llvmpipe", "Microsoft Basic Render Driver"]
+        .iter()
+        .any(|name| renderer.contains(name))
+}
+
 pub(crate) fn caps(
     gl: &impl OpenGlEs,
     unusable_uniform_blocks: u32,
@@ -170,16 +177,12 @@ pub(crate) fn caps(
             }
         }
     }
-    // WebGL names the GPU only in its renderer string; the software renderers say so in it.
-    let software = ["SwiftShader", "llvmpipe", "Microsoft Basic Render Driver"]
-        .iter()
-        .any(|s| renderer.contains(s));
     Caps {
         adapter: AdapterInfo {
             name: renderer.into(),
             vendor: 0,
             device: 0,
-            software,
+            software: software(renderer),
         },
         features,
         limits,
@@ -255,5 +258,28 @@ mod tests {
         assert_eq!(caps.limits.uniform_buffers_per_stage, blocks - kept);
         assert_eq!(caps.limits.color_targets, targets);
         assert_eq!(caps.limits.color_bytes_per_sample, targets * 16);
+    }
+
+    /// Each renderer that draws on the CPU is known by its name, wherever that is in what the browser tells.
+    #[test]
+    fn each_software_renderer_is_known() {
+        for (renderer, drawn_by_the_cpu) in [
+            (
+                "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+                true,
+            ),
+            ("llvmpipe (LLVM 20.1.8, 128 bits)", true),
+            (
+                "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)",
+                true,
+            ),
+            (
+                "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+                false,
+            ),
+            ("Adreno (TM) 740", false),
+        ] {
+            assert_eq!(super::software(renderer), drawn_by_the_cpu, "{renderer}");
+        }
     }
 }

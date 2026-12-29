@@ -874,3 +874,78 @@ fn a_program_made_three_times_draws_until_its_last_handle_goes() {
         );
     }
 }
+
+/// The bits of vectors of each length are counted and found as WGSL says, of words and of signed ones.
+#[test]
+fn bits_of_vectors_are_counted_and_found() {
+    let source = "
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@group(0) @binding(0) var<uniform> n: vec4<u32>;
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    let i = bitcast<vec4<i32>>(n);
+    if p.x < 1.0 && p.y < 1.0 { return vec4<u32>(firstLeadingBit(n.xy), firstLeadingBit(n.zw)); }
+    if p.x < 2.0 && p.y < 1.0 { return vec4<u32>(vec3<u32>(firstTrailingBit(i.xyz)), firstTrailingBit(n.w)); }
+    if p.x < 1.0 { return countOneBits(n); }
+    return bitcast<vec4<u32>>(firstLeadingBit(i));
+}";
+    let mut b = recorded();
+    let (t, tv) = target(&mut b, Format::Rgba32Uint);
+    let words = [0x0040_0100u32, 0x8000_0010, 0, 0xffff_fff0];
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let held = buffer(&mut b, &bytes, BufferUsage::UNIFORM);
+    let set = set(&mut b, [(0, uniform(&held))]).expect("create_binding_set");
+    let program = made(&mut b, source, "fs");
+    let (blocks, layout) = (blocks(&mut b), layout(&mut b, 8, &[]));
+    b.begin_pass(&pass(std::slice::from_ref(&tv)));
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..triangle(&program, &blocks, &layout)
+    });
+    b.end_pass();
+    // WGSL, 17.5: the highest bit set, of a signed number the highest that is not its sign's, and -1 where there is none.
+    let highest = |w: u32| w.checked_ilog2().unwrap_or(u32::MAX);
+    let lowest = |w: u32| if w == 0 { u32::MAX } else { w.trailing_zeros() };
+    let signed = |w: u32| highest(if w >> 31 == 1 { !w } else { w });
+    let texels = [
+        words.map(highest),
+        words.map(lowest),
+        words.map(u32::count_ones),
+        words.map(signed),
+    ];
+    let whole = Extent {
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    let got = read_now(&mut b, region_at(&t, 0, 0), whole, 64);
+    let got: Vec<u32> = got
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    assert_eq!(got, texels.concat());
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The line that tells of the frames shown names every slow path taken, however many there were.
+#[test]
+fn the_frames_line_names_every_slow_path() {
+    use wcontainers_gpu::slow::SlowPath;
+    let mut b = recorded();
+    let paths = [
+        SlowPath::FanConverted,
+        SlowPath::PointsAsQuads,
+        SlowPath::ReadBackWait,
+        SlowPath::IndexWidened,
+    ];
+    for (times, path) in (1..).zip(paths) {
+        let before = b.slow_paths().counts[path as usize];
+        (0..times).for_each(|_| b.record_slow_path(path));
+        let line = b.frame_report();
+        let told = format!(" {path:?}={}", before + times);
+        assert!(line.contains(&told), "{told} in {line}");
+    }
+}

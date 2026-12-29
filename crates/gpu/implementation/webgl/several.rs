@@ -316,6 +316,7 @@ struct Out { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) a:
                     .expect("capture_vertices");
                     if rasterize {
                         b.end_pass();
+                        assert_eq!(texel(b, &t, 0, false, 4), want, "captured and drawn");
                     }
                 }
             }

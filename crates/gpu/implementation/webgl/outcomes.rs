@@ -5925,18 +5925,27 @@ fn a_pass_draws_into_the_texture_of_a_view_reading_a_copy_of_its_stencil() {
     for samples in [1, 4] {
         let mut b = recorded_without(&["WEBGL_stencil_texturing"]);
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
-        let t = texture(&mut b, Format::Depth24PlusStencil8, 2, 1, samples, usage);
-        let desc = TextureViewDesc {
+        // Of one sample, each of two levels by a view of its own.
+        let levels = if samples == 1 { 2 } else { 1 };
+        let t = texture(
+            &mut b,
+            Format::Depth24PlusStencil8,
+            2,
+            levels,
+            samples,
+            usage,
+        );
+        let desc = |base_mip| TextureViewDesc {
             format: Format::Depth24PlusStencil8,
             dimension: ViewDimension::D2,
-            base_mip: 0,
+            base_mip,
             mip_count: 1,
             base_layer: 0,
             layer_count: 1,
             stencil: true,
         };
         let mut made = None;
-        let calls = calls_of(&mut b, |b| made = Some(b.create_view(&t, &desc)));
+        let calls = calls_of(&mut b, |b| made = Some(b.create_view(&t, &desc(0))));
         let v = made.expect("a view asked for").expect("create_view");
         assert_eq!(count(&calls, "tex_storage_2d("), 1, "{calls:?}");
         assert_eq!(count(&calls, "renderbuffer_storage_multisample("), 0);
@@ -5945,6 +5954,11 @@ fn a_pass_draws_into_the_texture_of_a_view_reading_a_copy_of_its_stencil() {
         b.end_pass();
         assert_eq!(b.status(), DeviceStatus::Ok, "{samples} samples");
         if samples == 1 {
+            let second = b.create_view(&t, &desc(1)).expect("create_view");
+            b.begin_pass(&depth_pass(&second, Some(far), Some(LoadOp::Clear(0x3c))));
+            b.end_pass();
+            assert_eq!(b.status(), DeviceStatus::Ok, "the second level");
+            assert_eq!(texel(&mut b, &t, 1, true, 1), [0x3c]);
             assert_eq!(texel(&mut b, &t, 0, true, 1), [0x5a]);
             let depth = texel(&mut b, &t, 0, false, 4);
             assert_eq!(depth, 0x00ff_ffffu32.to_le_bytes());
@@ -8672,6 +8686,33 @@ fn a_shader_naga_cannot_write_is_refused_with_its_reason() {
     assert_eq!(refused, Err(GpuError::Invalid(why)));
     let log = "The requested entry point couldn't be found";
     assert_eq!(b.last_log(), log);
+    // Others are refused with their own: copies of depth textures that find no number left to be bound at.
+    let copied = |last: u32| {
+        let text = format!(
+            "@group(0) @binding(16) var c: sampler_comparison;
+            @group(0) @binding({last}) var a: texture_depth_2d;
+            @group(0) @binding(32) var b: texture_depth_2d;
+            @fragment fn fs() -> @location(0) vec4<f32> {{
+                let read = textureLoad(a, vec2<i32>(0), 0) + textureLoad(b, vec2<i32>(0), 0);
+                let at = vec2<f32>(0.5);
+                return vec4<f32>(read + textureSampleCompare(a, c, at, 0.5) + textureSampleCompare(b, c, at, 0.5));
+            }}"
+        );
+        ShaderModule::from_wgsl(&text, "fs", ShaderStage::Fragment).expect("validates")
+    };
+    let (none, one) = (copied(u32::MAX), copied(u32::MAX - 1));
+    let past = "webgl: a variable bound at the last binding number, past which no copy fits";
+    let left = "webgl: no binding number left for a copy";
+    for (module, why, log) in [
+        (&none, past, ""),
+        (&module, why, log),
+        (&one, left, ""),
+        (&none, past, ""),
+    ] {
+        let refused = b.create_shader(module).map(|_| ());
+        assert_eq!(refused, Err(GpuError::Invalid(why)));
+        assert_eq!(b.last_log(), log);
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

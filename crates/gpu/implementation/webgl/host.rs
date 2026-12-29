@@ -171,7 +171,7 @@ impl HostCopy {
             .copy_from_slice(&other.bytes.borrow());
     }
 
-    /// Reads a region into `dst` as tightly packed rows of blocks; returns the bytes written.
+    /// Reads a region into `dst` as tightly packed rows of blocks.
     pub(crate) fn read(
         &self,
         desc: &TextureDesc,
@@ -179,7 +179,7 @@ impl HostCopy {
         origin: [u32; 3],
         extent: [u32; 3],
         dst: &mut [u8],
-    ) -> usize {
+    ) {
         let b = Self::blocks(desc, origin, extent);
         let (row, rows, _) = shape(desc, mip);
         let bytes_per_block = FORMAT_FACTS[desc.format as usize].block.2 as usize;
@@ -195,7 +195,6 @@ impl HostCopy {
                 at += b.row;
             }
         }
-        at
     }
 }
 
@@ -445,14 +444,15 @@ mod tests {
     #[test]
     fn a_written_minimum_is_one_of_the_texels_taken() {
         let desc = layered(Format::R8Snorm);
-        // Two layers of two rows of two texels, rows four bytes apart and layers three rows.
+        // Three layers of three rows of two texels, rows four bytes apart and layers four rows.
         let taken = |at: usize| {
-            let mut data = [1u8; 24];
+            let mut data = [1u8; 48];
             data[at] = 0x80;
-            write_holds_minimum(&desc, [2, 2, 2], &data, 4, 3)
+            write_holds_minimum(&desc, [2, 3, 3], &data, 4, 4)
         };
-        let held: Vec<usize> = (0..24).filter(|&at| taken(at)).collect();
-        assert_eq!(held, [0, 1, 4, 5, 12, 13, 16, 17]);
+        let held: Vec<usize> = (0..48).filter(|&at| taken(at)).collect();
+        let rows = [0, 4, 8, 16, 20, 24, 32, 36, 40];
+        assert_eq!(held, rows.map(|at| [at, at + 1]).concat());
     }
 
     /// A copy keeps each level's own texels: a minimum written to one is held by that level alone, a copy of the copy
@@ -469,8 +469,8 @@ mod tests {
                 let held = [0, 1, 2].map(|mip| copy.holds_minimum(Format::R8Snorm, mip));
                 assert_eq!(held, [0, 1, 2].map(|mip| mip == level), "{which}");
                 let mut texel = [0];
-                let read = copy.read(&desc, level, [0, 0, 2], [1, 1, 1], &mut texel);
-                assert_eq!((read, texel), (1, [0x80]), "{which}");
+                copy.read(&desc, level, [0, 0, 2], [1, 1, 1], &mut texel);
+                assert_eq!(texel, [0x80], "{which}");
             }
         }
         for (mip, extent, whole) in [
