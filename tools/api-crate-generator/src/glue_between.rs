@@ -1026,7 +1026,7 @@ mod tests {
     ///
     /// A method is its interface's, by what it returns and its parameters as its page declares them
     /// (<https://learn.microsoft.com/windows/win32/api>), less what is constant of them.
-    const ROWS: [(&str, &str, &str); 24] = [
+    const ROWS: [(&str, &str, &str); 31] = [
         ("direct3d-11", "INTERFACES", "row(ID3D11Buffer)"),
         ("direct3d-11", "METHODS", "row(ID3D11Device, CreateTexture2D, HRESULT, D3D11_TEXTURE2D_DESC *, D3D11_SUBRESOURCE_DATA *, ID3D11Texture2D **)"),
         ("direct3d-11", "METHODS", "row(ID3D11DeviceContext, VSSetConstantBuffers, void, uint32_t, uint32_t, ID3D11Buffer **)"),
@@ -1051,6 +1051,13 @@ mod tests {
         ("direct3d-11", "STRUCTURES", "field(MADE, First)"),
         ("direct3d-11", "STRUCTURES", "field(MADE, Last)"),
         ("direct3d-11", "STRUCTURES", "size(MADE_TOO)"),
+        ("component-object-model", "FIELDS", "row(GUID, Data1, uint32_t)"),
+        ("direct3d-11", "FIELDS", "row(D3D11_BOX, left, uint32_t)"),
+        ("direct3d-11", "FIELDS", "row(D3D11_BLEND_DESC, RenderTarget, D3D11_RENDER_TARGET_BLEND_DESC [8])"),
+        ("direct3d-12", "FIELDS", "row(D3D12_RESOURCE_BARRIER, Transition, D3D12_RESOURCE_TRANSITION_BARRIER)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_SHADER_RESOURCE_VIEW_DESC, Texture2D, D3D12_TEX2D_SRV)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_CLEAR_VALUE, DepthStencil, D3D12_DEPTH_STENCIL_VALUE)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_INDIRECT_ARGUMENT_DESC, Constant.Num32BitValuesToSet, uint32_t)"),
     ];
 
     /// Returns the rows of the list `list` of `names`, whichever line each stands on.

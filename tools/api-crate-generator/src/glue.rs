@@ -972,12 +972,11 @@ impl<'g, 'a> Writer<'g, 'a> {
     /// `POINTED_<IDENT>`, which both glues read and write those fields at, holds each offset with its count's (zero for
     /// an object), in the order of `indirect`.
     fn pointed_constant(&self, coded: &Coded) {
-        if !self.pointed_written.borrow_mut().insert(coded.ident.clone()) {
-            return;
+        if self.pointed_written.borrow_mut().insert(coded.ident.clone()) {
+            let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
+            let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
+            let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
         }
-        let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
-        let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
-        let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
     }
 
     /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`): an object of one kind of the set.

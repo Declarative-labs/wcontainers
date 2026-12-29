@@ -138,6 +138,8 @@ in direct3d-12/implementation/direct/serve.rs fn device_create_command_queue
 - crate::buffers::enter::<
 in direct3d-12/implementation/direct/serve.rs fn device_create_committed_resource
 + if let Some(range) = ppv_resource_range { made.push(Box::new(range)); }
++ crate::buffers::enter::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+- crate::buffers::enter::<<V::Api as direct3d_12::Direct3D12>::CommandAllocator>(
 
 # ---- The calling glue: Rust calls, the system's library answers.
 
@@ -769,3 +771,11 @@ in direct3d-11/conformance/suite.rs call ID3D11Device::CreateBuffer on direct3d_
 + structure_byte_stride: 4_u32, }, Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(),
 in direct3d-11/conformance/suite.rs call ID3D11Device::CreateTexture1D on direct3d_11::Device
 + &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32,
+
+# GetClassInstance finds an instance by its name, a text; D3D12CreateDevice makes a device, by the id of one, and a method of the device what a device makes.
+in direct3d-11/conformance/suite.rs call ID3D11ClassLinkage::GetClassInstance on direct3d_11::ClassLinkage
++ direct3d_11::ClassLinkage::get_class_instance( this, &drawn.text(), drawn.draw::<u32>(), );
+in direct3d-12/conformance/suite.rs call D3D12CreateDevice
++ &direct3d_12::constants::IID_ID3D12_DEVICE,
+in direct3d-12/conformance/suite.rs call ID3D12Device::CreateCommandQueue on direct3d_12::Device
++ &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR
