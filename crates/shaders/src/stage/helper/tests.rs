@@ -525,6 +525,13 @@ fn each_buffer_of_four_has_its_own_stride() {
         let refused = stream_declaration(&declared(strides), &values, 1).map(|_| ());
         assert_eq!(refused, Err(StageError::Declaration), "buffer {short}");
     }
+    // Of whole words.
+    for uneven in 0..4 {
+        let mut strides = [4, 8, 12, 16];
+        strides[uneven] += 2;
+        let refused = stream_declaration(&declared(strides), &values, 1).map(|_| ());
+        assert_eq!(refused, Err(StageError::Declaration), "buffer {uneven}");
+    }
 }
 
 /// The stream output program's table holds 64 elements: a declaration of 64 is taken, one of 65
@@ -783,51 +790,253 @@ fn destroy_releases_the_helpers_objects() {
 }
 
 /// The line and numbered routes' records: the position, a slot for each location the pixel program
-/// reads, then the slots of the vertex shader's clip distances (`vs_clip` writes two: one slot);
-/// the final draw's vertices have one slot more, for the coverage values or the number.
+/// reads, then the slots of the vertex shader's clip distances (`vs_clip` writes two: one slot; `vs_line` none);
+/// the final draw's vertices have one slot more, for the coverage values or the number. Each shader's are its own, one after another.
 #[test]
 fn line_and_numbered_records_hold_the_clip_distances_slot() {
     let mut b = device();
-    let vs = keyed(
-        "vs_clip.dxbc",
-        &VariantKey {
-            pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x2)],
+    for (vs, colour, clip_distances) in [
+        ("vs_clip.dxbc", VertexFormat::Float32x2, 2),
+        ("vs_line.dxbc", VertexFormat::Float32x4, 0),
+        ("vs_clip.dxbc", VertexFormat::Float32x2, 2),
+    ] {
+        let vs = keyed(
+            vs,
+            &VariantKey {
+                pulled: vec![(0, VertexFormat::Float32x3), (1, colour)],
+                draw_base: DrawBaseSource::Helpers,
+                ..Default::default()
+            },
+        );
+        let location = vs
+            .reflection
+            .outputs
+            .iter()
+            .filter(|v| v.system.is_none())
+            .map(|v| v.location + 1)
+            .max()
+            .unwrap_or(0);
+        let pixel = |flags| VariantKey {
+            flags,
+            linked: LinkedValues {
+                location,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        };
+        let clip_slots = clip_distances.min(1);
+        let lines = pixel(VariantFlags::LINE_COVERAGE);
+        let programs = super::super::line_programs(&vs, &lines).unwrap();
+        assert_eq!(programs.clip_distances, clip_distances);
+        let slots = programs.locations.len() as u32 + clip_slots;
+        let stages = Stages::antialiased_lines(&mut b, &vs, &lines).unwrap();
+        assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
+        let made = stages.lines.as_ref().unwrap();
+        assert_eq!(made.drawn_slots, slots + 1);
+        let passed = [programs.interpolated, programs.linear];
+        assert_eq!([made.interpolated, made.linear], passed);
+        assert_eq!(made.passthrough.key, programs.passthrough.key);
+        stages.destroy(&mut b);
+        let numbered = pixel(VariantFlags::PRIMITIVE_ID_FROM_STAGE);
+        let programs = super::super::primitive_programs(&vs, &numbered).unwrap();
+        assert_eq!(programs.clip_distances, clip_distances);
+        let slots = programs.locations.len() as u32 + clip_slots;
+        let stages = Stages::primitive_numbered(&mut b, &vs, &numbered).unwrap();
+        assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
+        let made = stages.numbered.as_ref().unwrap();
+        assert_eq!(made.drawn_slots, slots + 1);
+        assert_eq!(made.passthrough.key, programs.passthrough.key);
+        stages.destroy(&mut b);
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The programs made of a vertex shader for each route pass on that shader's own values, one shader after another: a slot for the
+/// position, one for each value, one for its clip distances where it has any, and one for the number or the coverage.
+#[test]
+fn each_routes_programs_are_of_the_shader_they_are_made_of() {
+    // The slots a program takes, or gives.
+    let slots = |program: &ShaderModule, given: bool| -> Vec<u32> {
+        let module = &program.module;
+        let entry = &module.entry_points[0].function;
+        let bindings: Vec<_> = match (given, &entry.result) {
+            (false, _) => entry.arguments.iter().map(|a| a.binding.clone()).collect(),
+            (true, None) => Vec::new(),
+            (true, Some(result)) => match &module.types[result.ty].inner {
+                naga::TypeInner::Struct { members, .. } => {
+                    members.iter().map(|m| m.binding.clone()).collect()
+                }
+                other => panic!("{other:?}"),
+            },
+        };
+        let mut slots: Vec<_> = bindings
+            .iter()
+            .filter_map(|b| match b {
+                Some(naga::Binding::Location { location, .. }) => Some(*location),
+                _ => None,
+            })
+            .collect();
+        slots.sort_unstable();
+        slots
+    };
+    for (name, clip, cull) in [
+        ("vs_clip.dxbc", 2, 0),
+        ("vs_line.dxbc", 0, 0),
+        ("vs_cull.dxbc", 1, 3),
+        ("vs_clip.dxbc", 2, 0),
+    ] {
+        let vs = keyed(name, &VariantKey::default());
+        let colour = match name {
+            "vs_clip.dxbc" => VertexFormat::Float32x2,
+            _ => VertexFormat::Float32x4,
+        };
+        let pulled = VariantKey {
+            pulled: vec![(0, VertexFormat::Float32x3), (1, colour)],
             draw_base: DrawBaseSource::Helpers,
             ..Default::default()
-        },
-    );
-    let location = vs
-        .reflection
-        .outputs
-        .iter()
-        .filter(|v| v.system.is_none())
-        .map(|v| v.location + 1)
-        .max()
-        .unwrap_or(0);
-    let pixel = |flags| VariantKey {
-        flags,
-        linked: LinkedValues {
-            location,
-            clip_distances: 0,
-        },
+        };
+        let pulled = keyed(name, &pulled);
+        let locations = super::super::locations(&vs.reflection.outputs);
+        let values = locations.len() as u32;
+        let drawn = 1 + values + u32::from(clip > 0);
+        let whole = |count| (0..count).collect::<Vec<_>>();
+        let pixel = VariantKey {
+            flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+            linked: LinkedValues {
+                location: 9,
+                clip_distances: 0,
+            },
+            ..Default::default()
+        };
+        if cull > 0 {
+            let programs = super::super::cull_programs(&pulled).unwrap();
+            assert_eq!(programs.locations, locations, "{name}");
+            let distances = (programs.clip_distances, programs.cull_distances);
+            assert_eq!(distances, (clip, cull), "{name}");
+            assert_eq!(slots(&programs.passthrough, false), whole(drawn), "{name}");
+            let programs = super::super::cull_capture_programs(&vs).unwrap();
+            assert_eq!(
+                (programs.drawn_slots, programs.cull_distances),
+                (drawn, cull)
+            );
+            assert_eq!(slots(&programs.passthrough, false), whole(drawn), "{name}");
+            assert_eq!(slots(&programs.capture, true), whole(drawn + 1), "{name}");
+            continue;
+        }
+        let programs = super::super::streamed_programs(&vs).unwrap();
+        assert_eq!(programs.locations, locations, "{name}");
+        assert_eq!(programs.slots, drawn, "{name}");
+        assert_eq!(slots(&programs.passthrough, false), whole(drawn), "{name}");
+        assert_eq!(slots(&programs.capture, true), whole(drawn), "{name}");
+        let programs = super::super::primitive_capture_programs(&vs, &pixel).unwrap();
+        assert_eq!(
+            (programs.drawn_slots, programs.cull_distances),
+            (drawn + 1, 0)
+        );
+        assert_eq!(
+            slots(&programs.passthrough, false),
+            whole(drawn + 1),
+            "{name}"
+        );
+        assert_eq!(slots(&programs.capture, true), whole(drawn), "{name}");
+        let programs = super::super::primitive_programs(&pulled, &pixel).unwrap();
+        assert_eq!(programs.locations, locations, "{name}");
+        assert_eq!(programs.clip_distances, clip, "{name}");
+        assert_eq!(
+            slots(&programs.passthrough, false),
+            whole(drawn + 1),
+            "{name}"
+        );
+        let programs = super::super::line_programs(&pulled, &pixel).unwrap();
+        assert_eq!(programs.locations, locations, "{name}");
+        assert_eq!(programs.clip_distances, clip, "{name}");
+        assert_eq!(
+            slots(&programs.passthrough, false),
+            whole(drawn + 1),
+            "{name}"
+        );
+    }
+}
+
+/// The records of a geometry stage are its own shader's, one after another: a slot for the position, one for each value and one for the
+/// clip distances, then its cull distances', whose number and place the cull program is given.
+#[test]
+fn each_geometry_stages_records_are_its_own_shaders() {
+    use wcontainers_gpu::reflect::SystemValue;
+    let mut b = device();
+    let pulled = VariantKey {
+        pulled: vec![(0, VertexFormat::Float32x3), (1, VertexFormat::Float32x4)],
+        draw_base: DrawBaseSource::Helpers,
         ..Default::default()
     };
-    let lines = pixel(VariantFlags::LINE_COVERAGE);
-    let programs = super::super::line_programs(&vs, &lines).unwrap();
-    assert_eq!(programs.clip_distances, 2);
-    let slots = programs.locations.len() as u32 + 1;
-    let stages = Stages::antialiased_lines(&mut b, &vs, &lines).unwrap();
-    assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
-    assert_eq!(stages.lines.as_ref().unwrap().drawn_slots, slots + 1);
-    stages.destroy(&mut b);
-    let numbered = pixel(VariantFlags::PRIMITIVE_ID_FROM_STAGE);
-    let programs = super::super::primitive_programs(&vs, &numbered).unwrap();
-    assert_eq!(programs.clip_distances, 2);
-    let slots = programs.locations.len() as u32 + 1;
-    let stages = Stages::primitive_numbered(&mut b, &vs, &numbered).unwrap();
-    assert_eq!(stages.in_words, crate::build::VEC4 * (1 + slots));
-    assert_eq!(stages.numbered.as_ref().unwrap().drawn_slots, slots + 1);
-    stages.destroy(&mut b);
+    let vs = keyed("vs_geometry.dxbc", &pulled);
+    let whole = keyed("gs_cull.dxbc", &VariantKey::default());
+    // As it is, without its second value, and with neither its last cull distance.
+    let mut one_value = whole.clone();
+    let outputs = &mut one_value.reflection.outputs;
+    outputs.retain(|v| v.system.is_some() || v.semantic != "TEXCOORD");
+    let mut two_culled = one_value.clone();
+    let last =
+        |v: &StageValue| v.system == Some(SystemValue::CullDistance) && v.semantic_index == 1;
+    two_culled.reflection.outputs.retain(|v| !last(v));
+    let plain = keyed("gs_cut.dxbc", &VariantKey::default());
+    let vec4 = crate::build::VEC4;
+    for (geometry, drawn, culled) in [
+        (&whole, 4, Some(3)),
+        (&one_value, 3, Some(3)),
+        (&plain, 3, None),
+        (&two_culled, 3, Some(2)),
+        (&whole, 4, Some(3)),
+    ] {
+        let stages = Stages::new(&mut b, &vs, Some(geometry), None).unwrap();
+        let made = stages.geometry.as_ref().unwrap();
+        let cull = made.cull.as_ref().map(|c| (c.cull_word, c.distances));
+        assert_eq!(cull, culled.map(|distances| (drawn * vec4, distances)));
+        assert_eq!(made.out_words, (drawn + u32::from(culled.is_some())) * vec4);
+        assert_eq!(made.out_locations, drawn - 1);
+        assert_eq!(made.passthrough.key, geometry.modules[1].key);
+        stages.destroy(&mut b);
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The records of a vertex shader before a hull shader hold what that hull shader reads, and those of a domain shader before stream output
+/// every value it gives, one pair of shaders after another.
+#[test]
+fn each_tessellated_stages_records_are_its_own_shaders() {
+    let mut b = device();
+    let plain = VariantKey::default();
+    let vs = keyed("vs_patch.dxbc", &plain);
+    let mut unread = keyed("hs_tri_odd_ccw.dxbc", &plain);
+    unread.reflection.inputs.clear();
+    let [tri, values] = ["hs_tri_odd_ccw.dxbc", "hs_values_odd_ccw.dxbc"].map(|n| keyed(n, &plain));
+    for (hull, domain, read) in [
+        (&tri, "ds_tri.dxbc", 1),
+        (&values, "ds_values.dxbc", 1),
+        (&unread, "ds_tri.dxbc", 0),
+        (&tri, "ds_tri.dxbc", 1),
+    ] {
+        let domain = keyed(domain, &plain);
+        let outputs = &domain.reflection.outputs;
+        let own = outputs.iter().find(|v| v.system.is_none()).unwrap();
+        let so = StreamOutput {
+            entries: vec![so_entry(
+                0,
+                Some(&own.semantic),
+                own.semantic_index,
+                0,
+                1,
+                0,
+            )],
+            strides: [0; 4],
+        };
+        let stages = Stages::tessellated_with(&mut b, &vs, hull, &domain, None, Some(&so)).unwrap();
+        let vec4 = crate::build::VEC4;
+        assert_eq!(stages.in_words, (1 + read) * vec4);
+        let given = super::super::locations(outputs).len() as u32;
+        assert_eq!(stages.domain.as_ref().unwrap().words, (1 + given) * vec4);
+        stages.destroy(&mut b);
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

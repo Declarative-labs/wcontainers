@@ -2250,6 +2250,25 @@ fn cull_distances_drop_the_primitives_direct3d_drops() {
     }
 }
 
+/// Two vertex shaders whose records hold their distances at unlike places, one after the other and the first again, each drop the
+/// primitives its own distances say.
+#[test]
+fn distances_are_read_where_each_shader_keeps_them() {
+    let draw = listed_draw(InputTopology::TriangleList, 3, 24, 2);
+    for vs in ["vs_cull", "vs_cull_read", "vs_cull"] {
+        let made = Made::Culled(vs, None);
+        let ran = run(&draw, made, SIZES, START).unwrap_or_else(|e| panic!("{vs}: {e}"));
+        let mut want = culled(&draw);
+        if vs == "vs_cull_read" {
+            // It gives no colour.
+            for vertex in want.iter_mut().flatten() {
+                vertex.colour = [0.0; 4];
+            }
+        }
+        compare_drawn(vs, &want, &ran.drawn.expect("a final draw"), 4);
+    }
+}
+
 #[test]
 fn each_draw_through_one_helper_reads_its_own_indices_and_has_room() {
     // An indexed strip is first listed; a later draw through the same helper reads its own indices
@@ -5305,11 +5324,12 @@ fn each_stage_after_the_tessellator_reads_its_own_constants() {
 /// other way round, each keep to their own: nothing one of them was made with is another's.
 #[test]
 fn helpers_of_every_kind_keep_to_their_own_one_after_another() {
-    let runs: [fn(); 18] = [
+    let runs: [fn(); 19] = [
         geometry_shaders_of_each_input_primitive_stream_as_direct3d_lists_them,
         stream_output_of_a_vertex_shader_alone_lists_the_draws_primitives,
         geometry_shaders_draw_the_primitives_direct3d_lists_of_them,
         cull_distances_drop_the_primitives_direct3d_drops,
+        distances_are_read_where_each_shader_keeps_them,
         geometry_shaders_writing_cull_distances_draw_what_direct3d_keeps,
         each_vertex_of_a_primitive_carries_its_number_to_a_pixel_shader_reading_it,
         isolines_stream_out_as_direct3d_tessellates_them,
