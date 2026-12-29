@@ -19,10 +19,10 @@ const UNDEFINE: &str = "#undef ";
 const OF_NO_TYPE: &[&str] = &["const", "volatile", "static", "extern", "inline", "__inline", "__extension__", "__restrict", "_Noreturn"];
 /// What a C compiler is told of a name, in brackets of its own.
 const TOLD_THE_COMPILER: &[&str] = &["__attribute__", "__asm__"];
-/// The words that C's own types are made of, the first of what is no value.
-const BASIC: &[&str] = &["void", "char", "short", "int", "long", "signed", "unsigned", "float", "double"];
-const NOTHING: &str = BASIC[0];
-const UNSIGNED: &str = BASIC[6];
+/// The words that C's own types are made of, and those of what is no value and of a number without a sign.
+const BASIC: &[&str] = &[NOTHING, "char", "short", "int", "long", "signed", UNSIGNED, "float", "double"];
+const NOTHING: &str = "void";
+const UNSIGNED: &str = "unsigned";
 /// The types C has two names of its own for, each with the shorter.
 const OF_TWO_NAMES: &[(&str, &str)] = &[("signed int", "int")];
 /// The word that gives a type a name, and those a type of its own body starts with, the last of an enumeration.

@@ -1109,7 +1109,7 @@ pub enum Uint64 {
     /// Where the system writes or reads descriptors, carried only as (heap, index) checked against the heap's recorded
     /// description; until then, refused.
     DescriptorAddress,
-    /// A `D3D12_GPU_VIRTUAL_ADDRESS` in a description both glues refuse (a line `Exception::Checked`), so that none crosses.
+    /// A `D3D12_GPU_VIRTUAL_ADDRESS` in a description both glues refuse by a line `Exception::Checked`: a method without one is refused.
     InARefusedDescription,
 }
 

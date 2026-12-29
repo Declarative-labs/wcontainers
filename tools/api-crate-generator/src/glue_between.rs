@@ -74,7 +74,7 @@ const WIDTH: usize = 150;
 const TEST: &str = include_str!("../harness/documented/main.rs");
 const BUILD: &str = include_str!("../harness/documented/build.rs");
 /// What stands in `TEST` for what is each API's own, in the order `write_between` gives it.
-const MARKS: [&str; 14] = ["@LAID_OUT@", "@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
+const MARKS: &[&str] = &["@LAID_OUT@", "@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
 /// The folder of an API's conformance suite.
 const SUITE_FOLDER: &str = "conformance";
 /// The feature under which the C is compiled, and the other files of the test.
@@ -1083,6 +1083,8 @@ mod tests {
             for (folder, list, row) in ROWS {
                 assert_eq!(rows(&names(folder), list).iter().filter(|of| *of == row).count(), 1, "{folder} {list} {row}");
             }
+            // (COM's own structure is of COM's list alone.)
+            assert_eq!(["component-object-model", "direct3d-common", "direct3d-11", "direct3d-12"].map(|folder| names(folder).contains("row(GUID, Data1, uint32_t)")), [true, false, false, false]);
             let of_eleven = names("direct3d-11");
             assert!(of_eleven.starts_with(&format!("/* {HEADER}\n *\n * The documented names of what both glues of direct3d-11 take from")) && of_eleven.contains("\n#ifndef NAMES_DIRECT3D_11\n#define NAMES_DIRECT3D_11\n\n#define INTERFACES_DIRECT3D_11(row) \\\n") && of_eleven.contains("\n#define STRUCTURES_DIRECT3D_11(size, field) \\\n    size(MADE) field(MADE, First) field(MADE, Last) size(MADE_TOO) \\\n\n") && of_eleven.ends_with("\n#endif\n"));
             // Each interface once, in the order of their names; and none of a length only a page says, or of a library left out.

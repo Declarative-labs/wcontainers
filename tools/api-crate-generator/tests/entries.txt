@@ -406,6 +406,9 @@ in direct3d-11/implementation/direct/data.rs
 + pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout { pub(crate) sys_mem: usize, pub(crate) sys_mem_pitch: u32, pub(crate) sys_mem_slice_pitch: u32, }
 in direct3d-11/implementation/direct/serve.rs fn device_create_buffer
 + let sys_mem_pitch = get_u32( record, core::mem::offset_of!( WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout, sys_mem_pitch ), );
++ // SAFETY: `pInitialData`'s exception line (src/api.rs): one record, each as
+in direct3d-11/implementation/direct/serve.rs fn device_create_texture_1d
++ // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each as
 
 # ---- The hostile caller in C, one case for each entry.
 

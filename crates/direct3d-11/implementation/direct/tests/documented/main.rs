@@ -158,7 +158,7 @@ fn every_interface_is_answered_or_refused_by_its_status() {
     );
 }
 
-/// Each name both glues take from the generator's table is what the headers declare under it, whether a call reaches it or none does.
+/// Checks that each name both glues take from the generator's table is what the headers declare under it, whether a call reaches it or none does.
 ///
 /// It is where each entry of a table lies, the type of each function and each field, each id, each constant, and the layout of each structure. And each
 /// name the headers declare is one of them, or is said to be left out.
@@ -297,7 +297,7 @@ fn c_notes_each_kind_of_value_as_it_is() {
     assert_eq!(noted(), Vec::<String>::new(), "a note is read once");
 }
 
-/// Each test runs on a thread of its own, whose notes no other reads.
+/// Checks that a test, which runs on a thread of its own, reads no notes of another.
 #[test]
 fn a_test_reads_its_own_notes_alone() {
     assert!(std::thread::spawn(|| between_words()).join().is_ok());

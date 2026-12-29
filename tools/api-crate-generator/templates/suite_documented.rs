@@ -120,7 +120,7 @@ const NOT_READY: &str = "Ok(false)";
 /// How a negative number starts.
 const NEGATIVE: char = '-';
 /// What stands between the names of one address.
-const NAMES_BETWEEN: &str = ", ";
+pub(crate) const NAMES_BETWEEN: &str = ", ";
 /// The mark before an element's place in a list.
 const OPENING: char = '[';
 /// What a pointer's name starts with in the headers' own notation, and no Rust name does.
