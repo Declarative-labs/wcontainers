@@ -5096,10 +5096,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = sync;
-            if self.applied.read_framebuffer != Some(0) {
-                self.gl.bind_framebuffer(gles::READ_FRAMEBUFFER, 0);
-                self.applied.read_framebuffer = Some(0);
-            }
+            self.gl.bind_framebuffer(gles::READ_FRAMEBUFFER, 0);
+            self.applied.read_framebuffer = Some(0);
             self.gl.read_pixels(
                 0,
                 0,
