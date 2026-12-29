@@ -16,7 +16,7 @@ use wcontainers_win32::{
     Win32,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, DBG_CONTINUE, DBG_EXCEPTION_NOT_HANDLED, HANDLE, HANDLE_FLAG_INHERIT,
+    CloseHandle, DBG_CONTINUE, DBG_EXCEPTION_NOT_HANDLED, HANDLE, HANDLE_FLAG_INHERIT, HWND,
     SetHandleInformation, WAIT_OBJECT_0,
 };
 use windows::Win32::Graphics::Gdi::{HDC, WindowFromDC};
