@@ -24,10 +24,10 @@ static void ask(void *object, const GUID *id) {
 void between_ask_all(void) {
     static const GUID none = {1};
     size_t count = 0;
-    for (const struct references *each = held; each; each = each->next) count++;
+    for (const struct references *each = own.held; each; each = each->next) count++;
     /* (An object asked may gain an interface C holds: those held now are asked.) */
     void *objects[count + 1];
-    for (const struct references *each = held; each; each = each->next) objects[--count] = each->object;
+    for (const struct references *each = own.held; each; each = each->next) objects[--count] = each->object;
     for (void **each = objects; each < objects + sizeof objects / sizeof *objects - 1; each++) {
         for (size_t at = 0; at < HOW_MANY_KNOWN; at++) ask(*each, known[at].id);
         ask(*each, &none);

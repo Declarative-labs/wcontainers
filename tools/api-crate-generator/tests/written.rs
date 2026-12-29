@@ -322,7 +322,7 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     let named = |line: &str| ["D3D11_CREATE_DEVICE_SINGLETHREADED", "D3D11_CREATE_DEVICE_DEBUG", "DXGI_CREATE_FACTORY_DEBUG"].map(|value| line.contains(value));
     assert_eq!(["D3D11_CREATE_DEVICE_FLAG", "DXGI_CREATE_FACTORY_FLAGS", "D3D11_MAP"].map(|name| named(judged(name))), [[true, true, false], [false, false, true], [false; 3]]);
     let owed = section(&report, "TESTS OWED ", "\u{0}");
-    let owed_by = |place: &str| -> Vec<&str> { owed.iter().filter_map(|line| line.trim_start().split_once(": hostile test ")).filter(|(what, _)| what.ends_with(&format!(" on {place}")) || what.starts_with(&format!("the row of {place} ("))).map(|(_, test)| test).collect() };
+    let owed_by = |place: &str| -> Vec<&str> { owed.iter().filter_map(|line| line.trim_start().split_once(": hostile test ")).filter(|(what, _)| what.ends_with(&format!(" on {place}")) || *what == format!("the row of {place}")).map(|(_, test)| test).collect() };
     assert_eq!(owed_by("D3D11CreateDevice"), ["a_single_threaded_device_is_asked_free_threaded", "the_debug_layer_is_refused", "a_module_is_never_handed_to_the_system"]);
     assert_eq!(owed_by("CreateDXGIFactory2"), ["the_debug_layer_is_refused"]);
     let listed = |counts: &BTreeMap<&str, usize>| counts.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(", ");
@@ -775,7 +775,7 @@ const CHECKS_RUN: [(&str, &str, &str); 18] = [
     ("swept.rs", "ids_differing", C_CALLER),
     ("drives.rs", "misread_by_the_header", "implementation/direct/tests/documented/main.rs"),
     ("documented.rs", "facts_differing", "implementation/direct/tests/documented/main.rs"),
-    ("documented.rs", "answered_otherwise", "implementation/direct/tests/documented/main.rs"),
+    ("drives.rs", "interfaces_answered_otherwise", "implementation/direct/tests/documented/main.rs"),
     ("documented.rs", "words_differing", "implementation/direct/tests/documented/main.rs"),
 ];
 /// The C caller's test, where two calls stand in one list whose every member is asserted to be nothing.
@@ -901,7 +901,7 @@ fn the_c_between_the_glues_stands_for_every_export() {
         let held = |of: &str| within.iter().map(|folder| format!("{}::{of}", folder.replace('-', "_"))).collect::<Vec<_>>().join(",");
         assert!(within.iter().all(|folder| main.contains(&format!("#[path=\"../../../../../{folder}/implementation/direct/tests/documented/laid_out.rs\"]mod{};", folder.replace('-', "_")))), "{api}");
         let aliases: Vec<String> = named.iter().map(|folder| format!("\"{}\"", folder.replace('-', "_"))).collect();
-        assert!(main.contains(&format!("let_turn=turn();between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],HEADERS,&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
+        assert!(main.contains(&format!("between_facts();assert_eq!(facts_differing(&[{}],&[{}],&[{}],HEADERS,&noted()),Vec::<String>::new());", aliases.join(","), held("ENTRIES"), held("LAYOUTS"))), "{api}: {main}");
     }
     // Each structure a crate passes is laid out for the test alone, once, and is named to C.
     for (api, structures) in [("direct3d-common", 0), ("directx-graphics-infrastructure", 1), ("direct3d-11", 1), ("direct3d-12", 1)] {

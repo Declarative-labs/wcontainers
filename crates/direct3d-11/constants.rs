@@ -1992,49 +1992,49 @@ pub const IID_ID3D_USER_DEFINED_ANNOTATION: component_object_model::structures::
         data3: 0x4dbf,
         data4: [0x95, 0xeb, 0x32, 0xab, 0x4b, 0x63, 0xd0, 0xab],
     };
-/// The header's `D3D11_BLEND_DESC1::RenderTarget`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_BLEND_DESC1::RenderTarget`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/ns-d3d11_1-d3d11_blend_desc1).
 pub const D3D11_BLEND_DESC1_RENDERTARGET_LENGTH: usize = 8;
-/// The header's `D3D11_BLEND_DESC::RenderTarget`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_BLEND_DESC::RenderTarget`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc).
 pub const D3D11_BLEND_DESC_RENDERTARGET_LENGTH: usize = 8;
-/// The header's `D3D11_COMPUTE_SHADER_TRACE_DESC::ThreadGroupID`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_COMPUTE_SHADER_TRACE_DESC::ThreadGroupID`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_compute_shader_trace_desc).
 pub const D3D11_COMPUTE_SHADER_TRACE_DESC_THREADGROUPID_LENGTH: usize = 3;
-/// The header's `D3D11_COMPUTE_SHADER_TRACE_DESC::ThreadIDInGroup`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_COMPUTE_SHADER_TRACE_DESC::ThreadIDInGroup`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_compute_shader_trace_desc).
 pub const D3D11_COMPUTE_SHADER_TRACE_DESC_THREADIDINGROUP_LENGTH: usize = 3;
-/// The header's `D3D11_KEY_EXCHANGE_HW_PROTECTION_INPUT_DATA::pbInput`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_KEY_EXCHANGE_HW_PROTECTION_INPUT_DATA::pbInput`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/ns-d3d11_1-d3d11_key_exchange_hw_protection_input_data).
 pub const D3D11_KEY_EXCHANGE_HW_PROTECTION_INPUT_DATA_PBINPUT_LENGTH: usize = 4;
-/// The header's `D3D11_KEY_EXCHANGE_HW_PROTECTION_OUTPUT_DATA::pbOutput`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_KEY_EXCHANGE_HW_PROTECTION_OUTPUT_DATA::pbOutput`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/ns-d3d11_1-d3d11_key_exchange_hw_protection_output_data).
 pub const D3D11_KEY_EXCHANGE_HW_PROTECTION_OUTPUT_DATA_PBOUTPUT_LENGTH: usize = 4;
-/// The header's `D3D11_OMAC::Omac`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_OMAC::Omac`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_omac).
 pub const D3D11_OMAC_OMAC_LENGTH: usize = 16;
-/// The header's `D3D11_SAMPLER_DESC::BorderColor`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_SAMPLER_DESC::BorderColor`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_sampler_desc).
 pub const D3D11_SAMPLER_DESC_BORDERCOLOR_LENGTH: usize = 4;
 /// The header's `D3D11_TRACE_REGISTER::_Anonymous_e__Union::Index2D`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D11_TRACE_REGISTER_ANONYMOUS_E_UNION_INDEX2D_LENGTH: usize = 2;
-/// The header's `D3D11_TRACE_STATS::DSInputPatchConstantMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::DSInputPatchConstantMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_DSINPUTPATCHCONSTANTMASK_LENGTH: usize = 32;
-/// The header's `D3D11_TRACE_STATS::HSOutputPatchConstantMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::HSOutputPatchConstantMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_HSOUTPUTPATCHCONSTANTMASK_LENGTH: usize = 32;
-/// The header's `D3D11_TRACE_STATS::IndexableTempSize`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::IndexableTempSize`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_INDEXABLETEMPSIZE_LENGTH: usize = 4096;
-/// The header's `D3D11_TRACE_STATS::InputMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::InputMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_INPUTMASK_LENGTH: usize = 32;
-/// The header's `D3D11_TRACE_STATS::OutputMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::OutputMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_OUTPUTMASK_LENGTH: usize = 32;
-/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMaskDepthStencil`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMaskDepthStencil`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELCOVERAGEMASKAFTERA2CSAMPLEMASKDEPTHSTENCIL_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMaskDepth`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMaskDepth`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELCOVERAGEMASKAFTERA2CSAMPLEMASKDEPTH_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterA2CSampleMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELCOVERAGEMASKAFTERA2CSAMPLEMASK_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterShader`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelCoverageMaskAfterShader`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELCOVERAGEMASKAFTERSHADER_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelCoverageMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelCoverageMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELCOVERAGEMASK_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelDiscardedMask`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelDiscardedMask`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELDISCARDEDMASK_LENGTH: usize = 4;
-/// The header's `D3D11_TRACE_STATS::PixelPosition`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_STATS::PixelPosition`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_stats).
 pub const D3D11_TRACE_STATS_PIXELPOSITION_LENGTH: usize = 8;
-/// The header's `D3D11_TRACE_VALUE::Bits`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D11_TRACE_VALUE::Bits`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11shadertracing/ns-d3d11shadertracing-d3d11_trace_value).
 pub const D3D11_TRACE_VALUE_BITS_LENGTH: usize = 4;
 /// The header's `ID3D11DeviceContext1::ClearView(Color)`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/nf-d3d11_1-id3d11devicecontext1-clearview).
 pub const DEVICE_CONTEXT1_CLEAR_VIEW_COLOR_LENGTH: usize = 4;

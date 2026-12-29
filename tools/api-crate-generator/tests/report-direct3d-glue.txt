@@ -2100,43 +2100,43 @@ ASKED ONCE (by value, the generator's model): 1702 functions modeled, 0 failures
   template objects.rs fn serve: identity.hash 1, read from the template's text
   template objects.rs fn equal_of: identity.eq 1, read from the template's text
 TESTS OWED by the rows and special values of the methods carried:
-  the row of ID3D11Device::CreateDeferredContext (holds: FreeThreaded): hostile test deferred_contexts_are_never_made
-  the row of ID3D11Device::SetExceptionMode (holds: ReturnsNormally): hostile test exceptions_are_never_turned_on
-  the row of ID3D11Device1::CreateDeferredContext1 (holds: FreeThreaded): hostile test deferred_contexts_are_never_made
-  the row of ID3D11Device1::CreateDeviceContextState (holds: FreeThreaded): hostile test a_context_state_is_asked_free_threaded
-  the row of ID3D11Device2::CreateDeferredContext2 (holds: FreeThreaded): hostile test deferred_contexts_are_never_made
-  the row of ID3D11Device3::CreateDeferredContext3 (holds: FreeThreaded): hostile test deferred_contexts_are_never_made
-  the row of ID3D11DeviceContext1::CopySubresourceRegion1 (holds: LentUntilEnd): hostile test a_discarding_copy_is_refused
-  the row of ID3D11DeviceContext1::DiscardResource (holds: LiveObject, LentUntilEnd): hostile test resources_are_never_discarded
-  the row of ID3D11DeviceContext1::DiscardView (holds: LiveObject, LentUntilEnd): hostile test resources_are_never_discarded
-  the row of ID3D11DeviceContext1::DiscardView1 (holds: LiveObject, LentUntilEnd): hostile test resources_are_never_discarded
-  the row of ID3D11InfoQueue::SetBreakOnCategory (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of ID3D11InfoQueue::SetBreakOnSeverity (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of ID3D11InfoQueue::SetBreakOnID (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of ID3D11Multithread::Enter (holds: FreeThreaded): hostile test the_device_lock_is_never_taken_or_left
-  the row of ID3D11Multithread::Leave (holds: FreeThreaded): hostile test the_device_lock_is_never_taken_or_left
-  the row of ID3D11Multithread::SetMultithreadProtected (holds: FreeThreaded): hostile test protection_stays_on_through_the_context_and_the_multithread_object
-  the row of ID3D11SwitchToRef::SetUseRef (holds: LentUntilEnd): hostile test the_reference_rasterizer_is_never_switched_to
-  the row of ID3D11VideoContext::GetDecoderBuffer (holds: LentUntilEnd): hostile test decoder_buffers_are_never_lent
-  the row of ID3D11VideoContext::ReleaseDecoderBuffer (holds: LiveObject, LentUntilEnd): hostile test decoder_buffers_are_never_lent
-  the row of IDXGIDevice2::OfferResources (holds: LiveObject, LentUntilEnd): hostile test offered_resources_are_never_offered
-  the row of IDXGIDevice2::ReclaimResources (holds: LentUntilEnd): hostile test offered_resources_are_never_offered
-  the row of IDXGIDevice4::OfferResources1 (holds: LiveObject, LentUntilEnd): hostile test offered_resources_are_never_offered
-  the row of IDXGIDevice4::ReclaimResources1 (holds: LentUntilEnd): hostile test offered_resources_are_never_offered
-  the row of IDXGIInfoQueue::SetBreakOnCategory (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of IDXGIInfoQueue::SetBreakOnSeverity (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of IDXGIInfoQueue::SetBreakOnID (holds: ReturnsNormally): hostile test breaks_are_never_turned_on
-  the row of IDXGIOutputDuplication::MapDesktopSurface (holds: LentUntilEnd): hostile test desktop_surfaces_are_never_mapped
-  the row of IDXGIOutputDuplication::UnMapDesktopSurface (holds: LentUntilEnd): hostile test desktop_surfaces_are_never_mapped
-  the row of IDXGISurface::Map (holds: LentUntilEnd): hostile test surfaces_are_never_mapped_through_dxgi
-  the row of IDXGISurface::Unmap (holds: LentUntilEnd): hostile test surfaces_are_never_mapped_through_dxgi
-  the row of IDXGISurface1::GetDC (holds: LentUntilEnd): hostile test surfaces_are_never_mapped_through_dxgi
-  the row of IDXGISurface1::ReleaseDC (holds: LiveObject, LentUntilEnd): hostile test surfaces_are_never_mapped_through_dxgi
+  the row of ID3D11Device::CreateDeferredContext: hostile test deferred_contexts_are_never_made
+  the row of ID3D11Device::SetExceptionMode: hostile test exceptions_are_never_turned_on
+  the row of ID3D11Device1::CreateDeferredContext1: hostile test deferred_contexts_are_never_made
+  the row of ID3D11Device1::CreateDeviceContextState: hostile test a_context_state_is_asked_free_threaded
+  the row of ID3D11Device2::CreateDeferredContext2: hostile test deferred_contexts_are_never_made
+  the row of ID3D11Device3::CreateDeferredContext3: hostile test deferred_contexts_are_never_made
+  the row of ID3D11DeviceContext1::CopySubresourceRegion1: hostile test a_discarding_copy_is_refused
+  the row of ID3D11DeviceContext1::DiscardResource: hostile test resources_are_never_discarded
+  the row of ID3D11DeviceContext1::DiscardView: hostile test resources_are_never_discarded
+  the row of ID3D11DeviceContext1::DiscardView1: hostile test resources_are_never_discarded
+  the row of ID3D11InfoQueue::SetBreakOnCategory: hostile test breaks_are_never_turned_on
+  the row of ID3D11InfoQueue::SetBreakOnSeverity: hostile test breaks_are_never_turned_on
+  the row of ID3D11InfoQueue::SetBreakOnID: hostile test breaks_are_never_turned_on
+  the row of ID3D11Multithread::Enter: hostile test the_device_lock_is_never_taken_or_left
+  the row of ID3D11Multithread::Leave: hostile test the_device_lock_is_never_taken_or_left
+  the row of ID3D11Multithread::SetMultithreadProtected: hostile test protection_stays_on_through_the_context_and_the_multithread_object
+  the row of ID3D11SwitchToRef::SetUseRef: hostile test the_reference_rasterizer_is_never_switched_to
+  the row of ID3D11VideoContext::GetDecoderBuffer: hostile test decoder_buffers_are_never_lent
+  the row of ID3D11VideoContext::ReleaseDecoderBuffer: hostile test decoder_buffers_are_never_lent
+  the row of IDXGIDevice2::OfferResources: hostile test offered_resources_are_never_offered
+  the row of IDXGIDevice2::ReclaimResources: hostile test offered_resources_are_never_offered
+  the row of IDXGIDevice4::OfferResources1: hostile test offered_resources_are_never_offered
+  the row of IDXGIDevice4::ReclaimResources1: hostile test offered_resources_are_never_offered
+  the row of IDXGIInfoQueue::SetBreakOnCategory: hostile test breaks_are_never_turned_on
+  the row of IDXGIInfoQueue::SetBreakOnSeverity: hostile test breaks_are_never_turned_on
+  the row of IDXGIInfoQueue::SetBreakOnID: hostile test breaks_are_never_turned_on
+  the row of IDXGIOutputDuplication::MapDesktopSurface: hostile test desktop_surfaces_are_never_mapped
+  the row of IDXGIOutputDuplication::UnMapDesktopSurface: hostile test desktop_surfaces_are_never_mapped
+  the row of IDXGISurface::Map: hostile test surfaces_are_never_mapped_through_dxgi
+  the row of IDXGISurface::Unmap: hostile test surfaces_are_never_mapped_through_dxgi
+  the row of IDXGISurface1::GetDC: hostile test surfaces_are_never_mapped_through_dxgi
+  the row of IDXGISurface1::ReleaseDC: hostile test surfaces_are_never_mapped_through_dxgi
   DXGI_CREATE_FACTORY_FLAGS::DXGI_CREATE_FACTORY_DEBUG on CreateDXGIFactory2: hostile test the_debug_layer_is_refused
   D3D11_CREATE_DEVICE_FLAG::D3D11_CREATE_DEVICE_SINGLETHREADED on D3D11CreateDevice: hostile test a_single_threaded_device_is_asked_free_threaded
   D3D11_CREATE_DEVICE_FLAG::D3D11_CREATE_DEVICE_DEBUG on D3D11CreateDevice: hostile test the_debug_layer_is_refused
-  the row of D3D11CreateDevice (holds: a parameter's kind): hostile test a_module_is_never_handed_to_the_system
+  the row of D3D11CreateDevice: hostile test a_module_is_never_handed_to_the_system
   D3D11_CREATE_DEVICE_FLAG::D3D11_CREATE_DEVICE_SINGLETHREADED on D3D11CreateDeviceAndSwapChain: hostile test a_single_threaded_device_is_asked_free_threaded
   D3D11_CREATE_DEVICE_FLAG::D3D11_CREATE_DEVICE_DEBUG on D3D11CreateDeviceAndSwapChain: hostile test the_debug_layer_is_refused
-  the row of D3D11CreateDeviceAndSwapChain (holds: a parameter's kind): hostile test a_module_is_never_handed_to_the_system
+  the row of D3D11CreateDeviceAndSwapChain: hostile test a_module_is_never_handed_to_the_system
 

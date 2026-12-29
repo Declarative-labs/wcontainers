@@ -10,9 +10,9 @@ use std::vec::IntoIter;
 
 use super::documented::{Entry, Layout, RETURNED};
 use super::interfaces::{
-    ADDRESS_PARAMETER, COMMA, CURLY, Constant, GPU_ADDRESS, GROUPS, IN_PART, Interfaces, OPTION,
-    PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of,
-    every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words,
+    COMMA, CURLY, Constant, GROUPS, IN_PART, Interfaces, PATH, ROUND, SEMICOLON, SQUARE, Type,
+    alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of,
+    interface_of, key, letters, part_of, structures_of, words,
 };
 use super::said::Said;
 use super::whole::Found;
@@ -387,11 +387,6 @@ impl Reader {
     }
 }
 
-/// Returns whether `ty`, as an interface here has it, is an address of the GPU's, or one that may be left out.
-fn is_an_address(ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, given) if name == GPU_ADDRESS || name.ends_with(ADDRESS_PARAMETER) || name == OPTION && given.iter().any(is_an_address))
-}
-
 /// How the headers' names of each API start; none of one that is not here.
 const STARTS: &[(&str, Option<&str>)] = &[
     ("D3D10", None),
@@ -444,20 +439,26 @@ pub(crate) enum ListOf {
     Length,
 }
 
+/// Each, with the word a name left out of the list is told with.
+const LISTS: &[(ListOf, &str)] = &[
+    (ListOf::Interface, "interface"),
+    (ListOf::Entry, "entry"),
+    (ListOf::Layout, "layout"),
+    (ListOf::Field, "field"),
+    (ListOf::Export, "export"),
+    (ListOf::Structure, "structure"),
+    (ListOf::Constant, "constant"),
+    (ListOf::Id, "id"),
+    (ListOf::Length, "length"),
+];
+
 impl ListOf {
     /// Returns the word a name left out of the list is told with.
     pub(crate) fn word(self) -> &'static str {
-        match self {
-            ListOf::Interface => "interface",
-            ListOf::Entry => "entry",
-            ListOf::Layout => "layout",
-            ListOf::Field => "field",
-            ListOf::Export => "export",
-            ListOf::Structure => "structure",
-            ListOf::Constant => "constant",
-            ListOf::Id => "id",
-            ListOf::Length => "length",
-        }
+        LISTS
+            .iter()
+            .find(|(list, _)| *list == self)
+            .map_or("", |(_, word)| word)
     }
 }
 
@@ -828,11 +829,9 @@ impl Declared {
                     .map(move |(entry, function)| (key(table, &entry), function))
             })
             .collect();
-        let traits = interfaces
+        let methods = interfaces
             .traits
             .iter()
-            .filter(|(name, _)| here.has(Some(alias_of(name))));
-        let methods = traits
             .flat_map(|(name, read)| {
                 read.methods
                     .iter()
@@ -850,7 +849,7 @@ impl Declared {
                     method
                         .parameters
                         .iter()
-                        .filter(|(_, ty)| is_an_address(ty))
+                        .filter(|(_, ty)| ty.is_an_address())
                         .count(),
                     theirs,
                 ))
@@ -868,7 +867,7 @@ impl Declared {
                         .find(|(field, _)| letters(field) == letters(&member.name))?;
                     Some((
                         part_of(name, &member.name),
-                        usize::from(is_an_address(ty)),
+                        usize::from(ty.is_an_address()),
                         usize::from(member.ty == ADDRESS_TO_THE_HEADERS),
                     ))
                 })
@@ -956,11 +955,7 @@ impl Declared {
                 .iter()
                 .enumerate()
                 .filter(|(at, _)| !is_a_method || *at != 1);
-            for (ty, (at, member)) in types
-                .split(COMMA)
-                .filter(|ty| !ty.trim().is_empty())
-                .zip(theirs)
-            {
+            for (ty, (at, member)) in types.split(COMMA).zip(theirs) {
                 // (What has no name is told by its place, and what is returned as that.)
                 let name = if at == 0 {
                     RETURNED.to_string()

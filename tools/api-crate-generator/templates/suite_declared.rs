@@ -7,7 +7,7 @@ use std::iter::Peekable;
 use std::vec::IntoIter;
 
 use super::documented::{Entry, Layout, RETURNED};
-use super::interfaces::{ADDRESS_PARAMETER, COMMA, CURLY, Constant, GPU_ADDRESS, GROUPS, IN_PART, Interfaces, OPTION, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words};
+use super::interfaces::{COMMA, CURLY, Constant, GROUPS, IN_PART, Interfaces, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words};
 use super::said::Said;
 use super::whole::Found;
 
@@ -295,11 +295,6 @@ impl Reader {
     }
 }
 
-/// Returns whether `ty`, as an interface here has it, is an address of the GPU's, or one that may be left out.
-fn is_an_address(ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, given) if name == GPU_ADDRESS || name.ends_with(ADDRESS_PARAMETER) || name == OPTION && given.iter().any(is_an_address))
-}
-
 /// How the headers' names of each API start; none of one that is not here.
 const STARTS: &[(&str, Option<&str>)] = &[("D3D10", None), ("D3D11", Some("direct3d_11")), ("D3D12", Some("direct3d_12")), ("D3D", Some("direct3d_common")), ("DX", Some("directx_graphics_infrastructure"))];
 /// What stands before that in the name of a tag, an interface, an id and a function.
@@ -337,20 +332,23 @@ pub(crate) enum ListOf {
     Length,
 }
 
+/// Each, with the word a name left out of the list is told with.
+const LISTS: &[(ListOf, &str)] = &[
+    (ListOf::Interface, "interface"),
+    (ListOf::Entry, "entry"),
+    (ListOf::Layout, "layout"),
+    (ListOf::Field, "field"),
+    (ListOf::Export, "export"),
+    (ListOf::Structure, "structure"),
+    (ListOf::Constant, "constant"),
+    (ListOf::Id, "id"),
+    (ListOf::Length, "length"),
+];
+
 impl ListOf {
     /// Returns the word a name left out of the list is told with.
     pub(crate) fn word(self) -> &'static str {
-        match self {
-            ListOf::Interface => "interface",
-            ListOf::Entry => "entry",
-            ListOf::Layout => "layout",
-            ListOf::Field => "field",
-            ListOf::Export => "export",
-            ListOf::Structure => "structure",
-            ListOf::Constant => "constant",
-            ListOf::Id => "id",
-            ListOf::Length => "length",
-        }
+        LISTS.iter().find(|(list, _)| *list == self).map_or("", |(_, word)| word)
     }
 }
 
@@ -536,16 +534,15 @@ impl Declared {
     pub(crate) fn addresses_differing(&self, here: &Here<'_>) -> Found {
         let interfaces = Interfaces::of_every_api();
         let entries: BTreeMap<String, &[Member]> = here.tables().into_iter().flat_map(|table| self.entries_of(table).into_iter().map(move |(entry, function)| (key(table, &entry), function))).collect();
-        let traits = interfaces.traits.iter().filter(|(name, _)| here.has(Some(alias_of(name))));
-        let methods = traits.flat_map(|(name, read)| read.methods.iter().map(move |method| (key(&interface_of(name), &method.name), method))).filter_map(|(place, method)| {
+        let methods = interfaces.traits.iter().flat_map(|(name, read)| read.methods.iter().map(move |method| (key(&interface_of(name), &method.name), method))).filter_map(|(place, method)| {
             let theirs = entries.get(&place)?.iter().skip(1).filter(|member| member.ty == ADDRESS_TO_THE_HEADERS).count();
-            Some((place, method.parameters.iter().filter(|(_, ty)| is_an_address(ty)).count(), theirs))
+            Some((place, method.parameters.iter().filter(|(_, ty)| ty.is_an_address()).count(), theirs))
         });
         let fields = here.layouts.iter().copied().flatten().flat_map(|(name, ..)| {
             let ours = fields_of(&interfaces, here.aliases, name);
             self.members_of(name).into_iter().filter_map(move |member| {
                 let (_, ty) = ours.iter().find(|(field, _)| letters(field) == letters(&member.name))?;
-                Some((part_of(name, &member.name), usize::from(is_an_address(ty)), usize::from(member.ty == ADDRESS_TO_THE_HEADERS)))
+                Some((part_of(name, &member.name), usize::from(ty.is_an_address()), usize::from(member.ty == ADDRESS_TO_THE_HEADERS)))
             })
         });
         let mut found = Found::default();
@@ -578,7 +575,7 @@ impl Declared {
             let Some(types) = given.get(&place) else { continue };
             // (The object it is called on is the first thing a method takes, after what it returns.)
             let theirs = function.iter().enumerate().filter(|(at, _)| !is_a_method || *at != 1);
-            for (ty, (at, member)) in types.split(COMMA).filter(|ty| !ty.trim().is_empty()).zip(theirs) {
+            for (ty, (at, member)) in types.split(COMMA).zip(theirs) {
                 // (What has no name is told by its place, and what is returned as that.)
                 let name = if at == 0 { RETURNED.to_string() } else if member.name.is_empty() { at.to_string() } else { member.name.clone() };
                 hold(&part_of(&place, name), ty, member);

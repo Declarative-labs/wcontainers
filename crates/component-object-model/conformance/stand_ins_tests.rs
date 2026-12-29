@@ -8,7 +8,7 @@
 use super::declared::ID_OF;
 use super::drives::{
     Design, NotCompared, answers_not_compared, answers_not_known, differences_through_both_glues,
-    every_method_answers,
+    every_method_answers, interfaces_answered_otherwise,
 };
 use super::interfaces::{Interfaces, constants_of, key_of};
 use super::logged::logged_tests::RECORDED;
@@ -675,7 +675,12 @@ fn stand_ins(said: Said) -> Told {
         Said::OfAnotherInteger => ["int", "unsigned"].map(|ty| declared(&format!("struct D3D_SHADER_MACRO {{ {ty} Name; }};"), &["C type D3D_SHADER_MACRO.Name=1 D3D_FEATURE_LEVEL"])),
         Said::CountedOtherwise => ["2", "3"].map(|counted| plain(&documented::answered_otherwise("", &["C in IUnknown::Release This=object 8", "C out IUnknown::Release return=2", &format!("C out IUnknown::Release references={counted}")].map(str::to_string)))),
         Said::AnsweredByAnotherStatus => ["0", "1"].map(|status| plain(&documented::answered_otherwise("", &asks("id 1", status, "object 8")))),
-        Said::NotOfCom => [&[][..], &["C in I::A This=object 7"]].map(|notes: &[&str]| plain(&documented::answered_otherwise("", &notes.iter().map(ToString::to_string).collect::<Vec<_>>()))),
+        // (What was noted before the objects were asked is no answer.)
+        Said::NotOfCom => [&[][..], &["C in I::A This=object 7"]].map(|notes: &[&str]| {
+            let is_asked = std::cell::Cell::new(false);
+            let noted = || if is_asked.get() { notes.iter().map(ToString::to_string).collect() } else { vec!["C in I::B This=object 7".to_string()] };
+            plain(&interfaces_answered_otherwise(&suite(), MadeUp::wrong(Wrong::Nothing), || is_asked.set(true), noted))
+        }),
         // (No object of Direct3D 12 is a blob, or answers another notifier.)
         Said::AnsweredOfNoKind => [&OF_NO_KIND[..], &OF_NO_KIND[1..]].map(|unanswered| answers(unanswered, &[])),
         Said::NeverAnswered => [&OF_NO_KIND[..], &[OF_NO_KIND[0], OF_NO_KIND[1], "IID_ID3D12Fence"]].map(|unanswered| answers(unanswered, &[])),

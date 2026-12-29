@@ -25,23 +25,30 @@
 enum word { WORDS(WORD_NAMED) };
 static const char *const words[] = {WORDS(WORD_ITSELF)};
 
-/* The notes, which grow as they are written, and how many of their characters were read. */
-static char *notes;
-static size_t noted, room, handed;
-
-/* What is noted now: what it is a note of, the name of that, and where the value lies in it: a name or a place in a list, and what that is in. */
-static enum word of;
-static const char *name_of;
+/* Where a value lies in what it is of: a name or a place in a list, and what that is in. */
 struct step {
     const char *name;
     size_t at;
     const struct step *in;
 };
-static const struct step *path;
+
+/* What C keeps of a test. Each runs on a thread of its own, and reads its own notes alone. */
+static _Thread_local struct {
+    /* The notes, which grow as they are written, and how many of their characters were read. */
+    char *notes;
+    size_t noted, room, handed;
+    /* What is noted now: what it is a note of, the name of that, and where the value lies in it. */
+    enum word of;
+    const char *name_of;
+    const struct step *path;
+    /* How many references C was handed of each object, and the tables the objects got. */
+    struct references *held;
+    struct table *tables;
+} own;
 
 static void put(char character) {
-    if (noted == room) notes = realloc(notes, room = 2 * room + 1);
-    notes[noted++] = character;
+    if (own.noted == own.room) own.notes = realloc(own.notes, own.room = 2 * own.room + 1);
+    own.notes[own.noted++] = character;
 }
 
 static void put_text(const char *text) {
@@ -70,12 +77,12 @@ static void put_path(const struct step *step) {
 
 static void begin_note(void) {
     put_text("C ");
-    put_word(of);
+    put_word(own.of);
     put(' ');
-    put_text(name_of);
-    if (path) {
+    put_text(own.name_of);
+    if (own.path) {
         put(' ');
-        put_path(path);
+        put_path(own.path);
     }
     put('=');
 }
@@ -163,7 +170,7 @@ static void note_id(const GUID *id) {
 
 /* Notes a value by its name; what a pointer leads to, one or each of `count`, whose place `noted` reads by `at`; and how many elements it has
  * room for. */
-#define WITHIN(step_name, step_at, ...) do { const struct step here = {step_name, step_at, path}; path = &here; __VA_ARGS__; path = here.in; } while (0)
+#define WITHIN(step_name, step_at, ...) do { const struct step here = {step_name, step_at, own.path}; own.path = &here; __VA_ARGS__; own.path = here.in; } while (0)
 #define VALUE(name, ...) WITHIN(name, 0, __VA_ARGS__)
 #define ONE(name, pointer, noted) VALUE(name, if (pointer) { noted; } else note_word(OF_NOTHING))
 #define EACH_OF(list, count, noted) do { note_list(list, count); if (list) for (size_t at = 0; at < (size_t)(count); at++) WITHIN(NULL, at, noted); } while (0)
@@ -181,43 +188,35 @@ static void note_units(const uint16_t *text) {
 
 /* Starts the notes of `name`: what the call of a method is given, what it hands out, or what the headers say of a name. */
 static void start(enum word word, const char *name) {
-    of = word;
-    name_of = name;
-    path = NULL;
+    own.of = word;
+    own.name_of = name;
+    own.path = NULL;
 }
 #define giving(name) start(OF_GIVEN, name)
 #define handing_out(name) start(OF_HANDED_OUT, name)
 
-/* How many references C was handed of each object and has not given back, by the address of each of its interfaces: one count for all of them. */
+/* How many references C was handed of an object and has not given back, by the address of each of its interfaces: one count for all of them. */
 struct references {
     void *object;
     uint32_t *count;
     struct references *next;
 };
-static struct references *held;
 
 /* Returns the count of `object`, which is one with that of `of` where it is another interface of the same. */
 static uint32_t *references_of(void *object, void *of) {
-    for (const struct references *each = held; each; each = each->next)
+    for (const struct references *each = own.held; each; each = each->next)
         if (each->object == object) return each->count;
     struct references *more = malloc(sizeof *more);
-    *more = (struct references){object, of ? references_of(of, NULL) : calloc(1, sizeof(uint32_t)), held};
-    held = more;
+    *more = (struct references){object, of ? references_of(of, NULL) : calloc(1, sizeof(uint32_t)), own.held};
+    own.held = more;
     return more->count;
 }
 
-/* Forgets the object of `count`, whose last reference is given back: another may be made at its address. */
-static void forget_references(uint32_t *count) {
-    for (struct references **each = &held; *each;) {
-        struct references *one = *each;
-        if (one->count != count) {
-            each = &one->next;
-            continue;
-        }
-        *each = one->next;
-        free(one);
-    }
-    free(count);
+/* Forgets the object of `count`, whose last reference is given back: another may be made at its address. (A test ends soon: nothing is freed.) */
+static void forget_references(const uint32_t *count) {
+    for (struct references **each = &own.held; *each;)
+        if ((*each)->count == count) *each = (*each)->next;
+        else each = &(*each)->next;
 }
 
 /* The table each object of one of the serving glue's tables gets: the serving glue's own, and the header's entries, as many as any interface has. */
@@ -227,7 +226,6 @@ struct table {
     struct table *next;
     union { IUnknownVtbl unknown; INTERFACES(ROOM_FOR) } entries;
 };
-static struct table *tables;
 
 /* What fills a table with the entries of an interface by their documented names. */
 typedef void fill(void *table);
@@ -252,13 +250,13 @@ static void adopt(void *object, const GUID *id, void *of) {
         return;
     }
     ++*references_of(object, of);
-    struct table *table = tables;
+    struct table *table = own.tables;
     while (table && *word != &table->entries && *word != table->of_the_glue) table = table->next;
     if (!table) {
         table = malloc(sizeof *table);
         table->of_the_glue = *word;
-        table->next = tables;
-        tables = table;
+        table->next = own.tables;
+        own.tables = table;
     }
     fill(&table->entries);
     *word = &table->entries;
@@ -318,7 +316,7 @@ static void fill_IUnknown(void *table) {
     ENTRY(entries, Release, between_IUnknown_Release);
 }
 
-/* What the Rust test reads: the next character noted, or -1 after the last. */
-int32_t between_next(void) { return handed < noted ? (uint8_t)notes[handed++] : -1; }
+/* What the Rust test reads: the next character noted of it, or -1 after the last. */
+int32_t between_next(void) { return own.handed < own.noted ? (uint8_t)own.notes[own.handed++] : -1; }
 
 #endif

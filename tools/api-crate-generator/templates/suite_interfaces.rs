@@ -55,7 +55,7 @@ type ReadNumber = fn(&str) -> Option<Number>;
 /// The type of a constant that is an array's length.
 const LENGTHS: &[&str] = &["usize"];
 /// The mark a text writes before itself, or before a quote in it.
-const ESCAPE: char = '\\';
+pub(crate) const ESCAPE: char = '\\';
 
 impl Constant<'_> {
     /// Returns whether it says how many elements an array has.
@@ -257,6 +257,18 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// An object of one kind (`<A as Api>::Kind`), as `alias::Kind`.
     Object(String),
+}
+
+impl Type {
+    /// Returns whether a method that answers it returns a status.
+    pub(crate) fn is_of_a_status(&self) -> bool {
+        matches!(self, Type::Named(name, _) if name == RESULT)
+    }
+
+    /// Returns whether it is an address of the GPU's, or one that may be left out.
+    pub(crate) fn is_an_address(&self) -> bool {
+        matches!(self, Type::Named(name, given) if name == GPU_ADDRESS || name.ends_with(ADDRESS_PARAMETER) || name == OPTION && given.iter().any(Type::is_an_address))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

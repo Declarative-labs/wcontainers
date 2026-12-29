@@ -8,6 +8,17 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const FACTS: &str = include_str!("entries.txt");
+/// Each name whose page is not its own by its name, with the page it has, or `none`: read in Microsoft's documentation (the file says where).
+const PAGES: &str = include_str!("documented-pages.txt");
+/// Where every page is.
+const DOCUMENTATION: &str = "https://learn.microsoft.com/windows/win32/";
+
+/// Every text file of the Direct3D set, written once for the tests that read it.
+static DIRECT3D: std::sync::LazyLock<BTreeMap<String, String>> = std::sync::LazyLock::new(|| {
+    let winmd = std::env::var("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+    written("generate", &[winmd, SET.to_string()])
+});
+const SET: &str = "direct3d-glue";
 
 /// Returns every text file the generator writes for `command` of `inputs`, each by its path from `crates/`.
 fn written(command: &str, inputs: &[String]) -> BTreeMap<String, String> {
@@ -110,10 +121,10 @@ fn untrue(facts: &str, texts: &BTreeMap<String, String>) -> (Vec<String>, usize)
 fn each_line_that_follows_from_a_documented_fact_is_written() {
     let winmd = std::env::var("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
-    let [set, layout_check] = ["direct3d-glue", "layout-check"];
-    let mut texts = written("generate", &[winmd.clone(), set.to_string()]);
+    let layout_check = "layout-check";
+    let mut texts = DIRECT3D.clone();
     let layout = std::env::temp_dir().join(format!("gac-entries-{}.c", std::process::id()));
-    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg(layout_check).arg(&winmd).arg(set).arg(&layout).stdout(Stdio::null()).stderr(Stdio::null()).status().expect("the generator runs");
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg(layout_check).arg(&winmd).arg(SET).arg(&layout).stdout(Stdio::null()).stderr(Stdio::null()).status().expect("the generator runs");
     assert!(run.success(), "{layout_check} fails: {run}");
     texts.extend(std::fs::read_to_string(&layout).map(|text| (format!("{layout_check}.c"), text)));
     let _ = std::fs::remove_file(&layout);
@@ -134,6 +145,75 @@ fn each_line_that_follows_from_a_documented_fact_is_written() {
         })
         .collect();
     assert_eq!(twice, Vec::<String>::new());
+}
+
+/// Returns each name of the headers `text`, a file of an API's crate, documents whose page is not the one of that name, with the page.
+///
+/// A page is named by an interface and its method, by a structure, or by an enumeration, which is the page of its values too; a constant has none.
+fn linked_otherwise(text: &str) -> Vec<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut owner, mut otherwise) = (("", "none"), Vec::new());
+    for (at, line) in lines.iter().enumerate() {
+        let Some((name, rest)) = line.trim_start().strip_prefix("/// The header's `").and_then(|rest| rest.split_once('`')) else { continue };
+        let link = rest.split_once("](").and_then(|(_, link)| link.split_once(").")).and_then(|(link, _)| link.strip_prefix(DOCUMENTATION));
+        let page = link.unwrap_or("none");
+        let is_a_constant = lines[at..].iter().find(|line| line.starts_with("pub ")).is_some_and(|item| item.starts_with("pub const "));
+        let (place, own) = if line.starts_with(' ') && !owner.0.is_empty() {
+            (format!("{}::{name}", owner.0), format!("{}-{name}", owner.0))
+        } else if let Some((of, _)) = name.split_once("::") {
+            // (The length of an array of a structure, or of a method's parameter.)
+            (name.to_string(), name.split_once('(').map_or(of.to_string(), |(method, _)| method.replace("::", "-")))
+        } else if let Some(interface) = name.strip_prefix("IID_") {
+            (name.to_string(), interface.to_string())
+        } else if is_a_constant {
+            if page != owner.1 {
+                otherwise.push(format!("{name}: {page}"));
+            }
+            continue;
+        } else {
+            (name.to_string(), name.to_string())
+        };
+        if !line.starts_with(' ') && !is_a_constant {
+            owner = (name, page);
+        }
+        // (`nf-d3d11-id3d11device-createbuffer`: what it is of, its header, and its name.)
+        if page.rsplit('/').next().and_then(|page| page.splitn(3, '-').nth(2)) != Some(&own.to_lowercase()) {
+            otherwise.push(format!("{place}: {page}"));
+        }
+    }
+    otherwise
+}
+
+/// Checks that each name of the headers links to its own page, but those PAGES names.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_name_links_to_its_own_page() {
+    let is_of_an_interface = |file: &str| ["constants.rs", "enumerations.rs", "interface.rs", "structures.rs"].iter().any(|name| file.split_once('/').is_some_and(|(_, rest)| rest == *name));
+    let mut otherwise: Vec<String> = DIRECT3D.iter().filter(|(file, _)| is_of_an_interface(file)).flat_map(|(_, text)| linked_otherwise(text)).collect();
+    let mut stated: Vec<&str> = PAGES.lines().filter(|line| !line.starts_with('#')).collect();
+    otherwise.sort();
+    stated.sort_unstable();
+    assert_eq!(otherwise, stated);
+}
+
+/// Checks that a page of another name, and one missing, are each told: of a method, a structure, an enumeration, a value of one, an id and a length.
+#[test]
+fn a_page_of_another_name_is_told() {
+    let text = |of: &str| {
+        let line = |name: &str, page: &str| format!("/// The header's `{name}`{}, [as](https://learn.microsoft.com/windows/win32/api/a/{page}).\n", if name.contains("::") { " length" } else { "" });
+        [
+            line("IA", &format!("nn-a-ia{of}")) + "#[allow(\n    x\n)]\npub trait A {\n    " + &line("Get", &format!("nf-a-ia{of}-get")) + "    fn get();\n    /// The header's `Put`, [as](https://made.up).\n    fn put();\n}\n",
+            line("S", &format!("ns-a-s{of}")) + "pub struct S;\n",
+            line("E", &format!("ne-a-e{of}")) + "pub struct E;\n" + &line("E_ONE", &format!("ne-a-e{of}")) + "pub const E_ONE: E = 1;\n" + &line("E_TWO", "ne-a-another") + "pub const E_TWO: E = 2;\n",
+            line("IID_IA", &format!("nn-a-ia{of}")) + "pub const IID_IA: Guid = 1;\n" + &line("S::Of", &format!("ns-a-s{of}")) + "pub const S_OF: usize = 1;\n" + &line("IA::Get(p)", &format!("nf-a-ia{of}-get")) + "pub const GET: usize = 1;\n",
+            line("LIMIT", "nn-a-limit") + "pub const LIMIT: u32 = 1;\n",
+        ]
+    };
+    let told = |of: &str| text(of).iter().flat_map(|text| linked_otherwise(text)).collect::<Vec<_>>();
+    let always = ["IA::Put: none", "E_TWO: api/a/ne-a-another", "LIMIT: api/a/nn-a-limit"];
+    assert_eq!(told(""), always);
+    let of_another = ["IA: api/a/nn-a-ia2", "IA::Get: api/a/nf-a-ia2-get", always[0], "S: api/a/ns-a-s2", "E: api/a/ne-a-e2", always[1], "IID_IA: api/a/nn-a-ia2", "S::Of: api/a/ns-a-s2", "IA::Get(p): api/a/nf-a-ia2-get", always[2]];
+    assert_eq!(told("2"), of_another);
 }
 
 /// Checks that a line that is not there, one that may not be, a place that is none and a line of no fact are each told.

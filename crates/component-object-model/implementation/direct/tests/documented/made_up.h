@@ -7,10 +7,10 @@ struct made {
     struct made *other;
 };
 
-/* Answers with the other interface of the object it is called on, or fails with none, as the id asked for is IUnknown's. */
+/* Answers with the other interface of the object it is called on where the id asked for is IUnknown's, or fails and leaves the place as it was. */
 static HRESULT STDMETHODCALLTYPE made_QueryInterface(IUnknown *This, REFIID riid, void **ppvObject) {
     int is_found = !memcmp(riid, &IID_IUnknown, sizeof *riid);
-    *ppvObject = is_found ? ((struct made *)This)->other : NULL;
+    if (is_found) *ppvObject = ((struct made *)This)->other;
     return is_found ? S_OK : E_NOINTERFACE;
 }
 
@@ -82,7 +82,7 @@ void between_made_up(void) {
     void *left[] = {object, another, &same, &other};
     for (size_t at = 0; at < 4; at++) between_IUnknown_Release(left[at]);
     handing_out("Made::Objects");
-    VALUE("AreHeld", note_unsigned(held != NULL));
+    VALUE("AreHeld", note_unsigned(own.held != NULL));
     between_made_up_types();
 }
 

@@ -28,7 +28,7 @@ pub trait Direct3D12: Sized + direct3d_common::Direct3DCommon {
     /// src/api.rs).
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;
 
-    /// The header's `CreateDevice`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice).
+    /// The header's `D3D12CreateDevice`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-d3d12createdevice).
     fn create_device(
         &self,
         adapter: Option<UnknownRef<'_, Self>>,

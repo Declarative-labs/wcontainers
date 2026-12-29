@@ -779,3 +779,8 @@ in direct3d-12/conformance/suite.rs call D3D12CreateDevice
 + &direct3d_12::constants::IID_ID3D12_DEVICE,
 in direct3d-12/conformance/suite.rs call ID3D12Device::CreateCommandQueue on direct3d_12::Device
 + &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR
+
+# D3D12_CPU_DESCRIPTOR_HANDLE and D3D12_GPU_DESCRIPTOR_HANDLE each name a descriptor of a heap, D3D12_GPU_VIRTUAL_ADDRESS a byte of a buffer.
+in direct3d-12/interface.rs
++ /// The header's `D3D12_CPU_DESCRIPTOR_HANDLE` or `D3D12_GPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`,
++ /// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`,

@@ -49,9 +49,14 @@ fn with_objects<A, O, T>(suite: &Suite<A, O>, api: A, run: impl FnOnce(&mut O) -
     run(&mut objects)
 }
 
-/// Returns what `run` gives while the objects a drive of `api` calls are held, and nothing else calls them.
-pub fn while_made<A, O, T>(suite: &Suite<A, O>, api: A, run: impl FnOnce() -> T) -> T {
-    with_objects(suite, api, |_| run())
+/// Returns what is wrong of the answers of the objects a drive of `api` calls, once `ask` has asked each for each interface there is, and `noted` read C's notes.
+pub fn interfaces_answered_otherwise<A, O>(suite: &Suite<A, O>, api: A, ask: impl FnOnce(), noted: impl Fn() -> Vec<String>) -> Vec<String> {
+    with_objects(suite, api, |_| {
+        // (What the objects were made by is no answer to it.)
+        noted();
+        ask();
+        documented::answered_otherwise(suite.alias, &noted())
+    })
 }
 
 /// Returns what a drive of every method of `api` notes, its objects met first where it reads `logs`.

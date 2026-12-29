@@ -97,7 +97,7 @@ pub trait Direct3D11:
     /// src/api.rs).
     type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;
 
-    /// The header's `CreateDevice`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice).
+    /// The header's `D3D11CreateDevice`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice).
     fn create_device(
         &self,
         adapter: Option<
@@ -116,7 +116,7 @@ pub trait Direct3D11:
         ),
         HResult,
     >;
-    /// The header's `CreateDeviceAndSwapChain`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdeviceandswapchain).
+    /// The header's `D3D11CreateDeviceAndSwapChain`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdeviceandswapchain).
     #[allow(
         clippy::too_many_arguments,
         reason = "the method's own parameters, one to one (MAPPING.md)"
@@ -2666,6 +2666,7 @@ pub trait VideoContext3: VideoContext2 {
         histogram_offsets: &[u32],
         histogram_buffers: &[Option<&<Self::Api as Direct3D11>::Buffer>],
     ) -> Result<(), HResult>;
+    /// The header's `SubmitDecoderBuffers2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn submit_decoder_buffers2(
         &self,
         decoder: &<Self::Api as Direct3D11>::VideoDecoder,
@@ -2858,6 +2859,7 @@ pub trait VideoDevice2: VideoDevice1 {
             impl wcontainers_volatile_bytes::VolatileBytesMut,
         >,
     ) -> Result<(), HResult>;
+    /// The header's `NegotiateCryptoSessionKeyExchangeMT`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn negotiate_crypto_session_key_exchange_mt(
         &self,
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,

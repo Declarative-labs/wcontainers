@@ -503,8 +503,11 @@ pub trait FactoryMedia: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     ) -> Result<<Self::Api as DirectXGraphicsInfrastructure>::DecodeSwapChain, HResult>;
 }
 
+/// The header's `IDXGraphicsAnalysis`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub trait GraphicsAnalysis: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
+    /// The header's `BeginCapture`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn begin_capture(&self);
+    /// The header's `EndCapture`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn end_capture(&self);
 }
 

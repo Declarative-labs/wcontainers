@@ -1182,7 +1182,7 @@ impl<'a> Generator<'a> {
                 let name = format!("{}_LENGTH", name.trim_matches(WORD_SEPARATOR));
                 let element = self.value(inner, at, outer, &format!("{place}Element"));
                 let length = i128::try_from(*length).unwrap_or_default();
-                self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, None));
+                self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, outer.and_then(|(record, _)| documentation(&record.attributes))));
                 format!("[{element}; crate::constants::{name}]")
             }
             Type::Name(name) if name.namespace.is_empty() => {
@@ -1632,9 +1632,8 @@ impl<'a> Generator<'a> {
     fn method_text(&self, method: &Method, at: At<'_>, place: &str, out: &mut String) {
         let (inputs, result) = self.signature(method, at, place);
         let name = names::escaped(names::snake_case(&method.name));
-        if let Some(link) = documentation(&method.attributes) {
-            out.push_str(&doc_line(INDENT, &method.name, Some(&link)));
-        }
+        // (An export's place is its own name.)
+        out.push_str(&doc_line(INDENT, place.rsplit(PATH_SEPARATOR).next().unwrap_or(place), documentation(&method.attributes).as_deref()));
         if let Some(not_yet) = self.not_yet_of(place) {
             let _ = writeln!(out, "    ///\n    /// Answers `true` for S_OK, the data written, and `false` for {not_yet:#x} (S_FALSE), not yet ready and nothing written.");
         }
@@ -1670,9 +1669,7 @@ impl<'a> Generator<'a> {
         let at = At { api, api_type: API_OF_AN_OBJECT };
         let methods: Vec<&Method> = interface.methods.iter().collect();
         self.shared_error_allow(&methods, out);
-        if let Some(link) = documentation(&interface.attributes) {
-            out.push_str(&doc_line("", &interface.name, Some(&link)));
-        }
+        out.push_str(&doc_line("", &interface.name, documentation(&interface.attributes).as_deref()));
         let base = interface.base.clone().unwrap_or_else(|| key(UNKNOWN.0, UNKNOWN.1));
         // (IUnknown, COM's, is no interface of the set: COM's crate holds no namespace.)
         let is_root = !self.interface_api.contains_key(&base);

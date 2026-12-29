@@ -1127,25 +1127,25 @@ pub const IID_ID3D12_ROOT_SIGNATURE: component_object_model::structures::Guid =
         data3: 0x4ee8,
         data4: [0x8b, 0xe5, 0xa9, 0x46, 0xa1, 0x42, 0x92, 0x14],
     };
-/// The header's `D3D12_BLEND_DESC::RenderTarget`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_BLEND_DESC::RenderTarget`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_blend_desc).
 pub const D3D12_BLEND_DESC_RENDERTARGET_LENGTH: usize = 8;
 /// The header's `D3D12_CLEAR_VALUE::_Anonymous_e__Union::Color`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D12_CLEAR_VALUE_ANONYMOUS_E_UNION_COLOR_LENGTH: usize = 4;
-/// The header's `D3D12_GRAPHICS_PIPELINE_STATE_DESC::RTVFormats`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_GRAPHICS_PIPELINE_STATE_DESC::RTVFormats`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_graphics_pipeline_state_desc).
 pub const D3D12_GRAPHICS_PIPELINE_STATE_DESC_RTVFORMATS_LENGTH: usize = 8;
 /// The header's `D3D12_PROGRAM_IDENTIFIER::OpaqueData`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D12_PROGRAM_IDENTIFIER_OPAQUEDATA_LENGTH: usize = 4;
-/// The header's `D3D12_RAYTRACING_INSTANCE_DESC::Transform`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_RAYTRACING_INSTANCE_DESC::Transform`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_raytracing_instance_desc).
 pub const D3D12_RAYTRACING_INSTANCE_DESC_TRANSFORM_LENGTH: usize = 12;
-/// The header's `D3D12_RT_FORMAT_ARRAY::RTFormats`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_RT_FORMAT_ARRAY::RTFormats`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_rt_format_array).
 pub const D3D12_RT_FORMAT_ARRAY_RTFORMATS_LENGTH: usize = 8;
 /// The header's `D3D12_SAMPLER_DESC2::_Anonymous_e__Union::FloatBorderColor`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D12_SAMPLER_DESC2_ANONYMOUS_E_UNION_FLOATBORDERCOLOR_LENGTH: usize = 4;
 /// The header's `D3D12_SAMPLER_DESC2::_Anonymous_e__Union::UintBorderColor`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const D3D12_SAMPLER_DESC2_ANONYMOUS_E_UNION_UINTBORDERCOLOR_LENGTH: usize = 4;
-/// The header's `D3D12_SAMPLER_DESC::BorderColor`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_SAMPLER_DESC::BorderColor`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_sampler_desc).
 pub const D3D12_SAMPLER_DESC_BORDERCOLOR_LENGTH: usize = 4;
-/// The header's `D3D12_SERIALIZED_DATA_DRIVER_MATCHING_IDENTIFIER::DriverOpaqueVersioningData`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `D3D12_SERIALIZED_DATA_DRIVER_MATCHING_IDENTIFIER::DriverOpaqueVersioningData`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_serialized_data_driver_matching_identifier).
 pub const D3D12_SERIALIZED_DATA_DRIVER_MATCHING_IDENTIFIER_DRIVEROPAQUEVERSIONINGDATA_LENGTH:
     usize = 16;
 /// The header's `ID3D12GraphicsCommandList::ClearRenderTargetView(ColorRGBA)`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-clearrendertargetview).
