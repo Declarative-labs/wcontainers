@@ -724,7 +724,7 @@ fn generate_mips_of_an_integer_twin_reads_snorm_values_from_minus_one() {
 /// Textures read each their own way for their levels, through the sampler, in the program, or as the numbers their words stand for, take
 /// turns on one device: each is averaged as its own values are.
 #[test]
-fn levels_read_each_their_own_way_take_turns() {
+pub(super) fn levels_read_each_their_own_way_take_turns() {
     let mut r = with_caps(|c| c.formats.uses[Format::R32Float as usize].remove(FormatUse::FILTER));
     let words = |v: [u16; 4]| v.map(u16::to_le_bytes).concat();
     // The format, what its values are, two texels taking turns, and their average.

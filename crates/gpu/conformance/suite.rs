@@ -3,6 +3,8 @@
 //! stated tolerance where they do not, and ends by checking the device is still working. A back end
 //! runs them all with [`crate::tests!`].
 
+pub mod keys;
+
 use wcontainers_gpu::{
     caps::*, draw::*, error::*, format::*, occlusion::*, passes::*, reflect::*, resource::*,
     shader::*, slow::*, state::*, *,
@@ -5714,7 +5716,7 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
 /// 37 x 21, and 17 x 9). Then, on the four-sample target, a draw whose counting program writes alpha
 /// 0 with alpha to coverage, which covers no sample (Direct3D 11 and Vulkan: alpha 0 gives an empty
 /// coverage mask), counts 0, the same draw without it counts every sample, and so do the two drawn in one query, in
-/// either order.
+/// either order; and one of alpha 1 on a single sample counts each pixel.
 pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut b: B) {
     const COUNTED: &str = "
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -5767,6 +5769,7 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
         (40, 24, 4, 37, 21, &transparent, without, 37 * 21 * 4),
         (40, 24, 4, 37, 21, &transparent, &[true, false], 37 * 21 * 4),
         (40, 24, 4, 37, 21, &transparent, &[false, true], 37 * 21 * 4),
+        (40, 24, 1, 37, 21, &counting, with, 37 * 21),
     ];
     for (width, height, samples, w, h, program, draws, want) in cases {
         let texture = b
@@ -5843,6 +5846,7 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
             "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {draws:?}"
         );
         passes.close(&mut b).expect("close");
+        counter.targets.iter().for_each(|t| keys::made(&t.key));
     }
     ok(&mut b);
 }
@@ -13607,9 +13611,16 @@ struct V { @builtin(position) at: vec4<f32>, @location(0) c: vec4<f32>, @locatio
     let mut turned = alike;
     turned.attributes[0] = attribute(1, 0);
     turned.attributes[1] = attribute(0, 1);
+    // A stream nothing reads, and an attribute the program does not.
+    let mut wider = alike;
+    wider.streams[2] = Some(element);
+    let mut longer = alike;
+    longer.attributes[2] = attribute(2, 1);
     let own = [110, 115];
     let ways = [
         ("alike", alike, [10, 15], own),
+        ("another stream", wider, [10, 15], own),
+        ("another attribute", longer, [10, 15], own),
         ("input", turned, own, [10, 15]),
         ("stream", with(|a, _| a.stream = 1), own, own),
         ("place", with(|a, _| a.offset = 4), [20, 25], own),
@@ -18488,6 +18499,7 @@ pub fn the_pass_tracker_fits_each_target_differing_in_one_dimension<B: Gpu>(mut 
             "{what}"
         );
     }
+    passes.pool.iter().for_each(|t| keys::made(&t.key));
     ok(&mut b);
 }
 
@@ -19598,6 +19610,65 @@ pub fn mips_generated_for_some_layers_leave_the_others<B: Gpu>(mut b: B) {
                     vec![want; 4 * texels],
                     "layer {layer} level {level} after layers {layers:?}"
                 );
+            }
+        }
+    }
+    ok(&mut b);
+}
+
+/// The levels of a 2D texture, an array and a volume of one format, made in turn on one device and again: each texel of a level is the
+/// average of the four above it in its own layer, and of a volume of the eight above it, so of two slices.
+pub fn levels_of_an_array_and_a_volume_take_turns<B: Gpu>(mut b: B) {
+    let format = Format::Rgba8Unorm;
+    needs(&b, format, FormatUse::RENDER | FormatUse::COPY_OUT);
+    let (d2, d3) = (TextureDimension::D2, TextureDimension::D3);
+    // What each layer or slice of level 0 holds, and those of level 1.
+    let kinds: [(_, &[u8], &[u8]); 3] = [
+        (d2, &[100], &[100]),
+        (d2, &[30, 90], &[30, 90]),
+        (d3, &[40, 80, 120, 200], &[60, 160]),
+    ];
+    let side = 4;
+    let made = kinds.map(|(dimension, layers, _)| {
+        let desc = TextureDesc {
+            dimension,
+            format,
+            width: side,
+            height: side,
+            depth_or_layers: layers.len() as u32,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::RENDER
+                | TextureUsage::SAMPLE
+                | TextureUsage::COPY_SRC
+                | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        };
+        let texture = b.create_texture(&desc).expect("create_texture");
+        (desc, texture)
+    });
+    for turn in 0..2 {
+        for ((desc, texture), (dimension, first, second)) in made.iter().zip(&kinds) {
+            let volume = *dimension == d3;
+            // A volume's slices are the rows of images of its one layer.
+            let at = |mip, n: usize| {
+                let n = n as u32;
+                let mut region = region(texture, mip, if volume { 0 } else { n }, 0, 0);
+                region.origin.z = if volume { n } else { 0 };
+                region
+            };
+            for (n, value) in first.iter().enumerate() {
+                let bytes = [*value; 64];
+                let whole = extent(side, side, 1);
+                b.write_texture(&at(0, n), whole, &bytes, 4 * side, side, WriteMode::Ordered);
+            }
+            b.generate_mips(texture, desc, format, 1..2, 0..u32::MAX)
+                .expect("generate_mips");
+            for (n, value) in second.iter().enumerate() {
+                let got = read_texture(&mut b, at(1, n), extent(side / 2, side / 2, 1), 4);
+                let what = format!("{dimension:?} of {}, {n}, turn {turn}", first.len());
+                assert_eq!(got, [*value; 16], "{what}");
             }
         }
     }
@@ -22824,6 +22895,11 @@ macro_rules! tests {
         #[test]
         fn mips_generated_for_some_layers_leave_the_others() {
             $crate::mips_generated_for_some_layers_leave_the_others($value);
+        }
+
+        #[test]
+        fn levels_of_an_array_and_a_volume_take_turns() {
+            $crate::levels_of_an_array_and_a_volume_take_turns($value);
         }
 
         #[test]

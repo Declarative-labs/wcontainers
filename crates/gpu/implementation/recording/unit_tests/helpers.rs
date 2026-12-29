@@ -3793,7 +3793,7 @@ fn a_released_tracker_gives_back_its_temporaries() {
 /// Each built-in program is made once, whichever others were made before and after it: the copies of samples of three
 /// kinds, twice over.
 #[test]
-fn each_built_in_program_is_made_once_among_several() {
+pub(super) fn each_built_in_program_is_made_once_among_several() {
     let mut k = Kit::new();
     let mut made = Vec::new();
     for _ in 0..2 {

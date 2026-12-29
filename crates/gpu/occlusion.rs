@@ -12,7 +12,7 @@ use crate::Gpu;
 use crate::MAX_BINDING_SETS;
 use crate::draw::{ScissorRect, Viewport};
 use crate::format::Format;
-use crate::passes::PassTargets;
+use crate::passes::{PassTargets, PooledKey};
 use crate::state::{IndexFormat, Topology};
 use alloc::vec::Vec;
 
@@ -73,10 +73,10 @@ pub struct CountedDraw<'a, B: Gpu> {
     pub instances_step_by_one: bool,
 }
 
-/// A pooled texture and its view, by size, format and sample count.
+/// A pooled texture and its view.
 #[derive(Debug)]
 pub struct PooledTexture<B: Gpu> {
-    pub key: (u32, u32, Format, u32),
+    pub key: PooledKey,
     pub texture: B::Texture,
     pub view: B::TextureView,
 }

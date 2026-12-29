@@ -7,6 +7,7 @@ use wcontainers_gpu::error::{DeviceStatus, GpuError};
 use wcontainers_gpu::format::Format;
 use wcontainers_gpu::helpers::Helpers;
 use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter, PooledTexture};
+use wcontainers_gpu::passes::PooledKey;
 use wcontainers_gpu::passes::{ColorTarget, PassTargets, PassTracker, Target};
 use wcontainers_gpu::resource::{
     BufferDesc, BufferUsage, CompareFn, Extent, MapIntent, Origin, QueryKind, ReadSource,
@@ -275,13 +276,13 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
         assert_eq!(passes.pool.len(), (n + 1).min(most), "pass {n}");
         if n < sizes.len() {
             // Of ever other sizes, the ones just used.
-            let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.0).collect();
+            let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.width).collect();
             kept.sort_unstable();
             assert_eq!(kept, sizes[(n + 1).saturating_sub(most)..=n], "pass {n}");
         }
         assert_eq!(b.held(), own + 2 * passes.pool.len(), "pass {n}");
     }
-    let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.0).collect();
+    let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.width).collect();
     kept.sort_unstable();
     let last = &sizes[sizes.len() + 1 - most..];
     assert_eq!(kept, [&[3], last].concat());
@@ -299,7 +300,11 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
     assert_eq!(read(&mut b, &small), [255, 0, 0, 255].repeat(4));
     assert_eq!(read(&mut b, &other), [0, 0, 255, 255].repeat(4));
     let held = |passes: &PassTracker<Device>| {
-        let mut kept: Vec<(u32, Format)> = passes.pool.iter().map(|t| (t.key.0, t.key.2)).collect();
+        let mut kept: Vec<(u32, Format)> = passes
+            .pool
+            .iter()
+            .map(|t| (t.key.width, t.key.format))
+            .collect();
         kept.sort_unstable_by_key(|(width, format)| (*format as usize, *width));
         kept
     };
@@ -741,7 +746,11 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
             "{what}"
         );
     }
-    let mut kept: Vec<(u32, u32)> = counter.targets.iter().map(|t| (t.key.0, t.key.3)).collect();
+    let mut kept: Vec<(u32, u32)> = counter
+        .targets
+        .iter()
+        .map(|t| (t.key.width, t.key.samples))
+        .collect();
     kept.sort_unstable();
     // Those used last: the size of 91 was used again since those of 92 and 93 were.
     let singles = [91, 94, 95, 96, 97, 98, 99].map(|width| (width, 1));
@@ -758,7 +767,12 @@ fn a_released_counter_gives_back_every_object() {
     let mut pooled = |width| {
         let t = target(&mut b, (width, 2), Format::R16Float, 1);
         PooledTexture {
-            key: (width, 2, t.format, 1),
+            key: PooledKey {
+                width,
+                height: 2,
+                format: t.format,
+                samples: 1,
+            },
             texture: t.texture,
             view: t.view,
         }

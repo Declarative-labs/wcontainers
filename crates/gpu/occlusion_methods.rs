@@ -9,7 +9,7 @@ use crate::draw::{
 use crate::error::GpuError;
 use crate::format::Format;
 use crate::occlusion::*;
-use crate::passes::{PassTargets, PassTracker};
+use crate::passes::{PassTargets, PassTracker, PooledKey};
 use crate::passes_methods::pooled_texture;
 use crate::resource::{
     BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, Extent, MapIntent, Origin,
@@ -440,8 +440,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             bindings,
             immediates: &[],
             groups: DispatchGroups::Direct([
-                target.key.0.div_ceil(SUMMING_SIDE),
-                target.key.1.div_ceil(SUMMING_SIDE),
+                target.key.width.div_ceil(SUMMING_SIDE),
+                target.key.height.div_ceil(SUMMING_SIDE),
                 1,
             ]),
         });
@@ -455,7 +455,12 @@ impl<B: Gpu> OcclusionCounter<B> {
         let Some(d) = passes.targets().and_then(|t| t.depth.clone()) else {
             return Ok(());
         };
-        let key = (d.width, d.height, d.format, d.samples);
+        let key = PooledKey {
+            width: d.width,
+            height: d.height,
+            format: d.format,
+            samples: d.samples,
+        };
         let usage = TextureUsage::RENDER
             .union(TextureUsage::COPY_SRC)
             .union(TextureUsage::COPY_DST);
@@ -516,7 +521,13 @@ impl<B: Gpu> OcclusionCounter<B> {
             .union(TextureUsage::SAMPLE);
         // One of the targets' samples, then one of a single sample, which is the same where they have one.
         for samples in [size.2, 1] {
-            self.counting_target(b, (size.0, size.1, format, samples), usage)?;
+            let key = PooledKey {
+                width: size.0,
+                height: size.1,
+                format,
+                samples,
+            };
+            self.counting_target(b, key, usage)?;
         }
         let single = self.targets.len() - 1;
         let t = if TextureDesc::multisampled(size.2) {
@@ -760,8 +771,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             &at(&from.texture),
             &at(&to.texture),
             Extent {
-                width: from.key.0,
-                height: from.key.1,
+                width: from.key.width,
+                height: from.key.height,
                 depth_or_layers: 1,
             },
         );
@@ -878,7 +889,7 @@ impl<B: Gpu> OcclusionCounter<B> {
 
     fn pooled(
         b: &mut B,
-        key: (u32, u32, Format, u32),
+        key: PooledKey,
         usage: TextureUsage,
     ) -> Result<PooledTexture<B>, GpuError> {
         let (texture, view) = pooled_texture(b, key, usage)?;
@@ -894,7 +905,7 @@ impl<B: Gpu> OcclusionCounter<B> {
     fn remade(
         b: &mut B,
         slot: &mut Option<PooledTexture<B>>,
-        key: (u32, u32, Format, u32),
+        key: PooledKey,
         usage: TextureUsage,
     ) -> Result<(), GpuError> {
         if slot.as_ref().is_some_and(|t| t.key == key) {
@@ -911,7 +922,7 @@ impl<B: Gpu> OcclusionCounter<B> {
     fn counting_target(
         &mut self,
         b: &mut B,
-        key: (u32, u32, Format, u32),
+        key: PooledKey,
         usage: TextureUsage,
     ) -> Result<(), GpuError> {
         if let Some(at) = self.targets.iter().position(|t| t.key == key) {

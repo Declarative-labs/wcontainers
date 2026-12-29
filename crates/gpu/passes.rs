@@ -66,10 +66,19 @@ pub struct ScopeUse {
     pub storage_write: bool,
 }
 
-/// A temporary attachment of a fitted pass, pooled by size, format and sample count.
+/// What a pooled texture of one level and layer is found by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PooledKey {
+    pub width: u32,
+    pub height: u32,
+    pub format: Format,
+    pub samples: u32,
+}
+
+/// A temporary attachment of a fitted pass, pooled.
 #[derive(Debug)]
 pub struct TemporaryTarget<B: Gpu> {
-    pub key: (u32, u32, Format, u32),
+    pub key: PooledKey,
     pub texture: B::Texture,
     pub view: B::TextureView,
     /// The pass that took it last, of those [`PassTracker::opened`] counts: it is in use while that is the last one.

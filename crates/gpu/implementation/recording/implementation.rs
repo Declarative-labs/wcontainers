@@ -66,6 +66,16 @@ impl Recorder {
     }
 }
 
+/// Notes the built-in programs it made, which no call takes from its table.
+#[cfg(test)]
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        for (which, _) in &self.helpers.programs {
+            wcontainers_gpu_conformance::keys::made(which);
+        }
+    }
+}
+
 /// What a recording back end is made from.
 #[derive(Debug)]
 pub struct RecorderConfig {

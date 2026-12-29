@@ -7,6 +7,7 @@ mod draws;
 mod evaluator;
 mod fast_paths;
 mod helpers;
+mod keys;
 mod programs;
 mod recorder;
 mod rules;

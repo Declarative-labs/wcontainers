@@ -104,10 +104,15 @@ impl<B: Gpu> Default for PassTracker<B> {
 /// A single-level 2D texture of the width, height, format and samples `key` says, and its view.
 pub(crate) fn pooled_texture<B: Gpu>(
     b: &mut B,
-    key: (u32, u32, Format, u32),
+    key: PooledKey,
     usage: TextureUsage,
 ) -> Result<(B::Texture, B::TextureView), GpuError> {
-    let (width, height, format, samples) = key;
+    let PooledKey {
+        width,
+        height,
+        format,
+        samples,
+    } = key;
     let texture = TextureDesc {
         dimension: TextureDimension::D2,
         format,
@@ -446,7 +451,7 @@ impl<B: Gpu> PassTracker<B> {
     }
 
     /// A pooled temporary of this size, format and sample count, made if none is free.
-    fn temporary(&mut self, b: &mut B, key: (u32, u32, Format, u32)) -> Result<usize, GpuError> {
+    fn temporary(&mut self, b: &mut B, key: PooledKey) -> Result<usize, GpuError> {
         let now = self.opened;
         if let Some(i) = self
             .pool
@@ -509,7 +514,15 @@ impl<B: Gpu> PassTracker<B> {
             return Err(GpuError::Absent(Features::MULTISAMPLE_READ));
         } else {
             b.record_slow_path(SlowPath::MultisampleCopyResolved);
-            let k = self.temporary(b, (src.width, src.height, src.format, 1))?;
+            let k = self.temporary(
+                b,
+                PooledKey {
+                    width: src.width,
+                    height: src.height,
+                    format: src.format,
+                    samples: 1,
+                },
+            )?;
             b.resolve(&src.region(), &self.pool[k].region(), src.format);
             (self.pool[k].view.clone(), Builtin::SampleCopy(kind, false))
         };
@@ -598,7 +611,15 @@ impl<B: Gpu> PassTracker<B> {
                     let Some(c) = c else { continue };
                     let t = &c.target;
                     if (t.width, t.height) != (width, height) {
-                        let k = self.temporary(b, (width, height, t.format, t.samples))?;
+                        let k = self.temporary(
+                            b,
+                            PooledKey {
+                                width,
+                                height,
+                                format: t.format,
+                                samples: t.samples,
+                            },
+                        )?;
                         let (load, store) = self.ops.colors[i];
                         if load == LoadOp::Load && TextureDesc::multisampled(t.samples) {
                             let temporary = self.pool[k].target(t.format);
@@ -611,7 +632,15 @@ impl<B: Gpu> PassTracker<B> {
                     if let Some(r) = &c.resolve
                         && (r.width, r.height) != (width, height)
                     {
-                        open.resolves[i] = Some(self.temporary(b, (width, height, r.format, 1))?);
+                        open.resolves[i] = Some(self.temporary(
+                            b,
+                            PooledKey {
+                                width,
+                                height,
+                                format: t.format,
+                                samples: 1,
+                            },
+                        )?);
                     }
                 }
                 open.common = Some(ScissorRect {
@@ -675,9 +704,9 @@ impl<B: Gpu> TemporaryTarget<B> {
             mip: 0,
             layer: 0,
             depth_slice: 0,
-            width: self.key.0,
-            height: self.key.1,
-            samples: self.key.3,
+            width: self.key.width,
+            height: self.key.height,
+            samples: self.key.samples,
         }
     }
 
