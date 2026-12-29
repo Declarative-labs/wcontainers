@@ -19675,6 +19675,129 @@ pub fn levels_of_an_array_and_a_volume_take_turns<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Each of as many targets as there may be, of colours, of whole numbers and of signed ones, is cleared to its own numbers as its own kind.
+pub fn each_target_is_cleared_by_its_own_numbers<B: Gpu>(mut b: B) {
+    let kinds = [Format::Rgba8Unorm, Format::Rgba8Uint, Format::Rgba8Sint];
+    let count = b.caps().limits.color_targets as usize;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    // Which kind comes first moves on, so that each is at each place.
+    for first in 0..kinds.len() {
+        let formats: Vec<_> = (0..count)
+            .map(|n| kinds[(first + n) % kinds.len()])
+            .collect();
+        let values: Vec<_> = (0..count as u8)
+            .map(|n| [0, 1, 2, 3].map(|c| 16 * n + 5 * c))
+            .collect();
+        let made: Vec<_> = formats
+            .iter()
+            .map(|&format| {
+                let made = texture(&mut b, format, (1, 1), 1, 1, usage);
+                let whole = view(&mut b, &made, format);
+                (made, whole)
+            })
+            .collect();
+        let mut colors: [_; MAX_COLOR_TARGETS] = Default::default();
+        for (n, (slot, (_, view))) in colors.iter_mut().zip(&made).enumerate() {
+            let of_kind = |v: u8| match formats[n] {
+                Format::Rgba8Unorm => (f32::from(v) / 255.0).to_bits(),
+                _ => u32::from(v),
+            };
+            let value = LoadOp::Clear(values[n].map(of_kind));
+            *slot = color_pass::<B>(view, value).colors[0].take();
+        }
+        let cleared = PassDesc {
+            colors,
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        pass_of(&mut b, &cleared, &[]);
+        for (n, (texture, _)) in made.iter().enumerate() {
+            let got = read_texture(&mut b, region(texture, 0, 0, 0, 0), extent(1, 1, 1), 4);
+            assert_eq!(got, values[n], "target {n} of {formats:?}");
+        }
+    }
+    ok(&mut b);
+}
+
+/// Each target whose format holds no alpha is read as opaque after a draw gives it another, wherever it is among those that hold one.
+pub fn a_target_without_alpha_stays_opaque_at_each_place<B: Gpu>(mut b: B) {
+    const DRAWN: &str = "
+struct Out {
+    @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>, @location(3) d: vec4<f32>,
+}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs() -> Out {
+    let given = vec4<f32>(0.2, 0.4, 0.6, 0.2);
+    return Out(given, given, given, given);
+}";
+    const SEEN: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return textureLoad(t, vec2<i32>(0), 0); }";
+    const TARGETS: usize = 4;
+    let layout = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    let vl = b
+        .create_vertex_layout(&layout)
+        .expect("create_vertex_layout");
+    let p = program(&mut b, DRAWN, "vs", "fs");
+    let seen = program(&mut b, SEEN, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vp = viewport(1, 1);
+    for format in [Format::Bgrx8Unorm, Format::B5g6r5Unorm] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::RENDER) {
+            continue;
+        }
+        for without in [0b0001u32, 0b0010, 0b0100, 0b1000, 0b1111] {
+            let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+            let made: [_; TARGETS] = core::array::from_fn(|n| {
+                let lacks = without >> n & 1 == 1;
+                let format = if lacks { format } else { Format::Rgba8Unorm };
+                let texture = texture(&mut b, format, (1, 1), 1, 1, usage);
+                (view(&mut b, &texture, format), lacks)
+            });
+            let mut colors: [_; MAX_COLOR_TARGETS] = Default::default();
+            for (slot, (view, _)) in colors.iter_mut().zip(&made) {
+                *slot = color_pass::<B>(view, LoadOp::Clear([0; 4])).colors[0].take();
+            }
+            let list = Topology::TriangleList;
+            let whole = vertices(0, 3);
+            let drawn = call(&p, &bl, &ds, &rs, &vl, &[], &vp, list, whole);
+            let into = PassDesc {
+                colors,
+                depth: None,
+                empty: None,
+                occlusion: None,
+            };
+            pass_of(&mut b, &into, &[drawn]);
+            for (n, (view, lacks)) in made.iter().enumerate() {
+                let set = b.create_binding_set(&[loaded::<B>(32, view)]);
+                let set = set.expect("create_binding_set");
+                let (told, target) = rgba8_target(&mut b, 1);
+                let shown = DrawCall {
+                    bindings: [Some(&set), None, None, None],
+                    ..call(&seen, &bl, &ds, &rs, &vl, &[], &vp, list, vertices(0, 3))
+                };
+                let into = color_pass::<B>(&target, LoadOp::Clear([0; 4]));
+                pass_of(&mut b, &into, &[shown]);
+                let got = read_texture(&mut b, region(&told, 0, 0, 0, 0), extent(1, 1, 1), 4);
+                let want = if *lacks { 255 } else { 51 };
+                assert_eq!(got[3], want, "{format:?} at {without:#06b}, target {n}");
+            }
+        }
+    }
+    ok(&mut b);
+}
+
 /// Draws with alpha to coverage on, then off, then on, into four samples, and states the resolved picture twice.
 pub fn each_draw_takes_its_own_alpha_to_coverage<B: Gpu>(mut b: B) {
     // Each draw takes its own blend block's alpha to coverage, which covers no sample at alpha 0 and every
@@ -22895,6 +23018,16 @@ macro_rules! tests {
         #[test]
         fn mips_generated_for_some_layers_leave_the_others() {
             $crate::mips_generated_for_some_layers_leave_the_others($value);
+        }
+
+        #[test]
+        fn each_target_is_cleared_by_its_own_numbers() {
+            $crate::each_target_is_cleared_by_its_own_numbers($value);
+        }
+
+        #[test]
+        fn a_target_without_alpha_stays_opaque_at_each_place() {
+            $crate::a_target_without_alpha_stays_opaque_at_each_place($value);
         }
 
         #[test]

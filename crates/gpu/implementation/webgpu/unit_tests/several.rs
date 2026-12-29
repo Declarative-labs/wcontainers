@@ -483,6 +483,55 @@ struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f }}
     }
 }
 
+/// Targets of whole numbers and of signed ones take what is drawn whatever their blend, as every API has them do, beside one of colours
+/// that is added to, wherever each is among the three.
+#[test]
+fn a_blend_leaves_whole_and_signed_numbers_alone() {
+    let kinds = [
+        (Format::Rgba8Uint, "vec4u(5u, 6u, 7u, 8u)", [5, 6, 7, 8]),
+        (Format::Rgba8Sint, "vec4i(-5, 6, -7, 8)", [251, 6, 249, 8]),
+        (
+            Format::Rgba8Unorm,
+            "vec4f(0.2, 0.4, 0.2, 0.4)",
+            [102, 204, 102, 204],
+        ),
+    ];
+    for first in 0..kinds.len() {
+        let mut kinds = kinds;
+        kinds.rotate_left(first);
+        let mut b = device();
+        let ty = |given: &str| given[..5].to_owned();
+        let [x, y, z] = kinds.map(|(_, given, _)| given);
+        let source = format!(
+            "{COVER}
+struct Out {{ @location(0) a: {}, @location(1) b: {}, @location(2) c: {} }}
+@fragment fn ps() -> Out {{ return Out({x}, {y}, {z}); }}",
+            ty(x),
+            ty(y),
+            ty(z)
+        );
+        let mut k = kit(&mut b, &source);
+        let mut desc = draw::opaque();
+        let add = BlendComponent {
+            src: BlendFactor::One,
+            dst: BlendFactor::One,
+            op: BlendOp::Add,
+        };
+        desc.targets[0].blend = Some((add, add));
+        k.blend = b.create_blend(&desc).unwrap();
+        let targets = kinds.map(|(format, ..)| target(&mut b, format));
+        b.begin_pass(&pass(targets.iter().map(|t| &t.1).enumerate()));
+        b.draw(&triangle(&k));
+        b.draw(&triangle(&k));
+        b.end_pass();
+        for ((format, _, want), (texture, _)) in kinds.iter().zip(&targets) {
+            let got = texels(&mut b, texture, 4);
+            assert_eq!(got, want.repeat(16), "{format:?}, {first} first");
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
 /// Each word of 24-bit depth that the device samples as another's float is told apart, wherever it is among them.
 #[test]
 fn each_colliding_word_of_depth_is_told_apart() {
