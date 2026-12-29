@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+use super::documented::NAMES_BETWEEN;
 use super::known::{in_rounds, round};
 use super::whole::WROTE;
 use super::{Driven, Met, Placement, every_not_called_line, place_of, placement, received_line};
@@ -124,12 +125,12 @@ pub fn some(value: String) -> String {
 
 /// Returns the summary of a list, each element's summary in order.
 pub fn list(each: Vec<String>) -> String {
-    format!("[{}]", each.join(", "))
+    format!("[{}]", each.join(NAMES_BETWEEN))
 }
 
 /// Returns the summary of a tuple, each part's summary in order.
 pub fn tuple(parts: Vec<String>) -> String {
-    format!("({})", parts.join(", "))
+    format!("({})", parts.join(NAMES_BETWEEN))
 }
 
 /// Returns the summary of a mapping: its pitches (its memory is compared by what the caller reads and writes).

@@ -62,7 +62,7 @@ const SIGNATURES_FILE: &str = "signatures.c";
 const LAID_OUT_FILE: &str = "laid_out.rs";
 /// What says where each entry and each field of a direct crate lies, in its own files compiled again: what stands in it is each crate's own.
 const LAID_OUT: &str = include_str!("../harness/documented/laid_out.rs");
-const LAID_OUT_MARKS: [&str; 3] = ["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
+const LAID_OUT_MARKS: &[&str] = &["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
 /// The lists of an API's documented names, each with what it gives every name to.
 const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("FIELDS", ROW), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
@@ -74,7 +74,7 @@ const WIDTH: usize = 150;
 const TEST: &str = include_str!("../harness/documented/main.rs");
 const BUILD: &str = include_str!("../harness/documented/build.rs");
 /// What stands in `TEST` for what is each API's own, in the order `write_between` gives it.
-const MARKS: [&str; 14] = ["@LAID_OUT@", "@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
+const MARKS: &[&str] = &["@LAID_OUT@", "@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
 /// The folder of an API's conformance suite.
 const SUITE_FOLDER: &str = "conformance";
 /// The feature under which the C is compiled, and the other files of the test.
@@ -1026,7 +1026,7 @@ mod tests {
     ///
     /// A method is its interface's, by what it returns and its parameters as its page declares them
     /// (<https://learn.microsoft.com/windows/win32/api>), less what is constant of them.
-    const ROWS: [(&str, &str, &str); 24] = [
+    const ROWS: [(&str, &str, &str); 31] = [
         ("direct3d-11", "INTERFACES", "row(ID3D11Buffer)"),
         ("direct3d-11", "METHODS", "row(ID3D11Device, CreateTexture2D, HRESULT, D3D11_TEXTURE2D_DESC *, D3D11_SUBRESOURCE_DATA *, ID3D11Texture2D **)"),
         ("direct3d-11", "METHODS", "row(ID3D11DeviceContext, VSSetConstantBuffers, void, uint32_t, uint32_t, ID3D11Buffer **)"),
@@ -1038,7 +1038,7 @@ mod tests {
         ("direct3d-12", "METHODS", "row(ID3D12Fence, GetCompletedValue, uint64_t)"),
         ("directx-graphics-infrastructure", "EXPORTS", "row(DXGIDeclareAdapterRemovalSupport, HRESULT, void)"),
         ("directx-graphics-infrastructure", "EXPORTS", "row(CreateDXGIFactory2, HRESULT, DXGI_CREATE_FACTORY_FLAGS, GUID *, void **)"),
-        ("component-object-model", "LENGTHS", "row(\"GUID::Data4\", GUID, Data4, uint8_t)"),
+        ("component-object-model", "LENGTHS", super::GUID_LENGTH),
         ("direct3d-11", "LENGTHS", "row(\"D3D11_BLEND_DESC::RenderTarget\", D3D11_BLEND_DESC, RenderTarget, D3D11_RENDER_TARGET_BLEND_DESC)"),
         ("direct3d-11", "LENGTHS", "row(\"D3D11_TRACE_REGISTER::_Anonymous_e__Union::Index2D\", D3D11_TRACE_REGISTER, Index2D, uint16_t)"),
         ("direct3d-11", "IDS", "row(IID_ID3D11Buffer)"),
@@ -1051,6 +1051,13 @@ mod tests {
         ("direct3d-11", "STRUCTURES", "field(MADE, First)"),
         ("direct3d-11", "STRUCTURES", "field(MADE, Last)"),
         ("direct3d-11", "STRUCTURES", "size(MADE_TOO)"),
+        ("component-object-model", "FIELDS", "row(GUID, Data1, uint32_t)"),
+        ("direct3d-11", "FIELDS", "row(D3D11_BOX, left, uint32_t)"),
+        ("direct3d-11", "FIELDS", "row(D3D11_BLEND_DESC, RenderTarget, D3D11_RENDER_TARGET_BLEND_DESC [8])"),
+        ("direct3d-12", "FIELDS", "row(D3D12_RESOURCE_BARRIER, Transition, D3D12_RESOURCE_TRANSITION_BARRIER)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_SHADER_RESOURCE_VIEW_DESC, Texture2D, D3D12_TEX2D_SRV)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_CLEAR_VALUE, DepthStencil, D3D12_DEPTH_STENCIL_VALUE)"),
+        ("direct3d-12", "FIELDS", "row(D3D12_INDIRECT_ARGUMENT_DESC, Constant.Num32BitValuesToSet, uint32_t)"),
     ];
 
     /// Returns the rows of the list `list` of `names`, whichever line each stands on.
@@ -1076,6 +1083,8 @@ mod tests {
             for (folder, list, row) in ROWS {
                 assert_eq!(rows(&names(folder), list).iter().filter(|of| *of == row).count(), 1, "{folder} {list} {row}");
             }
+            // (COM's own structure is of COM's list alone.)
+            assert_eq!(["component-object-model", "direct3d-common", "direct3d-11", "direct3d-12"].map(|folder| names(folder).contains("row(GUID, Data1, uint32_t)")), [true, false, false, false]);
             let of_eleven = names("direct3d-11");
             assert!(of_eleven.starts_with(&format!("/* {HEADER}\n *\n * The documented names of what both glues of direct3d-11 take from")) && of_eleven.contains("\n#ifndef NAMES_DIRECT3D_11\n#define NAMES_DIRECT3D_11\n\n#define INTERFACES_DIRECT3D_11(row) \\\n") && of_eleven.contains("\n#define STRUCTURES_DIRECT3D_11(size, field) \\\n    size(MADE) field(MADE, First) field(MADE, Last) size(MADE_TOO) \\\n\n") && of_eleven.ends_with("\n#endif\n"));
             // Each interface once, in the order of their names; and none of a length only a page says, or of a library left out.

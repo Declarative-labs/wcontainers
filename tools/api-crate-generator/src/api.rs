@@ -2,8 +2,6 @@
 //!
 //! Everything else the generator writes follows MAPPING.md from the metadata alone.
 
-use crate::undo::Reliance;
-
 /// One outside API, one crate.
 pub struct Api {
     /// The crate's folder under crates/, the API's name.
@@ -71,8 +69,6 @@ impl Api {
 pub struct Pin {
     /// `Interface::Method`, or an export's name.
     pub method: &'static str,
-    /// The facts the marks rely on that the row holds (none for a row about a parameter's kind alone).
-    pub relies: &'static [Reliance],
     pub hold: Hold,
     /// The hostile test that tries the method through the calling glue.
     pub test: &'static str,
@@ -93,8 +89,8 @@ pub enum Hold {
     NullOnly { param: &'static str, why: &'static str },
 }
 
-const fn not_called(method: &'static str, relies: &'static [Reliance], why: &'static str, test: &'static str) -> Pin {
-    Pin { method, relies, hold: Hold::NotCalled { why }, test }
+const fn not_called(method: &'static str, why: &'static str, test: &'static str) -> Pin {
+    Pin { method, hold: Hold::NotCalled { why }, test }
 }
 
 /// Which values of an enumeration pass as plain numbers (src/kinds.rs).
@@ -149,8 +145,6 @@ pub enum HandleKind {
     Kernel,
     /// A handle or address the system trusts and acts on as it is (a module, a pointer).
     Trusted,
-    /// A plain number with a typedef of its own (a color, a status of another kind).
-    Number,
 }
 
 /// Every typedef of one value the metadata declares that the set's methods or records name, and what it is; one no line names fails the generator.
@@ -160,13 +154,6 @@ pub const HANDLES: &[(&str, HandleKind, &str)] = &[
     ("HDC", HandleKind::Kernel, "a device context handle the kernel's GDI table looks up and checks"),
     ("HMONITOR", HandleKind::Kernel, "a monitor handle win32k looks up and checks"),
     ("HMODULE", HandleKind::Trusted, "the address of a loaded module, whose code the system would find and run"),
-    ("HINSTANCE", HandleKind::Trusted, "the address of a loaded module, whose code the system would find and run"),
-    ("LPARAM", HandleKind::Trusted, "a message's word, which a window procedure may read as an address"),
-    ("WPARAM", HandleKind::Trusted, "a message's word, which a window procedure may read as an address"),
-    ("PSID", HandleKind::Trusted, "the address of a security identifier, which the system reads"),
-    ("PSECURITY_DESCRIPTOR", HandleKind::Trusted, "the address of a security descriptor, which the system reads"),
-    ("NTSTATUS", HandleKind::Number, "a status code"),
-    ("COLORREF", HandleKind::Number, "a color as a number"),
 ];
 
 /// How many bytes a resource's subresource holds, from the resource's description.
@@ -628,8 +615,6 @@ const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
     Exception::Upload { method: "ID3D11DeviceContext1::UpdateSubresource1", resource: "pDstResource", subresource: "DstSubresource", region: "pDstBox", bytes: "pSrcData", row_pitch: "SrcRowPitch", depth_pitch: "SrcDepthPitch" },
 ];
 
-use Reliance::{FreeThreaded, LentUntilEnd, LiveObject, ReturnsNormally};
-
 const BREAK: &str = "a break raises a breakpoint exception inside the call, through our frames";
 
 /// The rows of d3dcommon.h: none.
@@ -639,51 +624,51 @@ const DIRECT3D_COMMON_PINS: &[Pin] = &[];
 
 /// DXGI's rows.
 const DIRECTX_GRAPHICS_INFRASTRUCTURE_PINS: &[Pin] = &[
-    not_called("IDXGIDevice2::OfferResources", &[LiveObject, LentUntilEnd], "an offered resource's memory may be discarded, under memory a view may hold", "offered_resources_are_never_offered"),
-    not_called("IDXGIDevice2::ReclaimResources", &[LentUntilEnd], "pairs with OfferResources, which is never called", "offered_resources_are_never_offered"),
-    not_called("IDXGIDevice4::OfferResources1", &[LiveObject, LentUntilEnd], "as OfferResources", "offered_resources_are_never_offered"),
-    not_called("IDXGIDevice4::ReclaimResources1", &[LentUntilEnd], "as ReclaimResources", "offered_resources_are_never_offered"),
-    Pin { method: "IDXGIInfoQueue::SetBreakOnCategory", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    Pin { method: "IDXGIInfoQueue::SetBreakOnSeverity", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    Pin { method: "IDXGIInfoQueue::SetBreakOnID", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    not_called("IDXGIOutputDuplication::MapDesktopSurface", &[LentUntilEnd], "lends the desktop's memory, for which no exception line says until when", "desktop_surfaces_are_never_mapped"),
-    not_called("IDXGIOutputDuplication::UnMapDesktopSurface", &[LentUntilEnd], "pairs with MapDesktopSurface, which is never called", "desktop_surfaces_are_never_mapped"),
-    not_called("IDXGISurface::Map", &[LentUntilEnd], "would map a texture's memory beside the context's Map, and its Unmap end memory a view holds", "surfaces_are_never_mapped_through_dxgi"),
-    not_called("IDXGISurface::Unmap", &[LentUntilEnd], "could unmap a subresource the context lent, behind its view", "surfaces_are_never_mapped_through_dxgi"),
-    not_called("IDXGISurface1::GetDC", &[LentUntilEnd], "locks a surface for GDI, beside memory a view may hold", "surfaces_are_never_mapped_through_dxgi"),
-    not_called("IDXGISurface1::ReleaseDC", &[LiveObject, LentUntilEnd], "pairs with GetDC, which is never called", "surfaces_are_never_mapped_through_dxgi"),
+    not_called("IDXGIDevice2::OfferResources", "an offered resource's memory may be discarded, under memory a view may hold", "offered_resources_are_never_offered"),
+    not_called("IDXGIDevice2::ReclaimResources", "pairs with OfferResources, which is never called", "offered_resources_are_never_offered"),
+    not_called("IDXGIDevice4::OfferResources1", "as OfferResources", "offered_resources_are_never_offered"),
+    not_called("IDXGIDevice4::ReclaimResources1", "as ReclaimResources", "offered_resources_are_never_offered"),
+    Pin { method: "IDXGIInfoQueue::SetBreakOnCategory", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    Pin { method: "IDXGIInfoQueue::SetBreakOnSeverity", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    Pin { method: "IDXGIInfoQueue::SetBreakOnID", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    not_called("IDXGIOutputDuplication::MapDesktopSurface", "lends the desktop's memory, for which no exception line says until when", "desktop_surfaces_are_never_mapped"),
+    not_called("IDXGIOutputDuplication::UnMapDesktopSurface", "pairs with MapDesktopSurface, which is never called", "desktop_surfaces_are_never_mapped"),
+    not_called("IDXGISurface::Map", "would map a texture's memory beside the context's Map, and its Unmap end memory a view holds", "surfaces_are_never_mapped_through_dxgi"),
+    not_called("IDXGISurface::Unmap", "could unmap a subresource the context lent, behind its view", "surfaces_are_never_mapped_through_dxgi"),
+    not_called("IDXGISurface1::GetDC", "locks a surface for GDI, beside memory a view may hold", "surfaces_are_never_mapped_through_dxgi"),
+    not_called("IDXGISurface1::ReleaseDC", "pairs with GetDC, which is never called", "surfaces_are_never_mapped_through_dxgi"),
 ];
 
 /// Direct3D 11's rows.
 const DIRECT3D_11_PINS: &[Pin] = &[
     // https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice: Software is the module of a
     // software rasterizer, which the system would load and run.
-    Pin { method: "D3D11CreateDevice", relies: &[], hold: Hold::NullOnly { param: "Software", why: "a module of a software rasterizer, which the system would load and run; null asks for none" }, test: "a_module_is_never_handed_to_the_system" },
-    Pin { method: "D3D11CreateDeviceAndSwapChain", relies: &[], hold: Hold::NullOnly { param: "Software", why: "as D3D11CreateDevice" }, test: "a_module_is_never_handed_to_the_system" },
+    Pin { method: "D3D11CreateDevice", hold: Hold::NullOnly { param: "Software", why: "a module of a software rasterizer, which the system would load and run; null asks for none" }, test: "a_module_is_never_handed_to_the_system" },
+    Pin { method: "D3D11CreateDeviceAndSwapChain", hold: Hold::NullOnly { param: "Software", why: "as D3D11CreateDevice" }, test: "a_module_is_never_handed_to_the_system" },
     // https://learn.microsoft.com/windows/win32/api/d3d11_4/nn-d3d11_4-id3d11multithread: the immediate context is
     // free threaded only while protected.
-    Pin { method: "ID3D11Multithread::SetMultithreadProtected", relies: &[FreeThreaded], hold: Hold::Answers { value: "true", why: "the glue turned protection on when the context crossed and keeps it on: it was on before the call, which is what the method returns" }, test: "protection_stays_on_through_the_context_and_the_multithread_object" },
-    not_called("ID3D11Multithread::Enter", &[FreeThreaded], "a Leave without its Enter on the same thread breaks the system's lock; glued with a per-thread count later", "the_device_lock_is_never_taken_or_left"),
-    not_called("ID3D11Multithread::Leave", &[FreeThreaded], "as Enter", "the_device_lock_is_never_taken_or_left"),
-    not_called("ID3D11Device::CreateDeferredContext", &[FreeThreaded], "a deferred context is not free threaded, and its kind's type is Sync", "deferred_contexts_are_never_made"),
-    not_called("ID3D11Device1::CreateDeferredContext1", &[FreeThreaded], "as CreateDeferredContext", "deferred_contexts_are_never_made"),
-    not_called("ID3D11Device2::CreateDeferredContext2", &[FreeThreaded], "as CreateDeferredContext", "deferred_contexts_are_never_made"),
-    not_called("ID3D11Device3::CreateDeferredContext3", &[FreeThreaded], "as CreateDeferredContext", "deferred_contexts_are_never_made"),
+    Pin { method: "ID3D11Multithread::SetMultithreadProtected", hold: Hold::Answers { value: "true", why: "the glue turned protection on when the context crossed and keeps it on: it was on before the call, which is what the method returns" }, test: "protection_stays_on_through_the_context_and_the_multithread_object" },
+    not_called("ID3D11Multithread::Enter", "a Leave without its Enter on the same thread breaks the system's lock; glued with a per-thread count later", "the_device_lock_is_never_taken_or_left"),
+    not_called("ID3D11Multithread::Leave", "as Enter", "the_device_lock_is_never_taken_or_left"),
+    not_called("ID3D11Device::CreateDeferredContext", "a deferred context is not free threaded, and its kind's type is Sync", "deferred_contexts_are_never_made"),
+    not_called("ID3D11Device1::CreateDeferredContext1", "as CreateDeferredContext", "deferred_contexts_are_never_made"),
+    not_called("ID3D11Device2::CreateDeferredContext2", "as CreateDeferredContext", "deferred_contexts_are_never_made"),
+    not_called("ID3D11Device3::CreateDeferredContext3", "as CreateDeferredContext", "deferred_contexts_are_never_made"),
     // https://learn.microsoft.com/windows/win32/api/d3d11_1/ne-d3d11_1-d3d11_1_create_device_context_state_flag.
-    Pin { method: "ID3D11Device1::CreateDeviceContextState", relies: &[FreeThreaded], hold: Hold::Clears { param: "Flags", mask: 0x1, why: "D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED would make the context it is swapped into single threaded" }, test: "a_context_state_is_asked_free_threaded" },
+    Pin { method: "ID3D11Device1::CreateDeviceContextState", hold: Hold::Clears { param: "Flags", mask: 0x1, why: "D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED would make the context it is swapped into single threaded" }, test: "a_context_state_is_asked_free_threaded" },
     // https://learn.microsoft.com/windows/win32/api/d3d11_1/ne-d3d11_1-d3d11_copy_flags.
-    Pin { method: "ID3D11DeviceContext1::CopySubresourceRegion1", relies: &[LentUntilEnd], hold: Hold::Refuses { param: "CopyFlags", when: "{} & 0x2 != 0", why: "D3D11_COPY_DISCARD lets the system drop the destination's memory, under memory a view may hold, as DiscardResource (never called)" }, test: "a_discarding_copy_is_refused" },
+    Pin { method: "ID3D11DeviceContext1::CopySubresourceRegion1", hold: Hold::Refuses { param: "CopyFlags", when: "{} & 0x2 != 0", why: "D3D11_COPY_DISCARD lets the system drop the destination's memory, under memory a view may hold, as DiscardResource (never called)" }, test: "a_discarding_copy_is_refused" },
     // https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-setexceptionmode.
-    Pin { method: "ID3D11Device::SetExceptionMode", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "RaiseFlags", when: "{} != 0", why: "D3D11_RAISE_FLAG_DRIVER_INTERNAL_ERROR raises an exception inside a call, through our frames" }, test: "exceptions_are_never_turned_on" },
-    Pin { method: "ID3D11InfoQueue::SetBreakOnCategory", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    Pin { method: "ID3D11InfoQueue::SetBreakOnSeverity", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    Pin { method: "ID3D11InfoQueue::SetBreakOnID", relies: &[ReturnsNormally], hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
-    not_called("ID3D11DeviceContext1::DiscardResource", &[LiveObject, LentUntilEnd], "discards a resource's contents, under memory a view may hold; glued refused while lent later", "resources_are_never_discarded"),
-    not_called("ID3D11DeviceContext1::DiscardView", &[LiveObject, LentUntilEnd], "as DiscardResource", "resources_are_never_discarded"),
-    not_called("ID3D11DeviceContext1::DiscardView1", &[LiveObject, LentUntilEnd], "as DiscardResource", "resources_are_never_discarded"),
-    not_called("ID3D11SwitchToRef::SetUseRef", &[LentUntilEnd], "swaps the device's rasterizer under every object and mapping", "the_reference_rasterizer_is_never_switched_to"),
-    not_called("ID3D11VideoContext::GetDecoderBuffer", &[LentUntilEnd], "lends memory until ReleaseDecoderBuffer, for which no exception line is written yet", "decoder_buffers_are_never_lent"),
-    not_called("ID3D11VideoContext::ReleaseDecoderBuffer", &[LiveObject, LentUntilEnd], "pairs with GetDecoderBuffer, which is never called", "decoder_buffers_are_never_lent"),
+    Pin { method: "ID3D11Device::SetExceptionMode", hold: Hold::Refuses { param: "RaiseFlags", when: "{} != 0", why: "D3D11_RAISE_FLAG_DRIVER_INTERNAL_ERROR raises an exception inside a call, through our frames" }, test: "exceptions_are_never_turned_on" },
+    Pin { method: "ID3D11InfoQueue::SetBreakOnCategory", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    Pin { method: "ID3D11InfoQueue::SetBreakOnSeverity", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    Pin { method: "ID3D11InfoQueue::SetBreakOnID", hold: Hold::Refuses { param: "bEnable", when: "{}", why: BREAK }, test: "breaks_are_never_turned_on" },
+    not_called("ID3D11DeviceContext1::DiscardResource", "discards a resource's contents, under memory a view may hold; glued refused while lent later", "resources_are_never_discarded"),
+    not_called("ID3D11DeviceContext1::DiscardView", "as DiscardResource", "resources_are_never_discarded"),
+    not_called("ID3D11DeviceContext1::DiscardView1", "as DiscardResource", "resources_are_never_discarded"),
+    not_called("ID3D11SwitchToRef::SetUseRef", "swaps the device's rasterizer under every object and mapping", "the_reference_rasterizer_is_never_switched_to"),
+    not_called("ID3D11VideoContext::GetDecoderBuffer", "lends memory until ReleaseDecoderBuffer, for which no exception line is written yet", "decoder_buffers_are_never_lent"),
+    not_called("ID3D11VideoContext::ReleaseDecoderBuffer", "pairs with GetDecoderBuffer, which is never called", "decoder_buffers_are_never_lent"),
 ];
 
 /// A selector or flag set the system compares with the values it knows, refusing any other with an error.
@@ -1124,7 +1109,7 @@ pub enum Uint64 {
     /// Where the system writes or reads descriptors, carried only as (heap, index) checked against the heap's recorded
     /// description; until then, refused.
     DescriptorAddress,
-    /// A `D3D12_GPU_VIRTUAL_ADDRESS` in a description both glues refuse (a line `Exception::Checked`), so that none crosses.
+    /// A `D3D12_GPU_VIRTUAL_ADDRESS` in a description both glues refuse by a line `Exception::Checked`: a method without one is refused.
     InARefusedDescription,
 }
 

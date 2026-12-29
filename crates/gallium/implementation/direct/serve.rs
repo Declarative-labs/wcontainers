@@ -311,10 +311,10 @@ impl<G: Servable> Served<G> {
             compute_shaders: Map::default(),
             queries: Map::default(),
             mappings: Map::default(),
-            sampler_views: Map::default(),
-            stream_output_targets: Map::default(),
             contexts: Map::default(),
             resources: Map::default(),
+            sampler_views: Map::default(),
+            stream_output_targets: Map::default(),
             fences: Map::default(),
             screen: Shield::new(screen),
             table: Table {

@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::arguments::LEFT_OUT;
-use super::interfaces::{BOOL, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters};
+use super::interfaces::{BOOL, ESCAPE, GROUPS, HELD_BYTES, IN_PART, Interfaces, Method, NUMBERS, OPTION, PATH, Shape, Type, alias_of, ends_a_word, export_key, interface_of, key, key_of, letters};
 use super::said::{Finding, Said, told};
 
 /// The logs an implementation writes to, each by the function that writes it.
@@ -39,7 +39,6 @@ const FIELD: &str = ":";
 const BEFORE_A_VALUE: &[&str] = &["match&", "&"];
 /// The marks of a text, and those before a parameter's name in a log line's text and between two values.
 const QUOTE: char = '"';
-const ESCAPE: char = '\\';
 const BETWEEN: char = ',';
 const BEFORE_A_NAME: &[char] = &['(', BETWEEN];
 /// How bytes a call lends are logged and used, those always given first, then those that may be none; `@` is the parameter.

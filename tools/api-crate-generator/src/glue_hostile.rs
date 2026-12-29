@@ -4078,7 +4078,7 @@ mod maker_tests {
         assert_eq!(whole, [dxgi.clone(), not_called(&DIRECT3D_11)].concat());
         assert_eq!(cut, dxgi);
         // A method two rows keep is listed once.
-        const OFFERED: crate::api::Pin = crate::api::Pin { method: "IDXGIDevice2::OfferResources", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" };
+        const OFFERED: crate::api::Pin = crate::api::Pin { method: "IDXGIDevice2::OfferResources", hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" };
         const DOUBLED: Api = Api { pins: &[OFFERED, OFFERED], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
         assert_eq!(never(&[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DOUBLED, &CUT]), ["IDXGIDevice2::OfferResources"]);
     }

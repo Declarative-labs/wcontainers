@@ -54,7 +54,7 @@ const NOT_IMPLEMENTED_CODE: u32 = 0x8000_4001;
 ///
 /// E_NOTIMPL (`not_implemented_text`), or the type's made value (none, of an optional result).
 fn fallback_text(writer: &Writer<'_, '_>, result: &str, fallback: &str) -> Option<String> {
-    if fallback == "Err(E_NOTIMPL)" { Some(not_implemented_text(result)) } else { writer.made_text(result) }
+    if fallback == super::served::NOT_IMPLEMENTED { Some(not_implemented_text(result)) } else { writer.made_text(result) }
 }
 
 /// Returns the text an answer's line shows of a body's answer `value` (its expression) whose parts show as `texts`.
@@ -1031,7 +1031,7 @@ impl Writer<'_, '_> {
             }
         }
         let fallback = if result.starts_with(RESULT_START) {
-            "Err(E_NOTIMPL)".to_string()
+            super::served::NOT_IMPLEMENTED.to_string()
         } else if result == UNIT {
             String::new()
         } else if result.starts_with(OPTION_START) {

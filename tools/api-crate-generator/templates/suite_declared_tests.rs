@@ -231,6 +231,12 @@ fn a_type_that_is_not_the_headers_is_told() {
     assert_eq!(told("D3D_NAME name", "UINT,uint32_t", right), [otherwise("ID3DBlob::Get.name", "uint32_t and D3D_NAME")]);
     assert_eq!(told("UINT name", "UINT,D3D_NAME", right), [otherwise("D3D_NAME", "i32 is not the integer the enumeration is of").replace(" are the types it has here and in the header", ""), otherwise("ID3DBlob::Get.name", "D3D_NAME and UINT")]);
     assert_eq!(told("D3D_NAME name", "D3D_NAME,D3D_NAME", right), [otherwise("D3D_NAME", "i32 is not the integer the enumeration is of").replace(" are the types it has here and in the header", ""), otherwise("ID3DBlob::Get.return", "D3D_NAME and UINT")]);
+    // Two names of one number are no difference, but an enumeration here that the headers have as a number is one.
+    let of_the_export = |told: Vec<String>| told.into_iter().filter(|line| line.starts_with("D3D12")).collect::<Vec<_>>();
+    let of_numbers = |ty: &str| of_the_export(types("typedef unsigned int UINT; typedef UINT DWORD; typedef UINT D3D_NAME; int D3D12CreateDevice(UINT level);", &[], &[("D3D12CreateDevice", ty)]));
+    assert_eq!([of_numbers("int,DWORD"), of_numbers("int,D3D_NAME")], [vec![], vec![otherwise("D3D12CreateDevice.level", "D3D_NAME and UINT")]]);
+    let by_a_tag = |ty: &str| types("typedef enum _D3D_NAME { A } D3D_NAME; int D3D12CreateDevice(enum _D3D_NAME name);", &[], &[("D3D12CreateDevice", ty)]);
+    assert_eq!(by_a_tag("int,D3D_NAME"), Vec::<String>::new(), "a tag and its name are one type");
     // What an export takes has no object before it, and is told by its place where it has no name.
     assert_eq!(told("D3D_NAME name", "UINT,D3D_NAME", "int,D3D_NAME **,UINT *"), [otherwise("D3D12CreateDevice.1", "D3D_NAME ** and D3D_NAME *"), otherwise("D3D12CreateDevice.level", "UINT * and UINT")]);
     // A field, by its path; and one no type is given for.

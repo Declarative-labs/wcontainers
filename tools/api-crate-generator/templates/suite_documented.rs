@@ -10,7 +10,7 @@ use super::exceptions::{ANSWER, LENGTHS_OF_PARAMETERS, OTHER_THAN_THE_HEADERS, R
 use super::interfaces::{Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS, Number, PATH, RESULT, Type, alias_of, constants_of, exports_of, interface_of, key_of, letters, part_of, structures_of};
 use super::otherwise::code;
 use super::said::{Said, told};
-use super::whole::{ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, TRUTHS, bare, calls, differences_from, holds_bytes, methods_of, read_answer, read_arguments};
+use super::whole::{AFTER_A_KIND, ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, TRUTHS, bare, calls, differences_from, holds_bytes, methods_of, read_answer, read_arguments};
 use super::{OF_C, is_of_c, logged_lines, place_of};
 
 /// A word of C's notes: what a note is of, or how a value starts that is no number.
@@ -120,16 +120,15 @@ const NOT_READY: &str = "Ok(false)";
 /// How a negative number starts.
 const NEGATIVE: char = '-';
 /// What stands between the names of one address.
-const NAMES_BETWEEN: &str = ", ";
+pub(crate) const NAMES_BETWEEN: &str = ", ";
 /// The mark before an element's place in a list.
 const OPENING: char = '[';
 /// What a pointer's name starts with in the headers' own notation, and no Rust name does.
 const POINTERS: &[&str] = &["pp", "p"];
 /// What the Rust name of a member the header leaves unnamed starts with.
 const UNNAMED: &str = "anonymous";
-/// What stands before the object a call was logged on, and after its kind.
+/// What stands before the object a call was logged on.
 const ON: &str = " on #";
-const AFTER_A_KIND: char = '@';
 
 /// A line of C's: what it is a note of, the name of that, the path of the value in it (none: all of it), and the value.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,11 +240,9 @@ pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[
             continue;
         };
         // (Whether a type is the header's is followed by the type itself.)
-        let (value, ty) = note.value.split_once(BETWEEN).filter(|_| note.of == Word::Type).unwrap_or((note.value, ""));
-        declared.insert((note.of, note.name.to_string()), value.to_string());
-        if note.of == Word::Type {
-            types.insert(note.name.to_string(), ty.to_string());
-        }
+        let typed = note.value.split_once(BETWEEN).filter(|_| note.of == Word::Type);
+        declared.insert((note.of, note.name.to_string()), typed.map_or(note.value, |(is_same, _)| is_same).to_string());
+        types.extend(typed.map(|(_, ty)| (note.name.to_string(), ty.to_string())));
     }
     let lengths = LENGTHS_OF_PARAMETERS.iter().filter(|(alias, ..)| aliases.contains(alias));
     declared.extend(lengths.map(|(_, name, length)| ((Word::Length, (*name).to_string()), (*length).to_string())));
@@ -434,11 +431,6 @@ fn parts_of(ty: &Type) -> usize {
     }
 }
 
-/// Returns whether a method that answers `ty` returns a status.
-fn returns_a_status(ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, _) if name == RESULT)
-}
-
 /// Returns the status that says what the method at `place` answered, `answer`: its own for a failure, else S_OK, or S_FALSE where it says so.
 fn status_of(place: &str, answer: &str) -> Option<String> {
     if answer.starts_with(FAILED) {
@@ -484,7 +476,7 @@ fn is_of_com(one: &Asked<'_>, mut say: impl FnMut(&str, Said)) -> bool {
 /// Returns what is wrong of the answers of the objects of the API `alias`'s suite, each asked for each interface (between_ask_all): `notes` are C's.
 ///
 /// Each interface of a kind the suite makes is answered by an object, and no other is; and each that some kind made is not of is refused by one.
-pub fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
+pub(crate) fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
     let mut found = Found::default();
     let lines: Vec<&str> = notes.iter().map(String::as_str).collect();
     let mut answers: BTreeMap<&str, BTreeSet<bool>> = BTreeMap::new();
@@ -494,7 +486,7 @@ pub fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
         if !is_of_com(one, |part, said| found.say(one.place, part, said)) {
             others.push(one.place);
         }
-        for id in one.given.iter().filter(|read| read.after(Word::Id).is_some()) {
+        for id in &one.given {
             answers.entry(id.value).or_default().insert(one.handed_out.iter().any(|out| out.key == ANSWERED_THROUGH && Word::Object.starts(out.value)));
         }
     }
@@ -544,7 +536,7 @@ impl Reader<'_> {
         let outs = &one.handed_out;
         let (mut untold, mut held) = (Untold::new(), BTreeSet::new());
         let returned = outs.iter().position(|read| read.key == RETURNED);
-        if returns_a_status(&method.answer) {
+        if method.answer.is_of_a_status() {
             held.extend(returned);
             let status = returned.map(|at| outs[at].value);
             if status != status_of(one.place, &answer).as_deref() {

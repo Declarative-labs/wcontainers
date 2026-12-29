@@ -7,7 +7,7 @@ use std::iter::Peekable;
 use std::vec::IntoIter;
 
 use super::documented::{Entry, Layout, RETURNED};
-use super::interfaces::{ADDRESS_PARAMETER, COMMA, CURLY, Constant, GPU_ADDRESS, GROUPS, IN_PART, Interfaces, OPTION, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words};
+use super::interfaces::{COMMA, CURLY, Constant, GROUPS, IN_PART, Interfaces, PATH, ROUND, SEMICOLON, SQUARE, Type, alias_of, constants_of, ends_a_word, enumerations_of, every_alias, exports_of, fields_of, interface_of, key, letters, part_of, structures_of, words};
 use super::said::Said;
 use super::whole::Found;
 
@@ -19,10 +19,10 @@ const UNDEFINE: &str = "#undef ";
 const OF_NO_TYPE: &[&str] = &["const", "volatile", "static", "extern", "inline", "__inline", "__extension__", "__restrict", "_Noreturn"];
 /// What a C compiler is told of a name, in brackets of its own.
 const TOLD_THE_COMPILER: &[&str] = &["__attribute__", "__asm__"];
-/// The words that C's own types are made of, the first of what is no value.
-const BASIC: &[&str] = &["void", "char", "short", "int", "long", "signed", "unsigned", "float", "double"];
-const NOTHING: &str = BASIC[0];
-const UNSIGNED: &str = BASIC[6];
+/// The words that C's own types are made of, and those of what is no value and of a number without a sign.
+const BASIC: &[&str] = &[NOTHING, "char", "short", "int", "long", "signed", UNSIGNED, "float", "double"];
+const NOTHING: &str = "void";
+const UNSIGNED: &str = "unsigned";
 /// The types C has two names of its own for, each with the shorter.
 const OF_TWO_NAMES: &[(&str, &str)] = &[("signed int", "int")];
 /// The word that gives a type a name, and those a type of its own body starts with, the last of an enumeration.
@@ -42,8 +42,6 @@ pub(crate) const ID_OF: &str = "IID_";
 /// What the name of a structure ends with that is an interface's table of entries, and one that only stands behind a handle.
 const OF_NO_VALUES: &[&str] = &["Vtbl", "__"];
 const TABLE: &str = OF_NO_VALUES[0];
-/// The integer an enumeration is of whose values the headers pass as an unsigned number.
-const UNSIGNED_INTEGER: &str = "u32";
 /// The headers' name of an address of the GPU's, which is a number to C.
 const ADDRESS_TO_THE_HEADERS: &str = "D3D12_GPU_VIRTUAL_ADDRESS";
 /// The entries every table starts with, which are COM's.
@@ -96,7 +94,7 @@ fn is_a_name(word: &str) -> bool {
 }
 
 /// Returns `base` with `rest`, the marks of its pointers and its array.
-fn typed(base: &str, rest: &str) -> String {
+fn type_with(base: &str, rest: &str) -> String {
     [base, rest].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(SPACE)
 }
 
@@ -117,11 +115,11 @@ impl Reader {
     }
 
     /// Passes the group of words just opened, whose end is `end`, and returns them.
-    fn group(&mut self, end: &str) -> Vec<String> {
+    fn read_group(&mut self, end: &str) -> Vec<String> {
         let mut within = Vec::new();
         while let Some(word) = self.words.next().filter(|word| word != end) {
             if let Some([_, end]) = GROUPS.iter().find(|[start, _]| *start == word) {
-                within.extend(self.group(end));
+                within.extend(self.read_group(end));
             }
             within.push(word);
         }
@@ -135,7 +133,7 @@ impl Reader {
         }
         let is_told = self.words.next_if(|word| TOLD_THE_COMPILER.contains(&word.as_str())).is_some();
         if is_told && self.next_is(ROUND[0]) {
-            self.group(ROUND[1]);
+            self.read_group(ROUND[1]);
         }
         is_told
     }
@@ -245,7 +243,7 @@ impl Reader {
     fn pass(&mut self) {
         let opened = self.words.next().and_then(|word| GROUPS.iter().find(|[start, _]| *start == word));
         if let Some([_, end]) = opened {
-            self.group(end);
+            self.read_group(end);
         }
     }
 
@@ -262,11 +260,11 @@ impl Reader {
         while is_in_brackets && self.next_is(POINTER) {}
         let name = self.next_name().unwrap_or_default();
         if is_in_brackets {
-            self.group(ROUND[1]);
+            self.read_group(ROUND[1]);
         }
         let mut lengths = Vec::new();
         while self.next_is(SQUARE[0]) {
-            lengths.push(self.group(SQUARE[1]).iter().find_map(|word| word.trim_end_matches(char::is_alphabetic).parse::<usize>().ok()).unwrap_or_default());
+            lengths.push(self.read_group(SQUARE[1]).iter().find_map(|word| word.trim_end_matches(char::is_alphabetic).parse::<usize>().ok()).unwrap_or_default());
         }
         if !lengths.is_empty() {
             rest += &[SQUARE[0], &lengths.iter().product::<usize>().to_string(), SQUARE[1]].concat();
@@ -277,7 +275,7 @@ impl Reader {
         }
         let takes = self.next_is(ROUND[0]).then(|| self.parameters());
         while self.is_of_no_type() {}
-        (Member { name, ty: typed(base, &rest), dimensions: lengths.len(), is_bits }, takes)
+        (Member { name, ty: type_with(base, &rest), dimensions: lengths.len(), is_bits }, takes)
     }
 
     /// Reads what a function takes, to the end of its brackets.
@@ -295,11 +293,6 @@ impl Reader {
         }
         parameters
     }
-}
-
-/// Returns whether `ty`, as an interface here has it, is an address of the GPU's, or one that may be left out.
-fn is_an_address(ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, given) if name == GPU_ADDRESS || name.ends_with(ADDRESS_PARAMETER) || name == OPTION && given.iter().any(is_an_address))
 }
 
 /// How the headers' names of each API start; none of one that is not here.
@@ -323,18 +316,41 @@ pub(crate) struct Here<'a> {
 }
 
 /// A list: what it is of, each name the headers declare that belongs in it, and each it has.
-type List = (&'static str, Vec<String>, BTreeSet<String>);
+type List = (ListOf, Vec<String>, BTreeSet<String>);
 
-/// What each list is of.
-pub(crate) const INTERFACES: &str = "interface";
-const ENTRIES: &str = "entry";
-pub(crate) const LAYOUTS: &str = "layout";
-const FIELDS: &str = "field";
-pub(crate) const EXPORTS: &str = "export";
-const STRUCTURES: &str = "structure";
-pub(crate) const CONSTANTS: &str = "constant";
-const IDS: &str = "id";
-const LENGTHS: &str = "length";
+/// What a list is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ListOf {
+    Interface,
+    Entry,
+    Layout,
+    Field,
+    Export,
+    Structure,
+    Constant,
+    Id,
+    Length,
+}
+
+/// Each, with the word a name left out of the list is told with.
+const LISTS: &[(ListOf, &str)] = &[
+    (ListOf::Interface, "interface"),
+    (ListOf::Entry, "entry"),
+    (ListOf::Layout, "layout"),
+    (ListOf::Field, "field"),
+    (ListOf::Export, "export"),
+    (ListOf::Structure, "structure"),
+    (ListOf::Constant, "constant"),
+    (ListOf::Id, "id"),
+    (ListOf::Length, "length"),
+];
+
+impl ListOf {
+    /// Returns the word a name left out of the list is told with.
+    pub(crate) fn word(self) -> &'static str {
+        LISTS.iter().find(|(list, _)| *list == self).map_or("", |(_, word)| word)
+    }
+}
 
 impl Here<'_> {
     fn has(&self, alias: Option<&str>) -> bool {
@@ -393,9 +409,9 @@ impl Declared {
         match self.names.get(base) {
             Some(of) => {
                 let (of, before) = split(of);
-                self.resolved(&typed(of, &[before, marks].concat()))
+                self.resolved(&type_with(of, &[before, marks].concat()))
             }
-            None => typed(base, &marks),
+            None => type_with(base, &marks),
         }
     }
 
@@ -461,7 +477,7 @@ impl Declared {
         let mut found = Found::default();
         for (list, declared, had) in self.of_the_glues(here).into_iter().chain(self.of_the_crates(here)) {
             let is_left_out = declared.iter().filter(|name| !had.contains(*name));
-            is_left_out.for_each(|name| found.say(name.trim_start_matches(BEFORE_A_TAG), list, Said::LeftOut));
+            is_left_out.for_each(|name| found.say(name.trim_start_matches(BEFORE_A_TAG), list.word(), Said::LeftOut));
         }
         found
     }
@@ -475,19 +491,19 @@ impl Declared {
         let members = |name: &str| self.structures.get(split(&self.resolved(name)).0).into_iter().flatten().filter(|member| !member.is_bits);
         let exports = here.aliases.iter().flat_map(|alias| exports_of(alias)).map(str::to_string).collect();
         vec![
-            (INTERFACES, Self::of_these(here, self.structures.keys().filter(is_a_table)).iter().map(|tag| tag.trim_end_matches(TABLE).to_string()).collect(), tables.iter().map(ToString::to_string).collect()),
+            (ListOf::Interface, Self::of_these(here, self.structures.keys().filter(is_a_table)).iter().map(|tag| tag.trim_end_matches(TABLE).to_string()).collect(), tables.iter().map(ToString::to_string).collect()),
             (
-                ENTRIES,
+                ListOf::Entry,
                 tables.iter().flat_map(|table| self.entries_of(table).into_iter().map(move |(entry, _)| [*table, &entry].join(PATH))).collect(),
                 rows.filter_map(|(table, method, _)| Some([*table, method.rsplit(PATH).next()?].join(PATH))).collect(),
             ),
-            (LAYOUTS, self.passed(here), self.tags(laid_out().map(|(name, ..)| *name))),
+            (ListOf::Layout, self.passed(here), self.tags(laid_out().map(|(name, ..)| *name))),
             (
-                FIELDS,
+                ListOf::Field,
                 laid_out().flat_map(|(name, ..)| members(name).map(move |member| part_of(name, &member.name))).collect(),
                 laid_out().flat_map(|(name, _, fields)| fields.iter().map(move |(field, _)| part_of(name, field))).collect(),
             ),
-            (EXPORTS, Self::of_these(here, self.functions.keys().filter(|name| !name.contains(PATH))), exports),
+            (ListOf::Export, Self::of_these(here, self.functions.keys().filter(|name| !name.contains(PATH))), exports),
         ]
     }
 
@@ -504,11 +520,11 @@ impl Declared {
         let last = |path: &str, mark: &str| path.rsplit(mark).next().unwrap_or(path).to_string();
         let arrays = here.aliases.iter().flat_map(|alias| structures_of(alias)).flat_map(|structure| self.members_of(structure).into_iter().filter(|member| member.dimensions > 0).map(move |member| (structure, member.name)));
         vec![
-            (STRUCTURES, Self::of_these(here, self.structures.keys().filter(|tag| self.is_of_values(tag))), self.tags(every_alias().flat_map(structures_of))),
-            (CONSTANTS, enumerated.cloned().chain(Self::of_these(here, &self.constants)).collect(), documented(|_| true)),
-            (IDS, Self::of_these(here, self.ids.iter().filter(|id| !is_of_an_interface_left_out(id))), documented(|constant| constant.id().is_some())),
+            (ListOf::Structure, Self::of_these(here, self.structures.keys().filter(|tag| self.is_of_values(tag))), self.tags(every_alias().flat_map(structures_of))),
+            (ListOf::Constant, enumerated.cloned().chain(Self::of_these(here, &self.constants)).collect(), documented(|_| true)),
+            (ListOf::Id, Self::of_these(here, self.ids.iter().filter(|id| !is_of_an_interface_left_out(id))), documented(|constant| constant.id().is_some())),
             // (The length of an array in a member without a name has the metadata's name for that between the two.)
-            (LENGTHS, arrays.map(|(structure, member)| [structure, &last(&member, &IN_PART.to_string())].join(PATH)).collect(), documented(|constant| constant.is_a_length()).iter().filter_map(|name| name.split_once(PATH)).map(|(of, field)| [of, &last(field, PATH)].join(PATH)).collect()),
+            (ListOf::Length, arrays.map(|(structure, member)| [structure, &last(&member, &IN_PART.to_string())].join(PATH)).collect(), documented(|constant| constant.is_a_length()).iter().filter_map(|name| name.split_once(PATH)).map(|(of, field)| [of, &last(field, PATH)].join(PATH)).collect()),
         ]
     }
 
@@ -518,16 +534,15 @@ impl Declared {
     pub(crate) fn addresses_differing(&self, here: &Here<'_>) -> Found {
         let interfaces = Interfaces::of_every_api();
         let entries: BTreeMap<String, &[Member]> = here.tables().into_iter().flat_map(|table| self.entries_of(table).into_iter().map(move |(entry, function)| (key(table, &entry), function))).collect();
-        let traits = interfaces.traits.iter().filter(|(name, _)| here.has(Some(alias_of(name))));
-        let methods = traits.flat_map(|(name, read)| read.methods.iter().map(move |method| (key(&interface_of(name), &method.name), method))).filter_map(|(place, method)| {
+        let methods = interfaces.traits.iter().flat_map(|(name, read)| read.methods.iter().map(move |method| (key(&interface_of(name), &method.name), method))).filter_map(|(place, method)| {
             let theirs = entries.get(&place)?.iter().skip(1).filter(|member| member.ty == ADDRESS_TO_THE_HEADERS).count();
-            Some((place, method.parameters.iter().filter(|(_, ty)| is_an_address(ty)).count(), theirs))
+            Some((place, method.parameters.iter().filter(|(_, ty)| ty.is_an_address()).count(), theirs))
         });
         let fields = here.layouts.iter().copied().flatten().flat_map(|(name, ..)| {
             let ours = fields_of(&interfaces, here.aliases, name);
             self.members_of(name).into_iter().filter_map(move |member| {
                 let (_, ty) = ours.iter().find(|(field, _)| letters(field) == letters(&member.name))?;
-                Some((part_of(name, &member.name), usize::from(is_an_address(ty)), usize::from(member.ty == ADDRESS_TO_THE_HEADERS)))
+                Some((part_of(name, &member.name), usize::from(ty.is_an_address()), usize::from(member.ty == ADDRESS_TO_THE_HEADERS)))
             })
         });
         let mut found = Found::default();
@@ -546,7 +561,7 @@ impl Declared {
         let mut found = Found::default();
         let mut unsigned: BTreeSet<&str> = BTreeSet::new();
         let mut hold = |place: &str, ty: &str, header: &Member| {
-            let (ty, theirs) = (typed(split(ty).0, &split(ty).1), self.resolved(&header.ty));
+            let (ty, theirs) = (type_with(split(ty).0, &split(ty).1), self.resolved(&header.ty));
             if ty != header.ty && ours(&ty) != theirs {
                 found.say(place, &format!("{ty} and {}", header.ty), Said::TypeOtherwise);
             }
@@ -560,7 +575,7 @@ impl Declared {
             let Some(types) = given.get(&place) else { continue };
             // (The object it is called on is the first thing a method takes, after what it returns.)
             let theirs = function.iter().enumerate().filter(|(at, _)| !is_a_method || *at != 1);
-            for (ty, (at, member)) in types.split(COMMA).filter(|ty| !ty.trim().is_empty()).zip(theirs) {
+            for (ty, (at, member)) in types.split(COMMA).zip(theirs) {
                 // (What has no name is told by its place, and what is returned as that.)
                 let name = if at == 0 { RETURNED.to_string() } else if member.name.is_empty() { at.to_string() } else { member.name.clone() };
                 hold(&part_of(&place, name), ty, member);
@@ -577,7 +592,7 @@ impl Declared {
         }
         // An enumeration is an `int` to the compiler Windows has, and a set of flags the unsigned number the headers pass it as.
         for (enumeration, integer) in &enumerations {
-            if (*integer == UNSIGNED_INTEGER) != unsigned.contains(enumeration) {
+            if (*integer == std::any::type_name::<u32>()) != unsigned.contains(enumeration) {
                 found.say(enumeration, integer, Said::OfAnotherInteger);
             }
         }

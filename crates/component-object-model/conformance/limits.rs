@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use super::Limit;
 use super::arguments::LEFT_OUT;
+use super::documented::NAMES_BETWEEN;
 use super::exceptions::{ANSWER, counted_together, is_long_elsewhere, is_made};
 use super::interfaces::{
     IN_PART, Interfaces, LIST, Method, NUMBERS, OPTION, RESULT, Type, key_of, letters,
@@ -36,7 +37,7 @@ fn refused(interfaces: &Interfaces, ty: &Type) -> Option<String> {
             .iter()
             .map(|part| refused(interfaces, part))
             .collect::<Option<Vec<String>>>()
-            .map(|parts| format!("({})", parts.join(", "))),
+            .map(|parts| format!("({})", parts.join(NAMES_BETWEEN))),
         Type::Named(name, _) if name == RESULT => Some(
             if holds_an_object(interfaces, ty) {
                 REFUSED

@@ -17,8 +17,11 @@ pub trait Direct3DCommon: Sized + Send + Sync + 'static {
     type DestructionNotifier: DestructionNotifier;
 }
 
+/// The header's `ID3DBlob`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub trait Blob: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
+    /// The header's `GetBufferPointer`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn get_buffer_pointer(&self) -> u8;
+    /// The header's `GetBufferSize`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
     fn get_buffer_size(&self) -> usize;
 }
 

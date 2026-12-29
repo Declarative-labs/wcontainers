@@ -41,7 +41,7 @@ const BYTES: &str = " bytes";
 const SEPARATOR: &str = ", ";
 /// What a parameter's name ends with before its value, and an object's kind before its number.
 const GIVEN: &str = "=";
-const AFTER_A_KIND: char = '@';
+pub(crate) const AFTER_A_KIND: char = '@';
 /// The characters after a value, and those of a number that are no letter and no digit.
 const AFTER_A_VALUE: &[char] = &[',', ')', ']', ' '];
 const IN_A_NUMBER: &[char] = &['.', '-', '+'];

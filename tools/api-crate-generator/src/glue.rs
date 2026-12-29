@@ -139,7 +139,7 @@ fn direct_alias(api_folder: &str) -> String {
 }
 
 /// The start of the name of a member the header leaves unnamed: its own members are those of what it is in.
-const UNNAMED: &str = "Anonymous";
+pub(super) const UNNAMED: &str = "Anonymous";
 /// The start of the name the metadata gives an integer whose parts alone the header names.
 const PARTS: &str = "_bitfield";
 
@@ -972,12 +972,11 @@ impl<'g, 'a> Writer<'g, 'a> {
     /// `POINTED_<IDENT>`, which both glues read and write those fields at, holds each offset with its count's (zero for
     /// an object), in the order of `indirect`.
     fn pointed_constant(&self, coded: &Coded) {
-        if !self.pointed_written.borrow_mut().insert(coded.ident.clone()) {
-            return;
+        if self.pointed_written.borrow_mut().insert(coded.ident.clone()) {
+            let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
+            let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
+            let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
         }
-        let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
-        let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
-        let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
     }
 
     /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`): an object of one kind of the set.
@@ -1364,7 +1363,8 @@ impl<'g, 'a> Writer<'g, 'a> {
             uint64s(&self.g.read.records, [place, crate::cheader::RETURN], &method.return_type, None, &mut seen, &mut found);
             // A GPU address is carried by its own line, as (resource, offset).
             found.retain(|(owner, field)| self.g.address_of(owner, field).is_none());
-            let refused = uint64_refusals(found, crate::api::UINT64_JUDGED);
+            let is_checked = method.params.iter().any(|param| self.g.checked_rule(place, &param.name).is_some());
+            let refused = uint64_refusals(found, crate::api::UINT64_JUDGED, is_checked);
             if !refused.is_empty() {
                 return Err(refused.join("; "));
             }
@@ -1936,12 +1936,14 @@ fn generation_with(failures: &[String]) -> Result<String, String> {
 /// Returns the refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, by `judged`.
 ///
 /// Each is (method or structure, field). A number (src/api.rs `UINT64_JUDGED`) passes; an address, or one no line
-/// judges, refuses the method (default deny).
-fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::api::Uint64)]) -> Vec<String> {
+/// judges, refuses the method (default deny). `is_checked` is whether a line judges a description the method is given.
+fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::api::Uint64)], is_checked: bool) -> Vec<String> {
     found
         .into_iter()
         .filter_map(|(owner, field)| match judged.iter().find(|(o, f, _)| *o == owner && *f == field) {
-            Some((_, _, crate::api::Uint64::Number | crate::api::Uint64::InARefusedDescription)) => None,
+            Some((_, _, crate::api::Uint64::Number)) => None,
+            Some((_, _, crate::api::Uint64::InARefusedDescription)) if is_checked => None,
+            Some((_, _, crate::api::Uint64::InARefusedDescription)) => Some(format!("{owner}.{field}: a GPU virtual address in a description no line of src/api.rs judges")),
             Some((_, _, crate::api::Uint64::GpuAddress)) => Some(format!("{owner}.{field}: a GPU virtual address, carried only as (resource, offset) checked against the resource's recorded size, a line not yet written")),
             Some((_, _, crate::api::Uint64::DescriptorAddress)) => Some(format!("{owner}.{field}: an address of a descriptor heap's memory, carried only as (heap, index) checked against the heap's recorded description, a line not yet written")),
             None => {
@@ -2012,9 +2014,9 @@ mod layout_tests {
         let unnamed = |name: &str| Holds::Unnamed(name.to_string());
         let mirrors = [
             mirror("Anonymous_e__Struct", "InnerLayout", true, vec![("Deep", "deep", Holds::Itself)]),
-            mirror("Anonymous_e__Union", "UnionLayout", true, vec![("Wide", "wide", Holds::Itself), ("Anonymous", "anonymous", unnamed("InnerLayout"))]),
-            mirror("MADE", "MadeLayout", false, vec![("First", "first", Holds::Itself), ("Anonymous", "anonymous1", unnamed("UnionLayout")), ("_bitfield1", "bitfield1", Holds::Itself), ("_11", "_11", Holds::Itself)]),
-            mirror("PICKED", "PickedLayout", false, vec![("Type", "type_", Holds::Itself), ("Anonymous", "anonymous", Holds::Members(vec!["One".to_string(), "Other".to_string()]))]),
+            mirror("Anonymous_e__Union", "UnionLayout", true, vec![("Wide", "wide", Holds::Itself), (super::UNNAMED, "anonymous", unnamed("InnerLayout"))]),
+            mirror("MADE", "MadeLayout", false, vec![("First", "first", Holds::Itself), (super::UNNAMED, "anonymous1", unnamed("UnionLayout")), ("_bitfield1", "bitfield1", Holds::Itself), ("_11", "_11", Holds::Itself)]),
+            mirror("PICKED", "PickedLayout", false, vec![("Type", "type_", Holds::Itself), (super::UNNAMED, "anonymous", Holds::Members(vec!["One".to_string(), "Other".to_string()]))]),
             mirror("DROPPED", "DroppedLayout", false, vec![("A", "a", Holds::Itself)]),
             mirror("NONE", "NoneLayout", false, Vec::new()),
         ];
@@ -2068,7 +2070,7 @@ mod uint64_tests {
 
     #[test]
     fn a_judged_number_passes() {
-        assert_eq!(uint64_refusals(found(&[("ID3D12Fence::Signal", "Value"), ("D3D12_RESOURCE_DESC", "Width")]), UINT64_JUDGED), Vec::<String>::new());
+        assert_eq!(uint64_refusals(found(&[("ID3D12Fence::Signal", "Value"), ("D3D12_RESOURCE_DESC", "Width")]), UINT64_JUDGED, false), Vec::<String>::new());
     }
 
     #[test]
@@ -2077,12 +2079,12 @@ mod uint64_tests {
         let without: Vec<(&str, &str, Uint64)> = UINT64_JUDGED.iter().copied().filter(|(owner, field, _)| !(*owner == "ID3D12Fence::Signal" && *field == "Value")).collect();
         assert_eq!(without.len(), UINT64_JUDGED.len() - 1);
         assert_eq!(
-            uint64_refusals(found(&[("ID3D12Fence::Signal", "Value")]), &without),
+            uint64_refusals(found(&[("ID3D12Fence::Signal", "Value")]), &without, true),
             vec!["ID3D12Fence::Signal.Value: a UINT64 src/api.rs has not judged an address or a number".to_string()]
         );
         // And one the table never held.
         assert_eq!(
-            uint64_refusals(found(&[("ID3D12Planted::Method", "Planted")]), UINT64_JUDGED),
+            uint64_refusals(found(&[("ID3D12Planted::Method", "Planted")]), UINT64_JUDGED, true),
             vec!["ID3D12Planted::Method.Planted: a UINT64 src/api.rs has not judged an address or a number".to_string()]
         );
     }
@@ -2090,12 +2092,20 @@ mod uint64_tests {
     #[test]
     fn addresses_refuse_the_method_by_their_kind() {
         assert_eq!(
-            uint64_refusals(found(&[("ID3D12Resource::GetGPUVirtualAddress", crate::cheader::RETURN), ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr"), ("D3D12_RANGE", "End")]), UINT64_JUDGED),
+            uint64_refusals(found(&[("ID3D12Resource::GetGPUVirtualAddress", crate::cheader::RETURN), ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr"), ("D3D12_RANGE", "End")]), UINT64_JUDGED, true),
             vec![
                 "ID3D12Resource::GetGPUVirtualAddress.return: a GPU virtual address, carried only as (resource, offset) checked against the resource's recorded size, a line not yet written".to_string(),
                 "D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an address of a descriptor heap's memory, carried only as (heap, index) checked against the heap's recorded description, a line not yet written".to_string(),
             ]
         );
+    }
+
+    /// Checks that an address in a description passes only where a line judges that description, which both glues then refuse.
+    #[test]
+    fn an_address_in_a_description_no_line_judges_refuses_the_method() {
+        let of = |is_checked| uint64_refusals(found(&[("D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV", "Location")]), UINT64_JUDGED, is_checked);
+        assert_eq!(of(true), Vec::<String>::new());
+        assert_eq!(of(false), ["D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV.Location: a GPU virtual address in a description no line of src/api.rs judges"]);
     }
 
     /// Checks that a UINT64 in a fixed array is found, one place for the array.
@@ -2939,7 +2949,7 @@ mod made_up_tests {
         let made = |read: &mut crate::metadata::Namespaces| {
             let template = template(read);
             let of_its_own = record("", "_Anonymous_e__Union", RecordKind::Union, vec![("Deep", Type::U64)], Vec::new());
-            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64), ("Anonymous", named_type(&template, "", "_Anonymous_e__Union"))], vec![of_its_own]);
+            let s = record("Made", "S", RecordKind::Struct, vec![("Wide", Type::U64), (super::UNNAMED, named_type(&template, "", "_Anonymous_e__Union"))], vec![of_its_own]);
             let t = record("Made", "T", RecordKind::Struct, vec![("Long", Type::U64), ("Inner", named_type(&template, "Made", "S"))], Vec::new());
             for made in [s, t] {
                 read.records.insert((made.namespace.clone(), made.name.clone()), made);

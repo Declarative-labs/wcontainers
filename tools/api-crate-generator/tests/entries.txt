@@ -1,0 +1,803 @@
+# What the written crates say because of a documented fact: each fact, then the lines that follow from it (`+`) and those that may not stand there (`-`).
+#
+# `in` names the file below crates/, the block of an implementation (`impl`) and the function. The pages are Microsoft's
+# (https://learn.microsoft.com/windows/win32/api): a method's is named by its interface and its name, a structure's by its own.
+
+# ---- The serving glue: C calls, the implementation answers.
+
+# A FLOAT is 4 bytes, so OMSetBlendState's `const FLOAT BlendFactor[4]` and OMGetBlendState's `FLOAT BlendFactor[4]` are 16.
+in direct3d-11/implementation/direct/serve.rs fn device_context_om_set_blend_state
++ let blend_factor_bytes = unsafe { read_only_at(blend_factor, 16) };
+in direct3d-11/implementation/direct/serve.rs fn device_context_om_get_blend_state
++ let mut blend_factor_bytes = [u8::MIN; 16];
++ put_f32(bytes, usize::MIN, *value);
++ .map_or([u8::MIN; 16], |written| written.1);
+
+# RSGetViewports's pNumViewports is read and written: the number there is, or that were written.
+in direct3d-11/implementation/direct/serve.rs fn device_context_rs_get_viewports
++ Some((viewports_bytes, viewports_number))
++ .map_or([u8::MIN; size_of::<u32>()], |written| written.1);
+
+# IAGetVertexBuffers writes NumBuffers objects (a pointer each), strides and offsets (a UINT each), all zero where the call fails.
+in direct3d-11/implementation/direct/serve.rs fn device_context_ia_get_vertex_buffers
++ let vertex_buffers_length: Option<usize> = num_buffers_most.map(|count| count * size_of::<usize>());
++ let strides_length: Option<usize> = num_buffers_most.map(|count| count * 4);
++ let strides_length = strides_length?;
++ let vertex_buffers_value: Vec<_> = vertex_buffers_value.into_iter().map(Shield::new).collect();
++ let mut vertex_buffers_bytes = vec![u8::MIN; vertex_buffers_length];
++ let mut strides_bytes = vec![u8::MIN; strides_length];
++ if let Some(length) = strides_length { let strides_written = answer .as_ref() .map_or_else(|| vec![u8::MIN; length], |written| written.1.clone());
+
+# OMSetRenderTargetsAndUnorderedAccessViews: D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL keeps the targets and the depth stencil view, and
+# D3D11_KEEP_UNORDERED_ACCESS_VIEWS the views and their counts: neither list is read then.
+in direct3d-11/implementation/direct/serve.rs fn device_context_om_set_render_targets_and_unordered_access_views
++ if render_target_views_count == 0 || num_rt_vs_keep {
++ let depth_stencil_view_found = if num_rt_vs_keep || depth_stencil_view.is_null() {
++ if unordered_access_views_count == 0 || num_ua_vs_keep {
++ let uav_initial_counts: Option<Vec<_>> = if num_ua_vs_keep || uav_initial_counts.is_null() { None }
+
+# CreateInputLayout has as many elements as NumElements says; one whose name is a text.
+in direct3d-11/implementation/direct/serve.rs fn device_create_input_layout
++ let num_elements_most = usize::try_from(num_elements) .ok() .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS) .ok_or(E_INVALIDARG)?;
+in direct3d-11/implementation/direct/data.rs
++ pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_INPUT_ELEMENT_DESC: [usize; 1] = [offset_of!( WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout, semantic_name )];
++ semantic_name: texts.next().flatten().unwrap_or_default(),
+
+# GetClassInstance and CreateClassInstance: "the class linkage" made the instance, which GetClassLinkage answers for as long as both live.
+in direct3d-11/implementation/direct/serve.rs fn class_linkage_get_class_instance
++ let instance_value = Shield::new(instance_value);
++ let instance_record = this_weak.map_or_else(record, |weak| record_related("ClassLinkage", weak));
++ let instance_served = serve( KEY, instance_value.take(), instance_record,
+- relate::<
+in direct3d-11/implementation/direct/serve.rs fn class_instance_get_class_linkage
++ if linkage.is_null() { return None; } if let Some(recorded) = related_of(&found, "ClassLinkage", u32::MIN) {
++ relate::<<V::Api as direct3d_11::Direct3D11>::ClassLinkage>( KEY, linkage.address(), "ClassInstance", this_counted.weak(), );
+
+# GetCertificateSize and ID3D11ClassLinkage's makers need the place they write (E_POINTER for none), and a HRESULT says whether they did.
+in direct3d-11/implementation/direct/serve.rs fn authenticated_channel_get_certificate_size
++ ) -> i32 {
++ if certificate_size.is_null() { return Err(E_POINTER); }
++ let certificate_size_value = found.value().get_certificate_size()?;
++ let mut certificate_size_bytes = [u8::MIN; size_of::<u32>()];
++ Ok((certificate_size_bytes,))
++ .map_or([u8::MIN; size_of::<u32>()], |written| written.0);
++ guarded(E_FAIL.0, body)
+in direct3d-11/implementation/direct/serve.rs fn class_linkage_create_class_instance
++ if instance.is_null() { return Err(E_POINTER); }
+
+# GetCertificate fills the caller's own CertificateSize bytes: a null place is no place for them, and nothing is asked for one that says no size.
+in direct3d-11/implementation/direct/serve.rs fn authenticated_channel_get_certificate
+- if certificate_size.is_null()
+- if certificate.is_null() { return Err(E_POINTER); }
+
+# Methods that return nothing: Draw, and GetDesc, whose description is all zero for an object that is none.
+in direct3d-11/implementation/direct/serve.rs fn device_context_draw
++ start_vertex_location: u32, ) {
++ guarded((), body)
+in direct3d-11/implementation/direct/serve.rs fn blend_state_get_desc
++ encode_windows_win32_graphics_direct_3d11_d_3d11_blend_desc(
++ .map_or( [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11BlendDescLayout>()], |written| written.0, );
+
+# CreateBuffer: pInitialData is one D3D11_SUBRESOURCE_DATA, or null; the texture's are one for each subresource. The buffer's description is the one given.
+in direct3d-11/implementation/direct/serve.rs fn device_create_buffer
++ let count = 1;
++ if let Some(value) = Some(desc) { buffer_record.push(Box::new(Recorded(value))); }
++ buffer_value.take(),
++ Ok(((if buffer.is_null() { usize::MIN } else { buffer_served.into_address().get() }) .to_ne_bytes(),))
++ .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
+in direct3d-11/implementation/direct/serve.rs fn device_create_texture_1d
++ let count = crate::lengths::subresources_texture_1d(&desc).ok_or(E_INVALIDARG)?;
++ if let Some(value) = Some(crate::lengths::resolved_texture_1d(&desc)) {
+
+# CreateQuery makes a query, or a predicate where the description is of one (D3D11_QUERY_OCCLUSION_PREDICATE): each is served as its kind.
+in direct3d-11/implementation/direct/serve.rs fn device_create_query
++ direct3d_11::QueryObject::Predicate(value) => {
++ serve( KEY, value, query_record, predicate_interfaces::<<V::Api as direct3d_11::Direct3D11>::Predicate>, )
+
+# Map lends a subresource until Unmap of the same one: Unmap alone ends the lending.
+in direct3d-11/implementation/direct/serve.rs fn device_context_unmap
++ let ending = resource_found .part::<Lendings>() .and_then(|lendings| lendings.begin_end(subresource));
+in direct3d-11/implementation/direct/serve.rs fn device_context_map
+- lendings.begin_end(subresource)
++ .map_or( [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11MappedSubresourceLayout>()],
+in direct3d-11/implementation/direct/serve.rs fn device_context_draw
+- lendings.begin_end(subresource)
+
+# IDXGISwapChain::GetBuffer: Buffer is "a zero-based buffer index", below the BufferCount the chain was made with.
+in directx-graphics-infrastructure/implementation/direct/serve.rs fn swap_chain_get_buffer
++ found.part::<Recorded<directx_graphics_infrastructure::structures::SwapChainDesc>>() && buffer >= recorded.buffer_count
++ let surface_interfaces = bound_buffer::< <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
+in directx-graphics-infrastructure/implementation/direct/serve.rs fn swap_chain_get_containing_output
+- recorded.buffer_count
+
+# ID3D11Asynchronous::GetDataSize is of the query's kind, ID3D11Resource::GetType of the resource's: each from the description of the object made.
+in direct3d-11/implementation/direct/serve.rs fn asynchronous_get_data_size
++ ) -> u32 {
++ found.part::<Recorded<direct3d_11::structures::QueryDesc>>() { let answer = crate::lengths::data_size_of_query(recorded);
+in direct3d-11/implementation/direct/serve.rs fn resource_get_type
++ found.part::<Recorded<direct3d_11::structures::BufferDesc>>() { let answer = crate::lengths::type_of_buffer(recorded);
+
+# IAGetInputLayout answers the layout bound now, which may be another at each call: the implementation is asked, and a null place is left alone.
+in direct3d-11/implementation/direct/serve.rs fn device_context_ia_get_input_layout
++ let input_layout_value = found.value().ia_get_input_layout(); let input_layout_value = Shield::new(input_layout_value);
+- if input_layout.is_null() { return None; }
+- related_of(
+
+# D3D11CreateDeviceAndSwapChain: a null pFeatureLevels asks for six levels, from 11_0 to 9_1; a null pSwapChainDesc for no swap chain. Each of the three objects made is
+# null where its place is.
+in direct3d-11/implementation/direct/serve.rs fn export_d_3d11_create_device_and_swap_chain
++ let one_of = if feature_levels.is_empty() { [ direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0.0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_1.0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_10_0.0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_3.0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_2.0, direct3d_common::enumerations::D3D_FEATURE_LEVEL_9_1.0, ]
++ if let Some(value) = swap_chain_desc {
+in direct3d-11/implementation/direct/serve.rs fn device1_create_device_context_state
+- let one_of = if feature_levels.is_empty() {
++ context_state_served.map_or(usize::MIN, |served| served.into_address().get())
+
+# Of Direct3D 12, CreateCommandQueue's object is of the device asked, and of nothing else; a buffer CreateCommittedResource makes has a range of addresses too.
+in direct3d-12/implementation/direct/serve.rs fn device_create_command_queue
++ crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+- crate::buffers::enter::<
+in direct3d-12/implementation/direct/serve.rs fn device_create_committed_resource
++ if let Some(range) = ppv_resource_range { made.push(Box::new(range)); }
++ crate::buffers::enter::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+- crate::buffers::enter::<<V::Api as direct3d_12::Direct3D12>::CommandAllocator>(
+
+# ---- The calling glue: Rust calls, the system's library answers.
+
+# GetCertificateSize gives a UINT and a HRESULT; GetChannelHandle a HANDLE and no status.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::AuthenticatedChannel for SystemAuthenticatedChannel<A> fn get_certificate_size
++ fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
++ succeeded(returned)?;
++ Ok(certificate_size)
+- let first = unsafe
+- let () = returned;
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::AuthenticatedChannel for SystemAuthenticatedChannel<A> fn get_channel_handle
++ let () = returned; channel_handle }
+
+# GetCertificate's CertificateSize is the size of its room, and CreateInputLayout's NumElements the number of its elements, each a UINT; BytecodeLength is a SIZE_T.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::AuthenticatedChannel for SystemAuthenticatedChannel<A> fn get_certificate
++ let Ok(certificate_size) = u32::try_from(certificate_length) else { return Err(E_INVALIDARG); };
+- != Some(certificate_size)
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::Device for SystemDevice<A> fn create_input_layout
++ let Some(input_element_descs_length) = input_element_descs.len().checked_mul(size_of::< WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout, >()) else { return Err(E_INVALIDARG); };
++ let Ok(num_elements) = u32::try_from(input_element_descs.len()) else { return Err(E_INVALIDARG); };
++ let shader_bytecode_with_input_signature_c: Vec<u8> = shader_bytecode_with_input_signature.to_vec();
++ let bytecode_length: usize = shader_bytecode_with_input_signature.len();
+in direct3d-11/implementation/direct/call.rs fn create_device
++ let feature_levels_c: Vec<i32> = feature_levels.iter().map(|value| value.0).collect();
+
+# IASetVertexBuffers: one NumBuffers counts the buffers, the strides and the offsets, either list of which may be null; StartSlot + NumBuffers is at most 32
+# (D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT). It returns nothing, so a call refused does nothing.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn ia_set_vertex_buffers
++ let Ok(num_buffers) = u32::try_from(vertex_buffers.len()) else { return; }; if !strides.is_empty() && u32::try_from(strides.len()).ok() != Some(num_buffers) { return; }
++ if start_slot .checked_add(num_buffers) .is_none_or(|end| end > 32) { return; }
++ if strides_c.is_empty() { null() } else { strides_c.as_ptr().cast::<u8>() },
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext1 for SystemDeviceContext<A> fn vs_set_constant_buffers1
++ let Ok(num_buffers) = u32::try_from(constant_buffers.len()) else { return; };
+
+# A blend factor and a color are four FLOATs, 16 bytes.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn om_set_blend_state
++ let mut blend_factor_bytes = Aligned::<16>::default();
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn om_get_blend_state
++ let mut blend_factor = Aligned::<16>::default();
+
+# What would raise an exception in the call, or drop memory a view holds, never reaches the system; what makes a context single threaded is taken out;
+# Software is the module of a rasterizer, which none may name.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::Device for SystemDevice<A> fn set_exception_mode
++ if raise_flags != 0 { return Err(E_INVALIDARG); }
++ (self.object.entry_points().device_set_exception_mode)(self.object.raw(), 0)
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext1 for SystemDeviceContext<A> fn copy_subresource_region1
++ if copy_flags & 0x2 != 0 { return; }
++ copy_flags, )
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::Device1 for SystemDevice<A> fn create_device_context_state
++ let flags = flags & !0x1;
+in direct3d-11/implementation/direct/call.rs fn create_device
++ if software.0 != 0 { return Err(E_INVALIDARG); }
++ protect_threads(&immediate_context)?;
+- protect_threads(&device)?;
+in direct3d-11/implementation/direct/call.rs impl direct3d_common::DestructionNotifier for SystemBuffer<A> fn unregister_destruction_callback
++ object.raw(), callback_id )
+
+# CreateBuffer's description is given and judged by a buffer's ranges, CreateTexture1D's by its own; D3D11CreateDeviceAndSwapChain's may be null.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::Device for SystemDevice<A> fn create_buffer
++ if !crate::lengths::checked_buffer(desc) { return Err(E_INVALIDARG); }
+- checked_texture
+in direct3d-11/implementation/direct/call.rs fn create_device_and_swap_chain
++ if swap_chain_desc.is_some_and(|value| !crate::lengths::checked_swap_chain(value)) {
+
+# Unmap ends Map of the same subresource: the view of its memory is emptied first. No other method does.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn unmap
++ // The system's memory lent by Map goes first: every view of it is emptied before its Unmap. let lent_resource: Raw = match &resource { direct3d_11::ResourceRef::Buffer(object) => object.raw(),
+- crate::mapped::VIEWS
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn draw
+- lent_resource
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::Resource for SystemResource<A> fn unmap
++ .and_then(|key| crate::mapped::VIEWS.ended(key)) else {
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::Device for SystemDevice<A> fn create_command_queue
+- crate::mapped::VIEWS
+
+# SetDescriptorHeaps gives the list's own heaps, each a pointer.
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A> fn set_descriptor_heaps
++ let mut descriptor_heaps_raw: Vec<Raw> = Vec::with_capacity(descriptor_heaps.len());
+
+# CreateQuery's object is a query or a predicate, whichever interface it answers, the predicate's asked first; GetDevice's is a device, one kind alone.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::Device for SystemDevice<A> fn create_query
++ let Some(query) = (unsafe { query_object_of::<A>(query) }) else { return Err(E_FAIL); };
+in direct3d-11/implementation/direct/call.rs fn query_object_of
++ return Some(direct3d_11::QueryObject::Predicate(SystemPredicate { object, api: PhantomData, })); }
+in direct3d-11/implementation/direct/call.rs
+- fn device_object_of
+- fn resource_object_of
++ // SAFETY: `direct3d_common::constants::IID_ID3D_DESTRUCTION_NOTIFIER` names the interface `direct3d_common_direct::DestructionNotifierTable` lays out.
++ .query::<direct3d_common_direct::DestructionNotifierTable>(
++ fn create_dxgi_factory( &self,
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceChild for SystemBuffer<A> fn get_device
++ let device = unsafe { SystemDevice::<A>::from_owned_older(device) };
++ let () = returned; device
+
+# IDXGIObject::GetParent answers an object of any DXGI kind by the interface asked for, whichever crate asks.
+in directx-graphics-infrastructure/implementation/direct/call.rs impl directx_graphics_infrastructure::Object for SystemSwapChain<A> fn get_parent
++ let Some(parent) = (unsafe { unknown_object_of::<A>(riid, parent) }) else {
+in direct3d-11/implementation/direct/call.rs impl directx_graphics_infrastructure::Object for SystemDevice<A> fn get_parent
++ directx_graphics_infrastructure_direct::unknown_object_of::<A>(riid, parent)
+
+# ---- The crates of the glues.
+
+# A table holds each method of its interface, but a Map and Unmap whose memory C cannot be lent, which are refused.
+in direct3d-11/implementation/direct/serve.rs
++ device_child_get_device: device_child_get_device::<V>,
++ Table::new(direct3d_common_direct::Tables::<V>::DESTRUCTION_NOTIFIER)
+- device_child_get_device: device_child_get_device_refused,
+in direct3d-12/implementation/direct/serve.rs
++ resource_map: resource_map_refused, resource_unmap: resource_unmap_refused,
+- resource_get_desc: resource_get_desc_refused,
+
+# A pointer to an ID3D11Resource is one of four kinds, each with the rule of its own shape: how long the memory Map lends is, and how long an upload.
+in direct3d-11/implementation/direct/serve.rs
++ pub enum AsynchronousRefFound<A: direct3d_11::Direct3D11> {
+in direct3d-11/implementation/direct/serve.rs fn mapped_length
++ direct3d_11::ResourceRef::Buffer(object) => crate::lengths::mapped_length_buffer(
++ direct3d_11::ResourceRef::Texture1D(object) => crate::lengths::mapped_length_texture_1d(
+in direct3d-11/implementation/direct/serve.rs fn upload_length
++ direct3d_11::ResourceRef::Buffer(object) => crate::lengths::upload_length_buffer(
++ direct3d_11::ResourceRef::Texture1D(object) => crate::lengths::upload_length_texture_1d(
+
+# A crate depends on what its own text names, its tests' crates apart.
+in direct3d-common/implementation/direct/Cargo.toml
+- wcontainers-direct3d-12
+- wcontainers-direct3d-11
+in direct3d-11/implementation/direct/Cargo.toml
++ [dependencies] wcontainers-direct3d-11 = { path = "../.." } wcontainers-component-object-model = { path = "../../../component-object-model" } wcontainers-component-object-model-direct = { path = "../../../component-object-model/implementation/direct" } wcontainers-direct3d-common = { path = "../../../direct3d-common" } wcontainers-direct3d-common-direct = { path = "../../../direct3d-common/implementation/direct" } wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphics-infrastructure" }
++ # The C tests (tests/c_caller, tests/exact): build.rs compiles their C only with this feature,
+
+# ---- The two implementations of the tests: the recorder logs every call and answers known values, the hostile one answers what no library would.
+
+# Each logs a call by its own name and what is passed by value; only the recorder logs every argument, by its value, and the object called.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::AuthenticatedChannel for RecordedAuthenticatedChannel<A> fn get_certificate_size
++ fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
++ <A as Recorded>::record(called( direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE, ));
++ <A as Recorded>::record_arguments( called(direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE), &format!( " on {}",
+- if drawn.is_known() {
+- noting()
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::ClassLinkage for RecordedClassLinkage<A> fn get_class_instance
++ <A as Recorded>::record(format!( "{}(instance_index={:?})", direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, instance_index ));
++ "{}(class_instance_name={:?}, instance_index={:?})",
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::Device for RecordedDevice<A> fn set_private_data
++ "{}(guid={:?}, data={:?})", direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA, guid, data
++ Ok(())
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::AuthenticatedChannel for HostileAuthenticatedChannel<A> fn get_certificate_size
++ record(called( direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE, )); if noting() { chose( direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE, "", CALLED, ); }
+- record_arguments(
+
+# What no call through both glues reaches is not listed as reached: a refused form (GetPrivateData's room), and what a glue answers itself (the immediate context).
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Device for HostileDevice<A> fn get_private_data
+- noting()
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Device3 for HostileDevice<A> fn get_immediate_context3
+- noting()
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Multithread for HostileDevice<A> fn enter
+- noting()
+
+# Unmap ends what Map lent, which the recorder notes; the hostile implementation does nothing of it, and no other method does.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::DeviceContext for RecordedDeviceContext<A> fn unmap
++ RecordedBytes::unmapped();
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::DeviceContext for RecordedDeviceContext<A> fn draw
+- ::unmapped();
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceContext for HostileDeviceContext<A> fn unmap
+- ::unmapped();
+
+# CreateQuery makes a query or a predicate: the recorder the first, the hostile implementation the second, so that both cross. GetDevice's kind is one.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::Device for RecordedDevice<A> fn create_query
++ Ok(direct3d_11::QueryObject::Query(RecordedQuery::new()))
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Device for HostileDevice<A> fn create_query
++ Ok(direct3d_11::QueryObject::Predicate(HostilePredicate::new()))
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceChild for HostileBuffer<A> fn get_device
++ Some(HostileDevice::new())
+
+# A level made is one of those asked (D3D11CreateDevice): for an empty list the hostile implementation answers one of the default list and none of it by turns.
+in direct3d-11/implementation/hostile/hostile.rs fn create_device
++ if feature_levels.is_empty() { static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0);
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Device for HostileDevice<A> fn check_feature_support
+- EMPTY_LIST_TURN
+
+# What an implementation answers has the form of the method's: memory for Map, its pitches with it (D3D11_MAPPED_SUBRESOURCE), four numbers for a blend factor,
+# as many objects as asked for, and never more than four numbers of a list however many are.
+in direct3d-12/implementation/hostile/hostile.rs impl direct3d_12::Resource for HostileResource<A> fn map
++ Ok(HostileBytes::new())
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceContext for HostileDeviceContext<A> fn map
++ Ok(direct3d_11::structures::MappedSubresource { data: HostileBytes::new(), row_pitch: lying_pitch(MAPPED_ROW_PITCH), depth_pitch: lying_pitch(MAPPED_DEPTH_PITCH), })
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceContext for HostileDeviceContext<A> fn om_get_blend_state
++ ( Some(HostileBlendState::new()), core::array::from_fn(|_| Default::default()), Default::default(), )
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceContext for HostileDeviceContext<A> fn ia_get_vertex_buffers
++ ( (0..num_buffers) .map(|_| Some(HostileBuffer::new())) .collect(), (0..num_buffers.min(4)) .map(|_| Default::default()) .collect(), (0..num_buffers.min(4)) .map(|_| Default::default()) .collect(), )
+
+# GetData says whether the data is ready: the recorder's always is (but where a test has it answer nothing), the hostile implementation's never.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::DeviceContext for RecordedDeviceContext<A> fn get_data
++ Ok(drawn.is_known())
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceContext for HostileDeviceContext<A> fn get_data
++ Ok(false)
+- let drawn = KnownValues::new();
+
+# IDXGIObject::GetParent's object is of the kind its id names: an adapter answers IDXGIAdapter to IDXGIAdapter4.
+in directx-graphics-infrastructure/implementation/recorder/recorder.rs impl directx_graphics_infrastructure::Object for RecordedSwapChain<A> fn get_parent
++ if [ directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER, directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER1, directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER2, directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER3, directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
+
+# Each crate depends on the interfaces it names, and the recorder on the conformance suite's own crate.
+in direct3d-11/implementation/recorder/Cargo.toml
++ wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
++ wcontainers-direct3d-common-recorder = { path = "../../../direct3d-common/implementation/recorder" }
++ wcontainers-direct3d-11 = { path = "../.." }
+- wcontainers-direct3d-11 = { path = "../../../direct3d-11" }
+
+# ---- The traits and their plain data.
+
+# D3D11_COUNTER_DESC's `D3D11_COUNTER` would be the name of the kind of object ID3D11Counter is: the enumeration is CounterKind.
+in direct3d-11/enumerations.rs
++ pub const D3D11_COUNTER_DEVICE_DEPENDENT_0: CounterKind = CounterKind(0x40000000);
+
+# D3D11_SO_DECLARATION_ENTRY's SemanticName may be NULL (a gap in the stream out); D3D11_INPUT_ELEMENT_DESC's is a name.
+in direct3d-11/structures.rs
++ pub struct SoDeclarationEntry { pub stream: u32, pub semantic_name: Option<std::ffi::CString>,
++ pub struct InputElementDesc { pub semantic_name: std::ffi::CString,
+
+# D3D11_MAPPED_SUBRESOURCE: pData is what Map lends, RowPitch and DepthPitch are numbers. D3D11_VIDEO_DECODER_EXTENSION holds resources, so it is of an API.
+in direct3d-11/structures.rs
++ pub struct MappedSubresource<Bytes> { pub data: Bytes, pub row_pitch: u32, pub depth_pitch: u32, }
++ pub struct VideoDecoderExtension<'a, A: crate::Direct3D11> {
+in direct3d-11/interface.rs
++ extension_data: &structures::VideoDecoderExtension<'_, Self::Api>,
++ pub enum AsynchronousRef<'a, A: Direct3D11> { Counter(&'a <A as Direct3D11>::Counter), Predicate(&'a <A as Direct3D11>::Predicate), Query(&'a <A as Direct3D11>::Query),
+
+# A structure of numbers alone is copied; one that holds a text or a list is not.
+in direct3d-11/structures.rs
++ #[derive(Clone, Copy, Debug, PartialEq)] pub struct BufferDesc {
++ #[derive(Clone, Debug, PartialEq)] pub struct InputElementDesc {
+
+# D3D12_VERTEX_BUFFER_VIEW's BufferLocation is an address on the GPU, which crosses as the buffer and an offset into it.
+in direct3d-12/structures.rs
++ pub struct VertexBufferView<Address> { pub buffer_location: Address, pub size_in_bytes: u32, pub stride_in_bytes: u32, }
+
+# UpdateSubresource's pSrcData is read (`const void *`); GetData's pData is the caller's, written.
+in direct3d-11/interface.rs
++ fn update_subresource( &self, dst_resource: ResourceRef<'_, Self::Api>, dst_subresource: u32, dst_box: Option<&structures::Box>, src_data: &[u8], src_row_pitch: u32, src_depth_pitch: u32, );
+
+# ID3D11ClassLinkage::GetClassInstance's name is an LPCSTR, D3DUserDefinedAnnotation's a LPCWSTR.
+in direct3d-11/interface.rs
++ fn get_class_instance( &self, class_instance_name: &std::ffi::CStr, instance_index: u32, )
++ fn begin_event(&self, name: &[u16]) -> i32;
+
+# IDXGIFactoryMedia makes a swap chain of a surface: the object, of any API, by a reference.
+in directx-graphics-infrastructure/interface.rs
++ fn create_swap_chain_for_composition_surface_handle( &self, device: UnknownRef<'_, Self::Api>,
+
+# ---- The bytes C lays structures out in.
+
+# D3D12_RESOURCE_BARRIER's unnamed union is of 24 bytes and 8-byte pointers. D3D12_GRAPHICS_PIPELINE_STATE_DESC points at its root signature, its five shaders, its
+# stream output's two lists, its input layout and its cached state: ten in all; a D3D11_BLEND_DESC at nothing, and has no text.
+in direct3d-12/implementation/direct/data.rs
++ pub(crate) anonymous: [u64; 3],
++ pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC: [( usize, usize, ); 10] = [ ( offset_of!( WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout, root_signature ), 0, ),
++ fn decode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc< 'a, A: direct3d_12::Direct3D12, >(
+in direct3d-11/implementation/direct/data.rs
+- POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_BLEND_DESC
+- TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_BLEND_DESC
++ return_code: component_object_model::structures::HResult(get_i32(
+
+# D3D11_SUBRESOURCE_DATA is a pointer and two UINTs, and each is read where it lies.
+in direct3d-11/implementation/direct/data.rs
++ pub(crate) struct WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout { pub(crate) sys_mem: usize, pub(crate) sys_mem_pitch: u32, pub(crate) sys_mem_slice_pitch: u32, }
+in direct3d-11/implementation/direct/serve.rs fn device_create_buffer
++ let sys_mem_pitch = get_u32( record, core::mem::offset_of!( WindowsWin32GraphicsDirect3d11D3d11SubresourceDataLayout, sys_mem_pitch ), );
++ // SAFETY: `pInitialData`'s exception line (src/api.rs): one record, each as
+in direct3d-11/implementation/direct/serve.rs fn device_create_texture_1d
++ // SAFETY: `pInitialData`'s exception line (src/api.rs): one record per subresource of the description, each as
+
+# ---- The hostile caller in C, one case for each entry.
+
+# IAGetVertexBuffers writes NumBuffers elements to each place: a room of as many is given, one more than the most among them, and what the count is is what the room is.
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11DeviceContext::IAGetVertexBuffers
++ uint64_t n1 = pick_count_most(s, MOST); uint32_t a0 = (uint32_t)pick_value(s); uint32_t a1 = (uint32_t)n1; void **a2 = (void **)out_elements(s, n1, sizeof(void *));
+- memset(a2, 0
+- s->null_out == 2 && st
+
+# RSSetViewports's rectangles are numbers, any of which C may pass: they are never made zero at a limit.
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11DeviceContext::RSSetViewports
++ uint8_t *a1 = elements_most(s, n0, 24, MOST);
+- memset(a1, 0
+
+# CreateBuffer's description may be of zeros, which its ranges refuse, and no place for the buffer is asked whether the description is one (S_FALSE).
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11Device::CreateBuffer
++ uint8_t *a0 = s->zero_checked ? zeroed(s, 24) : maybe_bytes(s, 24);
+- NULL_OUT_ACCEPTED
+
+# GetParent takes an id of an interface: a null one is refused (E_INVALIDARG), and a null place too (E_POINTER).
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case IDXGIObject::GetParent
++ int a0_interface = -1; uint8_t *a0 = pick_riid(s, &a0_interface);
++ if (s->null_riid) { s->counted[NULL_RIIDS]++; s->riid_seen = 1; if (st != (int32_t)0x80070057u) s->counted[NULL_RIID_ACCEPTED]++; }
+
+# GetPrivateData's form is refused: E_NOTIMPL, whatever C passes.
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11DeviceChild::GetPrivateData
++ (uint8_t *)pick_value(s)) != (int32_t)0x80004001u) s->counted[REFUSED_WRONG]++;
+- pick_riid(
+
+# GetCertificateSize answers E_POINTER for a null place, and nothing of an id.
+in direct3d-11/implementation/direct/tests/c_caller/caller.c case ID3D11AuthenticatedChannel::GetCertificateSize
++ if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
+- NULL_RIID
+
+# D3D12_GRAPHICS_PIPELINE_STATE_DESC: a shader's length lies 8 bytes past its pointer (D3D12_SHADER_BYTECODE), its input layout's count 8 past its list (D3D12_INPUT_LAYOUT_DESC).
+in direct3d-11/implementation/direct/tests/c_caller/caller.c
++ if (a0) { uint64_t count = a0_1_n; memcpy(a0 + 16, &count, sizeof count); memcpy(a0 + 8, &a0_1, sizeof a0_1); }
++ if (a0) { uint32_t count = (uint32_t)a0_7_n; memcpy(a0 + 112, &count, sizeof count); memcpy(a0 + 104, &a0_7, sizeof a0_7); }
++ -1, /* ID3DBlob */
++ typedef uint8_t *(*F)(void *, uint8_t *);
++ static const uint8_t CASE_ASKS[CASES ? CASES : 1] = {1, 1,
+
+# Nobody hands out an ID3DBlob here. The caller's crates are those of the set, each interface's library once; D3D11CreateDevice is the seventh export, after 755 methods, and
+# its FeatureLevels at most 16.
+in direct3d-11/implementation/direct/tests/c_caller/caller.rs
++ pub const UNREACHABLE: [(&str, &str); 2] = [ ( wcontainers_direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
++ wcontainers_direct3d_common_hostile::asked_here().wrapping_add( wcontainers_directx_graphics_infrastructure_hostile::asked_here().wrapping_add( wcontainers_direct3d_11_hostile::asked_here()
++ let library_3 = direct3d_11_direct::exports(HostileLibrary); let library_4 = direct3d_12_direct::exports(wcontainers_direct3d_12_hostile::HostileLibrary);
+- use wcontainers_component_object_model_direct as component_object_model_direct;
++ (761, wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, 0, 16, "count FeatureLevels"),
+in direct3d-11/implementation/direct/Cargo.toml
++ wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/direct" }
++ wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
+- wcontainers-direct3d-11-direct =
+in component-object-model/conformance/declared.rs
++ pub(crate) enum ListOf {
+
+# ---- The hostile driver and the conformance suite.
+
+# CreateBuffer's initial data may be left out; the driver passes what the suite passes too, so that the call goes through.
+in direct3d-11/implementation/hostile/hostile.rs
++ /// ID3D11Device::CreateBuffer on Device, of random arguments.
++ /// ID3D11Device::CreateBuffer on Device, those the suite passes as it passes them, of random arguments.
++ let v1 = match r.below(2) { 0 => &direct3d_11::structures::BufferDesc { byte_width: 12_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC,
++ let v1 = match r.below(6) { 0 =>
++ /// ID3D11Debug::ValidateContextForDispatch on Debug, of random arguments.
+- /// ID3D11Debug::ReportLiveDeviceObjects on Debug, those the suite passes as it passes them, of random arguments.
++ pub fn authenticated_channel( &self, ) -> Option<&direct3d_11_direct::SystemAuthenticatedChannel<Api>> {
++ if r.below(one_in) == 0 { o.k0 = None; } if r.below(one_in) == 0 { o.k1 = None; }
++ use wcontainers_component_object_model_conformance::known::KnownValues;
+in direct3d-12/implementation/hostile/hostile.rs
++ /// ID3D12Device::CreateShaderResourceView on Device, of random arguments.
++ 0 => direct3d_12::structures::ResourceBarrierAnonymous::Transition(
++ 1 => direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(
++ _ => direct3d_12::structures::ResourceBarrierAnonymous::Uav(
+in direct3d-11/implementation/hostile/Cargo.toml
++ wcontainers-direct3d-common-hostile = { path = "../../../direct3d-common/implementation/hostile" }
++ wcontainers-directx-graphics-infrastructure-direct = { path = "../../../directx-graphics-infrastructure/implementation/direct" }
+- wcontainers-direct3d-11-hostile =
+- wcontainers-direct3d-12
+- wcontainers-component-object-model-hostile
+
+# The choices of each argument a random call makes: a word for a call made, for a text's or a list's length, and for a number.
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::ClassLinkage for HostileClassLinkage<A> fn get_class_instance
++ chose( direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, "", CALLED, );
++ if class_instance_name.is_empty() { EMPTY } else {
++ number(&instance_index.to_string()),
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::DeviceChild for HostileBuffer<A> fn set_private_data
++ if let Some(item) = &data { chose( direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::VideoDevice for HostileVideoDevice<A> fn get_content_protection_caps
+- _ref()
+in direct3d-11/implementation/hostile/hostile.rs
++ direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
++ pub const CHOICES: &[(&str, &str, &[&str])] = &[ (direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE, "", &[CALLED]),
+
+# IASetVertexBuffers takes two buffers from slot 1, each its own, with a stride and an offset each; a buffer may be NULL, and 32 are the most.
+in direct3d-11/conformance/suite.rs call ID3D11DeviceContext::IASetVertexBuffers on direct3d_11::DeviceContext
++ ), true, |call_label| {
++ direct3d_11::DeviceContext::ia_set_vertex_buffers( this, 1_u32, &[o.k4.as_ref(), o.k4.second()], &[drawn.draw::<u32>(), drawn.draw::<u32>()], &[drawn.draw::<u32>(), drawn.draw::<u32>()], );
+in direct3d-11/conformance/suite.rs call ID3D11DeviceContext::IASetVertexBuffers on direct3d_11::DeviceContext with every object element and optional list none
++ &[None, drawn.later(o.k4.second())],
+in direct3d-11/conformance/suite.rs fn make_many
++ (1 * ((1 << 16) + 1) + 3).max(1 * ((1 << 5) + 1) + 3),
+in direct3d-11/conformance/suite.rs
++ Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]),
++ while o.k2.len() < wanted.k2 { let held = o.k2.len(); // ID3D11VideoDevice::CreateAuthenticatedChannel, again
++ for by_id in [false, true] { for _ in 0..6 { let before = o.kinds_held();
+
+# A refused form (GetPrivateData) is not compared, nor what a glue answers itself (GetResource is asked each time, and its object looked at only where it is one's own).
+in direct3d-11/conformance/suite.rs call ID3D11DeviceChild::GetPrivateData on direct3d_11::AuthenticatedChannel
++ ), false, |call_label| {
++ &component_object_model::structures::Guid { data1: drawn.draw::<u32>(),
+
+# An object made is asked a method of its own that changes nothing of another, or that only it is changed by.
+in direct3d-11/conformance/suite.rs call ID3D11Device::CreateBuffer on direct3d_11::Device
++ if answers.asks() { if let Ok(v0) = &answer { { let object = v0; let mut drawn = KnownValues::new(); let _ = direct3d_11::Resource::set_eviction_priority( object, drawn.draw::<u32>(), );
+in direct3d-11/conformance/suite.rs fn ask_all
++ let _ = direct3d_common::Blob::get_buffer_size(object);
++ let _ = direct3d_11::Resource::set_eviction_priority(object, drawn.draw::<u32>());
++ let _ = direct3d_11::ClassInstance::get_desc(object);
++ let _ = direct3d_11::DeviceContext3::get_hardware_protection_state(object);
+- get_class_linkage(
+
+# Direct3D 12's suite: OMSetRenderTargets takes views of a heap of render targets (type 2) and one of depth stencils (type 3), each its own heap and index; a buffer of
+# 1 << 20 bytes holds every address asked for, 16 bytes apart; D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT (8) targets are the most.
+in direct3d-12/conformance/suite.rs call ID3D12GraphicsCommandList::OMSetRenderTargets on direct3d_12::GraphicsCommandList
++ direct3d_12::GraphicsCommandList::om_set_render_targets( this, &[ direct3d_12::Descriptor { heap: v1, index: 1 }, direct3d_12::Descriptor { heap: v2, index: 2 }, ], Some(direct3d_12::Descriptor { heap: v3, index: 3 }), );
+in direct3d-12/conformance/suite.rs call ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView on direct3d_12::GraphicsCommandList
++ direct3d_12::GpuAddress { resource: v1, offset: 16_u64, },
+in direct3d-12/conformance/suite.rs fn make_many
++ d2: (1 * ((usize::try_from( direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, ) .unwrap_or(usize::MAX)) + 1) + 2), b0: (2 * ((1 << 16) + 1) + 4),
+in direct3d-12/conformance/suite.rs fn make_more
++ type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, num_descriptors: 8_u32,
++ width: 1048576_u64,
+in direct3d-12/conformance/Cargo.toml
++ wcontainers-direct3d-common = { path = "../../direct3d-common" }
+in direct3d-11/implementation/recorder/conformance_run.rs
++ fn every_answer_holds_known_values() {
+in direct3d-common/implementation/recorder/Cargo.toml
+- wcontainers-direct3d-common-conformance
+
+# A crate that serves an implementation to C programs depends on the interfaces it names.
+in direct3d-11/implementation/served/Cargo.toml
++ wcontainers-component-object-model = { path = "../../../component-object-model" }
+- wcontainers-direct3d-11 = { path = "../../../direct3d-11" }
+
+# ---- OpenGL ES and EGL, by the registries' own text (https://github.com/KhronosGroup/OpenGL-Registry and EGL-Registry: gl.xml, egl.xml) and their specifications.
+
+# A GLboolean is one byte, a GLintptr is as wide as a pointer: an offset that does not fit is no value (GL_INVALID_VALUE). A name's letter within it stays
+# (glBlendEquationSeparateiOES).
+in opengl-es/implementation/direct/calls.rs fn color_mask
++ unsafe { entry(u8::from(red), u8::from(green), u8::from(blue), u8::from(alpha)) };
++ let Some(entry) = entries.color_mask else { self.refuse(constants::INVALID_OPERATION); return Default::default(); };
+in opengl-es/implementation/direct/calls.rs fn buffer_data
++ let Ok(size) = isize::try_from(size) else { self.refuse(constants::INVALID_VALUE); return Default::default(); };
+in opengl-es/interface.rs
++ fn blend_equation_separatei_oes(&self, buf: u32, mode_rgb: u32, mode_alpha: u32) -> Option<()>
++ pub enum PixelUnpack<'a> {
+
+# glDeleteSync alone ends a fence; glFenceSync makes one, which the context keeps. glGetError gives an error of ours before the library's.
+in opengl-es/implementation/direct/calls.rs fn delete_sync
++ self.forget_fence(sync);
+in opengl-es/implementation/direct/calls.rs fn client_wait_sync
+- self.forget_fence(
+in opengl-es/implementation/direct/calls.rs fn fence_sync
++ self.keep_fence(result)
+in opengl-es/implementation/direct/calls.rs fn get_error
++ if let Some(error) = self.take_refusal() { return error; }
+in opengl-es/implementation/direct/calls.rs fn active_texture
+- take_refusal
+- has_extension
+
+# A list whose length only another query tells (GL_COMPRESSED_TEXTURE_FORMATS) has no room of a known size.
+in opengl-es/implementation/direct/calls.rs fn get_integerv
++ if [constants::COMPRESSED_TEXTURE_FORMATS, constants::PROGRAM_BINARY_FORMATS, constants::SHADER_BINARY_FORMATS].contains(&pname) { self.refuse(constants::INVALID_ENUM); return Default::default(); }
+
+# EGL names what is wrong with each handle: EGL_BAD_DISPLAY, EGL_BAD_CONFIG, EGL_BAD_CONTEXT, EGL_BAD_SURFACE. A handle made is of its display.
+in egl/implementation/direct/calls.rs fn create_context
++ let Some(dpy) = self.display_address(dpy_handle) else { runtime::refuse(constants::BAD_DISPLAY); return Default::default(); };
++ let Some(config) = self.config_address(config_handle, dpy) else { runtime::refuse(constants::BAD_CONFIG); return Default::default(); };
++ Some(address) => address, None => { runtime::refuse(constants::BAD_CONTEXT); return Default::default(); } } };
++ (!result.is_null()).then(|| Context::new(result, dpy, self))
+in egl/implementation/direct/calls.rs fn choose_config
++ .then(|| Config::new(*address, dpy, self)); }
++ (result != 0).then_some(num_config)
+in egl/implementation/direct/calls.rs fn get_display
++ (!result.is_null()).then(|| Display::new(result, self))
+- take_refusal
+in egl/implementation/direct/calls.rs fn get_error
++ if let Some(error) = runtime::take_refusal() { return error; }
+in egl/implementation/direct/calls.rs fn destroy_context
++ result != 0
+
+# eglCreateContext's list always asks for robust access; no other list has anything forced into it, and a call without a list has none.
+in egl/implementation/direct/calls.rs
++ const FORCED_EGL_CREATE_CONTEXT: &[(i32, i32)] = &[(constants::CONTEXT_OPENGL_ROBUST_ACCESS, constants::TRUE)];
++ const FORCED_EGL_CREATE_PBUFFER_SURFACE: &[(i32, i32)] = &[];
+- const FORCED_EGL_BIND_API
+- const FORCED_EGL_GET_CONFIG_ATTRIB
++ impl wcontainers_egl::Egl for Library { type Config = Config; type Context = Context; type Display = Display; type Surface = Surface;
+in egl/constants.rs
++ pub const CONTEXT_FLAGS_KHR: i32 = 0x30fc;
++ pub const CONTEXT_MAJOR_VERSION_KHR: i32 = 0x3098;
+in egl/interface.rs
+- pub enum PixelUnpack<'a> {
+in egl/Cargo.toml
+- [dependencies]
+in opengl-es/Cargo.toml
++ [dependencies] wcontainers-egl = { path = "../egl" }
+in egl/implementation/direct/Cargo.toml
++ name = "wcontainers-egl-direct"
+
+# ---- Mesa's compiler, by the bridge's own headers (crates/mesa-compiler/implementation/direct/bridge: bridge.h, flat.h).
+
+# wc_prepared_points_as_squares takes a shader of the vertex or the tessellation evaluation stage, wc_prepared_geometry_points_as_squares one of the geometry stage: a method
+# for each, of a shader of that stage. wc_received_prepare and wc_prepared_variant take one of any stage.
+in mesa-compiler/interface.rs
++ fn prepared_vertex_points_as_squares(&self, vs: &Self::PreparedVertex, at: u32, largest: f32) -> Squares<Self::Made>;
+in mesa-compiler/implementation/direct/implementation.rs
++ fn prepared_tess_evaluation_points_as_squares(&self, vs: &PreparedTessEvaluation, at: u32, largest: f32) -> Squares<Made> {
++ impl TakesPreparedPointsAsSquares for Vertex {} impl TakesPreparedPointsAsSquares for TessEvaluation {}
++ impl TakesPreparedGeometryPointsAsSquares for Geometry {}
++ fn received_prepare<S>(taken: Received<S>) -> PreparedForm<Prepared<S>, Made> {
++ fn prepared_variant<S>(shader: &Prepared<S>, settings: VariantSettings,
++ reason = "bridge.h: wc_received_prepare takes the types declared there; taken is a Received<S> of ours, of the type the function names, of the stage its type names (wc_glsl_to_nir
+
+# What a call gives is freed by the bridge's own function for it: a prepared shader by its stage's type, a made one by one for all.
++ PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())),
++ before: Made::owning(core::mem::replace(&mut self.before, core::ptr::null_mut())),
+
+# A `size_t` is a usize, a `uint32_t` a u32 and a `bool` one byte. The bridge declares wc_init(void).
++ pub(crate) size: usize,
++ pub(crate) type_count: u32,
++ fn wc_spirv_read(words: *const u32, count: usize, stage: u32, entry_point: *const core::ffi::c_char, alpha_to_one: u8) -> *mut c_void;
++ fn wc_prepared_points_as_squares(vs: *const c_void, at: u32, largest: f32, out: *mut SquaresMirror);
++ fn wc_init();
+
+# flat.h says what the length, the stride and the element of a type are.
+in mesa-compiler/interface.rs
++ /// An array's length (0: sized at run time) or a struct's field count.
+
+# ---- What a trait's method takes and answers.
+
+# GetDecoderBuffer writes the driver's own address (`void **ppBuffer`), which is lent and no object; OpenSharedResource writes an object by the id asked for.
+in direct3d-11/conformance/suite.rs call ID3D11VideoContext::GetDecoderBuffer on direct3d_11::VideoContext
++ let mut lent2 = bytes(); let mut lent2_writer = MemoryWriter::new();
+in direct3d-11/interface.rs
++ Unknown(&'a component_object_model::structures::Foreign),
++ Result<UnknownObject<Self::Api>, HResult>;
+
+# IDXGIDecodeSwapChain's and IDXGISwapChain's buffers are objects; a list of objects answered is asked object by object.
+in directx-graphics-infrastructure/conformance/suite.rs
++ if answers.asks() { if let Ok(v0) = &answer { for v00 in v0.iter() { if let Some(v000) = v00 { { let object = v000;
+
+# Map answers what D3D11_MAPPED_SUBRESOURCE holds: the memory lent, and the two pitches, which are compared.
+in direct3d-11/conformance/suite.rs call ID3D11DeviceContext::Map on direct3d_11::DeviceContext
++ Ok(v0) => ok(mapped(v0.row_pitch, v0.depth_pitch)),
+
+# D3D11CreateDevice is d3d11.dll's; COM has no library here, and its plain data no more than what Direct3D passes (no APP_LOCAL_DEVICE_ID).
+in direct3d-11/interface.rs
++ fn create_device( &self, adapter: Option< &<Self as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter, >,
+in component-object-model/structures.rs
+- AppLocalDeviceId
++ pub struct Luid {
+in component-object-model/implementation/direct/Cargo.toml
++ name = "wcontainers-component-object-model-direct"
+
+# D3D11_INFO_QUEUE_FILTER_DESC's three lists are of categories, severities and ids.
+in direct3d-11/structures.rs
++ pub category_list: Vec<crate::enumerations::MessageCategory>,
+
+# D3D12_RESOURCE_BARRIER's union holds the resources of a call, so that it is of an API as the barrier is.
+in direct3d-12/structures.rs
++ pub anonymous: crate::structures::ResourceBarrierAnonymous<'a, A>,
+
+# ExecuteCommandLists takes lists of the queue's own device: of the pointers a base interface of several kinds passes, each kind's object is asked for its own.
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::CommandQueue for SystemCommandQueue<A> fn execute_command_lists
++ Some(held) => match held { direct3d_12::CommandListRef::GraphicsCommandList(object) => { if !crate::heaps::same_owner(
+
+# D3D11_MAP declares the values 1 to 5, and D3D11_CREATE_DEVICE_FLAG's together are 0x9ef: any other is no way to map, or to make a device.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn map
++ if !matches!(map_type.0, 1_i32..=5_i32) { return Err(E_INVALIDARG); }
+in direct3d-11/implementation/direct/call.rs fn create_device
++ if flags.0 & !0x9ef_u32 != 0 { return Err(E_INVALIDARG); }
+
+# What `layout-check` asserts of C's own layout: D3D11_BOX is six UINTs, and D3D11_BUFFER_DESC six of four bytes each.
+in layout-check.c
++ _Static_assert(sizeof(D3D11_BOX) == 24, "SIZE D3D11_BOX 24"); _Static_assert(offsetof(D3D11_BOX, left) == 0, "OFFSET D3D11_BOX.left 0");
++ _Static_assert(sizeof(D3D11_BUFFER_DESC) == 24,
+
+# ---- What a call that is refused answers, and what is never compared.
+
+# IAGetVertexBuffers returns nothing: refused, it has no buffer, stride or offset.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn ia_get_vertex_buffers
++ return (Vec::new(), Vec::new(), Vec::new());
+
+# ID3D11View::GetResource answers an ID3D11Resource, which four kinds are, and no id says which: its form is refused.
+in direct3d-11/conformance/suite.rs call ID3D11View::GetResource on direct3d_11::DepthStencilView
++ ), false, |call_label| {
+
+# CreateRenderTargetView writes to a heap of render target views (D3D12_DESCRIPTOR_HEAP_TYPE_RTV).
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::Device for SystemDevice<A> fn create_render_target_view
++ direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+
+# glBlendEquationSeparateiOES takes a buffer's number and two modes, each a GLenum: any number.
+in opengl-es/conformance/suite.rs
++ gl.blend_equation_separatei_oes(pick(&WORDS, seed.wrapping_add(0)), pick(&WORDS, seed.wrapping_add(1)), pick(&WORDS, seed.wrapping_add(2))).is_some();
+
+# ---- By the objects the serving glue holds.
+
+# What C writes through Map's pointer, or gives an upload, is as long as the description of the resource it names says: a buffer's by D3D11_BUFFER_DESC.
+in direct3d-11/implementation/direct/serve.rs fn mapped_length_found
++ ResourceRefFound::Buffer(found) => { let desc = found .part::<Recorded<direct3d_11::structures::BufferDesc>>() .map_or_else( || direct3d_11::Buffer::get_desc(found.value()), |recorded| recorded.0, ); crate::lengths::lent_length_buffer(&desc, subresource, row_pitch, depth_pitch).filter( |length| crate::lengths::within_served_bound_buffer(&desc, subresource, *length), ) }
+in direct3d-11/implementation/direct/serve.rs fn upload_length_found
++ ResourceRefFound::Buffer(found) => found .part::<Recorded<direct3d_11::structures::BufferDesc>>() .and_then(|recorded| { crate::lengths::upload_length_buffer( &recorded.0, subresource, region, row_pitch, depth_pitch, ) }),
+
+# A structure that holds a text is read with the text it points at, so that no test of made-up bytes reads one; one of numbers is.
+in direct3d-11/implementation/direct/data.rs
++ fn windows_win32_graphics_direct_3d11_d_3d11_blend_desc_writes_every_byte_of_its_layout() {
+- d_3d11_input_element_desc_writes_every_byte_of_its_layout
+
+# ---- More of the implementations of the tests, their drives and their suites.
+
+# SetEvictionPriority passes one number, which both logs show, and each implementation logs in its own place.
+in direct3d-11/implementation/recorder/recorder.rs impl direct3d_11::Resource for RecordedBuffer<A> fn set_eviction_priority
++ <A as Recorded>::record(format!( "{}(eviction_priority={:?})", direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY, eviction_priority ));
+in direct3d-11/implementation/hostile/hostile.rs impl direct3d_11::Resource for HostileBuffer<A> fn set_eviction_priority
++ let _ = &eviction_priority; record(format!( "{}(eviction_priority={:?})", direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY, eviction_priority ));
+in direct3d-11/implementation/hostile/hostile.rs
+- <A as Hostile>::record(
++ #[path = "../direct/data.rs"] mod data_direct3d_11;
+- mod data_directx_graphics_infrastructure;
+
+# ReleaseDecoderBuffer returns a HRESULT and nothing beside it. Only the recorder's answers are known values, so only its run holds them.
+in direct3d-11/implementation/recorder/conformance_run.rs
++ (wcontainers_direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER, "Ok(())"),
+in direct3d-11/implementation/hostile/conformance_run.rs
+- fn every_answer_holds_known_values() {
+in direct3d-11/implementation/hostile/Cargo.toml
++ wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
++ wcontainers-direct3d-11-conformance = { path = "../../conformance" }
+
+# BeginEventInt's label is a list of units; CreateTexture1D's initial data is one for each of its two slices; AcquireNextFrame hands out a frame's description beside its
+# object; no call names more than three buffers beside a list of them; CreateCommandQueue makes an object of each kind by its id.
+in direct3d-11/conformance/suite.rs
++ direct3d_11::DeviceContext2::begin_event_int( this, &[drawn.draw::<u16>(), drawn.draw::<u16>()], drawn.draw::<i32>(), );
++ if let Some((p0, p1)) = answer {
++ if answers.asks() { if let Ok(v0) = &answer { match v0 { direct3d_11::QueryObject::Predicate(v0) => { let object = v0;
+in direct3d-11/conformance/suite.rs fn make_all
++ o.make_more(&Wanted { k4: 3,
+in direct3d-12/conformance/suite.rs fn make_all
++ // ID3D12Device::CreateCommandQueue for CommandAllocator if by_id && (o.k51.is_none()) {
++ &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR); answer.ok()
+in directx-graphics-infrastructure/conformance/suite.rs
++ if answers.asks() { if let Ok(v0) = &answer { match v0 { directx_graphics_infrastructure::UnknownObject::Adapter(v0) => { let object = v0; let _ = directx_graphics_infrastructure::Adapter4::get_desc3(object); }
+in directx-graphics-infrastructure/conformance/suite.rs fn make_more
++ // IDXGIFactory1::EnumAdapters1, again
+in direct3d-11/implementation/hostile/hostile.rs fn drop_some
+- o.k2 = None;
+
+# CreateBuffer's twelve bytes come with its description; CreateTexture1D's come one list for each of two slices, six texels of four bytes in a row of 24.
+in direct3d-11/conformance/suite.rs call ID3D11Device::CreateBuffer on direct3d_11::Device
++ structure_byte_stride: 4_u32, }, Some(&direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=12_u8).collect(),
+in direct3d-11/conformance/suite.rs call ID3D11Device::CreateTexture1D on direct3d_11::Device
++ &drawn.in_turn([vec![direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32,
+
+# GetClassInstance finds an instance by its name, a text; D3D12CreateDevice makes a device, by the id of one, and a method of the device what a device makes.
+in direct3d-11/conformance/suite.rs call ID3D11ClassLinkage::GetClassInstance on direct3d_11::ClassLinkage
++ direct3d_11::ClassLinkage::get_class_instance( this, &drawn.text(), drawn.draw::<u32>(), );
+in direct3d-12/conformance/suite.rs call D3D12CreateDevice
++ &direct3d_12::constants::IID_ID3D12_DEVICE,
+in direct3d-12/conformance/suite.rs call ID3D12Device::CreateCommandQueue on direct3d_12::Device
++ &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR
+
+# D3D12_CPU_DESCRIPTOR_HANDLE and D3D12_GPU_DESCRIPTOR_HANDLE each name a descriptor of a heap, D3D12_GPU_VIRTUAL_ADDRESS a byte of a buffer.
+in direct3d-12/interface.rs
++ /// The header's `D3D12_CPU_DESCRIPTOR_HANDLE` or `D3D12_GPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`,
++ /// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`,
+
+# wc_glsl_to_nir answers whether the sources compile, and the log of a compiler where they do not (bridge.h).
+in mesa-compiler/interface.rs
++ fn glsl_to_nir(&self, sources: [Option<&core::ffi::CStr>; 6]) -> Result<GlslProgram<Self::ReceivedVertex, Self::ReceivedFragment, Self::ReceivedCompute, Self::ReceivedGeometry, Self::ReceivedTessControl, Self::ReceivedTessEvaluation>, Vec<u8>>;
+
+# Direct3D 11 takes COM's identifiers, d3dcommon.h's feature levels and DXGI's formats, each of its own crate; COM takes nothing of theirs.
+in direct3d-11/Cargo.toml
++ wcontainers-component-object-model = { path = "../component-object-model" }
++ wcontainers-direct3d-common = { path = "../direct3d-common" }
++ wcontainers-directx-graphics-infrastructure = { path = "../directx-graphics-infrastructure" }
+- wcontainers-direct3d-11 =
+in component-object-model/Cargo.toml
+- wcontainers-direct3d
+- wcontainers-directx

@@ -321,7 +321,6 @@ mod helper_tests {
         assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F32), "1.5_f32");
         assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F64), "1.5");
         assert_eq!(literal_text(&Literal::Text("a".to_string()), "&str"), "\"a\"");
-        assert_eq!(literal_text(&Literal::Bool(true), crate::rust_types::BOOL), "true");
     }
 }
 
@@ -354,7 +353,6 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
         Literal::Float(value) if rust_type == rust_types::F32 => format!("{:?}_f32", *value as f32),
         Literal::Float(value) => format!("{value:?}"),
         Literal::Text(text) => format!("{text:?}"),
-        Literal::Bool(value) => format!("{value}"),
     }
 }
 
@@ -1184,7 +1182,7 @@ impl<'a> Generator<'a> {
                 let name = format!("{}_LENGTH", name.trim_matches(WORD_SEPARATOR));
                 let element = self.value(inner, at, outer, &format!("{place}Element"));
                 let length = i128::try_from(*length).unwrap_or_default();
-                self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, None));
+                self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, outer.and_then(|(record, _)| documentation(&record.attributes))));
                 format!("[{element}; crate::constants::{name}]")
             }
             Type::Name(name) if name.namespace.is_empty() => {
@@ -1634,9 +1632,8 @@ impl<'a> Generator<'a> {
     fn method_text(&self, method: &Method, at: At<'_>, place: &str, out: &mut String) {
         let (inputs, result) = self.signature(method, at, place);
         let name = names::escaped(names::snake_case(&method.name));
-        if let Some(link) = documentation(&method.attributes) {
-            out.push_str(&doc_line(INDENT, &method.name, Some(&link)));
-        }
+        // (An export's place is its own name.)
+        out.push_str(&doc_line(INDENT, place.rsplit(PATH_SEPARATOR).next().unwrap_or(place), documentation(&method.attributes).as_deref()));
         if let Some(not_yet) = self.not_yet_of(place) {
             let _ = writeln!(out, "    ///\n    /// Answers `true` for S_OK, the data written, and `false` for {not_yet:#x} (S_FALSE), not yet ready and nothing written.");
         }
@@ -1672,9 +1669,7 @@ impl<'a> Generator<'a> {
         let at = At { api, api_type: API_OF_AN_OBJECT };
         let methods: Vec<&Method> = interface.methods.iter().collect();
         self.shared_error_allow(&methods, out);
-        if let Some(link) = documentation(&interface.attributes) {
-            out.push_str(&doc_line("", &interface.name, Some(&link)));
-        }
+        out.push_str(&doc_line("", &interface.name, documentation(&interface.attributes).as_deref()));
         let base = interface.base.clone().unwrap_or_else(|| key(UNKNOWN.0, UNKNOWN.1));
         // (IUnknown, COM's, is no interface of the set: COM's crate holds no namespace.)
         let is_root = !self.interface_api.contains_key(&base);
@@ -2332,7 +2327,7 @@ mod named_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_member_is_picked_by_the_headers_constant_of_its_name() {
         with_a_generator(|generator| {
-            assert_eq!(generator.selected("D3D12_RESOURCE_BARRIER"), Some(("Type", "Anonymous", vec![(0, "Transition"), (1, "Aliasing"), (2, "UAV")])));
+            assert_eq!(generator.selected("D3D12_RESOURCE_BARRIER"), Some(("Type", super::glue::UNNAMED, vec![(0, "Transition"), (1, "Aliasing"), (2, "UAV")])));
             assert_eq!(generator.selected("D3D12_RESOURCE_DESC"), None);
             assert_eq!([generator.picked_by("D3D12_RESOURCE_BARRIER", "Type", "MadeUp"), generator.picked_by("D3D12_RESOURCE_BARRIER", "MadeUp", "UAV"), generator.picked_by("D3D12_BOX", "left", "UAV")], [None, None, None]);
         });
@@ -2345,7 +2340,7 @@ mod named_tests {
     fn a_status_code_is_coms_and_any_other_constant_its_apis() {
         let set = crate::api::by_name("direct3d-glue").expect("the set");
         let of = |namespace: &str, name: &str| super::api_of_constant(set, &key(&format!("Windows.Win32.{namespace}"), name)).map(|api| set[api].folder);
-        assert_eq!([of("Foundation", "E_FAIL"), of("Foundation", "ERROR_ACCESS_DENIED"), of("Made.Up", "E_FAIL")], [Some("component-object-model"), None, None]);
+        assert_eq!([of("Foundation", super::FAILURE), of("Foundation", "ERROR_ACCESS_DENIED"), of("Made.Up", super::FAILURE)], [Some("component-object-model"), None, None]);
         assert_eq!([of("Graphics.Direct3D11", "D3D11_MAX_DEPTH"), of("Graphics.Direct3D11", "D3DX11_DEFAULT")], [Some("direct3d-11"), None]);
     }
 
@@ -4374,8 +4369,8 @@ mod exception_pair_tests {
         };
         let _ = rows();
         let cases = [
-            ("D3D11_SHADER_RESOURCE_VIEW_DESC", "Anonymous", Row::UnionField),
-            ("D3D12_RESOURCE_BARRIER", "Anonymous", Row::SelectedUnion),
+            ("D3D11_SHADER_RESOURCE_VIEW_DESC", super::glue::UNNAMED, Row::UnionField),
+            ("D3D12_RESOURCE_BARRIER", super::glue::UNNAMED, Row::SelectedUnion),
             ("D3D11_AUTHENTICATED_PROTECTION_FLAGS", "Flags", Row::StructureByValue),
             ("D3D11_SUBRESOURCE_DATA", "SysMemPitch", Row::Scalar),
             ("D3D11_VIDEO_PROCESSOR_STREAM", "ppPastSurfaces", Row::ObjectField),

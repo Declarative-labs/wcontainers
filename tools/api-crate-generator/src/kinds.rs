@@ -253,7 +253,6 @@ impl Classifier<'_, '_> {
                         Typedef::Newtype => match HANDLES.iter().find(|(name, _, _)| *name == named_key.1) {
                             Some((name, HandleKind::Kernel, _)) => Kind::KernelHandle((*name).to_string()),
                             Some((name, HandleKind::Trusted, why)) => Kind::Trusted(format!("{name}: {why}")),
-                            Some((_, HandleKind::Number, _)) => Kind::Number,
                             None => {
                                 self.fail(format!("NO KIND: {place}: the typedef {} fits no kind (src/api.rs HANDLES names it not)", named_key.1));
                                 Kind::Trusted(format!("a typedef of no kind ({})", named_key.1))
@@ -602,8 +601,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
         }
         let mut treatment = if refused.is_empty() { if checks.is_empty() { Treatment::Passed } else { Treatment::Checked(checks.clone()) } } else { Treatment::Refused(refused.clone()) };
         for pin in &pins {
-            let relies: Vec<String> = pin.relies.iter().map(|reliance| format!("{reliance:?}")).collect();
-            owed.push(Owed { what: format!("the row of {place} (holds: {})", if relies.is_empty() { "a parameter's kind".to_string() } else { relies.join(NAME_LIST_SEPARATOR) }), folder: g.apis[*api].folder, method: place.clone(), test: pin.test, not_called: matches!(pin.hold, Hold::NotCalled { .. }) });
+            owed.push(Owed { what: format!("the row of {place}"), folder: g.apis[*api].folder, method: place.clone(), test: pin.test, not_called: matches!(pin.hold, Hold::NotCalled { .. }) });
             match pin.hold {
                 Hold::NotCalled { .. } => treatment = Treatment::NotCalled,
                 Hold::Answers { .. } => {
@@ -1153,9 +1151,9 @@ mod failure_tests {
             crate::api::Effects { interfaces: &["ID3DBlob", "ID3DNothing", "IUnknown"], why: "made up" },
         ],
         pins: &[
-            crate::api::Pin { method: "ID3DBlob::GetBufferSize", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
-            crate::api::Pin { method: "ID3DBlob::Nothing", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
-            crate::api::Pin { method: "CoCreateInstance", relies: &[], hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+            crate::api::Pin { method: "ID3DBlob::GetBufferSize", hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+            crate::api::Pin { method: "ID3DBlob::Nothing", hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
+            crate::api::Pin { method: "CoCreateInstance", hold: crate::api::Hold::NotCalled { why: "made up" }, test: "made_up" },
         ],
         ..crate::api::DIRECT3D_COMMON
     };
@@ -1609,7 +1607,7 @@ mod failure_tests {
     fn a_clearing_row_of_no_parameter_fails_the_classification() {
         let failures = dxgi_failures(|dxgi| {
             let mut pins = dxgi.pins.to_vec();
-            pins.push(crate::api::Pin { method: "IDXGIFactory::MakeWindowAssociation", relies: &[], hold: crate::api::Hold::Clears { param: "Nothing", mask: 0x1, why: "made up" }, test: "made_up" });
+            pins.push(crate::api::Pin { method: "IDXGIFactory::MakeWindowAssociation", hold: crate::api::Hold::Clears { param: "Nothing", mask: 0x1, why: "made up" }, test: "made_up" });
             crate::api::Api { pins: Box::leak(pins.into_boxed_slice()), ..dxgi }
         });
         assert_eq!(failures, vec!["STALE ROW: IDXGIFactory::MakeWindowAssociation has no parameter Nothing".to_string()]);

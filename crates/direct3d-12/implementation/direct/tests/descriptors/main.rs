@@ -1479,7 +1479,7 @@ fn view_of(dimension: SrvDimension) -> structures::ShaderResourceViewDesc {
     }
 }
 
-/// A view of an acceleration structure holds an address of the GPU's, which would cross as a number: no glue passes one on, and each passes every other.
+/// Checks that both glues refuse a view of an acceleration structure, whose address of the GPU's would cross as a number, and pass every other.
 ///
 /// (<https://learn.microsoft.com/windows/win32/api/d3d12/ne-d3d12-d3d12_srv_dimension>, whose twelve values are 0 to 11, the last of such a structure.)
 #[test]

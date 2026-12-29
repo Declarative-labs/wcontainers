@@ -535,17 +535,17 @@ pub const IID_IDX_GRAPHICS_ANALYSIS: component_object_model::structures::Guid =
         data3: 0x4902,
         data4: [0x9d, 0x60, 0x18, 0x98, 0x8a, 0xb7, 0xd4, 0xb5],
     };
-/// The header's `DXGI_ADAPTER_DESC1::Description`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_ADAPTER_DESC1::Description`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc1).
 pub const DXGI_ADAPTER_DESC1_DESCRIPTION_LENGTH: usize = 128;
-/// The header's `DXGI_ADAPTER_DESC2::Description`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_ADAPTER_DESC2::Description`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_2/ns-dxgi1_2-dxgi_adapter_desc2).
 pub const DXGI_ADAPTER_DESC2_DESCRIPTION_LENGTH: usize = 128;
-/// The header's `DXGI_ADAPTER_DESC3::Description`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_ADAPTER_DESC3::Description`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_adapter_desc3).
 pub const DXGI_ADAPTER_DESC3_DESCRIPTION_LENGTH: usize = 128;
-/// The header's `DXGI_ADAPTER_DESC::Description`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_ADAPTER_DESC::Description`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_adapter_desc).
 pub const DXGI_ADAPTER_DESC_DESCRIPTION_LENGTH: usize = 128;
-/// The header's `DXGI_DISPLAY_COLOR_SPACE::PrimaryCoordinates`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_DISPLAY_COLOR_SPACE::PrimaryCoordinates`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_display_color_space).
 pub const DXGI_DISPLAY_COLOR_SPACE_PRIMARYCOORDINATES_LENGTH: usize = 16;
-/// The header's `DXGI_DISPLAY_COLOR_SPACE::WhitePoints`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_DISPLAY_COLOR_SPACE::WhitePoints`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_display_color_space).
 pub const DXGI_DISPLAY_COLOR_SPACE_WHITEPOINTS_LENGTH: usize = 32;
 /// The header's `DXGI_GAMMA_CONTROL_CAPABILITIES::ControlPointPositions`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const DXGI_GAMMA_CONTROL_CAPABILITIES_CONTROLPOINTPOSITIONS_LENGTH: usize = 1025;
@@ -553,33 +553,33 @@ pub const DXGI_GAMMA_CONTROL_CAPABILITIES_CONTROLPOINTPOSITIONS_LENGTH: usize = 
 pub const DXGI_GAMMA_CONTROL_GAMMACURVE_LENGTH: usize = 1025;
 /// The header's `DXGI_HDR_METADATA_HDR10PLUS::Data`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 pub const DXGI_HDR_METADATA_HDR10PLUS_DATA_LENGTH: usize = 72;
-/// The header's `DXGI_HDR_METADATA_HDR10::BluePrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_HDR_METADATA_HDR10::BluePrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_5/ns-dxgi1_5-dxgi_hdr_metadata_hdr10).
 pub const DXGI_HDR_METADATA_HDR10_BLUEPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_HDR_METADATA_HDR10::GreenPrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_HDR_METADATA_HDR10::GreenPrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_5/ns-dxgi1_5-dxgi_hdr_metadata_hdr10).
 pub const DXGI_HDR_METADATA_HDR10_GREENPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_HDR_METADATA_HDR10::RedPrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_HDR_METADATA_HDR10::RedPrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_5/ns-dxgi1_5-dxgi_hdr_metadata_hdr10).
 pub const DXGI_HDR_METADATA_HDR10_REDPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_HDR_METADATA_HDR10::WhitePoint`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_HDR_METADATA_HDR10::WhitePoint`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_5/ns-dxgi1_5-dxgi_hdr_metadata_hdr10).
 pub const DXGI_HDR_METADATA_HDR10_WHITEPOINT_LENGTH: usize = 2;
-/// The header's `DXGI_JPEG_AC_HUFFMAN_TABLE::CodeCounts`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_JPEG_AC_HUFFMAN_TABLE::CodeCounts`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3ddxgi/dxgi-jpeg-ac-huffman-table).
 pub const DXGI_JPEG_AC_HUFFMAN_TABLE_CODECOUNTS_LENGTH: usize = 16;
-/// The header's `DXGI_JPEG_AC_HUFFMAN_TABLE::CodeValues`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_JPEG_AC_HUFFMAN_TABLE::CodeValues`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3ddxgi/dxgi-jpeg-ac-huffman-table).
 pub const DXGI_JPEG_AC_HUFFMAN_TABLE_CODEVALUES_LENGTH: usize = 162;
-/// The header's `DXGI_JPEG_DC_HUFFMAN_TABLE::CodeCounts`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_JPEG_DC_HUFFMAN_TABLE::CodeCounts`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3ddxgi/dxgi-jpeg-dc-huffman-table).
 pub const DXGI_JPEG_DC_HUFFMAN_TABLE_CODECOUNTS_LENGTH: usize = 12;
-/// The header's `DXGI_JPEG_DC_HUFFMAN_TABLE::CodeValues`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_JPEG_DC_HUFFMAN_TABLE::CodeValues`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3ddxgi/dxgi-jpeg-dc-huffman-table).
 pub const DXGI_JPEG_DC_HUFFMAN_TABLE_CODEVALUES_LENGTH: usize = 12;
-/// The header's `DXGI_JPEG_QUANTIZATION_TABLE::Elements`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_JPEG_QUANTIZATION_TABLE::Elements`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3ddxgi/dxgi-jpeg-quantization-table).
 pub const DXGI_JPEG_QUANTIZATION_TABLE_ELEMENTS_LENGTH: usize = 64;
-/// The header's `DXGI_OUTPUT_DESC1::BluePrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC1::BluePrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_output_desc1).
 pub const DXGI_OUTPUT_DESC1_BLUEPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_OUTPUT_DESC1::DeviceName`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC1::DeviceName`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_output_desc1).
 pub const DXGI_OUTPUT_DESC1_DEVICENAME_LENGTH: usize = 32;
-/// The header's `DXGI_OUTPUT_DESC1::GreenPrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC1::GreenPrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_output_desc1).
 pub const DXGI_OUTPUT_DESC1_GREENPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_OUTPUT_DESC1::RedPrimary`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC1::RedPrimary`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_output_desc1).
 pub const DXGI_OUTPUT_DESC1_REDPRIMARY_LENGTH: usize = 2;
-/// The header's `DXGI_OUTPUT_DESC1::WhitePoint`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC1::WhitePoint`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_output_desc1).
 pub const DXGI_OUTPUT_DESC1_WHITEPOINT_LENGTH: usize = 2;
-/// The header's `DXGI_OUTPUT_DESC::DeviceName`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
+/// The header's `DXGI_OUTPUT_DESC::DeviceName`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/ns-dxgi-dxgi_output_desc).
 pub const DXGI_OUTPUT_DESC_DEVICENAME_LENGTH: usize = 32;

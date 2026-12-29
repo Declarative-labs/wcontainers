@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use super::Limit;
 use super::arguments::LEFT_OUT;
+use super::documented::NAMES_BETWEEN;
 use super::interfaces::{IN_PART, Interfaces, LIST, Method, NUMBERS, OPTION, RESULT, Type, key_of, letters};
 use super::exceptions::{ANSWER, counted_together, is_long_elsewhere, is_made};
 use super::logged::holds_an_object;
@@ -28,7 +29,7 @@ const ZERO: &str = "0";
 fn refused(interfaces: &Interfaces, ty: &Type) -> Option<String> {
     match ty {
         Type::Tuple(parts) if parts.is_empty() => Some(NOTHING.to_string()),
-        Type::Tuple(parts) => parts.iter().map(|part| refused(interfaces, part)).collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(", "))),
+        Type::Tuple(parts) => parts.iter().map(|part| refused(interfaces, part)).collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(NAMES_BETWEEN))),
         Type::Named(name, _) if name == RESULT => Some(if holds_an_object(interfaces, ty) { REFUSED } else { REFUSED_OF_PLAIN_DATA }.to_string()),
         Type::Named(name, _) if name == LIST => Some(EMPTY_LIST.to_string()),
         Type::Named(name, _) if name == OPTION => Some(NONE.to_string()),
