@@ -417,6 +417,27 @@ fn parts_are_told_by_every_one_of_them() {
     assert_eq!(left[first_truth as usize..], truths.concat());
 }
 
+/// A value compared with itself is asked whether it is a number at all, of as many parts as it has.
+#[test]
+fn a_value_of_any_width_compared_with_itself_is_asked_for_a_number() {
+    for name in ["feq", "fneu"] {
+        for count in 1..=4 {
+            let mut words = Words::new();
+            let value = words.read(0, count);
+            let itself = [(value, WHOLE); 2];
+            let op = (c::FLAT_ALU, alu(name));
+            words.of.instr(op, (count, 1), &itself, |_| {});
+            let made = module(words.of.0).expect("it is taken");
+            let is_nan = |e: &Expression| {
+                let fun = naga::RelationalFunction::IsNan;
+                matches!(e, Expression::Relational { fun: of, .. } if *of == fun)
+            };
+            let mut expressions = made.entry_points[0].function.expressions.iter();
+            assert!(expressions.any(|(_, e)| is_nan(e)), "{name} of {count}");
+        }
+    }
+}
+
 /// An operation on truths is one of truths, made with no number between, as another of its kind is.
 #[test]
 fn an_operation_on_truths_makes_no_numbers_of_them() {

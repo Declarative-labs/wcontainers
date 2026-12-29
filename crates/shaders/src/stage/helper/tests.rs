@@ -879,19 +879,26 @@ fn each_routes_programs_are_of_the_shader_they_are_made_of() {
         slots.sort_unstable();
         slots
     };
+    let mut b = device();
+    let mut computes = std::collections::HashMap::new();
     for (name, clip, cull) in [
         ("vs_clip.dxbc", 2, 0),
         ("vs_line.dxbc", 0, 0),
+        ("vs_patch.dxbc", 0, 0),
         ("vs_cull.dxbc", 1, 3),
+        ("vs_cull_read.dxbc", 2, 4),
         ("vs_clip.dxbc", 2, 0),
     ] {
         let vs = keyed(name, &VariantKey::default());
-        let colour = match name {
+        let second = match name {
             "vs_clip.dxbc" => VertexFormat::Float32x2,
             _ => VertexFormat::Float32x4,
         };
         let pulled = VariantKey {
-            pulled: vec![(0, VertexFormat::Float32x3), (1, colour)],
+            pulled: match name {
+                "vs_patch.dxbc" => Vec::new(),
+                _ => vec![(0, VertexFormat::Float32x3), (1, second)],
+            },
             draw_base: DrawBaseSource::Helpers,
             ..Default::default()
         };
@@ -921,6 +928,16 @@ fn each_routes_programs_are_of_the_shader_they_are_made_of() {
             );
             assert_eq!(slots(&programs.passthrough, false), whole(drawn), "{name}");
             assert_eq!(slots(&programs.capture, true), whole(drawn + 1), "{name}");
+            let stages = Stages::culled(&mut b, &pulled, None).unwrap();
+            let vec4 = crate::build::VEC4;
+            assert_eq!(stages.in_words, (drawn + 1) * vec4, "{name}");
+            let made = stages.cull.as_ref().unwrap();
+            assert_eq!(
+                (made.words, made.drawn_slots),
+                ((drawn + 1) * vec4, drawn - 1)
+            );
+            assert_eq!((made.cull_word, made.distances), (drawn * vec4, cull));
+            stages.destroy(&mut b);
             continue;
         }
         let programs = super::super::streamed_programs(&vs).unwrap();
@@ -947,6 +964,12 @@ fn each_routes_programs_are_of_the_shader_they_are_made_of() {
             whole(drawn + 1),
             "{name}"
         );
+        // Its records are of its own values: no other's are written so.
+        let before = computes.insert(programs.compute.key, name);
+        assert!(
+            before.is_none_or(|before| before == name),
+            "{name}: {before:?}"
+        );
         let programs = super::super::line_programs(&pulled, &pixel).unwrap();
         assert_eq!(programs.locations, locations, "{name}");
         assert_eq!(programs.clip_distances, clip, "{name}");
@@ -956,6 +979,7 @@ fn each_routes_programs_are_of_the_shader_they_are_made_of() {
             "{name}"
         );
     }
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// The records of a geometry stage are its own shader's, one after another: a slot for the position, one for each value and one for the
@@ -969,8 +993,9 @@ fn each_geometry_stages_records_are_its_own_shaders() {
         draw_base: DrawBaseSource::Helpers,
         ..Default::default()
     };
-    let vs = keyed("vs_geometry.dxbc", &pulled);
+    let [vs, culling] = ["vs_geometry.dxbc", "vs_cull.dxbc"].map(|name| keyed(name, &pulled));
     let whole = keyed("gs_cull.dxbc", &VariantKey::default());
+    let distances = keyed("gs_distances.dxbc", &VariantKey::default());
     // As it is, without its second value, and with neither its last cull distance.
     let mut one_value = whole.clone();
     let outputs = &mut one_value.reflection.outputs;
@@ -981,14 +1006,17 @@ fn each_geometry_stages_records_are_its_own_shaders() {
     two_culled.reflection.outputs.retain(|v| !last(v));
     let plain = keyed("gs_cut.dxbc", &VariantKey::default());
     let vec4 = crate::build::VEC4;
-    for (geometry, drawn, culled) in [
-        (&whole, 4, Some(3)),
-        (&one_value, 3, Some(3)),
-        (&plain, 3, None),
-        (&two_culled, 3, Some(2)),
-        (&whole, 4, Some(3)),
+    // The slots of a vertex it reads: the position and two values, or of `gs_distances` one value, the clip and the cull distances.
+    for (vs, geometry, read, drawn, culled) in [
+        (&vs, &whole, 3, 4, Some(3)),
+        (&vs, &one_value, 3, 3, Some(3)),
+        (&culling, &distances, 4, 4, Some(3)),
+        (&vs, &plain, 3, 3, None),
+        (&vs, &two_culled, 3, 3, Some(2)),
+        (&vs, &whole, 3, 4, Some(3)),
     ] {
-        let stages = Stages::new(&mut b, &vs, Some(geometry), None).unwrap();
+        let stages = Stages::new(&mut b, vs, Some(geometry), None).unwrap();
+        assert_eq!(stages.in_words, read * vec4);
         let made = stages.geometry.as_ref().unwrap();
         let cull = made.cull.as_ref().map(|c| (c.cull_word, c.distances));
         assert_eq!(cull, culled.map(|distances| (drawn * vec4, distances)));
