@@ -538,7 +538,7 @@ impl Writer<'_, '_> {
                         args.push(format!("{HELD_BYTES_TYPE} {{ bytes: &mut {name}, memory_writer: &mut {name}_writer }}"));
                     }
                 }
-                Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields } => {
+                Part::InitialData { desc, shape, per_subresource, mirror, path, fields } => {
                     let desc_name = &glued.parts[*desc].0;
                     let suffix = shape.suffix();
                     let [bytes_field, pitch_field, slice_field] = fields;
@@ -554,14 +554,14 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "                let count = 1;");
                     }
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
-                    let _ = writeln!(inner, "                // SAFETY: `{metadata}`'s exception line (src/api.rs): {}, each of {size} bytes, readable for the call.", if *per_subresource { "one record per subresource of the description" } else { "one record" });
-                    let _ = writeln!(inner, "                let records = unsafe {{ read_only_at({name}, count * {size}) }};");
+                    let _ = writeln!(inner, "                // SAFETY: `{metadata}`'s exception line (src/api.rs): {}, each as `{mirror}` lays it out, readable for the call.", if *per_subresource { "one record per subresource of the description" } else { "one record" });
+                    let _ = writeln!(inner, "                let records = unsafe {{ read_only_at({name}, count * size_of::<{mirror}>()) }};");
                     let _ = writeln!(inner, "                let records = {};", fail("records", INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                let mut read = Vec::new();");
-                    let _ = writeln!(inner, "                for (index, record) in records.as_chunks::<{size}>().0.iter().enumerate() {{");
-                    let _ = writeln!(inner, "                    let {pitch_field} = get_u32(record, {pitch_at});\n                    let {slice_field} = get_u32(record, {slice_at});");
+                    let _ = writeln!(inner, "                for (index, record) in records.as_chunks::<{{ size_of::<{mirror}>() }}>().0.iter().enumerate() {{");
+                    let _ = writeln!(inner, "                    let {pitch_field} = get_u32(record, core::mem::offset_of!({mirror}, {pitch_field}));\n                    let {slice_field} = get_u32(record, core::mem::offset_of!({mirror}, {slice_field}));");
                     let _ = writeln!(inner, "                    let length = {};", fail(&format!("crate::lengths::initial_length_{suffix}(&{desc_name}, index, {pitch_field}, {slice_field})"), INVALID_ARGUMENT));
-                    let _ = writeln!(inner, "                    let address = core::ptr::with_exposed_provenance::<u8>(get_usize(record, {bytes_at}));");
+                    let _ = writeln!(inner, "                    let address = core::ptr::with_exposed_provenance::<u8>(get_usize(record, core::mem::offset_of!({mirror}, {bytes_field})));");
                     let _ = writeln!(inner, "                    #[expect(unsafe_code, reason = \"{place}: {metadata}'s bytes, as the header declares them for the C side\")]");
                     let _ = writeln!(inner, "                    // SAFETY: `{metadata}`'s exception line (src/api.rs): each record's bytes hold the length its shape's rule gives from the description and the pitches, readable for the call.");
                     let _ = writeln!(inner, "                    let {bytes_field} = unsafe {{ read_only_at(address, length) }};");
@@ -1544,18 +1544,6 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
     format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, true))
 }
 
-/// What stands before the places of the tables' entries: the form they are written in, and what they are for.
-const ENTRIES_OF_TABLES: &str = r#"/// Writes down where each entry of each table lies.
-macro_rules! entries {
-    ($($table:ident of $interface:ident { $($of:ident::$method:ident is $entry:ident,)* })*) => {
-        &[$($((stringify!($interface), concat!(stringify!($of), "::", stringify!($method)), core::mem::offset_of!($table, $entry)),)*)*]
-    };
-}
-
-/// Where each entry of each table lies: the table's interface, the method's documented path, and how many bytes into the table it is.
-/// The C between the glues (tests/documented) says where the header puts each.
-"#;
-
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
     writer.current.set(api);
@@ -1681,7 +1669,6 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         let _ = writeln!(tables, "    }};\n}}\n");
     }
-    let _ = writeln!(abi, "{ENTRIES_OF_TABLES}pub const ENTRIES: &[(&str, &str, usize)] = entries! {{\n{entries_laid_out}}};\n");
     // Interfaces each kind answers.
     let mut kinds_text = String::new();
     for kind in g.kinds.iter().filter(|kind| kind.api == api) {
@@ -1996,7 +1983,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let mapped = spec.exceptions.iter().any(|e| matches!(e, Exception::Mapped { .. }));
     let lengths_module = if mapped { format!("{lengths_module}#[path = \"mapped.rs\"]\nmod mapped;\n") } else { lengths_module };
     let lib = format!(
-        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\npub use data::LAYOUTS;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
+        "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\nmod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n{heaps_use}\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.'),
         heaps_use = [
             match (descriptors, addresses) {
@@ -2012,8 +1999,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let users = format!("{lib}{abi_text}{serving}{calling}");
     let mut data = without_unused_codecs(&data, &users);
     let (layouts, structures) = super::layouts_of(&writer.mirrors.borrow(), &data);
-    data.push_str(&layouts);
     writer.structures.borrow_mut().insert(api, structures);
+    writer.laid_out.borrow_mut().insert(api, [entries_laid_out, layouts]);
     for (ident, test) in writer.union_tests.replace(Vec::new()) {
         // (A test reads its value with the record's decode, which a crate reading no such record does not hold.)
         if data.contains(&format!("fn encode_{ident}(")) && data.contains(&format!("fn decode_{ident}(")) {
@@ -2734,6 +2721,8 @@ mod placed_tests {
     use super::super::{Glued, Writer, coded_of, writing};
     use super::{Slot, table_entry};
     use crate::metadata::Method;
+    use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+    use crate::rust_types::SLICE_START;
 
     /// Returns the method at `place` as the metadata has it, with the interface that declares it.
     fn method_at<'g>(writer: &Writer<'g, '_>, place: &str) -> (crate::emit::Key, &'g Method) {
@@ -2928,8 +2917,9 @@ mod placed_tests {
         });
     }
 
-    /// Checks what the serving glue does with an object an implementation makes: it serves it as its own kind, asks it for the interface the caller named,
-    /// and refuses one of another implementation; a heap of descriptors is entered where it is made, no other object.
+    /// Checks that the serving glue serves an object an implementation makes as its own kind, and asks it for the interface the caller named.
+    ///
+    /// It refuses one of another implementation. A heap of descriptors is entered where it is made, and no other object is.
     ///
     /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createdescriptorheap>)
     #[test]
@@ -2959,7 +2949,7 @@ mod placed_tests {
             let api_in = |folder: &str| super::super::api_in(writer, folder);
             let text = super::interface_answers(writer, api_in("direct3d-12")).expect("a test");
             let fence = text.lines().find(|line| line.contains("answers_as_listed(\"Fence\", ")).unwrap_or_else(|| panic!("no fence: {text}"));
-            let ids: Vec<&str> = fence.split("&[").nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(", ").map(|id| id.rsplit("::").next().unwrap_or_default()).collect();
+            let ids: Vec<&str> = fence.split(SLICE_START).nth(1).and_then(|ids| ids.split(']').next()).unwrap_or_default().split(NAME_LIST_SEPARATOR).map(|id| id.rsplit(PATH_SEPARATOR).next().unwrap_or_default()).collect();
             assert_eq!(ids, ["IID_ID3D12_DEVICE_CHILD", "IID_ID3D12_FENCE", "IID_ID3D12_OBJECT", "IID_ID3D12_PAGEABLE"]);
             assert_eq!(text.matches("    answers_as_listed(").count(), 10);
             assert_eq!(super::interface_answers(writer, api_in("component-object-model")), None);

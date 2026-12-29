@@ -2345,7 +2345,7 @@ mod tests {
             super::super::writing(folder, |writer| {
                 let interfaces: Vec<super::Key> = writer.g.interface_api.keys().cloned().collect();
                 let plan = super::Plan { index: interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect(), interfaces };
-                let (interface, name) = place.split_once("::").expect("an interface and its method");
+                let (interface, name) = place.split_once(crate::names::PATH_SEPARATOR).expect("an interface and its method");
                 let method = writer.g.all_methods[writer.g.interface_named(interface).expect("an interface")].iter().find(|method| method.name == name).expect("a method");
                 let glued = writer.glue_of(method, place).unwrap_or_else(|why| panic!("{place}: {why}"));
                 let (_, picks) = writer.c_call(&plan, &glued, method, place, "entry", Some("this")).unwrap_or_else(|why| panic!("{place}: {why}"));

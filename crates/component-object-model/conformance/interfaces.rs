@@ -199,12 +199,63 @@ pub(crate) fn constants_in(text: &str) -> impl Iterator<Item = Constant<'_>> {
     })
 }
 
+/// Returns the name each API's crate is given.
+pub(crate) fn every_alias() -> impl Iterator<Item = &'static str> {
+    SOURCES.iter().map(|(alias, _)| *alias)
+}
+
 /// Returns the constants of the crate of the API `alias`.
 pub(crate) fn constants_of(alias: &str) -> Vec<Constant<'static>> {
     CONSTANTS
         .iter()
         .filter(|(of, _)| *of == alias)
         .flat_map(|(_, texts)| texts.iter().flat_map(|text| constants_in(text)))
+        .collect()
+}
+
+/// How a type of a crate is declared, and one that is a number.
+const PUBLIC_TYPE: &str = "\npub struct ";
+const OF_A_NUMBER: &str = "(pub ";
+
+/// Returns the types the file `text` declares, each by the name the headers give it, with what stands after its own.
+fn types_in(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.split(DOCUMENTED).filter_map(|page| {
+        let (documented, rest) = page.split_once('`')?;
+        let declared = rest.split_once(PUBLIC_TYPE)?.1;
+        Some((documented, &declared[word_length(declared)..]))
+    })
+}
+
+/// Returns the names the headers give the structures of the crate of the API `alias`.
+pub(crate) fn structures_of(alias: &str) -> Vec<&'static str> {
+    let texts = SOURCES
+        .iter()
+        .filter(|(of, _)| *of == alias)
+        .map(|(_, [_, structures, _])| *structures);
+    texts
+        .flat_map(types_in)
+        .filter(|(_, declared)| !declared.starts_with(OF_A_NUMBER))
+        .map(|(documented, _)| documented)
+        .collect()
+}
+
+/// Returns the names the headers give the enumerations of the crate of the API `alias`, each with the integer it is of there.
+pub(crate) fn enumerations_of(alias: &str) -> Vec<(&'static str, &'static str)> {
+    let texts = SOURCES
+        .iter()
+        .filter(|(of, _)| *of == alias)
+        .map(|(_, [.., enumerations])| *enumerations);
+    texts
+        .flat_map(types_in)
+        .filter_map(|(documented, declared)| {
+            Some((
+                documented,
+                declared
+                    .strip_prefix(OF_A_NUMBER)?
+                    .split(ROUND_CLOSE)
+                    .next()?,
+            ))
+        })
         .collect()
 }
 
@@ -268,9 +319,9 @@ pub(crate) const PATH: &str = "::";
 const COMMENT: &str = "//";
 const LIFETIME: &str = "'";
 const QUOTE: &str = "\"";
-const COMMA: &str = ",";
+pub(crate) const COMMA: &str = ",";
 const COLON: &str = ":";
-const SEMICOLON: &str = ";";
+pub(crate) const SEMICOLON: &str = ";";
 const REFERENCE: &str = "&";
 const ATTRIBUTE: &str = "#";
 const ROUND_CLOSE: &str = ")";
@@ -287,9 +338,9 @@ pub(crate) const IN_PART: char = '.';
 
 /// The mark that opens a group, with the one that closes it.
 type Group = [&'static str; 2];
-const ROUND: Group = ["(", ROUND_CLOSE];
-const SQUARE: Group = ["[", "]"];
-const CURLY: Group = ["{", CURLY_CLOSE];
+pub(crate) const ROUND: Group = ["(", ROUND_CLOSE];
+pub(crate) const SQUARE: Group = ["[", "]"];
+pub(crate) const CURLY: Group = ["{", CURLY_CLOSE];
 const ANGLE: Group = ["<", ">"];
 pub(crate) const GROUPS: &[Group] = &[ROUND, SQUARE, CURLY];
 
@@ -399,8 +450,8 @@ pub struct Interfaces {
     pub unions: BTreeSet<String>,
 }
 
-/// Returns the words and marks of Rust text, its comments, texts and lifetimes left out.
-fn words(text: &str) -> Vec<String> {
+/// Returns the words and marks of Rust text, or of C's, its comments, texts and lifetimes left out.
+pub(crate) fn words(text: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for line in text.lines() {
         let mut rest = line.trim_start();

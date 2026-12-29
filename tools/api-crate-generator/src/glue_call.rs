@@ -770,7 +770,7 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_buffer.as_mut_ptr()"));
                     }
                 }
-                Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields: [bytes_field, pitch_field, slice_field] } => {
+                Part::InitialData { desc, shape, per_subresource, mirror, path, fields: [bytes_field, pitch_field, slice_field] } => {
                     let desc_name = &glued.parts[*desc].0;
                     let suffix = shape.suffix();
                     if *per_subresource {
@@ -784,9 +784,9 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "            // The system reads the length the shape's rule gives (an exception line of src/api.rs): no fewer bytes are passed.");
                     let _ = writeln!(body, "            let Some(needed) = crate::lengths::initial_length_{suffix}({desc_name}, index, record.{pitch_field}, record.{slice_field}) else {{ {fail} }};");
                     let _ = writeln!(body, "            if record.{bytes_field}.len() < needed {{ {fail} }}");
-                    let _ = writeln!(body, "            let mut bytes = [u8::MIN; {size}];");
-                    let _ = writeln!(body, "            put_usize(&mut bytes, {bytes_at}, record.{bytes_field}.as_ptr().expose_provenance());");
-                    let _ = writeln!(body, "            put_u32(&mut bytes, {pitch_at}, record.{pitch_field});\n            put_u32(&mut bytes, {slice_at}, record.{slice_field});");
+                    let _ = writeln!(body, "            let mut bytes = [u8::MIN; size_of::<{mirror}>()];");
+                    let _ = writeln!(body, "            put_usize(&mut bytes, core::mem::offset_of!({mirror}, {bytes_field}), record.{bytes_field}.as_ptr().expose_provenance());");
+                    let _ = writeln!(body, "            put_u32(&mut bytes, core::mem::offset_of!({mirror}, {pitch_field}), record.{pitch_field});\n            put_u32(&mut bytes, core::mem::offset_of!({mirror}, {slice_field}), record.{slice_field});");
                     let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<{{ size_of::<u64>() }}>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
                     args.push(format!("if {name}_list.is_empty() {{ null() }} else {{ {name}_words.as_ptr().cast::<u8>() }}"));
                 }
@@ -1500,8 +1500,11 @@ mod placed_tests {
 
     use super::super::{api_in, coded_of, writing};
     use super::NAME_LIST_SEPARATOR;
-    use crate::emit::Key;
+    use crate::emit::{KINDS_OF_TWELVE, Key};
+    use crate::names::PATH_SEPARATOR;
 
+    /// The kind every other one is made by.
+    const DEVICE: &str = KINDS_OF_TWELVE[3];
     const REFUSED: &str = "return Err(E_INVALIDARG);";
 
     /// Checks which kinds the Direct3D 12 glue judges by their device: every kind of the API but the device's, and none of another API.
@@ -1513,11 +1516,11 @@ mod placed_tests {
         writing("direct3d-12", |writer| {
             let api = api_in(writer, "direct3d-12");
             let judged: BTreeSet<&str> = writer.descriptor_device_kinds(api).into_iter().map(|kind| writer.g.kinds[kind].name.as_str()).collect();
-            assert_eq!(judged, BTreeSet::from(["CommandAllocator", "CommandQueue", "DescriptorHeap", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"]));
+            assert_eq!(judged, KINDS_OF_TWELVE.into_iter().filter(|kind| *kind != DEVICE).collect::<BTreeSet<_>>());
             assert!(writer.descriptor_device_kinds(api_in(writer, "direct3d-11")).is_empty());
             let name = |kind: usize| writer.g.kinds[kind].name.as_str();
-            assert_eq!(writer.descriptor_kinds(api).map(|(device, heap)| [name(device), name(heap)]), Some(["Device", "DescriptorHeap"]));
-            assert_eq!(writer.address_kinds(api).map(|(device, resource)| [name(device), name(resource)]), Some(["Device", "Resource"]));
+            assert_eq!(writer.descriptor_kinds(api).map(|(device, heap)| [name(device), name(heap)]), Some([DEVICE, "DescriptorHeap"]));
+            assert_eq!(writer.address_kinds(api).map(|(device, resource)| [name(device), name(resource)]), Some([DEVICE, KINDS_OF_TWELVE[8]]));
         });
     }
 
@@ -1554,10 +1557,9 @@ mod placed_tests {
         });
     }
 
-    /// Checks the types the calling glue gives each trait of an API: its own of each kind, that of another API's crate of that API's kinds, and what a swap
-    /// chain's buffer is.
+    /// Checks the types the calling glue gives each trait of an API: its own of each kind, and another crate's of that API's.
     ///
-    /// It is a surface by itself and a texture where Direct3D 11 is built on it
+    /// A swap chain's buffer is a surface by itself and a texture where Direct3D 11 is built on it
     /// (<https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-getbuffer>).
     #[test]
     #[ignore = "needs GAC_WINMD"]
@@ -1573,18 +1575,19 @@ mod placed_tests {
         };
         let graphics = "directx_graphics_infrastructure::DirectXGraphicsInfrastructure";
         let twelve = types("direct3d-12", "direct3d_12::Direct3D12");
-        let kinds = ["CommandAllocator", "CommandQueue", "DescriptorHeap", "Device", "Fence", "GraphicsCommandList", "PipelineState", "QueryHeap", "Resource", "RootSignature"];
+        let kinds = KINDS_OF_TWELVE;
         assert_eq!(BTreeSet::from_iter(twelve), kinds.map(|kind| format!("{kind} = System{kind}<Self>")).into_iter().chain(["Mapped = ForeignLent".to_string()]).collect());
         let own = types("directx-graphics-infrastructure", graphics);
-        assert!(own.contains(&"Buffer = SystemSurface<Self>".to_string()) && own.contains(&"Device = SystemDevice<Self>".to_string()) && !own.iter().any(|ty| ty.contains("::")), "{own:?}");
+        assert!(own.contains(&"Buffer = SystemSurface<Self>".to_string()) && own.contains(&"Device = SystemDevice<Self>".to_string()) && !own.iter().any(|ty| ty.contains(PATH_SEPARATOR)), "{own:?}");
         let extended = types("direct3d-11", graphics);
         assert!(extended.contains(&"Buffer = SystemTexture2D<Self>".to_string()), "{extended:?}");
         assert!(extended.iter().filter(|ty| !ty.starts_with("Buffer ")).all(|ty| ty.contains(" = directx_graphics_infrastructure_direct::System")), "{extended:?}");
         assert_eq!(extended.len(), own.len());
     }
 
-    /// Checks that a pointer to an object of any interface is taken from an object of each kind of the API the method is of, or from one of another
-    /// implementation: `SetPrivateDataInterface` takes "a pointer to the IUnknown-based interface"
+    /// Checks that a pointer to an object of any interface is taken from one of each kind of the method's API, or of another implementation.
+    ///
+    /// `SetPrivateDataInterface` takes "a pointer to the IUnknown-based interface"
     /// (<https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12object-setprivatedatainterface>).
     #[test]
     #[ignore = "needs GAC_WINMD"]

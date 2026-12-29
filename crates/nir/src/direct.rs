@@ -368,6 +368,8 @@ enum Alu {
     FrexpExp,
     FrexpSig,
     B2b32,
+    PackSnorm2x16,
+    UnpackSnorm2x16,
     Unsupported,
 }
 
@@ -2351,6 +2353,8 @@ fn alu_form(op: Alu) -> Option<(ScalarKind, AluForm)> {
         Alu::UnpackSnorm4x8 => (Uint, F::Math(M::Unpack4x8snorm)),
         Alu::PackUnorm2x16 => (Float, F::Math(M::Pack2x16unorm)),
         Alu::UnpackUnorm2x16 => (Uint, F::Math(M::Unpack2x16unorm)),
+        Alu::PackSnorm2x16 => (Float, F::Math(M::Pack2x16snorm)),
+        Alu::UnpackSnorm2x16 => (Uint, F::Math(M::Unpack2x16snorm)),
         Alu::BallFequal2 | Alu::BallFequal3 | Alu::BallFequal4 => {
             (Float, F::Reduce(B::Equal, RelationalFunction::All))
         }
@@ -2384,9 +2388,13 @@ fn source_count(op: Alu, components: u32) -> u32 {
         Alu::Fdot2 => VectorSize::Bi as u32,
         Alu::Fdot3 => VectorSize::Tri as u32,
         Alu::Fdot4 => VectorSize::Quad as u32,
-        Alu::PackHalf2x16 | Alu::PackUnorm2x16 => VectorSize::Bi as u32,
+        Alu::PackHalf2x16 | Alu::PackUnorm2x16 | Alu::PackSnorm2x16 => VectorSize::Bi as u32,
         Alu::PackUnorm4x8 | Alu::PackSnorm4x8 => VectorSize::Quad as u32,
-        Alu::UnpackHalf2x16 | Alu::UnpackUnorm4x8 | Alu::UnpackSnorm4x8 | Alu::UnpackUnorm2x16 => 1,
+        Alu::UnpackHalf2x16
+        | Alu::UnpackUnorm4x8
+        | Alu::UnpackSnorm4x8
+        | Alu::UnpackUnorm2x16
+        | Alu::UnpackSnorm2x16 => 1,
         Alu::BallFequal2
         | Alu::BallFequal3
         | Alu::BallFequal4

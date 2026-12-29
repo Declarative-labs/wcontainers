@@ -3,6 +3,7 @@
 //! A shortage no list here names is told, and one a list names that is not found (whole.rs `differences_from`).
 
 use super::arguments::{NO_BREAK, NO_MODULE};
+use super::declared::{CONSTANTS, EXPORTS, ID, INTERFACES, LAYOUTS};
 use super::interfaces::key_of;
 use super::said::Said;
 
@@ -161,7 +162,236 @@ pub(crate) const OTHER_THAN_THE_HEADERS: &[(&[&str], Shortage<'static>, &str)] =
     (COMMANDS, ("D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MAX_VALID", "29 and 26", Said::OtherThanTheHeader), GROWS),
     (COMMANDS, ("D3D12_STATE_SUBOBJECT_TYPE_MAX_VALID", "31 and 13", Said::OtherThanTheHeader), GROWS),
     (COMMANDS, ("D3D_HIGHEST_SHADER_MODEL", "105 and 103", Said::OtherThanTheHeader), GROWS),
+    (COMMANDS, ("ID3D12Device::CreateCommandSignature", "1 and 0", Said::OtherThanTheHeader), OLDER),
+    (COMMANDS, ("ID3D12Device::CreateUnorderedAccessView", "1 and 0", Said::OtherThanTheHeader), OLDER),
+    (EVERY, ("DXGI_SHARED_RESOURCE_RW", "u32", Said::OfAnotherInteger), "the two access rights a shared resource has are among those of a DWORD (its page: IDXGIResource1::CreateSharedHandle)"),
+    (DEVICES, ("D3D11_CLEAR_FLAG", "u32", Said::OfAnotherInteger), "the one method that takes a set of it takes a UINT (ID3D11DeviceContext::ClearDepthStencilView)"),
 ];
+
+const EVERY: &[&str] = &["directx_graphics_infrastructure", "direct3d_11", "direct3d_12"];
+const WIDE: &str = "it makes its enumeration 32 bits wide, and stands for nothing";
+const OF_THE_SYSTEM: &str = "winerror.h declares it among the system's own codes, and the metadata does so too: no API's crate has those";
+const OF_THE_COMPILER: &str = "d3dcompiler_47.dll's, another library";
+const REFUSED: &str = "only methods that both glues refuse take it";
+const OF_THE_SUBSET: &str = "Direct3D 12 is served by the interfaces of its first version alone, and this is of no object of those";
+const OF_NO_METHOD: &str = "Direct3D 12 is served by some of its methods, and none of those takes it";
+
+/// Everything the headers declare that no list here has, by the list, each with the suites and why.
+pub(crate) const LEFT_OUT: &[(&[&str], &str, &[&str], &str)] = &[
+    (EVERY, CONSTANTS, &["DXGI_ADAPTER_FLAG_FORCE_DWORD", "DXGI_ADAPTER_FLAG3_FORCE_DWORD", "DXGI_ALPHA_MODE_FORCE_DWORD", "DXGI_FORMAT_FORCE_UINT"], WIDE),
+    (
+        OF_COMMON,
+        CONSTANTS,
+        &["D3D_CBF_FORCE_DWORD", "D3D_INCLUDE_FORCE_DWORD", "D3D_PF_FORCE_DWORD", "D3D_SIF_FORCE_DWORD", "D3D_SVC_FORCE_DWORD", "D3D_SVF_FORCE_DWORD", "D3D_SVT_FORCE_DWORD"],
+        WIDE,
+    ),
+    (
+        EVERY,
+        CONSTANTS,
+        &[
+            "DXGI_DDI_ERR_NONEXCLUSIVE",
+            "DXGI_DDI_ERR_UNSUPPORTED",
+            "DXGI_DDI_ERR_WASSTILLDRAWING",
+            "DXGI_STATUS_CLIPPED",
+            "DXGI_STATUS_DDA_WAS_STILL_DRAWING",
+            "DXGI_STATUS_GRAPHICS_VIDPN_SOURCE_IN_USE",
+            "DXGI_STATUS_MODE_CHANGED",
+            "DXGI_STATUS_MODE_CHANGE_IN_PROGRESS",
+            "DXGI_STATUS_NO_DESKTOP_ACCESS",
+            "DXGI_STATUS_NO_REDIRECTION",
+            "DXGI_STATUS_OCCLUDED",
+            "DXGI_STATUS_PRESENT_REQUIRED",
+            "DXGI_STATUS_UNOCCLUDED",
+        ],
+        OF_THE_SYSTEM,
+    ),
+    (DEVICES, CONSTANTS, &["D3D11_ERROR_DEFERRED_CONTEXT_MAP_WITHOUT_INITIAL_DISCARD", "D3D11_ERROR_FILE_NOT_FOUND", "D3D11_ERROR_TOO_MANY_UNIQUE_STATE_OBJECTS", "D3D11_ERROR_TOO_MANY_UNIQUE_VIEW_OBJECTS"], OF_THE_SYSTEM),
+    (COMMANDS, CONSTANTS, &["D3D12_ERROR_ADAPTER_NOT_FOUND", "D3D12_ERROR_DRIVER_VERSION_MISMATCH"], OF_THE_SYSTEM),
+    (OF_COMMON, CONSTANTS, &["D3D_COMPILER_VERSION"], OF_THE_COMPILER),
+    (DEVICES, CONSTANTS, &["D3D11_OMAC_SIZE"], "MinGW-w64's own name for the length of D3D11_OMAC's one array"),
+    (COMMANDS, CONSTANTS, &["D3D12_BARRIER_SYNC_INPUT_ASSEMBLER", "D3D12_PIPELINE_STATE_FLAG_DEBUG"], "Microsoft's headers have it by a newer name since (D3D12_BARRIER_SYNC_INDEX_INPUT, D3D12_PIPELINE_STATE_FLAG_TOOL_DEBUG)"),
+    (EVERY, EXPORTS, &["DXGIGetDebugInterface"], "dxgidebug.dll's, another library"),
+    (
+        COMMANDS,
+        EXPORTS,
+        &["D3D12CreateRootSignatureDeserializer", "D3D12CreateVersionedRootSignatureDeserializer", "D3D12EnableExperimentalFeatures", "D3D12GetDebugInterface", "D3D12GetInterface", "D3D12SerializeRootSignature", "D3D12SerializeVersionedRootSignature"],
+        OF_THE_SUBSET,
+    ),
+    (OF_COMMON, INTERFACES, &["ID3DInclude"], "it is no interface of COM's, but the shader compiler's callback"),
+    (DEVICES, INTERFACES, &[
+            "ID3D11Linker",
+            "ID3D11Module",
+            "ID3D11ModuleInstance",
+            "ID3D11ShaderReflection",
+            "ID3D11ShaderReflectionConstantBuffer",
+            "ID3D11ShaderReflectionType",
+            "ID3D11ShaderReflectionVariable",
+        ], OF_THE_COMPILER),
+    (COMMANDS, INTERFACES, &["ID3DDeviceContextState", "ID3DUserDefinedAnnotation"], "Direct3D 11's own, whose crate has it"),
+    (COMMANDS, INTERFACES, &[
+            "ID3D12FunctionParameterReflection",
+            "ID3D12FunctionReflection",
+            "ID3D12LibraryReflection",
+            "ID3D12ShaderReflection",
+            "ID3D12ShaderReflectionConstantBuffer",
+            "ID3D12ShaderReflectionType",
+            "ID3D12ShaderReflectionVariable",
+        ], OF_THE_COMPILER),
+    (COMMANDS, INTERFACES, &["ID3D12RootSignatureDeserializer", "ID3D12VersionedRootSignatureDeserializer"], OF_THE_SUBSET),
+    (
+        COMMANDS,
+        INTERFACES,
+        &[
+            "ID3D12CommandSignature",
+            "ID3D12Debug",
+            "ID3D12Debug1",
+            "ID3D12Debug2",
+            "ID3D12Debug3",
+            "ID3D12Debug4",
+            "ID3D12Debug5",
+            "ID3D12DebugDevice",
+            "ID3D12DebugDevice1",
+            "ID3D12DebugDevice2",
+            "ID3D12Device1",
+            "ID3D12Device10",
+            "ID3D12Device2",
+            "ID3D12Device3",
+            "ID3D12Device4",
+            "ID3D12Device5",
+            "ID3D12Device6",
+            "ID3D12Device7",
+            "ID3D12Device8",
+            "ID3D12Device9",
+            "ID3D12DeviceRemovedExtendedData",
+            "ID3D12DeviceRemovedExtendedData1",
+            "ID3D12DeviceRemovedExtendedData2",
+            "ID3D12DeviceRemovedExtendedDataSettings",
+            "ID3D12DeviceRemovedExtendedDataSettings1",
+            "ID3D12Fence1",
+            "ID3D12GraphicsCommandList1",
+            "ID3D12GraphicsCommandList2",
+            "ID3D12GraphicsCommandList3",
+            "ID3D12GraphicsCommandList4",
+            "ID3D12GraphicsCommandList5",
+            "ID3D12GraphicsCommandList6",
+            "ID3D12GraphicsCommandList7",
+            "ID3D12Heap",
+            "ID3D12Heap1",
+            "ID3D12InfoQueue",
+            "ID3D12InfoQueue1",
+            "ID3D12LifetimeOwner",
+            "ID3D12LifetimeTracker",
+            "ID3D12MetaCommand",
+            "ID3D12PipelineLibrary",
+            "ID3D12PipelineLibrary1",
+            "ID3D12ProtectedResourceSession",
+            "ID3D12ProtectedResourceSession1",
+            "ID3D12ProtectedSession",
+            "ID3D12Resource1",
+            "ID3D12Resource2",
+            "ID3D12SDKConfiguration",
+            "ID3D12ShaderCacheSession",
+            "ID3D12SharingContract",
+            "ID3D12StateObject",
+            "ID3D12StateObjectProperties",
+            "ID3D12SwapChainAssistant",
+            "ID3D12Tools",
+            "ID3D12VirtualizationGuestDevice",
+        ],
+        OF_THE_SUBSET,
+    ),
+    (EVERY, LAYOUTS, &[ID], "it is passed as its sixteen bytes, and each id C reads is held"),
+    (DEVICES, LAYOUTS, &[
+            "D3D11_INFO_QUEUE_FILTER",
+            "D3D11_INFO_QUEUE_FILTER_DESC",
+            "D3D11_MESSAGE",
+            "D3D11_VIDEO_DECODER_BUFFER_DESC",
+            "D3D11_VIDEO_DECODER_BUFFER_DESC1",
+            "D3D11_VIDEO_DECODER_BUFFER_DESC2",
+            "D3D11_VIDEO_DECODER_EXTENSION",
+            "D3D11_VIDEO_DECODER_SUB_SAMPLE_MAPPING_BLOCK",
+            "D3D11_VIDEO_PROCESSOR_STREAM",
+        ], REFUSED),
+    (COMMANDS, LAYOUTS, &["D3D12_CPU_DESCRIPTOR_HANDLE", "D3D12_GPU_DESCRIPTOR_HANDLE"], "it is passed as the one number it holds, which C reads"),
+    (
+        COMMANDS,
+        LAYOUTS,
+        &[
+            "D3D12_BUFFER_UAV",
+            "D3D12_CONSTANT_BUFFER_VIEW_DESC",
+            "D3D12_DEPTH_STENCIL_VIEW_DESC",
+            "D3D12_DISCARD_REGION",
+            "D3D12_HEAP_DESC",
+            "D3D12_PACKED_MIP_INFO",
+            "D3D12_RESOURCE_ALLOCATION_INFO",
+            "D3D12_SAMPLER_DESC",
+            "D3D12_SUBRESOURCE_TILING",
+            "D3D12_TEX1D_ARRAY_DSV",
+            "D3D12_TEX1D_ARRAY_UAV",
+            "D3D12_TEX1D_DSV",
+            "D3D12_TEX1D_UAV",
+            "D3D12_TEX2D_ARRAY_DSV",
+            "D3D12_TEX2D_ARRAY_UAV",
+            "D3D12_TEX2D_DSV",
+            "D3D12_TEX2DMS_ARRAY_DSV",
+            "D3D12_TEX2DMS_DSV",
+            "D3D12_TEX2D_UAV",
+            "D3D12_TEX3D_UAV",
+            "D3D12_TILED_RESOURCE_COORDINATE",
+            "D3D12_TILE_REGION_SIZE",
+            "D3D12_TILE_SHAPE",
+            "D3D12_VIEWPORT",
+            "OLDER_COMMAND_SIGNATURE_DESC",
+            "OLDER_INDIRECT_ARGUMENT_DESC",
+            "OLDER_UNORDERED_ACCESS_VIEW_DESC",
+        ],
+        OF_NO_METHOD,
+    ),
+    (EVERY, LAYOUTS, &["DXGI_INFO_QUEUE_FILTER", "DXGI_INFO_QUEUE_FILTER_DESC", "DXGI_INFO_QUEUE_MESSAGE", "DXGI_MAPPED_RECT", "DXGI_PRESENT_PARAMETERS", "SECURITY_ATTRIBUTES"], REFUSED),
+];
+
+/// The types the crates give what the headers have by another, as both, each with the suites, every place that has it, and why the crate's is right.
+pub(crate) const OF_ANOTHER_TYPE: &[(&[&str], &str, &[&str], &str)] = &[
+    (EVERY, "DXGI_CREATE_FACTORY_FLAGS and UINT", &["CreateDXGIFactory2.flags", "IDXGIFactory3::GetCreationFlags.return"], A_SET),
+    (EVERY, "DXGI_ENUM_MODES and UINT", &["IDXGIOutput::GetDisplayModeList.flags", "IDXGIOutput1::GetDisplayModeList1.flags"], A_SET),
+    (EVERY, "DXGI_MAP_FLAGS and UINT", &["IDXGISurface::Map.flags"], A_SET),
+    (EVERY, "DXGI_MWA_FLAGS and UINT", &["IDXGIFactory::MakeWindowAssociation.flags"], A_SET),
+    (EVERY, "DXGI_PRESENT and UINT", &["IDXGIDecodeSwapChain::PresentBuffer.flags", "IDXGISwapChain::Present.flags", "IDXGISwapChain1::Present1.present_flags"], A_SET),
+    (EVERY, "DXGI_RESOURCE_PRIORITY and UINT", &["IDXGIResource::SetEvictionPriority.eviction_priority"], A_SET),
+    (EVERY, "DXGI_RESOURCE_PRIORITY * and UINT *", &["IDXGIResource::GetEvictionPriority.pEvictionPriority"], A_SET),
+    (DEVICES, "D3D11_CREATE_DEVICE_FLAG and UINT", &["D3D11CreateDevice.4", "D3D11CreateDeviceAndSwapChain.flags"], A_SET),
+    (EVERY, OF_BYTES, &["DXGI_INFO_QUEUE_MESSAGE.pDescription"], BYTES),
+    (DEVICES, OF_BYTES, &["D3D11_MESSAGE.pDescription"], BYTES),
+    (COMMANDS, OF_BYTES, OF_TWELVE_IN_BYTES, BYTES),
+    (COMMANDS, "D3D12_COMMAND_SIGNATURE_DESC * and OLDER_COMMAND_SIGNATURE_DESC *", &["ID3D12Device::CreateCommandSignature.desc"], OLDER),
+    (COMMANDS, "D3D12_UNORDERED_ACCESS_VIEW_DESC * and OLDER_UNORDERED_ACCESS_VIEW_DESC *", &["ID3D12Device::CreateUnorderedAccessView.desc"], OLDER),
+];
+
+const A_SET: &str = "its page says of which constants it is a set, whatever number the headers pass it as (https://learn.microsoft.com/windows/win32/api, the page of the method)";
+const OF_BYTES: &str = "uint8_t * and char *";
+const BYTES: &str = "the metadata has it as bytes, as the text of a message the runtime writes may be of any code page";
+const OLDER: &str = "MinGW-w64's header has the structure without a member of a newer SDK (tests/documented/newer.h)";
+const OF_TWELVE_IN_BYTES: &[&str] = &[
+    "D3D12_AUTO_BREADCRUMB_NODE.pCommandListDebugNameA",
+    "D3D12_AUTO_BREADCRUMB_NODE.pCommandQueueDebugNameA",
+    "D3D12_AUTO_BREADCRUMB_NODE1.pCommandListDebugNameA",
+    "D3D12_AUTO_BREADCRUMB_NODE1.pCommandQueueDebugNameA",
+    "D3D12_DRED_ALLOCATION_NODE.ObjectNameA",
+    "D3D12_DRED_ALLOCATION_NODE1.ObjectNameA",
+    "D3D12_MESSAGE.pDescription",
+];
+
+/// Returns what `LEFT_OUT` and `OF_ANOTHER_TYPE` name of the test of the API `alias`.
+pub(crate) fn declared_otherwise(alias: &str) -> Vec<Shortage<'static>> {
+    let left_out = LEFT_OUT.iter().filter(|(suites, ..)| suites.contains(&alias)).flat_map(|(_, list, names, _)| names.iter().map(|name| (*name, *list, Said::LeftOut)));
+    let of_another_type = OF_ANOTHER_TYPE.iter().filter(|(suites, ..)| suites.contains(&alias)).flat_map(|(_, both, places, _)| places.iter().map(|place| (*place, *both, Said::TypeOtherwise)));
+    left_out.chain(of_another_type).collect()
+}
+
+/// Returns whether the field at `place` is of another type than the headers', as `OF_ANOTHER_TYPE` says.
+pub(crate) fn is_of_another_type(place: &str) -> bool {
+    OF_ANOTHER_TYPE.iter().any(|(_, _, places, _)| places.contains(&place))
+}
 
 /// Returns the shortages of `table` that are found in the suite of the API `alias`.
 pub(crate) fn named_of<'t>(table: &'t [(&[&str], Shortage<'static>, &str)], alias: &str) -> Vec<Shortage<'t>> {

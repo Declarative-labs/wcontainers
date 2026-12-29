@@ -98,6 +98,29 @@ layout(location = 0) out vec4 colour;
 void main() { colour = shades[0](base) + shades[1](base); }
 ";
 
+/// GLSL's packing functions (the OpenGL Shading Language 4.50, section 8.4), each on an input, with what the module calls it.
+const PACKING: [(&str, naga::MathFunction); 10] = [
+    ("packHalf2x16(value.xy)", naga::MathFunction::Pack2x16float),
+    ("packUnorm2x16(value.xy)", naga::MathFunction::Pack2x16unorm),
+    ("packSnorm2x16(value.xy)", naga::MathFunction::Pack2x16snorm),
+    ("packUnorm4x8(value)", naga::MathFunction::Pack4x8unorm),
+    ("packSnorm4x8(value)", naga::MathFunction::Pack4x8snorm),
+    (
+        "unpackHalf2x16(bits).y",
+        naga::MathFunction::Unpack2x16float,
+    ),
+    (
+        "unpackUnorm2x16(bits).y",
+        naga::MathFunction::Unpack2x16unorm,
+    ),
+    (
+        "unpackSnorm2x16(bits).y",
+        naga::MathFunction::Unpack2x16snorm,
+    ),
+    ("unpackUnorm4x8(bits).y", naga::MathFunction::Unpack4x8unorm),
+    ("unpackSnorm4x8(bits).y", naga::MathFunction::Unpack4x8snorm),
+];
+
 const IMAGE_BUFFERS: &str = "#version 450
 layout(local_size_x = 4) in;
 layout(r32ui, binding = 0) uniform uimageBuffer counts;
@@ -623,6 +646,34 @@ fn rewritten(
     .unwrap();
     wcontainers_nir::valid::validate(&module.module).unwrap();
     (module, reflection)
+}
+
+#[test]
+fn each_packing_function_is_the_modules_own_of_that_form() {
+    for (packing, function) in PACKING {
+        let source = format!(
+            "#version 450
+layout(location = 0) in vec4 value;
+layout(location = 1) flat in uint bits;
+layout(location = 0) out vec4 colour;
+void main() {{ colour = vec4({packing}); }}
+"
+        );
+        let module =
+            wcontainers_nir::direct::module(drawn(&prepared(Stage::Fragment, &source)).flat)
+                .unwrap();
+        wcontainers_nir::spirv::validate(&module).unwrap();
+        let bodies = module.functions.iter().map(|(_, function)| function);
+        let called: Vec<naga::MathFunction> = bodies
+            .chain([&module.entry_points[0].function])
+            .flat_map(|body| body.expressions.iter())
+            .filter_map(|(_, expression)| match expression {
+                naga::Expression::Math { fun, .. } => Some(*fun),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(called, [function], "{packing}");
+    }
 }
 
 #[test]

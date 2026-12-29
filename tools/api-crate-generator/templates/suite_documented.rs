@@ -5,8 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use super::exceptions::{ANSWER, LENGTHS_OF_PARAMETERS, OTHER_THAN_THE_HEADERS, READY_OR_NOT, READ_BY_C_ALONE, named_of};
-use super::interfaces::{Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS, Number, RESULT, Type, constants_of, exports_of, key_of, letters, part_of};
+use super::declared::{Declared, Here, ID_OF};
+use super::exceptions::{ANSWER, LENGTHS_OF_PARAMETERS, OTHER_THAN_THE_HEADERS, READY_OR_NOT, READ_BY_C_ALONE, declared_otherwise, is_made, is_of_another_type, named_of};
+use super::interfaces::{Constant, HELD_BYTES, IN_PART, INTERFACE_ID, Interfaces, LIST, Method, NUMBERS, Number, PATH, RESULT, Type, alias_of, constants_of, exports_of, interface_of, key_of, letters, part_of, structures_of};
 use super::otherwise::code;
 use super::said::{Said, told};
 use super::whole::{ANSWERED, Call, FAILED, Found, Leaf, Listed, Shown, TRUTHS, bare, calls, differences_from, holds_bytes, methods_of, read_answer, read_arguments};
@@ -83,6 +84,11 @@ impl Word {
         value == self.text()
     }
 
+    /// Returns whether `value` starts with this word.
+    fn starts(self, value: &str) -> bool {
+        value.strip_prefix(self.text()).is_some_and(|rest| rest.starts_with(BETWEEN))
+    }
+
     /// Returns the word followed by `value`, as C writes a value of two parts.
     fn with(self, value: impl std::fmt::Display) -> String {
         format!("{} {value}", self.text())
@@ -96,13 +102,15 @@ const BEFORE_A_VALUE: char = '=';
 /// The object a method is called on, which each call's notes start with.
 const THIS: &str = "This";
 /// What a function returns, noted before what it hands out through its pointers.
-const RETURNED: &str = "return";
+pub(crate) const RETURNED: &str = "return";
 /// The pointer C writes a structure through that a method returns: C notes that it returns that pointer.
 const RETURNED_THROUGH: &str = "retval";
 /// The one field of a descriptor's handle.
 const HANDLE: &str = ".ptr";
 /// How many elements a list that is none holds, and each byte the suite lends before a call.
 const NOTHING: &str = "0";
+/// The room for one value.
+const ONE: &str = "1";
 /// The statuses S_OK and S_FALSE (<https://learn.microsoft.com/windows/win32/learnwin32/error-handling-in-com>), and what is right.
 const S_OK: &str = "0";
 const S_FALSE: &str = "1";
@@ -140,6 +148,20 @@ fn note_of(line: &str) -> Option<Note<'_>> {
     Some(Note { of: Word::of(of)?, name, path, value })
 }
 
+/// Returns `notes` with each object's address as its place in the order they are met, so that what is noted is the same each time.
+pub fn by_order(notes: Vec<String>) -> Vec<String> {
+    let mut met: Vec<String> = Vec::new();
+    let named = |line: String| {
+        let Some((before, address)) = line.split_once(&format!("{BEFORE_A_VALUE}{} ", Word::Object.text())) else { return line };
+        let at = met.iter().position(|of| of == address).unwrap_or_else(|| {
+            met.push(address.to_string());
+            met.len() - 1
+        });
+        format!("{before}{BEFORE_A_VALUE}{}", Word::Object.with(format!("#{at}")))
+    };
+    notes.into_iter().map(named).collect()
+}
+
 /// Returns C's notes, a line each.
 pub fn lines_of(notes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(notes).lines().map(str::to_string).collect()
@@ -153,10 +175,10 @@ pub fn words_differing(noted: &[String]) -> Vec<String> {
     told(none_reads.chain(read.difference(&written).map(|word| Said::WordNotWritten.of(word, ""))))
 }
 
-/// Where an entry of a table lies: the table's interface, the method's documented path, and the bytes before it (a direct crate's `ENTRIES`).
-type Entry<'a> = (&'a str, &'a str, usize);
-/// How a structure is laid out: its name, its size and alignment, and where each field lies (a direct crate's `LAYOUTS`).
-type Layout<'a> = (&'a str, [usize; 2], &'a [(&'a str, usize)]);
+/// Where an entry of a table lies: the table's interface, the method's documented path, and the bytes before it.
+pub(crate) type Entry<'a> = (&'a str, &'a str, usize);
+/// How a structure is laid out: its name, its size and alignment, and where each field lies.
+pub(crate) type Layout<'a> = (&'a str, [usize; 2], &'a [(&'a str, usize)]);
 
 /// Returns the number `text` is, in as many bits as C passes it in: 32 where they hold it, whatever its sign; none of what is no number.
 fn bits_of(text: &str) -> Option<u64> {
@@ -167,7 +189,7 @@ fn bits_of(text: &str) -> Option<u64> {
 
 impl Constant<'_> {
     /// Returns its value as C notes it; none of one that is no text, no id and no number.
-    fn noted(&self) -> Option<String> {
+    pub(crate) fn noted(&self) -> Option<String> {
         if let Some(text) = self.text() {
             return Some(Word::Text.with(text));
         }
@@ -208,15 +230,21 @@ impl Facts {
 
 /// Returns each thing both glues take from the generator's table that the headers have otherwise, and each they have that is of nothing here.
 ///
-/// It is of the APIs `aliases`, the last the one tested: their constants, their tables' `entries`, their functions' types and their structures'
-/// `layouts`. `noted` is what C notes of the headers (between_facts).
-pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[Layout<'_>]], noted: &[String]) -> Vec<String> {
+/// It is of the APIs `aliases`, the last the one tested. `noted` is what C notes of the names it is given (between_facts), and `headers` the
+/// headers' own text, whose every name is one of those.
+pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[Layout<'_>]], headers: &str, noted: &[String]) -> Vec<String> {
     let mut found = Found::default();
-    let mut declared: BTreeMap<(Word, String), String> = BTreeMap::new();
+    let (mut declared, mut types): (BTreeMap<(Word, String), String>, BTreeMap<String, String>) = Default::default();
     for line in noted {
-        match note_of(line).filter(|note| note.path.is_empty()) {
-            Some(note) => drop(declared.insert((note.of, note.name.to_string()), note.value.to_string())),
-            None => found.say(line, "", Said::NoFact),
+        let Some(note) = note_of(line).filter(|note| note.path.is_empty()) else {
+            found.say(line, "", Said::NoFact);
+            continue;
+        };
+        // (Whether a type is the header's is followed by the type itself.)
+        let (value, ty) = note.value.split_once(BETWEEN).filter(|_| note.of == Word::Type).unwrap_or((note.value, ""));
+        declared.insert((note.of, note.name.to_string()), value.to_string());
+        if note.of == Word::Type {
+            types.insert(note.name.to_string(), ty.to_string());
         }
     }
     let lengths = LENGTHS_OF_PARAMETERS.iter().filter(|(alias, ..)| aliases.contains(alias));
@@ -240,9 +268,20 @@ pub fn facts_differing(aliases: &[&str], entries: &[&[Entry<'_>]], layouts: &[&[
         let of = if constant.is_a_length() { Word::Length } else { Word::Constant };
         facts.hold(of, constant.documented, "", &constant.noted().unwrap_or_default());
     }
+    let (headers, here) = (Declared::read(headers), Here { aliases, entries, layouts });
+    for structure in aliases.iter().flat_map(|alias| structures_of(alias)) {
+        for member in headers.members_of(structure) {
+            // (An array of arrays is one array here.)
+            let place = part_of(structure, &member.name);
+            facts.hold(Word::Type, &place, "", if member.dimensions > 1 || is_of_another_type(&place) { NOTHING } else { RIGHT });
+        }
+    }
     let Facts { unused, mut found, .. } = facts;
     unused.iter().for_each(|(of, name)| found.say(name, of.text(), Said::OfNothingHere));
-    differences_from(found, &named_of(OTHER_THAN_THE_HEADERS, aliases.last().unwrap_or(&"")))
+    found.0.extend(headers.left_out(&here).0);
+    found.0.extend(headers.types_differing(&here, &types).0);
+    let tested = aliases.last().unwrap_or(&"");
+    differences_from(found, &[named_of(OTHER_THAN_THE_HEADERS, tested), declared_otherwise(tested)].concat())
 }
 
 /// One value C read of a call: the key of its documented path, and what C read there.
@@ -408,6 +447,79 @@ fn status_of(place: &str, answer: &str) -> Option<String> {
     Some(if is_not_ready { S_FALSE } else { S_OK }.to_string())
 }
 
+/// COM's own methods, which every object has: the first asks for another of its interfaces, the others count its references.
+///
+/// (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>)
+pub(crate) const ASKS: &str = "IUnknown::QueryInterface";
+const COUNTS: &[&str] = &["IUnknown::AddRef", "IUnknown::Release"];
+/// The pointer an interface is answered through, and how many references C holds of an object.
+const ANSWERED_THROUGH: &str = "ppvobject";
+const REFERENCES: &str = "references";
+/// The status E_NOINTERFACE (<https://learn.microsoft.com/windows/win32/com/com-error-codes-1>).
+pub(crate) const E_NOINTERFACE: &str = "-2147467262";
+
+/// Returns whether `one` is a call of COM's own methods, whose answer is held here, and tells what is wrong of it by `say`.
+///
+/// An interface answered is S_OK with an object, and one refused E_NOINTERFACE without one; a count is of the references C holds.
+fn is_of_com(one: &Asked<'_>, mut say: impl FnMut(&str, Said)) -> bool {
+    let out = |key: &str| one.handed_out.iter().find(|out| out.key == key).map(|out| out.value);
+    let status = out(RETURNED).unwrap_or_default();
+    if one.place == ASKS {
+        let object = out(ANSWERED_THROUGH).unwrap_or_default();
+        if status != if Word::Object.starts(object) { S_OK } else { E_NOINTERFACE } {
+            say(&format!("{status} and {object}"), Said::AnsweredByAnotherStatus);
+        }
+    } else if COUNTS.contains(&one.place) {
+        let held = out(REFERENCES).unwrap_or_default();
+        if status != held {
+            say(&format!("{status} and {held}"), Said::CountedOtherwise);
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Returns what is wrong of the answers of the objects of the API `alias`'s suite, each asked for each interface (between_ask_all): `notes` are C's.
+///
+/// Each interface of a kind the suite makes is answered by an object, and no other is; and each that some kind made is not of is refused by one.
+pub fn answered_otherwise(alias: &str, notes: &[String]) -> Vec<String> {
+    let mut found = Found::default();
+    let lines: Vec<&str> = notes.iter().map(String::as_str).collect();
+    let mut answers: BTreeMap<&str, BTreeSet<bool>> = BTreeMap::new();
+    let mut others: Vec<&str> = Vec::new();
+    let asked = asked(&lines, |_| {});
+    for one in &asked {
+        if !is_of_com(one, |part, said| found.say(one.place, part, said)) {
+            others.push(one.place);
+        }
+        for id in one.given.iter().filter(|read| read.after(Word::Id).is_some()) {
+            answers.entry(id.value).or_default().insert(one.handed_out.iter().any(|out| out.key == ANSWERED_THROUGH && Word::Object.starts(out.value)));
+        }
+    }
+    others.iter().for_each(|place| found.say(place, "", Said::NotOfCom));
+    let interfaces = Interfaces::of_every_api();
+    let libraries = interfaces.extended(interfaces.library(alias).map(|(name, _)| name));
+    let kinds = libraries.iter().flat_map(|(name, library)| library.kinds.iter().filter(move |(kind, _)| is_made(alias, &[alias_of(name), kind].join(PATH))));
+    let of_a_kind = |bounds: &Vec<String>| interfaces.extended(bounds.iter().map(String::as_str)).into_iter().map(|(name, _)| interface_of(name)).collect::<BTreeSet<String>>();
+    // (A kind of memory has no interface.)
+    let of_each: Vec<BTreeSet<String>> = kinds.map(|(_, bounds)| of_a_kind(bounds)).filter(|kind| !kind.is_empty()).collect();
+    let of_kinds: BTreeSet<String> = of_each.iter().flatten().cloned().collect();
+    let ids: BTreeMap<String, &str> = libraries.iter().flat_map(|(name, _)| constants_of(alias_of(name))).filter_map(|constant| Some((constant.noted()?, constant.documented.strip_prefix(ID_OF)?))).collect();
+    let answers: BTreeMap<&str, &BTreeSet<bool>> = answers.iter().filter_map(|(id, answers)| Some((*ids.get(*id)?, answers))).collect();
+    for (interface, answers) in &answers {
+        if answers.contains(&true) && !of_kinds.contains(*interface) {
+            found.say(interface, "", Said::AnsweredOfNoKind);
+        }
+        if !answers.contains(&false) && !of_each.iter().all(|kind| kind.contains(*interface)) {
+            found.say(interface, "", Said::NeverRefused);
+        }
+    }
+    let is_answered = |interface: &String| answers.get(interface.as_str()).is_some_and(|answers| answers.contains(&true));
+    of_kinds.iter().filter(|interface| !is_answered(interface)).for_each(|interface| found.say(interface, "", Said::NeverAnswered));
+    differences_from(found, &[])
+}
+
 /// What a check finds of the values one call handed out: each part of it, with what is said of that.
 type Untold = Vec<(String, Said)>;
 
@@ -477,6 +589,8 @@ impl Reader<'_> {
                 held.extend(hold(&bytes, "", outs, &mut Named::default(), |part| untold.push((part.to_string(), Said::ByteOtherwise))));
             }
         }
+        // (A call that fails hands out no object, and each place for one says so.)
+        held.extend((0..outs.len()).filter(|at| one.has_failed() && (outs[*at].is_nothing() || outs[*at].after(Word::List).is_some())));
         // How many elements a list beside it holds.
         let is_a_count = |out: &Read<'_>| outs.iter().any(|list| list.after(Word::List) == Some(out.value) && owner(&list.key) == owner(&out.key));
         let rest = outs.iter().enumerate().filter(|(at, out)| !held.contains(at) && !is_a_count(out));
@@ -496,9 +610,10 @@ impl Reader<'_> {
             || lent().any(|leaf| counts(&path_key(&leaf.path), &leaf.text));
         let is_lent = read.value == NOTHING && lent().any(|leaf| read.key.strip_prefix(&path_key(&leaf.path)).is_some_and(|rest| rest.starts_with(OPENING)));
         // (A call that fails hands nothing out: its room is as many as a number beside it says.)
-        let is_room = read.after(Word::Room).is_some_and(|room| match one.handed_out.iter().find(|out| out.key == read.key) {
-            Some(out) => out.after(Word::List) == Some(room),
-            None => one.given.iter().any(|count| count.is_beside(read) && count.value == room),
+        let is_room = read.after(Word::Room).is_some_and(|room| match one.handed_out.iter().find(|out| out.key.strip_prefix(&read.key).is_some_and(|rest| rest.is_empty() || rest.starts_with(IN_PART))) {
+            // (Of one value alone, or of one structure, there is room for one.)
+            Some(out) => out.after(Word::List).filter(|_| out.key == read.key).unwrap_or(ONE) == room,
+            None => one.has_failed() && room == ONE || one.given.iter().any(|count| count.is_beside(read) && count.value == room),
         });
         // (Asked how many there are, a call is given no list, and a count of nothing beside it: where it is asked for them next, or fails.)
         let is_with = |is_so: fn(&Read<'_>) -> bool| one.given.iter().any(|beside| is_so(beside) && beside.is_beside(read));
@@ -509,6 +624,9 @@ impl Reader<'_> {
 
     /// Holds the call `one` of C's, made during `call`, to what the implementation wrote down of it (`logged`) and to its answer.
     fn hold_asked(&mut self, call: &Call<'_>, one: &Asked<'_>, next: Option<&Asked<'_>>, logged: Option<&str>) {
+        if is_of_com(one, |part, said| self.found.say(one.place, part, said)) {
+            return;
+        }
         let key = key_of(one.place);
         let Some((method, kinds)) = self.methods.get(&key).cloned() else {
             let reads = one.given.iter().chain(&one.handed_out);

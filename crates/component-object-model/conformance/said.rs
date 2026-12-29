@@ -220,6 +220,18 @@ said! {
     OfNoMethod,
     #[error("is where C reads an object no other call names")]
     NoObjectNamed,
+    #[error("is not how many references are held of it")]
+    CountedOtherwise,
+    #[error("is not the status that says whether an object is answered")]
+    AnsweredByAnotherStatus,
+    #[error("is called while each object is asked for its interfaces, and is not COM's")]
+    NotOfCom,
+    #[error("is answered by an object, and is of no kind made")]
+    AnsweredOfNoKind,
+    #[error("is answered by no object, and is of a kind made")]
+    NeverAnswered,
+    #[error("is refused by no object")]
+    NeverRefused,
     #[error("are two objects at one address")]
     OneAddressForTwo,
     #[error("is a line of C's that is no note of a call")]
@@ -233,6 +245,12 @@ said! {
     NotInTheHeaders,
     #[error("is what the header says of a name, and nothing here is of it")]
     OfNothingHere,
+    #[error("is declared by the headers, and left out here")]
+    LeftOut,
+    #[error("are the types it has here and in the header")]
+    TypeOtherwise,
+    #[error("is not the integer the enumeration is of")]
+    OfAnotherInteger,
     #[error("is a word C writes, and none reads")]
     WordNotRead,
     #[error("is a word read, and C writes it never")]

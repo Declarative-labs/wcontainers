@@ -16,6 +16,13 @@
 
 #define STRUCTURES_DIRECT3D_COMMON(size, field) \
 
+#define FIELDS_DIRECT3D_COMMON(row) \
+    row(D3DMATRIX, _11, float) row(D3DMATRIX, _12, float) row(D3DMATRIX, _13, float) row(D3DMATRIX, _14, float) row(D3DMATRIX, _21, float) \
+    row(D3DMATRIX, _22, float) row(D3DMATRIX, _23, float) row(D3DMATRIX, _24, float) row(D3DMATRIX, _31, float) row(D3DMATRIX, _32, float) \
+    row(D3DMATRIX, _33, float) row(D3DMATRIX, _34, float) row(D3DMATRIX, _41, float) row(D3DMATRIX, _42, float) row(D3DMATRIX, _43, float) \
+    row(D3DMATRIX, _44, float) row(D3DMATRIX, m, float [16]) row(D3DVECTOR, x, float) row(D3DVECTOR, y, float) row(D3DVECTOR, z, float) \
+    row(D3D_SHADER_MACRO, Name, PSTR) row(D3D_SHADER_MACRO, Definition, PSTR) \
+
 #define LENGTHS_DIRECT3D_COMMON(row) \
     row("D3DMATRIX::_Anonymous_e__Union::m", D3DMATRIX, m, float) \
 

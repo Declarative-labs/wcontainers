@@ -10,7 +10,7 @@ use std::path::Path;
 use windows_metadata::Type;
 
 use super::super::{GUID, HEADER, Key, UNKNOWN, enum_integer, integer_argument, named, newtype_integer, package, pointee, primitive, text_argument};
-use super::{PARTS, UNNAMED, Writer, direct_alias};
+use super::{PARTS, UNNAMED, Writer};
 use crate::api::Exception;
 use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Field, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
 use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
@@ -24,22 +24,30 @@ const TEXTS: &[(&str, &str)] = &[("PSTR", "note_text"), ("PCSTR", "note_text"), 
 /// The fields of a texture's description that say how many subresources it has.
 const MIP_LEVELS: &str = "MipLevels";
 const ARRAY_SIZE: &str = "ArraySize";
+/// How the number a parameter points at is read (between.h), and the room for one value.
+const COUNT_AT: &str = "COUNT_AT(";
+const ONE: &str = "1";
+/// What stands before the name of a field, after what it is a field of.
+const OF_IT: &str = ".";
 /// What a function returns is noted as.
 const RESULT: &str = "return";
 /// The attribute of a structure whose fields are parts of one integer.
 const BIT_FIELDS: &str = "NativeBitfield";
 /// The attribute of a method whose structure C returns by the pointer it is written through.
 const RETURNS_POINTER: &str = "ReturnsPointer";
-/// The row of COM's one array.
+/// The rows of COM's one structure written by hand (src/emit.rs), an id: of its fields, and of the one that is an array.
+const GUID_FIELDS: &[(&str, &str)] = &[("Data1", c_types::U32), ("Data2", c_types::U16), ("Data3", c_types::U16), ("Data4", "uint8_t [8]")];
 const GUID_LENGTH: &str = "row(\"GUID::Data4\", GUID, Data4, uint8_t)";
 /// C's name of a globally unique identifier, and of a pointer to anything.
 const GUID_IN_C: &str = "GUID";
 const ADDRESS: &str = "void *";
 /// The files written by hand, which the C of every API includes.
 const BY_HAND: &[(&str, &str)] = &[
+    ("declared.c", include_str!("../harness/documented/declared.c")),
     ("windows_types.h", include_str!("../harness/documented/windows_types.h")),
     ("absent_constants.h", include_str!("../harness/documented/absent_constants.h")),
     ("absent.h", include_str!("../harness/documented/absent.h")),
+    ("newer.h", include_str!("../harness/documented/newer.h")),
     ("headers.h", include_str!("../harness/documented/headers.h")),
     ("between.h", include_str!("../harness/documented/between.h")),
     ("facts.h", include_str!("../harness/documented/facts.h")),
@@ -51,18 +59,22 @@ const NAMES_FILE: &str = "names.h";
 const CALLS_FILE: &str = "calls.h";
 const C_FILE: &str = "documented.c";
 const SIGNATURES_FILE: &str = "signatures.c";
+const LAID_OUT_FILE: &str = "laid_out.rs";
+/// What says where each entry and each field of a direct crate lies, in its own files compiled again: what stands in it is each crate's own.
+const LAID_OUT: &str = include_str!("../harness/documented/laid_out.rs");
+const LAID_OUT_MARKS: [&str; 3] = ["@FOLDER@", "@ENTRIES@", "@LAYOUTS@"];
 /// The lists of an API's documented names, each with what it gives every name to.
-const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
+const LISTS: &[(&str, &str)] = &[("INTERFACES", ROW), ("METHODS", ROW), ("EXPORTS", ROW), ("STRUCTURES", "size, field"), ("FIELDS", ROW), ("LENGTHS", ROW), ("IDS", ROW), ("CONSTANTS", ROW)];
 const ROW: &str = "row";
-/// The lists of functions, whose types are compared by themselves (signatures.h).
-const OF_FUNCTIONS: &[&str] = &["METHODS", "EXPORTS"];
+/// The lists whose rows hold a type, which is compared by itself (signatures.h).
+const OF_TYPES: &[&str] = &["METHODS", "EXPORTS", "FIELDS"];
 /// The columns a line of a list is kept within.
 const WIDTH: usize = 150;
 /// The test and what builds it, written once for every API: what stands in their place is each API's own.
 const TEST: &str = include_str!("../harness/documented/main.rs");
 const BUILD: &str = include_str!("../harness/documented/build.rs");
 /// What stands in `TEST` for what is each API's own, in the order `write_between` gives it.
-const MARKS: [&str; 13] = ["@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
+const MARKS: [&str; 14] = ["@LAID_OUT@", "@ENTRIES@", "@LAYOUTS@", "@APIS@", "@FOLDER@", "@DECLARED@", "@EXPORTS@", "@FIELDS@", "@SYSTEM@", "@TAKEN@", "@VALUE@", "@DIRECT@", "@RECORDER@", "@SUITE@"];
 /// The folder of an API's conformance suite.
 const SUITE_FOLDER: &str = "conformance";
 /// The feature under which the C is compiled, and the other files of the test.
@@ -174,7 +186,7 @@ impl Calls<'_, '_, '_> {
     fn count(attributes: &[Attribute], parameters: &[Param], within: &str) -> Option<String> {
         let of_parameter = |position: i128| {
             let count = parameters.get(usize::try_from(position).ok()?)?;
-            Some(if pointee(&count.ty).is_some() { format!("COUNT_AT({})", count.name) } else { count.name.clone() })
+            Some(if pointee(&count.ty).is_some() { format!("{COUNT_AT}{})", count.name) } else { count.name.clone() })
         };
         if let Some(array) = attribute_named(attributes, ARRAY) {
             let by_field = text_argument(array, COUNT_FIELD).map(|field| format!("{within}{field}"));
@@ -234,12 +246,16 @@ impl Calls<'_, '_, '_> {
     /// Returns the statements that note the field `field` of `record`: those of its own members where the header leaves it unnamed.
     fn field(&mut self, record: &Record, field: &Field, within: &str, in_a_union: bool) -> Option<String> {
         let in_a_union = in_a_union || record.kind == RecordKind::Union;
+        let nested = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1));
         if field.name.starts_with(UNNAMED) {
-            let nested = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1))?;
             return match self.writer.g.selected(&record.name) {
-                Some((selector, ..)) => self.member_picked(record, selector, nested, within),
-                None => self.fields(nested, within, in_a_union),
+                Some((selector, ..)) => self.member_picked(record, selector, nested?, within),
+                None => self.fields(nested?, within, in_a_union),
             };
+        }
+        if let Some(nested) = nested {
+            let of_its_own = self.fields(nested, &[within, &field.name, OF_IT].concat(), in_a_union)?;
+            return Some(format!("VALUE(\"{}\",\n{});\n", field.name, indented(&of_its_own)));
         }
         let bits: Vec<&Attribute> = field.attributes.iter().filter(|attribute| attribute.name == BIT_FIELDS).collect();
         if field.name.starts_with(PARTS) {
@@ -287,27 +303,34 @@ impl Calls<'_, '_, '_> {
         Some(())
     }
 
-    /// Returns the statements that note the parameter `param` before the call of `method`, at `place`, and after it.
-    fn parameter(&mut self, place: &str, method: &Method, param: &Param) -> Option<[String; 2]> {
+    /// Returns the statements that note the parameter `param` before the call of `method`, at `place`, after it failed, and after it did not.
+    fn parameter(&mut self, place: &str, method: &Method, param: &Param) -> Option<[String; 3]> {
         let name = &param.name;
         let at = Place { value: name, name, in_a_union: false };
+        let count = self.count_of(place, method, param);
+        let room = || format!("ROOM(\"{name}\", {name}, {});\n", count.as_deref().unwrap_or(ONE));
         if pointee(&param.ty).is_none() {
             let what = self.what(&param.ty)?;
-            return Some([format!("VALUE(\"{name}\", {});\n", self.note(&what, at)?), String::new()]);
+            let noted = format!("VALUE(\"{name}\", {});\n", self.note(&what, at)?);
+            // (A text the call writes is one after it alone.)
+            return Some(if param.is_out { [room(), String::new(), noted] } else { [noted, String::new(), String::new()] });
         }
-        let count = self.count_of(place, method, param);
         // (Memory of a size in bytes is bytes, whatever the header says they hold: the traits pass it so.)
         let bytes = Type::PtrMut(Box::new(Type::Void), 1);
         let ty = if attribute_named(&param.attributes, MEMORY_SIZE).is_some() { &bytes } else { &param.ty };
         let followed = self.follow(ty, at, count.as_deref())?;
         if !param.is_out {
-            return Some([followed, String::new()]);
+            return Some([followed, String::new(), String::new()]);
         }
-        // What is only written is no value before; how many elements it has room for is.
-        let room = || count.as_ref().map_or_else(String::new, |count| format!("ROOM(\"{name}\", {name}, {count});\n"));
-        let before = if param.is_in { followed.clone() } else { room() };
-        let adopted = self.interface_handed_out(method, param).map(|id| format!("ADOPT({name}, {}, {id});\n", count.as_deref().unwrap_or("1")));
-        Some([before, followed + &adopted.unwrap_or_default()])
+        // What is only written is no value before; how many elements it has room for is. (Of memory of no length told, there is that it is there.)
+        let is_of_no_length = count.is_none() && matches!(pointee(ty), Some((Type::Void, 1, _)));
+        let is_of_objects = pointee(ty).is_some_and(|(inner, depth, _)| depth > 1 || self.what(inner) == Some(What::Object));
+        // (A call that fails hands out no object, and says nothing of what else it wrote, how many there are among it.)
+        let is_of_a_failure = is_of_objects && !count.as_ref().is_some_and(|count| count.starts_with(COUNT_AT));
+        let adopted = self.interface_handed_out(method, param).map(|id| format!("ADOPT({name}, {}, {id});\n", count.as_deref().unwrap_or(ONE))).unwrap_or_default();
+        let left = if is_of_objects && !param.is_in { format!("LEAVE({name}, {});\n", count.as_deref().unwrap_or(ONE)) } else { String::new() };
+        let before = if param.is_in || is_of_no_length { followed.clone() } else { room() + &left };
+        Some([before, if is_of_a_failure { followed.clone() } else { String::new() }, followed + &adopted])
     }
 
     /// Returns the id of the interface of the objects `param` of `method` hands out; none where it hands out no object.
@@ -325,22 +348,20 @@ impl Calls<'_, '_, '_> {
 
     /// Returns C's function `function` that stands for `method`, whose place is `place`, calling the serving glue's by `callee`.
     ///
-    /// `of_an_object`: it is called on an object, its first parameter. `carried`: the set carries it; one it does not, which the glues may call
-    /// for themselves, is called, and of what it is given the object alone is noted.
-    fn entry(&mut self, method: &Method, place: &str, function: &str, callee: &str, of_an_object: bool, carried: bool) -> Option<String> {
+    /// `of_an_object`: it is called on an object, its first parameter. It notes everything it is given, then everything it answers.
+    fn entry(&mut self, method: &Method, place: &str, function: &str, callee: &str, of_an_object: bool) -> Option<String> {
         let mut parameters = if of_an_object { vec!["void *This".to_string()] } else { Vec::new() };
         let mut passed = if of_an_object { vec!["This"] } else { Vec::new() };
         let mut before = if of_an_object { "VALUE(\"This\", note_object(This));\n".to_string() } else { String::new() };
-        let mut after = String::new();
+        let (mut of_a_failure, mut after) = (String::new(), String::new());
         for param in &method.params {
             let what = self.what(&param.ty)?;
             parameters.push(format!("{} {}", Self::passed_as(&what)?, param.name));
             passed.push(&param.name);
-            if carried {
-                let [given, handed_out] = self.parameter(place, method, param)?;
-                before.push_str(&given);
-                after.push_str(&handed_out);
-            }
+            let [given, left, handed_out] = self.parameter(place, method, param)?;
+            before.push_str(&given);
+            of_a_failure.push_str(&left);
+            after.push_str(&handed_out);
         }
         let call = format!("{callee}({})", passed.join(NAME_LIST_SEPARATOR));
         let answers = "return answer;\n";
@@ -354,7 +375,8 @@ impl Calls<'_, '_, '_> {
             let what = self.what(&method.return_type).filter(|what| !matches!(what, What::Structure(_)))?;
             let result = Self::passed_as(&what)?.to_string();
             let noted = self.note(&what, Place { value: "answer", name: RESULT, in_a_union: false })?;
-            let failed = if named(&method.return_type).is_some_and(|name| name.1 == STATUS_TYPE) { "if (answer < 0) return answer;\n" } else { "" };
+            let is_a_status = named(&method.return_type).is_some_and(|name| name.1 == STATUS_TYPE);
+            let failed = if is_a_status { format!("if (answer < 0) {{\n{}}}\n", indented(&format!("{of_a_failure}{answers}"))) } else { String::new() };
             let call = format!("{result} answer = {call};\nhanding_out(\"{place}\");\nVALUE(\"{RESULT}\", {noted});\n{failed}");
             (result, call, answers)
         };
@@ -405,6 +427,25 @@ fn type_of(writer: &Writer<'_, '_>, method: &Method) -> Option<Vec<String>> {
     Some([vec![returned], parameters].concat())
 }
 
+/// Returns each field of `record` that has a type C has a name of, by its path after `within`, with that type.
+///
+/// Those of a member the header leaves unnamed are its own; what is some bits of an integer has no type to compare.
+fn fields_of(writer: &Writer<'_, '_>, record: &Record, within: &str) -> Option<Vec<(String, String)>> {
+    let of_field = |field: &Field| {
+        let path = format!("{within}{}", field.name);
+        if let Some(nested) = named(&field.ty).and_then(|name| record.nested.iter().find(|nested| nested.name == name.1)) {
+            let within = if field.name.starts_with(UNNAMED) { within.to_string() } else { path + OF_IT };
+            return fields_of(writer, nested, &within);
+        }
+        if field.name.starts_with(PARTS) {
+            return Some(Vec::new());
+        }
+        let ty = if let Type::ArrayFixed(element, length) = &field.ty { format!("{} [{length}]", declared(writer, element)?) } else { declared(writer, &field.ty)? };
+        Some(vec![(path, ty)])
+    };
+    record.fields.iter().map(of_field).collect::<Option<Vec<_>>>().map(|fields| fields.concat())
+}
+
 /// Returns `rows` as the lines of a C macro, as many on each as its columns hold.
 fn in_lines(rows: &[String]) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -438,6 +479,11 @@ fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     }
     let structure = |(name, fields): &super::Structure| [vec![format!("size({name})")], fields.iter().map(|field| format!("field({name}, {field})")).collect()].concat();
     let structures = writer.structures.borrow().get(&api).map(|of| of.iter().flat_map(structure).collect::<Vec<String>>()).unwrap_or_default();
+    let mut fields: Vec<String> = if api == 0 { GUID_FIELDS.iter().map(|(field, ty)| format!("{ROW}({GUID_IN_C}, {field}, {ty})")).collect() } else { Vec::new() };
+    for name in g.structures.borrow().get(&api).into_iter().flatten() {
+        let typed = fields_of(writer, &g.read.records[name], "").ok_or_else(|| format!("C BETWEEN: a field of {} is of a type no header has", name.1))?;
+        fields.extend(typed.into_iter().map(|(field, ty)| format!("{ROW}({}, {field}, {ty})", name.1)));
+    }
     // (An array's length by the structure and the field it is of, and what each element is, of all its dimensions; one of a parameter, which C
     // has as a pointer, is no header's to say.)
     let length = |name: &str| {
@@ -458,7 +504,7 @@ fn names_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     lengths.extend((api == 0).then(|| GUID_LENGTH.to_string()));
     let rows_of = |names: Option<&Vec<String>>| names.into_iter().flatten().map(|name| format!("{ROW}({name})")).collect::<Vec<String>>();
     let interfaces: Vec<String> = interfaces.into_iter().map(|name| name.1.clone()).collect();
-    let rows: [Vec<String>; LISTS.len()] = [rows_of(Some(&interfaces)), methods, exports, structures, lengths, rows_of(g.ids.borrow().get(&api)), rows_of(g.constants.borrow().get(&api))];
+    let rows: [Vec<String>; LISTS.len()] = [rows_of(Some(&interfaces)), methods, exports, structures, fields, lengths, rows_of(g.ids.borrow().get(&api)), rows_of(g.constants.borrow().get(&api))];
     let of = names::crate_name(spec.folder).to_ascii_uppercase();
     let lists: String = LISTS.iter().zip(&rows).map(|((list, parameters), rows)| format!("#define {list}_{of}({parameters}) \\\n{}\n", in_lines(rows))).collect();
     Ok(format!("/* {HEADER}\n *\n * The documented names of what both glues of {} take from the generator's table (src/glue_between.rs). */\n#ifndef NAMES_{of}\n#define NAMES_{of}\n\n{lists}#endif\n", spec.folder))
@@ -499,8 +545,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
         for method in &g.all_methods[name] {
             let place = names::path(of, &method.name);
             let function = format!("between_{of}_{}", method.name);
-            let carried = interface.methods.iter().any(|carried| carried.name == method.name);
-            let entry = calls.entry(method, &place, &function, &format!("((const {of}Vtbl *)of_the_glue(This))->{}", method.name), true, carried);
+            let entry = calls.entry(method, &place, &function, &format!("((const {of}Vtbl *)of_the_glue(This))->{}", method.name), true);
             let _ = write!(entries, "static {}", entry.ok_or_else(|| unknown(&place))?);
             let _ = writeln!(tables, "    ENTRY(entries, {}, {function});", method.name);
         }
@@ -509,7 +554,7 @@ fn calls_of(writer: &Writer<'_, '_>, api: usize) -> Result<String, String> {
     let functions = writer.exports_of(api);
     for (at, function) in functions.iter().enumerate() {
         let name = &function.name;
-        let entry = calls.entry(function, name, &format!("between_{name}"), &format!("((__typeof__(&{name}))exports_{alias}[{at}])"), false, true);
+        let entry = calls.entry(function, name, &format!("between_{name}"), &format!("((__typeof__(&{name}))exports_{alias}[{at}])"), false);
         entries.push_str(&entry.ok_or_else(|| unknown(name))?);
     }
     let exports = if functions.is_empty() { String::new() } else { format!("static const void *exports_{alias}[{}];\n\n", functions.len()) };
@@ -541,6 +586,9 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         write(documented(spec.folder).join(NAMES_FILE), &names_of(writer, api)?)?;
         if spec.top_trait.is_some() {
             write(documented(spec.folder).join(CALLS_FILE), &calls_of(writer, api)?)?;
+            let laid_out = writer.laid_out.borrow().get(&api).cloned().unwrap_or_default();
+            let own = [spec.folder.to_string()].into_iter().chain(laid_out);
+            write(documented(spec.folder).join(LAID_OUT_FILE), &format!("//! {HEADER}\n//!\n{}", LAID_OUT_MARKS.iter().zip(own).fold(LAID_OUT.to_string(), |text, (mark, with)| text.replace(mark, &with))))?;
         }
     }
     let mut report = String::new();
@@ -560,7 +608,7 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
             lists_of(&named, &every)
         );
         write(documented(spec.folder).join(C_FILE), &c)?;
-        let signatures = format!("/* {HEADER}\n *\n * The types of the functions of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, OF_FUNCTIONS));
+        let signatures = format!("/* {HEADER}\n *\n * The types of the functions and the fields of {}, held to the headers' (src/glue_between.rs). */\n{}\n#include \"signatures.h\"\n", spec.folder, lists_of(&named, OF_TYPES));
         write(documented(spec.folder).join(SIGNATURES_FILE), &signatures)?;
         // The test: C's function in place of each export.
         let (mut declared, mut exports, mut fields) = (String::new(), String::new(), Vec::new());
@@ -572,9 +620,11 @@ pub(in crate::emit) fn write_between(writer: &Writer<'_, '_>, crates: &Path) -> 
         }
         let crate_of = |form: &str| format!("{}_{form}", names::crate_name(&package(spec)));
         let (value, taken) = super::hostile::recorder_value(spec, &crate_of(RECORDER_FOLDER));
-        let laid_out = |list: &str| within.iter().map(|folder| format!("wcontainers_{}::{list}", direct_alias(folder))).collect::<Vec<String>>().join(NAME_LIST_SEPARATOR);
+        let laid_out = |list: &str| within.iter().map(|folder| format!("{}::{list}", names::crate_name(folder))).collect::<Vec<String>>().join(NAME_LIST_SEPARATOR);
+        let modules: String = within.iter().map(|folder| format!("#[path = \"{}\"]\nmod {};\n", of_the_api(folder, LAID_OUT_FILE), names::crate_name(folder))).collect();
         let of_the_set: Vec<String> = named.iter().map(|folder| format!("{:?}", names::crate_name(folder))).collect();
         let own: [String; MARKS.len()] = [
+            modules,
             laid_out("ENTRIES"),
             laid_out("LAYOUTS"),
             of_the_set.join(NAME_LIST_SEPARATOR),
@@ -646,11 +696,12 @@ mod tests {
     /// Each entry as the header declares it (<https://learn.microsoft.com/windows/win32/api>, the page of each method).
     ///
     /// Its parameters are in their order, each noted by its name before the call it is given to or after the call that writes it.
-    const ENTRIES: [(&str, &str, &str); 10] = [
+    const ENTRIES: [(&str, &str, &str); 11] = [
         // A structure returned: C returns it by the pointer it is written through.
         ("direct3d-12", "between_ID3D12DescriptorHeap_GetDesc(", r#"static void * STDMETHODCALLTYPE between_ID3D12DescriptorHeap_GetDesc(void *This, void * RetVal) {
     giving("ID3D12DescriptorHeap::GetDesc");
     VALUE("This", note_object(This));
+    ROOM("RetVal", RetVal, 1);
     void *answer = ((const ID3D12DescriptorHeapVtbl *)of_the_glue(This))->GetDesc(This, RetVal);
     handing_out("ID3D12DescriptorHeap::GetDesc");
     VALUE("return", note_unsigned(answer == RetVal));
@@ -666,10 +717,11 @@ mod tests {
     ONE("pDepthStencilDescriptor", pDepthStencilDescriptor, read_D3D12_CPU_DESCRIPTOR_HANDLE(&((const D3D12_CPU_DESCRIPTOR_HANDLE *)pDepthStencilDescriptor)[0]));
     ((const ID3D12GraphicsCommandListVtbl *)of_the_glue(This))->OMSetRenderTargets(This, NumRenderTargetDescriptors, pRenderTargetDescriptors, RTsSingleHandleToDescriptorRange, pDepthStencilDescriptor);
     handing_out("ID3D12GraphicsCommandList::OMSetRenderTargets");"#),
-        // One the set leaves out, which the calling glue calls for itself.
+        // One the set leaves out, which the calling glue calls for itself, noted as any other.
         ("direct3d-12", "between_ID3D12Device_GetDescriptorHandleIncrementSize(", r#"static uint32_t STDMETHODCALLTYPE between_ID3D12Device_GetDescriptorHandleIncrementSize(void *This, int32_t DescriptorHeapType) {
     giving("ID3D12Device::GetDescriptorHandleIncrementSize");
     VALUE("This", note_object(This));
+    VALUE("DescriptorHeapType", note_signed(DescriptorHeapType));
     uint32_t answer = ((const ID3D12DeviceVtbl *)of_the_glue(This))->GetDescriptorHandleIncrementSize(This, DescriptorHeapType);
     handing_out("ID3D12Device::GetDescriptorHandleIncrementSize");
     VALUE("return", note_unsigned(answer));
@@ -680,10 +732,15 @@ mod tests {
     VALUE("This", note_object(This));
     ONE("pDesc", pDesc, read_D3D11_TEXTURE2D_DESC(&((const D3D11_TEXTURE2D_DESC *)pDesc)[0]));
     EACH("pInitialData", pInitialData, ((const D3D11_TEXTURE2D_DESC *)pDesc)->MipLevels * ((const D3D11_TEXTURE2D_DESC *)pDesc)->ArraySize, read_D3D11_SUBRESOURCE_DATA(&((const D3D11_SUBRESOURCE_DATA *)pInitialData)[at]));
+    ROOM("ppTexture2D", ppTexture2D, 1);
+    LEAVE(ppTexture2D, 1);
     int32_t answer = ((const ID3D11DeviceVtbl *)of_the_glue(This))->CreateTexture2D(This, pDesc, pInitialData, ppTexture2D);
     handing_out("ID3D11Device::CreateTexture2D");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
+        return answer;
+    }
     ONE("ppTexture2D", ppTexture2D, note_object(((void *const *)ppTexture2D)[0]));
     ADOPT(ppTexture2D, 1, &IID_ID3D11Texture2D);
     return answer;"#),
@@ -694,6 +751,7 @@ mod tests {
     VALUE("StartSlot", note_unsigned(StartSlot));
     VALUE("NumBuffers", note_unsigned(NumBuffers));
     ROOM("ppConstantBuffers", ppConstantBuffers, NumBuffers);
+    LEAVE(ppConstantBuffers, NumBuffers);
     ((const ID3D11DeviceContextVtbl *)of_the_glue(This))->VSGetConstantBuffers(This, StartSlot, NumBuffers, ppConstantBuffers);
     handing_out("ID3D11DeviceContext::VSGetConstantBuffers");
     EACH("ppConstantBuffers", ppConstantBuffers, NumBuffers, note_object(((void *const *)ppConstantBuffers)[at]));
@@ -705,10 +763,15 @@ mod tests {
     VALUE("lpName", note_units(lpName));
     VALUE("dwDesiredAccess", note_unsigned(dwDesiredAccess));
     ONE("returnedInterface", returnedInterface, note_id(&((const GUID *)returnedInterface)[0]));
+    ROOM("ppResource", ppResource, 1);
+    LEAVE(ppResource, 1);
     int32_t answer = ((const ID3D11Device1Vtbl *)of_the_glue(This))->OpenSharedResourceByName(This, lpName, dwDesiredAccess, returnedInterface, ppResource);
     handing_out("ID3D11Device1::OpenSharedResourceByName");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
+        return answer;
+    }
     ONE("ppResource", ppResource, note_object(((void *const *)ppResource)[0]));
     ADOPT(ppResource, 1, returnedInterface);
     return answer;"#),
@@ -723,7 +786,9 @@ mod tests {
     int32_t answer = ((const IDXGIOutputVtbl *)of_the_glue(This))->GetDisplayModeList(This, EnumFormat, Flags, pNumModes, pDesc);
     handing_out("IDXGIOutput::GetDisplayModeList");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pNumModes", pNumModes, note_unsigned(((const uint32_t *)pNumModes)[0]));
     EACH("pDesc", pDesc, COUNT_AT(pNumModes), read_DXGI_MODE_DESC(&((const DXGI_MODE_DESC *)pDesc)[at]));
     return answer;"#),
@@ -736,7 +801,9 @@ mod tests {
     int32_t answer = ((const IDXGIDebugVtbl *)of_the_glue(This))->ReportLiveObjects(This, apiid, flags);
     handing_out("IDXGIDebug::ReportLiveObjects");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     return answer;"#),
         // A function's address, memory of no length told, and a number written.
         ("direct3d-common", "between_ID3DDestructionNotifier_RegisterDestructionCallback(", r#"static int32_t STDMETHODCALLTYPE between_ID3DDestructionNotifier_RegisterDestructionCallback(void *This, void * callbackFn, void * pData, void * pCallbackID) {
@@ -744,21 +811,39 @@ mod tests {
     VALUE("This", note_object(This));
     VALUE("callbackFn", note_memory(callbackFn));
     VALUE("pData", note_memory(pData));
+    ROOM("pCallbackID", pCallbackID, 1);
     int32_t answer = ((const ID3DDestructionNotifierVtbl *)of_the_glue(This))->RegisterDestructionCallback(This, callbackFn, pData, pCallbackID);
     handing_out("ID3DDestructionNotifier::RegisterDestructionCallback");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        return answer;
+    }
     ONE("pCallbackID", pCallbackID, note_unsigned(((const uint32_t *)pCallbackID)[0]));
     return answer;"#),
+        // Texts the call writes, each with the room its length says there is.
+        ("direct3d-11", "between_ID3D11ClassInstance_GetInstanceName(", r#"static void STDMETHODCALLTYPE between_ID3D11ClassInstance_GetInstanceName(void *This, void * pInstanceName, void * pBufferLength) {
+    giving("ID3D11ClassInstance::GetInstanceName");
+    VALUE("This", note_object(This));
+    ROOM("pInstanceName", pInstanceName, COUNT_AT(pBufferLength));
+    ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));
+    ((const ID3D11ClassInstanceVtbl *)of_the_glue(This))->GetInstanceName(This, pInstanceName, pBufferLength);
+    handing_out("ID3D11ClassInstance::GetInstanceName");
+    VALUE("pInstanceName", note_text(pInstanceName));
+    ONE("pBufferLength", pBufferLength, note_unsigned(((const uintptr_t *)pBufferLength)[0]));"#),
         // An export: the third of the library's, by name.
         ("directx-graphics-infrastructure", "between_CreateDXGIFactory2(", r#"int32_t STDMETHODCALLTYPE between_CreateDXGIFactory2(uint32_t Flags, void * riid, void * ppFactory) {
     giving("CreateDXGIFactory2");
     VALUE("Flags", note_unsigned(Flags));
     ONE("riid", riid, note_id(&((const GUID *)riid)[0]));
+    ROOM("ppFactory", ppFactory, 1);
+    LEAVE(ppFactory, 1);
     int32_t answer = ((__typeof__(&CreateDXGIFactory2))exports_directx_graphics_infrastructure[2])(Flags, riid, ppFactory);
     handing_out("CreateDXGIFactory2");
     VALUE("return", note_signed(answer));
-    if (answer < 0) return answer;
+    if (answer < 0) {
+        ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
+        return answer;
+    }
     ONE("ppFactory", ppFactory, note_object(((void *const *)ppFactory)[0]));
     ADOPT(ppFactory, 1, riid);
     return answer;"#),
@@ -845,6 +930,78 @@ mod tests {
                 let function = function(&calls, head);
                 assert!(function.lines().any(|of| of.trim_start() == line), "{line}: {function}");
             }
+        });
+    }
+
+    /// What Microsoft states of the parameters of each method and export, a line each (the file says from where).
+    const STATED: &str = include_str!("../tests/documented-parameters.txt");
+    /// The same of COM's own three (<https://learn.microsoft.com/windows/win32/api/unknwn/nn-unknwn-iunknown>).
+    const STATED_OF_COM: [&str; 3] = ["IUnknown::QueryInterface: riid in, ppvObject out", "IUnknown::AddRef:", "IUnknown::Release:"];
+
+    /// Returns each function of C's text `c` that notes less than it is given and answers, or is none of `stated`, and each stated that C has not.
+    ///
+    /// Each argument is noted before the call. The value returned is noted after it, and so is what is written through each pointer the pages say is
+    /// written or that is noted before as mere room. A place for an object is told apart from one left as it was, and is noted of a call that failed.
+    fn unnoted(c: &str, stated: &[&str]) -> Vec<String> {
+        const NOTES: [&str; 4] = ["VALUE(\"", "ONE(\"", "EACH(\"", "ROOM(\""];
+        let noted = |text: &str, notes: &[&str], name: &str| notes.iter().any(|note| text.lines().any(|line| line.trim_start().starts_with(&format!("{note}{name}\", "))));
+        let mut stated: std::collections::BTreeMap<String, &str> = stated.iter().filter_map(|line| line.rsplit_once(':')).map(|(place, parameters)| (place.replace(PATH_SEPARATOR, "_"), parameters)).collect();
+        let mut wrong = Vec::new();
+        for definition in c.split("\n}\n").filter_map(|text| Some(&text[text.rfind(" STDMETHODCALLTYPE between_")? + 1..])) {
+            let (head, body) = definition.split_once(" {\n").expect("a body");
+            let (name, parameters) = head["STDMETHODCALLTYPE between_".len()..].split_once('(').expect("its parameters");
+            let returns_nothing = c.contains(&format!("void {head} {{")) && !c.contains(&format!("void * {head} {{"));
+            let names = parameters.trim_end_matches(')').split(NAME_LIST_SEPARATOR).filter(|parameter| *parameter != c_types::VOID).filter_map(|parameter| parameter.rsplit([' ', '*']).next());
+            let call = body.lines().find(|line| line.contains("of_the_glue(This))->") || line.contains(")exports_")).expect("a call of the glue");
+            let (before, after) = body.split_once(call).expect("the call");
+            let mut say = |what: &str| wrong.push(format!("{name}: {what}"));
+            for parameter in names {
+                if !noted(before, &NOTES, parameter) {
+                    say(&format!("{parameter} is not noted before the call"));
+                }
+                let is_mere_room = noted(before, &NOTES[3..], parameter) && !noted(before, &NOTES[..3], parameter);
+                let is_written = stated.get(name).is_some_and(|stated| stated.split(NAME_LIST_SEPARATOR).any(|of| of.trim().split(' ').next().is_some_and(|of| of.eq_ignore_ascii_case(parameter)) && of.split(' ').any(|word| word == "out")));
+                if (is_mere_room || is_written) && !noted(after, &NOTES[..3], parameter) {
+                    say(&format!("{parameter} is not noted after the call"));
+                }
+                if after.contains(&format!("ADOPT({parameter}, ")) && !before.contains(&format!("LEAVE({parameter}, ")) {
+                    say(&format!("{parameter} may be left as it was"));
+                }
+                let of_a_failure = after.split_once("if (answer < 0) {\n").and_then(|(_, rest)| rest.split_once("return answer;"));
+                if after.contains(&format!("ADOPT({parameter}, ")) && of_a_failure.is_some_and(|(of_a_failure, _)| !noted(of_a_failure, &NOTES[..3], parameter)) {
+                    say(&format!("{parameter} is not noted of a failure"));
+                }
+            }
+            if !returns_nothing && !noted(after, &NOTES[..1], RESULT) {
+                say("what it returns is not noted");
+            }
+            if stated.remove(name).is_none() {
+                say("no page states it");
+            }
+        }
+        wrong.extend(stated.keys().map(|place| format!("{place}: C has no function for it")));
+        wrong
+    }
+
+    /// Checks that every function of the C between the glues notes everything it is given and everything it answers, and that there is one for each method.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_function_notes_all_it_is_given_and_answers() {
+        with_the_calls(|_, calls| {
+            let every = ["direct3d-common", "directx-graphics-infrastructure", "direct3d-11", "direct3d-12"].map(calls).concat() + include_str!("../harness/documented/between.h");
+            let stated: Vec<&str> = STATED.lines().filter(|line| !line.starts_with('#')).chain(STATED_OF_COM).collect();
+            assert_eq!(unnoted(&every, &stated), Vec::<String>::new());
+            assert_eq!(stated.len(), 767, "the methods and the exports, and COM's own");
+            // The same with one note gone, or one function more or less, is told.
+            let less = |note: &str| unnoted(&every.replacen(note, "", 1), &stated);
+            assert_eq!(less("    ONE(\"riid\", riid, note_id(riid));\n"), ["IUnknown_QueryInterface: riid is not noted before the call"]);
+            assert_eq!(less("    ONE(\"ppvObject\", ppvObject, note_object(*ppvObject));\n"), ["IUnknown_QueryInterface: ppvObject is not noted after the call"]);
+            let of_the_factory = function(&every, "between_CreateDXGIFactory2(");
+            assert_eq!(unnoted(&every.replacen(of_the_factory, &of_the_factory.replace("    VALUE(\"return\", note_signed(answer));\n", ""), 1), &stated), ["CreateDXGIFactory2: what it returns is not noted"]);
+            assert_eq!(unnoted(&every.replacen(of_the_factory, &of_the_factory.replacen("        ONE(\"ppFactory\", ", "        (\"ppFactory\", ", 1), 1), &stated), ["CreateDXGIFactory2: ppFactory is not noted of a failure"]);
+            assert_eq!(less("    LEAVE(ppFactory, 1);\n").len(), 1, "of one of the three that make a factory");
+            assert_eq!(unnoted(&every, &stated[1..]).len(), 1);
+            assert_eq!(unnoted(&every, &[&stated[..], &["Made::Up: Value in"]].concat()), ["Made_Up: C has no function for it"]);
         });
     }
 
@@ -993,10 +1150,10 @@ mod tests {
             assert_eq!(calls.what(&named("Made", "MADE")), None);
             assert_eq!(calls.what(&named(graphics, "DXGI_SAMPLE_DESC")), Some(What::Structure((graphics.to_string(), "DXGI_SAMPLE_DESC".to_string()))));
             let method = |return_type: Type| Method { name: "Draw".to_string(), return_type, params: vec![param("Count", Type::U32, Vec::new())], library: None, attributes: Vec::new() };
-            assert_eq!(calls.entry(&method(named(graphics, "DXGI_SAMPLE_DESC")), "I::Draw", "draw", "callee", true, true), None);
-            assert_eq!(calls.entry(&method(Type::F32), "I::Draw", "draw", "callee", false, true).as_deref(), Some("float STDMETHODCALLTYPE draw(uint32_t Count) {\n    giving(\"I::Draw\");\n    VALUE(\"Count\", note_unsigned(Count));\n    float answer = callee(Count);\n    handing_out(\"I::Draw\");\n    VALUE(\"return\", note_float(answer));\n    return answer;\n}\n\n"));
+            assert_eq!(calls.entry(&method(named(graphics, "DXGI_SAMPLE_DESC")), "I::Draw", "draw", "callee", true), None);
+            assert_eq!(calls.entry(&method(Type::F32), "I::Draw", "draw", "callee", false).as_deref(), Some("float STDMETHODCALLTYPE draw(uint32_t Count) {\n    giving(\"I::Draw\");\n    VALUE(\"Count\", note_unsigned(Count));\n    float answer = callee(Count);\n    handing_out(\"I::Draw\");\n    VALUE(\"return\", note_float(answer));\n    return answer;\n}\n\n"));
             let none = Method { params: Vec::new(), ..method(Type::Void) };
-            assert_eq!(calls.entry(&none, "I::Draw", "draw", "callee", false, true).as_deref(), Some("void STDMETHODCALLTYPE draw(void) {\n    giving(\"I::Draw\");\n    callee();\n    handing_out(\"I::Draw\");\n}\n\n"));
+            assert_eq!(calls.entry(&none, "I::Draw", "draw", "callee", false).as_deref(), Some("void STDMETHODCALLTYPE draw(void) {\n    giving(\"I::Draw\");\n    callee();\n    handing_out(\"I::Draw\");\n}\n\n"));
             // Of a union's member no pointer is followed: another member may be what was written.
             let numbers = Type::PtrConst(Box::new(Type::U32), 1);
             let mut read = |in_a_union: bool| {

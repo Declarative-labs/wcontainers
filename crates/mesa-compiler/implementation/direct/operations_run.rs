@@ -30,7 +30,7 @@ const ALU_OPS: &[&str] = &[
     "f2u32", "b2f32", "b2i32", "bit_count", "ufind_msb", "ifind_msb", "find_lsb", "bitfield_reverse", "pack_half_2x16", "unpack_half_2x16", "pack_unorm_4x8", "unpack_unorm_4x8",
     "pack_snorm_4x8", "unpack_snorm_4x8", "pack_unorm_2x16", "unpack_unorm_2x16", "ball_fequal2", "ball_fequal3", "ball_fequal4", "bany_fnequal2", "bany_fnequal3", "bany_fnequal4",
     "ball_iequal2", "ball_iequal3", "ball_iequal4", "bany_inequal2", "bany_inequal3", "bany_inequal4", "fmod", "frem", "u2u16", "u2u32", "b2b1", "isign", "ubitfield_extract",
-    "ibitfield_extract", "bitfield_insert", "frexp_exp", "frexp_sig", "b2b32",
+    "ibitfield_extract", "bitfield_insert", "frexp_exp", "frexp_sig", "b2b32", "pack_snorm_2x16", "unpack_snorm_2x16",
 ];
 
 /// flat.h's WC_INTRINSICS, in its order: `enum wc_intrinsic` numbers each by its place, WC_INTRINSIC_UNSUPPORTED after

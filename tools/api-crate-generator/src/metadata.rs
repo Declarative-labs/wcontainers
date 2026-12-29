@@ -336,7 +336,7 @@ mod documented_tests {
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
         let graphics = ["Direct3D", "Direct3D11", "Direct3D12", "Dxgi"].map(|name| format!("Windows.Win32.Graphics.{name}"));
         let read = read(&index, &graphics.iter().map(String::as_str).collect::<Vec<_>>());
-        let method_at = |place: &str| match place.split_once("::") {
+        let method_at = |place: &str| match place.split_once(crate::names::PATH_SEPARATOR) {
             Some((interface, method)) => read.interfaces.values().find(|of| of.name == interface)?.methods.iter().find(|of| of.name == method),
             None => read.functions.values().find(|of| of.name == place),
         };

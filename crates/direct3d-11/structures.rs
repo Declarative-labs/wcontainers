@@ -453,6 +453,7 @@ pub struct EncryptedBlockInfo {
     pub num_bytes_in_encrypt_pattern: u32,
 }
 
+/// The header's `D3D11_FEATURE_DATA_ARCHITECTURE_INFO`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FeatureDataArchitectureInfo {
     pub tile_based_deferred_renderer: bool,
@@ -1741,6 +1742,7 @@ pub struct VideoDecoderBufferDesc1 {
     pub sub_sample_mapping_count: u32,
 }
 
+/// The header's `D3D11_VIDEO_DECODER_BUFFER_DESC2`, [as the metadata gives it](https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31).
 #[derive(Clone, Debug, PartialEq)]
 pub struct VideoDecoderBufferDesc2 {
     pub buffer_type: crate::enumerations::VideoDecoderBufferType,

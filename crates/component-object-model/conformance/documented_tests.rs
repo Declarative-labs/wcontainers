@@ -1352,6 +1352,7 @@ fn of_com(entries: &[Entry<'_>], layouts: &[Layout<'_>], other: &[(&str, &str)])
         &[COM],
         &[entries],
         &[layouts],
+        "",
         &declared
             .chain(OF_METHODS.iter().map(ToString::to_string))
             .map(otherwise)
@@ -1438,6 +1439,7 @@ fn each_name_is_what_the_headers_declare() {
         &["direct3d_12"],
         &[],
         &[],
+        "",
         &["C type D3D12CreateDevice=0".to_string()],
     );
     assert!(told.contains(&"d3d12createdevice 1 and 0 are what it is here and what the header has, and nothing says why".to_string()));
@@ -1449,6 +1451,31 @@ fn each_name_is_what_the_headers_declare() {
                 .any(|line| line.starts_with("d3d12highestshadermodel")
                     || line.starts_with("d3dhighestshadermodel")),
         "a length its page has, and what MinGW has otherwise"
+    );
+}
+
+#[test]
+fn an_object_is_named_by_the_order_it_is_met_in() {
+    let named = by_order(
+        [
+            "C in I::A This=object 80",
+            "C in I::A Object=object 64",
+            "C out I::A return=80",
+            "C out I::A Object=object 80",
+            "C in I::A Room=room 64",
+        ]
+        .map(str::to_string)
+        .to_vec(),
+    );
+    assert_eq!(
+        named,
+        [
+            "C in I::A This=object #0",
+            "C in I::A Object=object #1",
+            "C out I::A return=80",
+            "C out I::A Object=object #0",
+            "C in I::A Room=room 64"
+        ]
     );
 }
 

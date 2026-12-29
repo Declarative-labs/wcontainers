@@ -493,7 +493,7 @@ fn of_com(entries: &[Entry<'_>], layouts: &[Layout<'_>], other: &[(&str, &str)])
         other.iter().find(|(name, _)| *name == note.name).map_or(line.clone(), |(_, value)| format!("{OF_C}{} {}={value}", note.of.text(), note.name))
     };
     let more = other.iter().map(|(_, more)| *more).filter(|more| more.starts_with(OF_C)).map(str::to_string);
-    facts_differing(&[COM], &[entries], &[layouts], &declared.chain(OF_METHODS.iter().map(ToString::to_string)).map(otherwise).chain(more).collect::<Vec<_>>())
+    facts_differing(&[COM], &[entries], &[layouts], "", &declared.chain(OF_METHODS.iter().map(ToString::to_string)).map(otherwise).chain(more).collect::<Vec<_>>())
 }
 
 #[test]
@@ -513,9 +513,15 @@ fn each_name_is_what_the_headers_declare() {
     assert_eq!(of_com(&[&table[..], &[("I", "I::B", 32)]].concat(), &laid_out, &[]), [not_there("i::b", "entry"), not_there("i::b", "type")]);
     assert_eq!(of_com(&table, &laid_out, &[("", "C constant E_MORE=1"), ("", "C more"), ("", "C in I::A a=1")]), ["c in i::a a=1", "c more"].map(|line| format!("{line} is a line of C's that says nothing of the headers, and nothing says why")).into_iter().chain([of_nothing("emore", "constant")]).collect::<Vec<_>>());
     // An export's type is held where its library is among those tested, and a parameter's length is as its page has it.
-    let told = facts_differing(&["direct3d_12"], &[], &[], &["C type D3D12CreateDevice=0".to_string()]);
+    let told = facts_differing(&["direct3d_12"], &[], &[], "", &["C type D3D12CreateDevice=0".to_string()]);
     assert!(told.contains(&"d3d12createdevice 1 and 0 are what it is here and what the header has, and nothing says why".to_string()));
     assert!(told.iter().all(|line| !line.contains("clearrendertargetview(")) && told.iter().any(|line| line.starts_with("d3d12highestshadermodel") || line.starts_with("d3dhighestshadermodel")), "a length its page has, and what MinGW has otherwise");
+}
+
+#[test]
+fn an_object_is_named_by_the_order_it_is_met_in() {
+    let named = by_order(["C in I::A This=object 80", "C in I::A Object=object 64", "C out I::A return=80", "C out I::A Object=object 80", "C in I::A Room=room 64"].map(str::to_string).to_vec());
+    assert_eq!(named, ["C in I::A This=object #0", "C in I::A Object=object #1", "C out I::A return=80", "C out I::A Object=object #0", "C in I::A Room=room 64"]);
 }
 
 #[test]

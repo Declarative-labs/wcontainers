@@ -3315,6 +3315,8 @@ fn write_suite_checks(crates: &Path) -> Result<(), String> {
         ("made_up.rs", include_str!("../templates/suite_made_up.rs")),
         ("answers.rs", include_str!("../templates/suite_answers.rs")),
         ("answers_tests.rs", include_str!("../templates/suite_answers_tests.rs")),
+        ("declared.rs", include_str!("../templates/suite_declared.rs")),
+        ("declared_tests.rs", include_str!("../templates/suite_declared_tests.rs")),
         ("documented.rs", include_str!("../templates/suite_documented.rs")),
         ("documented_tests.rs", include_str!("../templates/suite_documented_tests.rs")),
         ("drives.rs", include_str!("../templates/suite_drives.rs")),

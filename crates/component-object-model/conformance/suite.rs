@@ -7,6 +7,7 @@
 
 pub mod answers;
 pub mod arguments;
+mod declared;
 pub mod documented;
 pub mod drives;
 mod exceptions;
