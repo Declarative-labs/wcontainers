@@ -609,13 +609,14 @@ pub fn indices_and_arguments_written_after_a_draw_are_a_later_ones<B: Gpu>(mut b
     ok(&mut b);
 }
 
-/// Each of three levels of each of three layers of a texture, of colours, of depth, of both depth and stencil, and of blocks, holds what was
-/// written there, copied out of it at once with the other layers and copied into another texture as many.
+/// Each of three levels of each of three layers of a texture, of colours, of depth, of both depth and stencil, and of blocks, and of each slice
+/// of a volume, holds what was written there, copied out of it at once with the other layers and copied into another texture as many.
 pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
     const LEVELS: u32 = 3;
     const LAYERS: u32 = 3;
     let kinds = [
         (Format::Rgba8Unorm, false, 1, 4),
+        (Format::R32Uint, false, 1, 4),
         (Format::Rgba16Float, false, 1, 8),
         (Format::Depth32Float, false, 1, 4),
         (Format::Depth24PlusStencil8, true, 1, 1),
@@ -623,14 +624,33 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
         (Format::Bgr5a1Unorm, false, 1, 2),
     ];
     let mut tried = 0;
-    for (format, stencil, block, bytes) in kinds {
+    for (kind, (format, stencil, block, bytes)) in kinds.into_iter().enumerate() {
+        // The second is of volumes, whose slices halve with their sides.
+        let volume = kind == 1;
+        let layers = |level: u32| if volume { 16 >> level } else { LAYERS };
         if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
             continue;
         }
         tried += 1;
         let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-        let [from, into] =
-            [(); 2].map(|()| texture(&mut b, format, (16, 16), LAYERS, LEVELS, usage));
+        let [from, into] = [(); 2].map(|()| {
+            let made = b.create_texture(&TextureDesc {
+                dimension: match volume {
+                    true => TextureDimension::D3,
+                    false => TextureDimension::D2,
+                },
+                format,
+                width: 16,
+                height: 16,
+                depth_or_layers: layers(0),
+                mip_levels: LEVELS,
+                samples: 1,
+                usage,
+                cube: false,
+                reinterpret: false,
+            });
+            made.expect("create_texture")
+        });
         fn all<B: Gpu>(texture: &B::Texture, level: u32, stencil: bool) -> TextureRegion<'_, B> {
             TextureRegion {
                 stencil,
@@ -640,7 +660,7 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
         // The bytes of a level's layers, each texel or block one the format holds exactly.
         let held = |level: u32| -> (u32, Vec<u8>) {
             let across = (16 >> level) / block;
-            let count = across * across * LAYERS;
+            let count = across * across * layers(level);
             let of = |i: u32| -> Vec<u8> {
                 let n = 37 * i + 101 * level + 5 * (i / (across * across));
                 match format {
@@ -656,7 +676,7 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
             };
             (across, (0..count).flat_map(of).collect())
         };
-        let size = |level: u32| extent(16 >> level, 16 >> level, LAYERS);
+        let size = |level: u32| extent(16 >> level, 16 >> level, layers(level));
         for level in 0..LEVELS {
             let (across, data) = held(level);
             let at = all(&from, level, stencil);
@@ -670,7 +690,7 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
         for (what, texture) in [("written", &from), ("copied", &into)] {
             for level in 0..LEVELS {
                 let (across, want) = held(level);
-                let len = (across * across * LAYERS * bytes) as usize;
+                let len = (across * across * layers(level) * bytes) as usize;
                 let source = ReadSource::Texture {
                     region: all(texture, level, stencil),
                     extent: size(level),
@@ -682,7 +702,7 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
                 );
                 // The same through a buffer whose rows lie further apart than their texels.
                 let pitch = 256;
-                let long = u64::from(pitch * across * LAYERS);
+                let long = u64::from(pitch * across * layers(level));
                 let copied = buffer(&mut b, long, BufferUsage::COPY_SRC | BufferUsage::COPY_DST);
                 let rows = CopyBufferTexture {
                     buffer: &copied,
@@ -705,5 +725,222 @@ pub fn each_level_and_layer_is_written_and_copied_as_its_own<B: Gpu>(mut b: B) {
         }
     }
     assert!(tried > 1, "formats tried");
+    ok(&mut b);
+}
+
+/// A triangle one corner of which lies before the nearest depth and another past the farthest covers what lies between the two, and gives each
+/// pixel there the value its corners' give: across a target of eight by eight, depth and value rise as a plane does.
+pub fn a_triangle_cut_at_both_depths_keeps_its_values_between_them<B: Gpu>(mut b: B) {
+    const N: u32 = 8;
+    let (t, v) = rgba8_target(&mut b, N);
+    const PASSED: &str = "
+struct V { @builtin(position) at: vec4<f32>, @location(0) v: f32, @location(1) @interpolate(linear) w: f32 }
+@vertex fn vs(@location(0) p: vec2<f32>, @location(1) z: f32) -> V { return V(vec4<f32>(p, z, 1.0), z, 1.0 - z); }
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(v.v, v.w, 0.0, 1.0); }
+";
+    let p = program(&mut b, PASSED, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions_and_values(&mut b);
+    // The depth of each corner: at the lower left, far to its right and far above it.
+    for corners in [
+        [-0.51f32, 2.57, 0.53],
+        [1.49, -1.61, 0.47],
+        [0.21, 1.93, -1.37],
+        [0.5, 1.7, 2.3],
+    ] {
+        let [low, right, above] = corners;
+        let vertices_of = [-1.0, -1.0, low, 3.0, -1.0, right, -1.0, 3.0, above];
+        let vb = vertex_buffer(&mut b, &vertices_of);
+        let streams = [Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })];
+        let vp = viewport(N, N);
+        let list = Topology::TriangleList;
+        let draw = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, list, vertices(0, 3));
+        pass_of(&mut b, &color_pass::<B>(&v, LoadOp::Clear([0; 4])), &[draw]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        let want = picture(N, |x, y| {
+            // How far each pixel's centre is from the first corner towards the others.
+            let (across, up) = ((x as f32 + 0.5) / 16.0, (N as f32 - y as f32 - 0.5) / 16.0);
+            let z = low + across * (right - low) + up * (above - low);
+            match (0.0..=1.0).contains(&z) {
+                true => [unorm8(z), unorm8(1.0 - z), 0, 255],
+                false => [0; 4],
+            }
+        });
+        assert_close(&got, &want, 1, 4, N as usize);
+    }
+    ok(&mut b);
+}
+
+/// Each number of a vector and each column and row of a matrix has its part in what an operation gives: products, choices, truths, swizzles, the
+/// members of nested structures and the last of several variables, sixteen answers of four numbers each.
+pub fn each_number_of_an_operation_counts<B: Gpu>(mut b: B) {
+    const OPERATIONS: &str = "
+struct Inner { rows: array<vec4<f32>, 3>, m: mat3x3<f32> }
+struct Outer { first: vec4<f32>, nested: array<Inner, 3> }
+@group(0) @binding(0) var<uniform> u: Outer;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let a = u.first;
+    let b = u.nested[2].rows[2];
+    let m = u.nested[1].m;
+    let n = u.nested[2].m;
+    var one = a;
+    var two = b;
+    var three = a;
+    three = b.wzyx;
+    var fourth = vec4<f32>(0.0);
+    fourth[2] = b.y;
+    fourth[3] = a.w;
+    let product = m * n;
+    let sum = 0.5 + a * 0.25;
+    let more = a > vec4<f32>(0.25);
+    var all = array<vec4<f32>, 16>(
+        vec4<f32>(dot(a, b), dot(a.xyz, b.xyz), dot(a.zw, b.zw), 1.0),
+        a.wxzy,
+        select(a, b, more),
+        vec4<f32>(f32(all(more)), f32(any(more)), f32(all(more.zww)), f32(any(more.xxy))),
+        vec4<f32>(m * b.xyz, 1.0),
+        vec4<f32>(b.xyz * m, 1.0),
+        vec4<f32>(product[0], 1.0),
+        vec4<f32>(product[2], 1.0),
+        sum,
+        three,
+        fourth,
+        vec4<f32>(m[0][2], m[1][2], m[2][2], 1.0),
+        vec4<f32>(m[2][2], n[2][1], m[1][2], 1.0),
+        vec4<f32>((m * 0.5)[2], 1.0),
+        one * two,
+        u.nested[0].rows[2],
+    );
+    return all[u32(at.x)];
+}";
+    type M = [[f32; 3]; 3];
+    let a = [0.1f32, 0.2, 0.3, 0.4];
+    let rows = |n: usize| -> [[f32; 4]; 3] {
+        [0, 1, 2].map(|r| [0, 1, 2, 3].map(|c| 0.05 * (1 + (n + 2 * r + 3 * c) % 11) as f32))
+    };
+    let columns = |n: usize| -> M {
+        [0, 1, 2].map(|c| [0, 1, 2].map(|r| 0.06 * (1 + (2 * n + 3 * c + 5 * r) % 7) as f32))
+    };
+    let mut given = a.to_vec();
+    for n in 0..3 {
+        given.extend(rows(n).concat());
+        // A column of three numbers takes the place of four.
+        given.extend(columns(n).map(|c| [c[0], c[1], c[2], 9.0]).concat());
+    }
+    let (b_, m, n) = (rows(2)[2], columns(1), columns(2));
+    let dot = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| x * y).sum::<f32>();
+    let times = |m: &M, v: [f32; 3]| [0, 1, 2].map(|r| dot(&[m[0][r], m[1][r], m[2][r]], &v));
+    let of = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
+    let xyz = [b_[0], b_[1], b_[2]];
+    let want: [[f32; 4]; 16] = [
+        [
+            dot(&a, &b_),
+            dot(&a[..3], &xyz),
+            dot(&a[2..], &b_[2..]),
+            1.0,
+        ],
+        [a[3], a[0], a[2], a[1]],
+        [a[0], a[1], b_[2], b_[3]],
+        [0.0, 1.0, 1.0, 0.0],
+        of(times(&m, xyz)),
+        of(m.map(|column| dot(&column, &xyz))),
+        of(times(&m, n[0])),
+        of(times(&m, n[2])),
+        a.map(|v| 0.5 + 0.25 * v),
+        [b_[3], b_[2], b_[1], b_[0]],
+        [0.0, 0.0, b_[1], a[3]],
+        of([m[0][2], m[1][2], m[2][2]]),
+        of([m[2][2], n[2][1], m[1][2]]),
+        of(m[2].map(|v| 0.5 * v)),
+        [0, 1, 2, 3].map(|c| a[c] * b_[c]),
+        rows(0)[2],
+    ];
+    let bytes = floats(&given);
+    let usage = BufferUsage::UNIFORM | BufferUsage::COPY_DST;
+    let held = buffer(&mut b, bytes.len() as u64, usage);
+    b.write_buffer(&held, 0, &bytes, WriteMode::Discard);
+    let set = b.create_binding_set(&[BindingEntry {
+        binding: 0,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::UniformBuffer(BufferRange {
+            buffer: &held,
+            offset: 0,
+            size: bytes.len() as u64,
+        }),
+    }]);
+    let set = set.expect("create_binding_set");
+    let p = program(&mut b, OPERATIONS, "vs", "fs");
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = texture(&mut b, Format::Rgba8Unorm, (16, 1), 1, 1, usage);
+    let v = view(&mut b, &t, Format::Rgba8Unorm);
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = b.create_vertex_layout(&VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    });
+    let vl = vl.expect("create_vertex_layout");
+    let vp = viewport(16, 1);
+    let list = Topology::TriangleList;
+    let draw = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(&p, &bl, &ds, &rs, &vl, &[], &vp, list, vertices(0, 3))
+    };
+    pass_of(&mut b, &color_pass::<B>(&v, LoadOp::Clear([0; 4])), &[draw]);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(16, 1, 1), 4);
+    let want: Vec<u8> = want.iter().flatten().map(|v| unorm8(*v)).collect();
+    assert_close(&got, &want, 1, 4, 16);
+    ok(&mut b);
+}
+
+/// The last texel of each of four levels of each of three layers is loaded from that level and layer, whose own size and place it has.
+pub fn each_level_is_loaded_by_its_own_size<B: Gpu>(mut b: B) {
+    const LOADED: &str = "
+@group(0) @binding(35) var t: texture_2d_array<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let level = i32(at.x) / 3;
+    let end = vec2<i32>(textureDimensions(t, level)) - 1;
+    return textureLoad(t, end, i32(at.x) % 3, level);
+}";
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::Rgba8Unorm, (8, 8), 3, 4, usage);
+    let mut want = Vec::new();
+    for level in 0..4u32 {
+        let side = 8 >> level;
+        for layer in 0..3 {
+            let texel = |i: u32| [i as u8, 40 * level as u8, 60 * layer as u8, 255];
+            let bytes: Vec<u8> = (0..side * side).flat_map(texel).collect();
+            let at = region(&t, level, layer, 0, 0);
+            let mode = WriteMode::Ordered;
+            b.write_texture(&at, extent(side, side, 1), &bytes, 4 * side, side, mode);
+            want.extend(texel(side * side - 1));
+        }
+    }
+    let seen = b.create_view(
+        &t,
+        &TextureViewDesc {
+            format: Format::Rgba8Unorm,
+            dimension: ViewDimension::D2Array,
+            base_mip: 0,
+            mip_count: 4,
+            base_layer: 0,
+            layer_count: 3,
+            stencil: false,
+        },
+    );
+    let got = drawn_row(&mut b, LOADED, 35, &seen.expect("create_view"), false);
+    assert_eq!(got[..48], want);
     ok(&mut b);
 }

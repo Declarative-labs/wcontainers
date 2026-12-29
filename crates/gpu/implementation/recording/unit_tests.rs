@@ -12,6 +12,7 @@ mod programs;
 mod recorder;
 mod rules;
 mod sequences;
+mod series;
 mod several;
 mod standalone;
 mod texels;

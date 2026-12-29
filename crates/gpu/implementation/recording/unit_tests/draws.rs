@@ -2081,7 +2081,7 @@ fn a_draw_of_nothing_reads_no_byte_of_its_buffers() {
 fn each_topology_draws_its_whole_primitives_in_order() {
     let list = |n: u32| (0..n).map(Some).collect::<Vec<_>>();
     let first = ProvokingVertex::First;
-    let cases: [(Topology, Vec<Option<u32>>, ProvokingVertex, Vec<u32>); 8] = [
+    let cases: [(Topology, Vec<Option<u32>>, ProvokingVertex, Vec<u32>); 11] = [
         (Topology::PointList, list(3), first, vec![0, 1, 2]),
         (Topology::LineList, list(5), first, vec![0, 1, 2, 3]),
         (
@@ -2102,6 +2102,29 @@ fn each_topology_draws_its_whole_primitives_in_order() {
             list(4),
             ProvokingVertex::Last,
             vec![0, 1, 2, 2, 1, 3],
+        ),
+        (
+            Topology::TriangleStrip,
+            list(6),
+            first,
+            vec![0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4],
+        ),
+        (
+            Topology::TriangleStrip,
+            list(6),
+            ProvokingVertex::Last,
+            vec![0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5],
+        ),
+        (
+            Topology::LineStrip,
+            [
+                [Some(0), Some(1), None],
+                [Some(2), Some(3), None],
+                [Some(4), Some(5), None],
+            ]
+            .concat(),
+            first,
+            vec![0, 1, 2, 3, 4, 5],
         ),
         (
             Topology::LineStrip,

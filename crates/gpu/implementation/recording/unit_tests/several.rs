@@ -10,22 +10,22 @@ use std::array::from_fn;
 use wcontainers_gpu::{caps::*, draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
 
 /// A triangle over any whole target at depth 0.5, and white.
-const COVER: &str = "
+pub(super) const COVER: &str = "
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
 }
 @fragment fn white() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 ";
 
-const BUFFER: BufferUsage = BufferUsage::all().difference(BufferUsage::CAPTURE);
-const TEXTURE: TextureUsage = TextureUsage::all().difference(TextureUsage::STORAGE);
+pub(super) const BUFFER: BufferUsage = BufferUsage::all().difference(BufferUsage::CAPTURE);
+pub(super) const TEXTURE: TextureUsage = TextureUsage::all().difference(TextureUsage::STORAGE);
 const ALWAYS: StencilFace = StencilFace {
     compare: CompareFn::Always,
     fail: StencilOp::Keep,
     depth_fail: StencilOp::Keep,
     pass: StencilOp::Keep,
 };
-const RASTER: RasterDesc = RasterDesc {
+pub(super) const RASTER: RasterDesc = RasterDesc {
     fill: FillMode::Solid,
     cull: CullMode::None,
     front: FrontFace::CounterClockwise,
@@ -39,7 +39,7 @@ const RASTER: RasterDesc = RasterDesc {
     depth_minus_one: false,
     sample_mask: !0,
 };
-const TESTS: DepthStencilDesc = DepthStencilDesc {
+pub(super) const TESTS: DepthStencilDesc = DepthStencilDesc {
     depth_compare: None,
     depth_write: false,
     stencil: None,
@@ -47,7 +47,7 @@ const TESTS: DepthStencilDesc = DepthStencilDesc {
     stencil_write_mask: [0xff; 2],
     depth_bounds: None,
 };
-const BLEND: BlendDesc = BlendDesc {
+pub(super) const BLEND: BlendDesc = BlendDesc {
     targets: [RenderTargetBlend {
         blend: None,
         writes: ColorWrites::all(),
@@ -57,8 +57,8 @@ const BLEND: BlendDesc = BlendDesc {
     logic_op: None,
 };
 /// The size of every target here.
-const SIZE: u32 = 4;
-const VIEWPORT: [Viewport; 1] = [Viewport {
+pub(super) const SIZE: u32 = 4;
+pub(super) const VIEWPORT: [Viewport; 1] = [Viewport {
     x: 0,
     y: 0,
     width: 4.0f32.to_bits(),
@@ -68,11 +68,11 @@ const VIEWPORT: [Viewport; 1] = [Viewport {
 }];
 
 /// The pairs of the numbers below `n`, the lower first.
-fn pairs(n: usize) -> impl Iterator<Item = (usize, usize)> {
+pub(super) fn pairs(n: usize) -> impl Iterator<Item = (usize, usize)> {
     (0..n).flat_map(move |j| (0..j).map(move |i| (i, j)))
 }
 
-fn buffer(r: &mut Recorder, size: u64, usage: BufferUsage) -> Id {
+pub(super) fn buffer(r: &mut Recorder, size: u64, usage: BufferUsage) -> Id {
     r.create_buffer(&BufferDesc {
         size,
         usage,
@@ -82,7 +82,7 @@ fn buffer(r: &mut Recorder, size: u64, usage: BufferUsage) -> Id {
 }
 
 /// A square 2D texture of `size`, `mips` levels and `samples`.
-fn texture(r: &mut Recorder, format: Format, size: u32, mips: u32, samples: u32) -> Id {
+pub(super) fn texture(r: &mut Recorder, format: Format, size: u32, mips: u32, samples: u32) -> Id {
     r.create_texture(&TextureDesc {
         dimension: TextureDimension::D2,
         format,
@@ -103,7 +103,7 @@ fn texture(r: &mut Recorder, format: Format, size: u32, mips: u32, samples: u32)
 }
 
 /// The view of level `mip` of a texture.
-fn level(r: &mut Recorder, texture: &Id, format: Format, mip: u32) -> Id {
+pub(super) fn level(r: &mut Recorder, texture: &Id, format: Format, mip: u32) -> Id {
     r.create_view(
         texture,
         &TextureViewDesc {
@@ -120,12 +120,12 @@ fn level(r: &mut Recorder, texture: &Id, format: Format, mip: u32) -> Id {
 }
 
 /// A target of one level, and its view.
-fn target(r: &mut Recorder, format: Format, samples: u32) -> (Id, Id) {
+pub(super) fn target(r: &mut Recorder, format: Format, samples: u32) -> (Id, Id) {
     let t = texture(r, format, SIZE, 1, samples);
     (t, level(r, &t, format, 0))
 }
 
-fn made(
+pub(super) fn made(
     r: &mut Recorder,
     module: naga::Module,
     entry: &str,
@@ -146,16 +146,16 @@ fn made(
     })
 }
 
-fn parse(source: &str) -> naga::Module {
+pub(super) fn parse(source: &str) -> naga::Module {
     naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)))
 }
 
-fn shader(r: &mut Recorder, source: &str, entry: &str, stage: ShaderStage) -> Id {
+pub(super) fn shader(r: &mut Recorder, source: &str, entry: &str, stage: ShaderStage) -> Id {
     made(r, parse(source), entry, stage).unwrap()
 }
 
 /// The program of `vs` and `fragment` of `source`.
-fn program(r: &mut Recorder, source: &str, fragment: &str) -> Id {
+pub(super) fn program(r: &mut Recorder, source: &str, fragment: &str) -> Id {
     let v = shader(r, source, "vs", ShaderStage::Vertex);
     let f = shader(r, source, fragment, ShaderStage::Fragment);
     r.create_program(&Program::Render {
@@ -165,7 +165,10 @@ fn program(r: &mut Recorder, source: &str, fragment: &str) -> Id {
     .unwrap()
 }
 
-fn layout(streams: &[Option<(u32, StepMode)>], attributes: &[(u32, u8, u32)]) -> VertexLayoutDesc {
+pub(super) fn layout(
+    streams: &[Option<(u32, StepMode)>],
+    attributes: &[(u32, u8, u32)],
+) -> VertexLayoutDesc {
     let mut desc = VertexLayoutDesc {
         streams: [None; MAX_VERTEX_STREAMS],
         attributes: [None; MAX_VERTEX_STREAMS],
@@ -186,14 +189,14 @@ fn layout(streams: &[Option<(u32, StepMode)>], attributes: &[(u32, u8, u32)]) ->
 
 /// The state blocks of a draw.
 #[derive(Clone, Copy)]
-struct Blocks {
-    layout: Id,
-    blend: Id,
-    depth: Id,
-    raster: Id,
+pub(super) struct Blocks {
+    pub(super) layout: Id,
+    pub(super) blend: Id,
+    pub(super) depth: Id,
+    pub(super) raster: Id,
 }
 
-fn blocks(r: &mut Recorder) -> Blocks {
+pub(super) fn blocks(r: &mut Recorder) -> Blocks {
     Blocks {
         layout: r.create_vertex_layout(&layout(&[], &[])).unwrap(),
         blend: r.create_blend(&BLEND).unwrap(),
@@ -203,7 +206,7 @@ fn blocks(r: &mut Recorder) -> Blocks {
 }
 
 /// A draw of one triangle over a whole target.
-fn cover<'a>(b: &'a Blocks, program: &'a Id) -> DrawCall<'a, Recorder> {
+pub(super) fn cover<'a>(b: &'a Blocks, program: &'a Id) -> DrawCall<'a, Recorder> {
     DrawCall {
         program,
         blend: &b.blend,
@@ -229,7 +232,7 @@ fn cover<'a>(b: &'a Blocks, program: &'a Id) -> DrawCall<'a, Recorder> {
     }
 }
 
-fn indexed(count: u32) -> DrawRange<'static, Recorder> {
+pub(super) fn indexed(count: u32) -> DrawRange<'static, Recorder> {
     DrawRange::Indexed {
         first: 0,
         count,
@@ -250,7 +253,7 @@ const KEPT_STENCIL: AspectOps<u8> = AspectOps {
     read_only: false,
 };
 
-fn pass<'a>(
+pub(super) fn pass<'a>(
     colors: &'a [Id],
     depth: Option<DepthAttachment<'a, Recorder>>,
 ) -> PassDesc<'a, Recorder> {
@@ -272,7 +275,7 @@ fn pass<'a>(
     pass
 }
 
-fn range(buffer: &Id, offset: u64, size: u64) -> BufferRange<&Id> {
+pub(super) fn range(buffer: &Id, offset: u64, size: u64) -> BufferRange<&Id> {
     BufferRange {
         buffer,
         offset,
@@ -280,14 +283,14 @@ fn range(buffer: &Id, offset: u64, size: u64) -> BufferRange<&Id> {
     }
 }
 
-fn storage(buffer: &Id, offset: u64, writable: bool) -> BindingResource<'_, Recorder> {
+pub(super) fn storage(buffer: &Id, offset: u64, writable: bool) -> BindingResource<'_, Recorder> {
     BindingResource::StorageBuffer {
         range: range(buffer, offset, 256),
         writable,
     }
 }
 
-fn set<'a>(
+pub(super) fn set<'a>(
     r: &mut Recorder,
     stages: StageSet,
     entries: impl IntoIterator<Item = (u32, BindingResource<'a, Recorder>)>,
@@ -303,12 +306,12 @@ fn set<'a>(
     r.create_binding_set(&entries)
 }
 
-fn compute(r: &mut Recorder, source: &str) -> Result<Id, GpuError> {
+pub(super) fn compute(r: &mut Recorder, source: &str) -> Result<Id, GpuError> {
     let s = shader(r, source, "f", ShaderStage::Compute);
     r.create_program(&Program::Compute(&s))
 }
 
-fn dispatch(
+pub(super) fn dispatch(
     r: &mut Recorder,
     program: &Id,
     set: Option<&Id>,
@@ -324,7 +327,7 @@ fn dispatch(
 
 /// Whether a write that may touch nothing in use, of the `size` bytes from `offset` of a buffer, is refused; the device
 /// is as it was.
-fn buffer_in_use(r: &mut Recorder, buffer: &Id, offset: u64, size: usize) -> bool {
+pub(super) fn buffer_in_use(r: &mut Recorder, buffer: &Id, offset: u64, size: usize) -> bool {
     r.write_buffer(buffer, offset, &vec![0; size], WriteMode::NoOverwrite);
     let refused = std::mem::take(&mut r.violations);
     r.lost = None;
@@ -334,7 +337,7 @@ fn buffer_in_use(r: &mut Recorder, buffer: &Id, offset: u64, size: usize) -> boo
         .any(|v| v.starts_with("a NoOverwrite write over bytes of buffer"))
 }
 
-fn region(texture: &Id, x: u32, y: u32) -> TextureRegion<'_, Recorder> {
+pub(super) fn region(texture: &Id, x: u32, y: u32) -> TextureRegion<'_, Recorder> {
     TextureRegion {
         texture,
         mip: 0,
@@ -344,7 +347,7 @@ fn region(texture: &Id, x: u32, y: u32) -> TextureRegion<'_, Recorder> {
     }
 }
 
-fn extent(width: u32, height: u32) -> Extent {
+pub(super) fn extent(width: u32, height: u32) -> Extent {
     Extent {
         width,
         height,
@@ -353,7 +356,12 @@ fn extent(width: u32, height: u32) -> Extent {
 }
 
 /// Whether a write that may touch nothing in use, of `height` rows of one 4-byte texel from (x, y), is refused.
-fn texels_in_use(r: &mut Recorder, texture: &Id, (x, y): (u32, u32), height: u32) -> bool {
+pub(super) fn texels_in_use(
+    r: &mut Recorder,
+    texture: &Id,
+    (x, y): (u32, u32),
+    height: u32,
+) -> bool {
     r.write_texture(
         &region(texture, x, y),
         extent(1, height),
@@ -370,7 +378,7 @@ fn texels_in_use(r: &mut Recorder, texture: &Id, (x, y): (u32, u32), height: u32
         .any(|v| v.starts_with("a NoOverwrite write over texels of texture"))
 }
 
-fn healthy(r: &Recorder) {
+pub(super) fn healthy(r: &Recorder) {
     assert_eq!(r.violations, Vec::<String>::new());
 }
 
@@ -840,28 +848,28 @@ fn each_number_of_a_viewport_is_whole_without_the_feature() {
 }
 
 /// Without `TEXTURE_VIEWS` a draw reads each texture through one mip range, whichever two of its bindings, in one set or
-/// in two, name it.
+/// in two of three, name it.
 #[test]
 fn any_two_bindings_read_a_texture_through_one_range_without_views() {
-    for (i, j) in pairs(4) {
+    for (i, j) in pairs(9) {
         for mip in [0, 1] {
             let mut r = with_caps(|c| c.features.remove(Features::TEXTURE_VIEWS));
             let (_, view) = target(&mut r, Format::Rgba8Unorm, 1);
-            let textures: [Id; 4] = from_fn(|_| texture(&mut r, Format::Rgba8Unorm, SIZE, 2, 1));
-            let views: [Id; 4] = from_fn(|n| match n == j {
+            let textures: [Id; 9] = from_fn(|_| texture(&mut r, Format::Rgba8Unorm, SIZE, 2, 1));
+            let views: [Id; 9] = from_fn(|n| match n == j {
                 true => level(&mut r, &textures[i], Format::Rgba8Unorm, mip),
                 false => level(&mut r, &textures[n], Format::Rgba8Unorm, 0),
             });
-            let sets: [Id; 2] = from_fn(|s| {
-                let entries: [_; 2] =
-                    from_fn(|n| (32 + n as u32, BindingResource::Texture(&views[2 * s + n])));
+            let sets: [Id; 3] = from_fn(|s| {
+                let entries: [_; 3] =
+                    from_fn(|n| (32 + n as u32, BindingResource::Texture(&views[3 * s + n])));
                 set(&mut r, StageSet::FRAGMENT, entries).unwrap()
             });
             let b = blocks(&mut r);
             let p = program(&mut r, COVER, "white");
             r.begin_pass(&pass(&[view], None));
             r.draw(&DrawCall {
-                bindings: [Some(&sets[0]), None, Some(&sets[1]), None],
+                bindings: [Some(&sets[0]), None, Some(&sets[1]), Some(&sets[2])],
                 ..cover(&b, &p)
             });
             let why = "one texture through two mip ranges without TEXTURE_VIEWS";
@@ -1102,7 +1110,7 @@ fn a_draw_uses_every_buffer_bound_and_the_elements_between_its_indices() {
 /// An indexed draw is dropped where any of its indices reaches past any of its streams, by any of the attributes.
 #[test]
 fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() {
-    for short in 0..3 {
+    for short in 0..4 {
         for order in [[5u32, 1, 2], [1, 5, 2], [1, 2, 5]] {
             for far_first in [false, true] {
                 let mut r = full();
@@ -1112,13 +1120,20 @@ fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() 
                 let [near, far] = if far_first { [16, 0] } else { [0, 16] };
                 b.layout = r
                     .create_vertex_layout(&layout(
-                        &[step, step],
-                        &[(0, 0, near), (1, 0, far), (2, 1, near), (3, 1, far)],
+                        &[step, step, step],
+                        &[
+                            (0, 0, near),
+                            (1, 0, far),
+                            (2, 1, near),
+                            (3, 1, far),
+                            (4, 2, near),
+                            (5, 2, far),
+                        ],
                     ))
                     .unwrap();
                 let p = program(&mut r, COVER, "white");
                 // Element 5 ends at 192: the stream that is short holds all of it but its last attribute.
-                let streams: [Id; 2] =
+                let streams: [Id; 3] =
                     from_fn(|n| buffer(&mut r, if n == short { 176 } else { 192 }, BUFFER));
                 let indices = buffer(&mut r, 12, BUFFER);
                 let bytes: Vec<u8> = order.iter().flat_map(|i| i.to_le_bytes()).collect();
@@ -1140,7 +1155,7 @@ fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() 
                 healthy(&r);
                 assert_eq!(
                     r.dropped_draws,
-                    u64::from(short < 2),
+                    u64::from(short < 3),
                     "{short} {order:?} {far_first}"
                 );
             }
@@ -1444,7 +1459,7 @@ fn a_blend_takes_the_least_or_greatest_of_each_channel() {
 
 /// What the entry point `f` of `module` leaves in the storage buffers of bindings 0 and 1, of 64 words each. The second
 /// begins as the floats 1, 2, 3 and on, the first as zeros.
-fn computed(module: naga::Module) -> [Vec<u32>; 2] {
+pub(super) fn computed(module: naga::Module) -> [Vec<u32>; 2] {
     let mut r = full();
     let s = made(&mut r, module, "f", ShaderStage::Compute).unwrap();
     let p = r.create_program(&Program::Compute(&s)).unwrap();
@@ -1881,11 +1896,16 @@ fn a_second_blend_source_is_refused_among_other_outputs() {
         "@location(0) @blend_src(1) b: vec4<f32>",
     ];
     let depth = "@builtin(frag_depth) z: f32";
+    let mask = "@builtin(sample_mask) m: u32";
     for members in [
         [sources[0], sources[1], depth],
         [sources[0], depth, sources[1]],
         [depth, sources[0], sources[1]],
-    ] {
+    ]
+    .iter()
+    .map(|m| m.to_vec())
+    .chain([vec![depth, mask, sources[0], sources[1]]])
+    {
         let source = format!(
             "enable dual_source_blending;
 struct Out {{ {} }}
