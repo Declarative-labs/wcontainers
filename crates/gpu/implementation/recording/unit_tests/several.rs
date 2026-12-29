@@ -1110,7 +1110,7 @@ fn a_draw_uses_every_buffer_bound_and_the_elements_between_its_indices() {
 /// An indexed draw is dropped where any of its indices reaches past any of its streams, by any of the attributes.
 #[test]
 fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() {
-    for short in 0..4 {
+    for short in [0, 1, 2, 4, 5] {
         for order in [[5u32, 1, 2], [1, 5, 2], [1, 2, 5]] {
             for far_first in [false, true] {
                 let mut r = full();
@@ -1120,7 +1120,7 @@ fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() 
                 let [near, far] = if far_first { [16, 0] } else { [0, 16] };
                 b.layout = r
                     .create_vertex_layout(&layout(
-                        &[step, step, step],
+                        &[step; 5],
                         &[
                             (0, 0, near),
                             (1, 0, far),
@@ -1128,13 +1128,17 @@ fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() 
                             (3, 1, far),
                             (4, 2, near),
                             (5, 2, far),
+                            (6, 3, 0),
+                            (7, 4, near),
+                            (8, 4, far),
                         ],
                     ))
                     .unwrap();
                 let p = program(&mut r, COVER, "white");
                 // Element 5 ends at 192: the stream that is short holds all of it but its last attribute.
-                let streams: [Id; 3] =
-                    from_fn(|n| buffer(&mut r, if n == short { 176 } else { 192 }, BUFFER));
+                let streams: [Id; 5] = from_fn(|n| {
+                    buffer(&mut r, if n == short || n == 3 { 176 } else { 192 }, BUFFER)
+                });
                 let indices = buffer(&mut r, 12, BUFFER);
                 let bytes: Vec<u8> = order.iter().flat_map(|i| i.to_le_bytes()).collect();
                 r.write_buffer(&indices, 0, &bytes, WriteMode::Discard);
@@ -1155,7 +1159,7 @@ fn an_indexed_draw_is_dropped_for_any_stream_index_and_attribute_past_the_end() 
                 healthy(&r);
                 assert_eq!(
                     r.dropped_draws,
-                    u64::from(short < 3),
+                    u64::from(short < 5),
                     "{short} {order:?} {far_first}"
                 );
             }

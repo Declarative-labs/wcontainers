@@ -4,7 +4,7 @@
 
 use super::several::*;
 use crate::recorder::{contents, full, texture_bytes, with_caps};
-use crate::stream::{Call, Dispatch, Pass};
+use crate::stream::{Call, Dispatch, Draw, Pass, Range};
 use crate::{Id, Recorder};
 use std::array::from_fn;
 use wcontainers_gpu::{caps::*, draw::*, error::*, format::*, resource::*, shader::*, state::*, *};
@@ -251,8 +251,9 @@ fn a_pass_uses_the_one_slice_of_the_one_level_it_draws_into() {
     }
 }
 
-/// An indexed draw uses of its indices those it reads, of each size, and of each of three streams of three attributes the elements from the
-/// least index to the greatest, each to the end of its last attribute, wherever among the indices and the attributes those are.
+/// An indexed draw uses of its indices those it reads, and of each of three streams, two of three attributes and one of one between them, the
+/// elements from the least index to the greatest, each to the end of its last attribute, wherever among the indices and the attributes
+/// those are.
 #[test]
 fn a_draw_uses_all_of_three_streams_between_its_indices() {
     let step = Some((48, StepMode::Vertex));
@@ -263,6 +264,7 @@ fn a_draw_uses_all_of_three_streams_between_its_indices() {
             let mut b = blocks(&mut r);
             let attributes: Vec<_> = (0..9)
                 .map(|n| (n as u32, (n / 3) as u8, places[n % 3]))
+                .filter(|&(_, stream, offset)| stream != 1 || offset == 0)
                 .collect();
             let made = r.create_vertex_layout(&layout(&[step; 3], &attributes));
             b.layout = made.unwrap();
@@ -301,7 +303,8 @@ fn a_draw_uses_all_of_three_streams_between_its_indices() {
                 let used: Vec<bool> = (0..24)
                     .map(|part| buffer_in_use(&mut r, stream, 16 * part, 16))
                     .collect();
-                let want: Vec<bool> = (0..24).map(|part| (3..18).contains(&part)).collect();
+                let end = if n == 1 { 16 } else { 18 };
+                let want: Vec<bool> = (0..24).map(|part| (3..end).contains(&part)).collect();
                 assert_eq!(used, want, "stream {n}, {what}");
             }
         }
@@ -475,6 +478,11 @@ fn wide_regions_of_one_texture_overlap_by_their_last_texel() {
         r.copy_texture(&from, &into, extent(4, 3));
         let meets = dx < 4 && dy < 3;
         assert_eq!(r.violations.len(), usize::from(meets), "({dx}, {dy})");
+        let mut r = full();
+        let t = texture(&mut r, Format::Rgba8Unorm, 8, 1, 1);
+        let (from, into) = (region(&t, dx, dy), region(&t, 0, 0));
+        r.copy_texture(&from, &into, extent(4, 3));
+        assert_eq!(r.violations.len(), usize::from(meets), "from ({dx}, {dy})");
     }
 }
 
@@ -552,7 +560,98 @@ fn a_store_past_the_range_is_refused_at_each_distance() {
     }
 }
 
-/// Two dispatches, two passes of no attachment and two timestamps of a set, unlike in all they name, are each recorded as given.
+/// A pass takes as many targets as the device does, and one more is refused, whichever number that is.
+#[test]
+fn a_pass_takes_each_number_of_targets_the_device_does() {
+    for most in 1..5u32 {
+        for count in [most, most + 1] {
+            let mut r = with_caps(|c| c.limits.color_targets = most);
+            let views: Vec<Id> = (0..count)
+                .map(|_| target(&mut r, Format::Rgba8Unorm, 1).1)
+                .collect();
+            r.begin_pass(&pass(&views, None));
+            let why = "a colour attachment past the limit";
+            let refused = usize::from(count > most);
+            assert_eq!(r.violations, vec![why; refused], "{count} of {most}");
+        }
+    }
+}
+
+/// The layers of a copy out of a buffer lie at least as many rows apart as each has.
+#[test]
+fn a_copy_from_a_buffer_has_each_layers_rows_apart() {
+    for rows_per_layer in [3, 4, 5] {
+        let mut r = full();
+        let t = texture(&mut r, Format::Rgba8Unorm, 8, 1, 1);
+        let held = buffer(&mut r, 512, BUFFER);
+        let side = CopyBufferTexture {
+            buffer: &held,
+            offset: 0,
+            row_pitch: 32,
+            rows_per_layer,
+        };
+        r.copy_buffer_to_texture(&side, &region(&t, 0, 0), extent(8, 4));
+        assert_eq!(
+            r.violations.is_empty(),
+            rows_per_layer >= 4,
+            "{rows_per_layer}"
+        );
+    }
+}
+
+/// Each group of a dispatch has its own place along each axis.
+#[test]
+fn each_group_of_a_dispatch_has_its_own_place() {
+    let source = "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+@compute @workgroup_size(1) fn f(@builtin(workgroup_id) g: vec3<u32>) { out[g.x + 4u * (g.y + 4u * g.z)] = 100u * g.x + 10u * g.y + g.z + 1u; }";
+    let mut r = full();
+    let p = compute(&mut r, source).unwrap();
+    let out = buffer(&mut r, 256, BUFFER);
+    let s = set(&mut r, StageSet::COMPUTE, [(0, storage(&out, 0, true))]).unwrap();
+    dispatch(&mut r, &p, Some(&s), [4; 3]).unwrap();
+    healthy(&r);
+    let places = (0..4).flat_map(|z| (0..4).flat_map(move |y| (0..4).map(move |x| (x, y, z))));
+    let want: Vec<u32> = places.map(|(x, y, z)| 100 * x + 10 * y + z + 1).collect();
+    assert_eq!(words(&mut r, &out, 0, 64), want);
+}
+
+/// A load past the sides of a level gives nothing, whichever of three levels that is, and one of its last texel gives it.
+#[test]
+fn a_load_past_a_levels_sides_gives_nothing() {
+    let mut r = full();
+    let t = deep(&mut r, TextureDimension::D2);
+    let view = view_of(&mut r, &t, ViewDimension::D2, (0, 3), (0, 1));
+    for mip in 0..3 {
+        let side = 8 >> mip;
+        let at = TextureRegion {
+            mip,
+            ..region(&t, 0, 0)
+        };
+        let bytes = vec![255; 4 * (side * side) as usize];
+        let mode = WriteMode::Ordered;
+        r.write_texture(&at, extent(side, side), &bytes, 4 * side, side, mode);
+    }
+    let source = "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@compute @workgroup_size(1) fn f(@builtin(workgroup_id) g: vec3<u32>) {
+    let end = 8i >> g.x;
+    out[g.x * 3u] = u32(textureLoad(t, vec2<i32>(end - 1, end - 1), i32(g.x)).r);
+    out[g.x * 3u + 1u] = u32(textureLoad(t, vec2<i32>(end, 0), i32(g.x)).r);
+    out[g.x * 3u + 2u] = u32(textureLoad(t, vec2<i32>(0, end), i32(g.x)).r);
+}";
+    let p = compute(&mut r, source).unwrap();
+    let out = buffer(&mut r, 256, BUFFER);
+    let entries = [
+        (0, storage(&out, 0, true)),
+        (32, BindingResource::Texture(&view)),
+    ];
+    let s = set(&mut r, StageSet::COMPUTE, entries).unwrap();
+    dispatch(&mut r, &p, Some(&s), [3, 1, 1]).unwrap();
+    healthy(&r);
+    assert_eq!(words(&mut r, &out, 0, 9), [1, 0, 0].repeat(3));
+}
+
+/// Two dispatches, two draws, two passes of no attachment and two timestamps of a set, unlike in all they name, are each recorded as given.
 #[test]
 fn each_of_two_calls_of_a_kind_is_recorded_as_given() {
     let mut r = with_caps(|c| c.limits.immediate_bytes = 16);
@@ -564,6 +663,7 @@ fn each_of_two_calls_of_a_kind_is_recorded_as_given() {
         set(&mut r, StageSet::COMPUTE, entries).unwrap()
     });
     let stamps = r.create_query_set(QueryKind::Timestamp, 4).unwrap();
+    let (b, drawn) = (blocks(&mut r), program(&mut r, COVER, "white"));
     let from = r.calls.len();
     let mut want = Vec::new();
     for n in 0..2usize {
@@ -596,6 +696,11 @@ fn each_of_two_calls_of_a_kind_is_recorded_as_given() {
             empty: Some(empty),
             occlusion: None,
         });
+        let constant = [n as u32 + 5; 4];
+        r.draw(&DrawCall {
+            blend_constant: constant,
+            ..cover(&b, &drawn)
+        });
         r.end_pass();
         want.push(Call::BeginPass(Pass {
             colors: vec![None; MAX_COLOR_TARGETS],
@@ -603,6 +708,20 @@ fn each_of_two_calls_of_a_kind_is_recorded_as_given() {
             empty: Some(empty),
             occlusion: None,
         }));
+        want.push(Call::Draw(Box::new(Draw {
+            blocks: [drawn, b.blend, b.depth, b.raster, b.layout],
+            bindings: [None; MAX_BINDING_SETS],
+            vertex_buffers: Vec::new(),
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: VIEWPORT.to_vec(),
+            scissors: Vec::new(),
+            blend_constant: constant,
+            stencil_reference: [0; 2],
+            immediates: Vec::new(),
+            range: Range::Vertices(0, 3, 0, 1),
+        })));
         want.push(Call::EndPass);
         let index = 3 - n as u32;
         assert_eq!(r.write_timestamp(&stamps, index), Ok(()));

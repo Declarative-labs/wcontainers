@@ -23102,6 +23102,11 @@ macro_rules! tests {
         }
 
         #[test]
+        fn a_sample_between_two_levels_is_of_those_two() {
+            $crate::a_sample_between_two_levels_is_of_those_two($value);
+        }
+
+        #[test]
         fn a_copy_within_one_3d_or_compressed_subresource_moves_the_region() {
             $crate::a_copy_within_one_3d_or_compressed_subresource_moves_the_region($value);
         }

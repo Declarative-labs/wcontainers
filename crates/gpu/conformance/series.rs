@@ -799,7 +799,7 @@ struct Outer { first: vec4<f32>, nested: array<Inner, 3> }
     fourth[2] = b.y;
     fourth[3] = a.w;
     let product = m * n;
-    let sum = 0.5 + a * 0.25;
+    let sum = 0.5 + 0.25 * a;
     let more = a > vec4<f32>(0.25);
     var all = array<vec4<f32>, 16>(
         vec4<f32>(dot(a, b), dot(a.xyz, b.xyz), dot(a.zw, b.zw), 1.0),
@@ -814,7 +814,7 @@ struct Outer { first: vec4<f32>, nested: array<Inner, 3> }
         three,
         fourth,
         vec4<f32>(m[0][2], m[1][2], m[2][2], 1.0),
-        vec4<f32>(m[2][2], n[2][1], m[1][2], 1.0),
+        vec4<f32>(u.nested[1].m[2][2], n[2][1], u.nested[1].m[1][2], 1.0),
         vec4<f32>((m * 0.5)[2], 1.0),
         one * two,
         u.nested[0].rows[2],
@@ -899,6 +899,94 @@ struct Outer { first: vec4<f32>, nested: array<Inner, 3> }
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(16, 1, 1), 4);
     let want: Vec<u8> = want.iter().flatten().map(|v| unorm8(*v)).collect();
     assert_close(&got, &want, 1, 4, 16);
+    ok(&mut b);
+}
+
+/// A sample between two of four levels is of those two, as much of each as it lies near it, wherever among the four they are.
+pub fn a_sample_between_two_levels_is_of_those_two<B: Gpu>(mut b: B) {
+    const MIXED: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureSampleLevel(t, s, vec2<f32>(0.5), floor(at.x) * 0.25);
+}";
+    const N: u32 = 16;
+    let levels = [20u8, 220, 60, 140];
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let t = texture(&mut b, Format::Rgba8Unorm, (8, 8), 1, 4, usage);
+    for (level, value) in (0..).zip(levels) {
+        let side = 8 >> level;
+        let bytes = vec![value; 4 * (side * side) as usize];
+        let at = region(&t, level, 0, 0, 0);
+        let mode = WriteMode::Ordered;
+        b.write_texture(&at, extent(side, side, 1), &bytes, 4 * side, side, mode);
+    }
+    let seen = b.create_view(
+        &t,
+        &TextureViewDesc {
+            format: Format::Rgba8Unorm,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 4,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        },
+    );
+    let seen = seen.expect("create_view");
+    let sampler = b.create_sampler(&SamplerDesc {
+        min: Filter::Nearest,
+        mag: Filter::Nearest,
+        mip: Filter::Linear,
+        address: [AddressMode::Clamp; 3],
+        lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+        anisotropy: 1,
+        compare: None,
+        border: BorderColor::TransparentBlack,
+    });
+    let sampler = sampler.expect("create_sampler");
+    let set = b.create_binding_set(&[
+        loaded::<B>(32, &seen),
+        BindingEntry {
+            binding: 16,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Sampler(&sampler),
+        },
+    ]);
+    let set = set.expect("create_binding_set");
+    let (target, tv) = rgba8_target(&mut b, N);
+    let p = program(&mut b, MIXED, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = b.create_vertex_layout(&VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    });
+    let vl = vl.expect("create_vertex_layout");
+    let vp = viewport(N, N);
+    let list = Topology::TriangleList;
+    let draw = DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(&p, &bl, &ds, &rs, &vl, &[], &vp, list, vertices(0, 3))
+    };
+    pass_of(
+        &mut b,
+        &color_pass::<B>(&tv, LoadOp::Clear([0; 4])),
+        &[draw],
+    );
+    let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(N, 1, 1), 4);
+    for (x, texel) in got.as_chunks::<4>().0.iter().enumerate() {
+        let (low, part) = (x / 4, (x % 4) as f32 / 4.0);
+        let of = |level: usize| f32::from(levels[level.min(3)]);
+        let want = of(low) * (1.0 - part) + of(low + 1) * part;
+        // Direct3D weighs two levels in steps of 1/256 at least.
+        let close = texel.iter().all(|v| (f32::from(*v) - want).abs() < 1.5);
+        assert!(close, "level {low} and {part}: {texel:?}, not {want}");
+    }
     ok(&mut b);
 }
 
