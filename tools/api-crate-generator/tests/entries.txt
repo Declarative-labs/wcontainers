@@ -821,3 +821,11 @@ in direct3d-11/implementation/hostile/hostile.rs
 # CreateDepthStencilView's pDesc: "Set this parameter to NULL to create a view that accesses mipmap level 0 of the entire resource", as the drives' view is made.
 in direct3d-11/conformance/suite.rs fn make_all
 + 32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
+
+# d3dcommon.h has two interfaces and no structure a method of theirs takes, and no library: its tables are read alone. Direct3D 11 has both.
+in direct3d-common/implementation/direct/tests/documented/laid_out.rs
+- dead_code
+- mod data;
+in direct3d-11/implementation/direct/tests/documented/laid_out.rs
++ #[expect(dead_code, reason = "the library's functions are not read here")] #[path = "../../abi.rs"] mod abi;
++ #[path = "../../data.rs"] mod data; use data::*;
