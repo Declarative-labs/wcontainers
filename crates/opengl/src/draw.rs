@@ -3804,7 +3804,6 @@ fn run_tessellated<B: Gpu>(
         } else {
             evaluation.transform
         },
-        unclipped: if recorded { 0 } else { evaluation.unclipped },
         ..evaluation.clone()
     };
     programs.built_for(backend, tes, &computed)?;
@@ -3998,7 +3997,6 @@ fn streamed_variant<B: Gpu>(vertex: &Variant, elements: &Elements<B>) -> (Varian
             .collect(),
         streamed: true,
         transform: PositionTransform::default(),
-        unclipped: 0,
         ..vertex.clone()
     };
     (variant, locations)

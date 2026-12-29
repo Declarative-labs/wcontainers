@@ -310,12 +310,11 @@ void main() {{
     gl.ok();
 }
 
-/// A program reads the distances to clip by of the vertices before it, which clip nothing themselves.
+/// A program reads the distances to clip by of the vertices before it, which clip nothing themselves, enabled or not.
 fn a_geometry_program_reads_the_distances_before_it<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
     gl.vertices(&[], &[]);
-    gl.raster_of(|state| state.clip_plane_enable = 0b11);
     gl.program(&Sources {
         vertex: Some(
             "#version 450
@@ -349,11 +348,16 @@ void main() { o = vec4(told.x / 4.0, told.y > 0.0 ? 1.0 : 0.0, 0.0, 1.0); }",
         ),
         ..Sources::default()
     });
-    gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
     // From one at the left edge's outside to three at the right: a pixel's middle is 0.25, 0.75, 1.25 and 1.75 in.
     let row = |above: u8| [16u8, 48, 80, 112].map(|x| [x, above, 0, 255]).concat();
     let want = [row(0), row(0), row(255), row(255)].concat();
-    super::settings::near(&gl.texels(&target, 0, 0, 4), &want, "the distances");
+    for enabled in [0b11, 0b00, 0b10] {
+        gl.raster_of(|state| state.clip_plane_enable = enabled);
+        filled(gl, &target, [7; 4]);
+        gl.draw(&drawn(P::MESA_PRIM_TRIANGLES), &[(0, 3, 0)]);
+        let what = format!("the distances, {enabled:#b} enabled");
+        super::settings::near(&gl.texels(&target, 0, 0, 4), &want, &what);
+    }
     gl.ok();
 }
 

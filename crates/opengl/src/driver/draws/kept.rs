@@ -896,7 +896,8 @@ void main() { gl_Position = vec4(vec2(gl_TessCoord.x, gl_TessCoord.y * 0.5) * 2.
     gl.ok();
 }
 
-/// Of the distances the last program before the rasterizer writes, those enabled then clip, and no others, whichever stage it is.
+/// Of the distances the last program before the rasterizer writes, those enabled then clip, and no others, whichever stage it is, and
+/// whether or not its vertices are streamed too.
 fn a_primitive_is_clipped_by_the_distances_enabled_then<B: HostWindows>(gl: &Gl<B>) {
     let target = gl.target();
     gl.framebuffer(&[&target], None);
@@ -926,8 +927,13 @@ void main() {
     gl_TessLevelInner[0] = gl_TessLevelInner[1] = 1.0;
     for (int i = 0; i < 4; i++) gl_TessLevelOuter[i] = 1.0;
 }";
+    let held = gl.buffer(&[0; 4096]);
+    let into = super::streamed::target(gl, &held, 0, 4096);
     let mut uses = Uses::of(gl);
-    for (tessellated, geometric) in CHAINS {
+    for ((tessellated, geometric), streams) in CHAINS
+        .into_iter()
+        .flat_map(|chain| [false, true].map(|streams| (chain, streams)))
+    {
         let vertex = match tessellated || geometric {
             true => format!("void main() {{ gl_Position = vec4({corner}, 0.0, 1.0); }}"),
             false => vertex.clone(),
@@ -936,20 +942,39 @@ void main() {
             true => "void main() { gl_Position = vec4(gl_TessCoord.xy * 2.0 - 1.0, 0.0, 1.0); }",
             false => &evaluation,
         };
-        gl.program(&Sources {
-            vertex: Some(&format!("#version 430\n{vertex}")),
-            control: tessellated.then_some(control),
-            evaluation: tessellated
-                .then_some(format!("#version 430\nlayout(quads) in;\n{evaluation}").as_str()),
-            geometry: geometric.then_some(
-                format!(
-                    "#version 430\nlayout(triangles) in;\nlayout(triangle_strip, max_vertices = 3) out;\n{geometry}"
-                )
-                .as_str(),
+        let (vertex, evaluation, geometry) = (
+            format!("#version 430\n{vertex}"),
+            format!("#version 430\nlayout(quads) in;\n{evaluation}"),
+            format!(
+                "#version 430\nlayout(triangles) in;\nlayout(triangle_strip, max_vertices = 3) out;\n{geometry}"
             ),
+        );
+        let sources = Sources {
+            vertex: Some(&vertex),
+            control: tessellated.then_some(control),
+            evaluation: tessellated.then_some(&evaluation),
+            geometry: geometric.then_some(&geometry),
             fragment: Some(WHITE),
             ..Sources::default()
-        });
+        };
+        if streams {
+            let last = match (tessellated, geometric) {
+                (_, true) => Streams::Geometry,
+                (true, false) => Streams::Evaluation,
+                (false, false) => Streams::Vertex,
+            };
+            streaming(
+                gl,
+                &sources,
+                last,
+                &[value(0, 0, None, 0, 4)],
+                [16, 0, 0, 0],
+            );
+            stream_into(gl, &[Some(&into)], Some(0));
+        } else {
+            gl.program(&sources);
+            stream_into(gl, &[], None);
+        }
         let (mode, count) = match tessellated {
             true => (P::MESA_PRIM_PATCHES, 1),
             false => (P::MESA_PRIM_TRIANGLE_STRIP, 4),
@@ -967,10 +992,11 @@ void main() {
             gl.draw(&drawn(mode), &[(0, count, 0)]);
             uses.note();
             let got = gl.texels(&target, 0, 0, 4);
-            let what = format!("({tessellated}, {geometric}), {enabled:#b}");
+            let what = format!("({tessellated}, {geometric}), {streams}, {enabled:#b}");
             assert_eq!(got, picture(rows, [255; 4]), "{what}");
         }
     }
+    stream_into(gl, &[], None);
     uses.told("a_primitive_is_clipped_by_the_distances_enabled_then");
     gl.ok();
 }
@@ -1222,9 +1248,8 @@ fn a_vertex_program_is_run_for_a_buffer_and_for_none<B: HostWindows>(gl: &Gl<B>)
     let shown = gl.target();
     gl.framebuffer(&[&shown], None);
     gl.vertices(&[], &[]);
-    // What is drawn is then the position as written, as what is streamed is: turned over by nothing, from depth nought, and clipped by
-    // every distance.
-    gl.raster_of(|state| (state.clip_halfz, state.clip_plane_enable) = (1, 0xff));
+    // What is drawn is then the position as written, as what is streamed is: turned over by nothing, and from depth nought.
+    gl.raster_of(|state| state.clip_halfz = 1);
     viewport_of(gl, false, (0.0, 1.0), true);
     streaming(
         gl,
