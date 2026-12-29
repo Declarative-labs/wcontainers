@@ -238,7 +238,7 @@ fn a_draw_brings_every_buffer_it_reads_up_to_date() {
 /// A program drawn with layouts of three sets of converted attributes has a variant for each, made once however the draws
 /// alternate, and each draw reads its own; with the program they go, and so do those of its captures.
 #[test]
-fn each_layouts_variant_is_made_once_and_goes_with_its_program() {
+pub(super) fn each_layouts_variant_is_made_once_and_goes_with_its_program() {
     use VertexFormat::{Bgra8Unorm, Unorm8x4};
     let source = "
 struct Out { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) a: vec4<f32>, @location(1) @interpolate(flat) b: vec4<f32> }

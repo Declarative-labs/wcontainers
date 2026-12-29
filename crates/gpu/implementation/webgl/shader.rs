@@ -87,6 +87,12 @@ pub struct Combined {
 /// A vertex shader and an optional fragment shader.
 pub(crate) type Pair = (Rc<ShaderObj>, Option<Rc<ShaderObj>>);
 
+/// What a program's variant is found by: the attributes it converts, a bit a location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConvertedKey {
+    pub converted: u32,
+}
+
 /// A program and how its resources reach GL. Linking runs from creation; what the link decides is
 /// read at the first draw, so links overlap other work.
 #[derive(Debug)]
@@ -100,8 +106,7 @@ pub struct ProgramObj {
     /// Its capture programs, made at the first capture of each kind (see [`Capture::slot`]).
     pub captures: [std::cell::OnceCell<Rc<ProgramObj>>; 4],
     pub linked: std::cell::OnceCell<Linked>,
-    /// The (vertex, fragment) pair it was linked from, and how many handles name it.
-    pub pair: (u64, u64),
+    /// How many handles name it.
     pub handles: std::cell::Cell<u32>,
     /// How it captures, for a capture program.
     pub capture: Option<Capture>,
@@ -109,7 +114,7 @@ pub struct ProgramObj {
     /// made at the first draw with each.
     ///
     /// [`GlLayout::converted`]: crate::state::GlLayout::converted
-    pub variants: std::cell::RefCell<Vec<(u32, Rc<ProgramObj>)>>,
+    pub variants: std::cell::RefCell<Vec<(ConvertedKey, Rc<ProgramObj>)>>,
 }
 
 /// What a finished link decided.
@@ -1939,13 +1944,13 @@ pub(crate) fn relink(
         }
         raw
     };
-    let mut p = started(id, raw, (v, f), program.pair);
+    let mut p = started(id, raw, (v, f));
     p.capture = capture;
     Ok(p)
 }
 
 /// A program whose link has started.
-fn started(id: u64, raw: u32, stages: Pair, pair: (u64, u64)) -> ProgramObj {
+fn started(id: u64, raw: u32, stages: Pair) -> ProgramObj {
     ProgramObj {
         id,
         raw,
@@ -1953,7 +1958,6 @@ fn started(id: u64, raw: u32, stages: Pair, pair: (u64, u64)) -> ProgramObj {
         stages,
         captures: Default::default(),
         linked: std::cell::OnceCell::new(),
-        pair,
         handles: std::cell::Cell::new(1),
         capture: None,
         variants: Default::default(),
@@ -1979,12 +1983,7 @@ pub(crate) fn link(
         gl.link_program(raw);
         raw
     };
-    Ok(started(
-        id,
-        raw,
-        (vertex.clone(), fragment.cloned()),
-        (vertex.id, fragment.map_or(0, |f| f.id)),
-    ))
+    Ok(started(id, raw, (vertex.clone(), fragment.cloned())))
 }
 
 /// Reads a started link, waiting for it, then points each combined sampler at a unit and each uniform
@@ -3528,7 +3527,6 @@ mod tests {
             stages: (vertex, None),
             captures: Default::default(),
             linked: std::cell::OnceCell::new(),
-            pair: (1, 0),
             handles: std::cell::Cell::new(1),
             capture: None,
             variants: std::cell::RefCell::new(Vec::new()),

@@ -20,6 +20,8 @@ mod host;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod kept;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod keys;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod outcomes;
 mod platform;
 mod restart;
@@ -44,6 +46,8 @@ use wcontainers_gpu::error::GpuError;
 use wcontainers_gpu::{
     caps::*, draw::*, error::*, format::*, helpers::*, resource::*, shader::*, slow::*, state::*, *,
 };
+#[cfg(test)]
+use wcontainers_gpu_conformance::keys::made;
 use wcontainers_opengl_es::constants as gles;
 use wcontainers_opengl_es::{CompressedPixelUnpack, OpenGlEs, PixelPack, PixelUnpack};
 
@@ -627,11 +631,54 @@ struct SurfaceState {
     frame: Option<(TextureRef, ViewRef)>,
 }
 
-/// Which mip, layer and slice of which texture an attachment is.
-type Attachment = (Id, u32, u32);
+/// Which mip, and layer or slice, of which texture an attachment is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Attachment {
+    texture: Id,
+    mip: u32,
+    layer: u32,
+}
 
-/// The attachments of a framebuffer: eight colours and depth-stencil.
-type FramebufferKey = [Option<Attachment>; MAX_COLOR_TARGETS + 1];
+/// What a framebuffer is found by: its attachments.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct FramebufferKey {
+    colors: [Option<Attachment>; MAX_COLOR_TARGETS],
+    depth_stencil: Option<Attachment>,
+}
+
+impl FramebufferKey {
+    /// The attachment at `slot`: one of the colours, or after them the depth and stencil.
+    fn at(&mut self, slot: usize) -> &mut Option<Attachment> {
+        match self.colors.get_mut(slot) {
+            Some(color) => color,
+            None => &mut self.depth_stencil,
+        }
+    }
+}
+
+/// What a program is found by: the shaders it links, no fragment shader being nought.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ProgramKey {
+    vertex: Id,
+    fragment: Id,
+}
+
+impl ProgramKey {
+    fn of(vertex: &ShaderObj, fragment: Option<&ShaderObj>) -> ProgramKey {
+        ProgramKey {
+            vertex: vertex.id,
+            fragment: fragment.map_or(0, |f| f.id),
+        }
+    }
+}
+
+/// What a program of copies by draws is found by: the formats, and the source's target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct CopyKey {
+    from: Format,
+    into: Format,
+    target: u32,
+}
 
 /// What a running pass must do when it ends.
 #[derive(Debug)]
@@ -810,7 +857,7 @@ pub struct Gl<O: OpenGlEs> {
     applied: Applied,
     /// The live shaders by their text, so shaders of equal text are one.
     shaders: HashMap<Rc<shader::ShaderText>, ShaderRef>,
-    programs: HashMap<(Id, Id), ProgramRef>,
+    programs: HashMap<ProgramKey, ProgramRef>,
     framebuffers: HashMap<FramebufferKey, u32>,
     /// The framebuffer of each pass without attachments and the `R8` renderbuffer it is on, which no draw writes (GLES 3.0
     /// has no framebuffer without attachments), at most [`MOST_EMPTY_PASSES`].
@@ -833,9 +880,8 @@ pub struct Gl<O: OpenGlEs> {
     bits_program: Option<u32>,
     /// The stencil write programs for 2D and 2D array sources.
     stencil_write: [Option<depth::StencilWrite>; 2],
-    /// The programs of copies by draws, by source format, destination format and source target, with
-    /// their uniform `at`.
-    copy_programs: HashMap<(Format, Format, u32), CopyProgram>,
+    /// The programs of copies by draws, with their uniform `at`.
+    copy_programs: HashMap<CopyKey, CopyProgram>,
     /// A nearest-filtering sampler for the back end's own fetches, made at its first use.
     point_sampler: Option<u32>,
     /// Whether blits between textures of one float format keep every bit (the probe at creation).
@@ -883,6 +929,21 @@ impl Fetch {
     fn stencil(self) -> bool {
         matches!(self, Fetch::Stencil2D | Fetch::StencilArray)
     }
+}
+
+/// The parts [`Fetch`] tells one of the back end's own fetch programs by.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct FetchParts {
+    shape: depth::Shape,
+    stencil: bool,
+}
+
+/// What one of its programs writing stencils is told by.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct StencilWriteParts {
+    array: bool,
 }
 
 /// Whether a fence sync object has signalled.
@@ -1876,7 +1937,11 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
     if !into_depth && !gpu.caps.formats.uses[to as usize].contains(FormatUse::RENDER) {
         return false;
     }
-    let key = (from, to, src.texture.target);
+    let key = CopyKey {
+        from,
+        into: to,
+        target: src.texture.target,
+    };
     if !gpu.copy_programs.contains_key(&key) {
         let Some(source) = convert::program(from, to, sampler) else {
             return false;
@@ -1891,6 +1956,8 @@ fn copy_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, extent
         });
         match built {
             Ok(p) => {
+                #[cfg(test)]
+                made(&key);
                 gpu.copy_programs.insert(key, p);
             }
             Err(log) => {
@@ -2070,7 +2137,7 @@ const NO_FRAMEBUFFER: u32 = 0;
 /// in `textures`, made if new (which binds it for drawing, as `applied` records).
 fn framebuffer<O: OpenGlEs>(
     gpu: &mut Gl<O>,
-    key: FramebufferKey,
+    mut key: FramebufferKey,
     textures: &[Option<&TextureRef>],
 ) -> u32 {
     if let Some(fb) = gpu.framebuffers.get(&key) {
@@ -2085,7 +2152,7 @@ fn framebuffer<O: OpenGlEs>(
         gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, fb);
         let mut draw_buffers = [gles::NONE; MAX_COLOR_TARGETS];
         for (i, texture) in textures.iter().enumerate() {
-            let (Some(t), Some((_, mip, layer))) = (texture, key[i]) else {
+            let (Some(t), Some(Attachment { mip, layer, .. })) = (texture, *key.at(i)) else {
                 continue;
             };
             let point = if i < MAX_COLOR_TARGETS {
@@ -2139,6 +2206,8 @@ fn framebuffer<O: OpenGlEs>(
         fb
     };
     gpu.applied.draw_framebuffer = Some(fb);
+    #[cfg(test)]
+    made(&key);
     gpu.framebuffers.insert(key, fb);
     fb
 }
@@ -2194,6 +2263,8 @@ fn begin_empty_pass<O: OpenGlEs>(
                 gpu.lost.get_or_insert(LossReason::Error);
             }
             gpu.applied.draw_framebuffer = Some(fb);
+            #[cfg(test)]
+            made(&empty);
             gpu.empty_passes.insert(empty, (fb, rb));
             fb
         }
@@ -2224,7 +2295,11 @@ fn attachment(view: &ViewRef, slice: u32) -> Attachment {
     } else {
         view.desc.base_layer
     };
-    (view.texture.id, view.desc.base_mip, layer)
+    Attachment {
+        texture: view.texture.id,
+        mip: view.desc.base_mip,
+        layer,
+    }
 }
 
 /// Binds a framebuffer holding one level and layer of `texture` for reading.
@@ -2253,7 +2328,7 @@ fn texture_framebuffer<O: OpenGlEs>(
 /// ones on targets 0, 1 and on, a depth or stencil one on its point), made if new (which binds it for
 /// drawing, as `applied` records).
 fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32)]) -> u32 {
-    let mut key: FramebufferKey = [None; MAX_COLOR_TARGETS + 1];
+    let mut key = FramebufferKey::default();
     let mut textures: [Option<&TextureRef>; MAX_COLOR_TARGETS + 1] = [None; MAX_COLOR_TARGETS + 1];
     let mut colour = 0;
     for &(texture, mip, layer) in parts {
@@ -2263,7 +2338,11 @@ fn own_framebuffer<O: OpenGlEs>(gpu: &mut Gl<O>, parts: &[(&TextureRef, u32, u32
             colour += 1;
             colour - 1
         };
-        key[slot] = Some((texture.id, mip, layer));
+        *key.at(slot) = Some(Attachment {
+            texture: texture.id,
+            mip,
+            layer,
+        });
         textures[slot] = Some(texture);
     }
     framebuffer(gpu, key, &textures)
@@ -2470,6 +2549,11 @@ fn fetch<O: OpenGlEs>(
 ) -> Result<(), GpuError> {
     let k = kind as usize;
     if gpu.depth_read[k].is_none() {
+        #[cfg(test)]
+        made(&FetchParts {
+            shape: kind.shape(),
+            stencil: kind.stencil(),
+        });
         match depth::build(&gpu.gl, kind.shape(), kind.stencil()) {
             Ok(p) => gpu.depth_read[k] = Some(p),
             Err(log) => return Err(own_program_failed(gpu, log)),
@@ -2625,6 +2709,8 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &TextureRef, dst: &Region,
     gpu.record_slow_path(SlowPath::StencilWrittenByDraw);
     let k = usize::from(src.target == gles::TEXTURE_2D_ARRAY);
     if gpu.stencil_write[k].is_none() {
+        #[cfg(test)]
+        made(&StencilWriteParts { array: k == 1 });
         match depth::build_stencil_write(&gpu.gl, k == 1) {
             Ok(p) => gpu.stencil_write[k] = Some(p),
             Err(log) => {
@@ -3356,14 +3442,17 @@ fn linked<'p, O: OpenGlEs>(gpu: &mut Gl<O>, program: &'p ProgramObj) -> Option<&
 /// None when it could not be made, which has lost the device.
 fn variant<O: OpenGlEs>(gpu: &mut Gl<O>, program: &ProgramObj, key: u32) -> Option<Rc<ProgramObj>> {
     gpu.record_slow_path(SlowPath::VertexFormatConverted);
-    if let Some((_, v)) = program.variants.borrow().iter().find(|(k, _)| *k == key) {
+    let own = shader::ConvertedKey { converted: key };
+    if let Some((_, v)) = program.variants.borrow().iter().find(|(k, _)| *k == own) {
         return Some(v.clone());
     }
+    #[cfg(test)]
+    made(&own);
     let id = id(gpu);
     match shader::relink(&gpu.gl, id, program, None, key, gpu.empty_fragment) {
         Ok(v) => {
             let v = Rc::new(v);
-            program.variants.borrow_mut().push((key, v.clone()));
+            program.variants.borrow_mut().push((own, v.clone()));
             Some(v)
         }
         Err(e) => {
@@ -4232,6 +4321,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             handles: core::cell::Cell::new(1),
             text: text.clone(),
         }));
+        #[cfg(test)]
+        made(&*text);
         self.shaders.insert(text, s.clone());
         self.objects.shaders.insert(s.id, s.clone());
         Ok(Shader(s.id))
@@ -4252,7 +4343,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             }
             None => None,
         };
-        let pair = (vertex.id, fragment.as_ref().map_or(0, |f| f.id));
+        let pair = ProgramKey::of(&vertex, fragment.as_deref());
         if let Some(p) = self.programs.get(&pair) {
             p.handles.set(p.handles.get() + 1);
             return Ok(Program(p.id));
@@ -4266,6 +4357,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             self.empty_fragment,
         )?;
         let p = Handle(Rc::new(started));
+        #[cfg(test)]
+        made(&pair);
         self.programs.insert(pair, p.clone());
         self.objects.programs.insert(p.id, p.clone());
         Ok(Program(p.id))
@@ -4577,16 +4670,16 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 );
             }
         }
-        let mut key: FramebufferKey = [None; MAX_COLOR_TARGETS + 1];
+        let mut key = FramebufferKey::default();
         let mut views: [Option<&ViewRef>; MAX_COLOR_TARGETS + 1] = [None; MAX_COLOR_TARGETS + 1];
         for (i, c) in pass.colors.iter().enumerate() {
             if let Some(c) = c {
-                key[i] = Some(attachment(&c.view, c.depth_slice));
+                key.colors[i] = Some(attachment(&c.view, c.depth_slice));
                 views[i] = Some(&c.view);
             }
         }
         if let Some(d) = &pass.depth {
-            key[MAX_COLOR_TARGETS] = Some(attachment(&d.view, 0));
+            key.depth_stencil = Some(attachment(&d.view, 0));
             views[MAX_COLOR_TARGETS] = Some(&d.view);
         }
         let resolved = pass
@@ -5786,6 +5879,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let capture = match slot.get() {
             Some(c) => c.clone(),
             None => {
+                #[cfg(test)]
+                made(&kind);
                 let id = id(self);
                 let c = shader::relink(
                     &self.gl,
@@ -6733,7 +6828,8 @@ fn destroy_held<O: OpenGlEs>(gpu: &mut Gl<O>, object: Held) {
         }
         Held::Texture(t) => {
             gpu.framebuffers.retain(|key, fb| {
-                let uses = key.iter().flatten().any(|a| a.0 == t.id);
+                let mut attached = key.colors.iter().chain([&key.depth_stencil]).flatten();
+                let uses = attached.any(|a| a.texture == t.id);
                 if uses {
                     gl.delete_framebuffers(&[*fb]);
                 }
@@ -6775,7 +6871,9 @@ fn destroy_held<O: OpenGlEs>(gpu: &mut Gl<O>, object: Held) {
         Held::Program(p) => {
             p.handles.set(p.handles.get() - 1);
             if p.handles.get() == 0 {
-                gpu.programs.remove(&p.pair);
+                let (vertex, fragment) = &p.stages;
+                let pair = ProgramKey::of(vertex, fragment.as_deref());
+                gpu.programs.remove(&pair);
                 gpu.objects.programs.remove(&p.id);
                 gl.delete_program(p.raw);
                 let captures = p.captures.iter().filter_map(|c| c.get());
@@ -7100,4 +7198,23 @@ mod state_set_once_without_stencil_texturing {
     use super::*;
 
     wcontainers_gpu_conformance::tests!(state_set_once::device(&["WEBGL_stencil_texturing"]); StandaloneGpu: yes);
+}
+
+/// The parts of the keys of the tables here, which keys.rs holds each to a test.
+#[cfg(test)]
+mod key_parts {
+    use super::*;
+    use wcontainers_gpu_conformance::apart_by_field;
+
+    apart_by_field! { Attachment: texture mip layer; }
+    apart_by_field! { FramebufferKey: ; colors depth_stencil }
+    apart_by_field! { ProgramKey: vertex fragment; }
+    apart_by_field! { CopyKey: from into target; }
+    apart_by_field! { FetchParts: shape stencil; }
+    apart_by_field! { StencilWriteParts: array; }
+    apart_by_field! { shader::Capture: separate rasterize; }
+    apart_by_field! { shader::ConvertedKey: converted; }
+    apart_by_field! {
+        shader::ShaderText: stage textures blocks source outputs targets attributes immediates;
+    }
 }

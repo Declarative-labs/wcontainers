@@ -666,7 +666,7 @@ fn a_capture_without_rasterising_draws_nothing_into_the_last_target() {
 /// A capture that does not draw links the empty fragment shader in place of the program's own
 /// (`shader::relink`): it compiles the vertex shader alone; one that draws compiles both.
 #[test]
-fn a_capture_compiles_the_fragment_shader_only_where_it_draws() {
+pub(super) fn a_capture_compiles_the_fragment_shader_only_where_it_draws() {
     let mut c = Capture::new(&COVERING);
     let calls = c.capture(Topology::TriangleList, 3, 48, false);
     assert_eq!(count(&calls, "compile_shader("), 1, "{calls:?}");
@@ -5687,7 +5687,7 @@ fn every_object_destroyed_leaves_nothing_in_gl() {
 /// Passes without attachments of more sizes than are kept hold the storage of no more than that many, whatever their
 /// number, and one drawn after the others went rasterises into storage of its own.
 #[test]
-fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
+pub(super) fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
     let mut b = recorded();
     let kept = crate::MOST_EMPTY_PASSES as u32;
     // Framebuffers of other passes come first, so that no name of one is that of the storage made with it.
@@ -6058,7 +6058,7 @@ fn presenting_turns_the_frame_over_into_the_canvas() {
 /// Where the texture itself is read as depth or as stencil (WEBGL_stencil_texturing), each draw and each read back takes
 /// the aspect it names, whichever the one before it took.
 #[test]
-fn each_draw_reads_the_aspect_its_view_names() {
+pub(super) fn each_draw_reads_the_aspect_its_view_names() {
     const ASPECTS: &str = "
 @group(0) @binding(0) var depth: texture_depth_2d;
 @group(0) @binding(1) var stencil: texture_2d<u32>;

@@ -157,7 +157,7 @@ pub(crate) const TOWARDS: &str = "vec3 towards(ivec2 t) {
 ";
 
 /// The shape of a source texture: 2D, 2D array (`at.z` the layer) or cube (`at.z` the face).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Shape {
     D2,
     Array,
