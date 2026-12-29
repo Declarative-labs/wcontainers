@@ -41,6 +41,7 @@ in direct3d-11/implementation/direct/serve.rs fn device_create_input_layout
 + let num_elements_most = usize::try_from(num_elements) .ok() .filter(|count| *count <= wcontainers_component_object_model_direct::MOST_ELEMENTS) .ok_or(E_INVALIDARG)?;
 in direct3d-11/implementation/direct/data.rs
 + pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_INPUT_ELEMENT_DESC: [usize; 1] = [offset_of!( WindowsWin32GraphicsDirect3d11D3d11InputElementDescLayout, semantic_name )];
++ semantic_name: texts.next().flatten().unwrap_or_default(),
 
 # GetClassInstance and CreateClassInstance: "the class linkage" made the instance, which GetClassLinkage answers for as long as both live.
 in direct3d-11/implementation/direct/serve.rs fn class_linkage_get_class_instance
@@ -83,6 +84,7 @@ in direct3d-11/implementation/direct/serve.rs fn device_create_buffer
 + if let Some(value) = Some(desc) { buffer_record.push(Box::new(Recorded(value))); }
 + buffer_value.take(),
 + Ok(((if buffer.is_null() { usize::MIN } else { buffer_served.into_address().get() }) .to_ne_bytes(),))
++ .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
 in direct3d-11/implementation/direct/serve.rs fn device_create_texture_1d
 + let count = crate::lengths::subresources_texture_1d(&desc).ok_or(E_INVALIDARG)?;
 + if let Some(value) = Some(crate::lengths::resolved_texture_1d(&desc)) {
@@ -130,9 +132,12 @@ in direct3d-11/implementation/direct/serve.rs fn device1_create_device_context_s
 - let one_of = if feature_levels.is_empty() {
 + context_state_served.map_or(usize::MIN, |served| served.into_address().get())
 
-# Of Direct3D 12, CreateCommandQueue's object is of the device asked, and of nothing else; a resource's record has its description too.
+# Of Direct3D 12, CreateCommandQueue's object is of the device asked, and of nothing else; a buffer CreateCommittedResource makes has a range of addresses too.
 in direct3d-12/implementation/direct/serve.rs fn device_create_command_queue
 + crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+- crate::buffers::enter::<
+in direct3d-12/implementation/direct/serve.rs fn device_create_committed_resource
++ if let Some(range) = ppv_resource_range { made.push(Box::new(range)); }
 
 # ---- The calling glue: Rust calls, the system's library answers.
 
@@ -383,11 +388,11 @@ in directx-graphics-infrastructure/interface.rs
 
 # ---- The bytes C lays structures out in.
 
-# D3D12_RESOURCE_BARRIER's unnamed union is of 24 bytes and 8-byte pointers. D3D12_GRAPHICS_PIPELINE_STATE_DESC points at its root signature, its five shaders and its
-# stream output's lists; a D3D11_BLEND_DESC at nothing, and has no text.
+# D3D12_RESOURCE_BARRIER's unnamed union is of 24 bytes and 8-byte pointers. D3D12_GRAPHICS_PIPELINE_STATE_DESC points at its root signature, its five shaders, its
+# stream output's two lists, its input layout and its cached state: ten in all; a D3D11_BLEND_DESC at nothing, and has no text.
 in direct3d-12/implementation/direct/data.rs
 + pub(crate) anonymous: [u64; 3],
-+ pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC: [(
++ pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC: [( usize, usize, ); 10] = [ ( offset_of!( WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout, root_signature ), 0, ),
 + fn decode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc< 'a, A: direct3d_12::Direct3D12, >(
 in direct3d-11/implementation/direct/data.rs
 - POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_BLEND_DESC
@@ -669,3 +674,21 @@ in direct3d-11/implementation/direct/call.rs fn create_device
 in layout-check.c
 + _Static_assert(sizeof(D3D11_BOX) == 24, "SIZE D3D11_BOX 24"); _Static_assert(offsetof(D3D11_BOX, left) == 0, "OFFSET D3D11_BOX.left 0");
 + _Static_assert(sizeof(D3D11_BUFFER_DESC) == 24,
+
+# ---- What a call that is refused answers, and what is never compared.
+
+# IAGetVertexBuffers returns nothing: refused, it has no buffer, stride or offset.
+in direct3d-11/implementation/direct/call.rs impl direct3d_11::DeviceContext for SystemDeviceContext<A> fn ia_get_vertex_buffers
++ return (Vec::new(), Vec::new(), Vec::new());
+
+# ID3D11View::GetResource answers an ID3D11Resource, which four kinds are, and no id says which: its form is refused.
+in direct3d-11/conformance/suite.rs call ID3D11View::GetResource on direct3d_11::DepthStencilView
++ ), false, |call_label| {
+
+# CreateRenderTargetView writes to a heap of render target views (D3D12_DESCRIPTOR_HEAP_TYPE_RTV).
+in direct3d-12/implementation/direct/call.rs impl direct3d_12::Device for SystemDevice<A> fn create_render_target_view
++ direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+
+# glBlendEquationSeparateiOES takes a buffer's number and two modes, each a GLenum: any number.
+in opengl-es/conformance/suite.rs
++ gl.blend_equation_separatei_oes(pick(&WORDS, seed.wrapping_add(0)), pick(&WORDS, seed.wrapping_add(1)), pick(&WORDS, seed.wrapping_add(2))).is_some();
