@@ -1093,7 +1093,7 @@ fn coordinate_size(dim: ImageDimension) -> u32 {
 fn size_components(dim: Dim) -> Result<u32, ConvertError> {
     Ok(match dim {
         Dim::D1 => 1,
-        Dim::D2 | Dim::Cube => VectorSize::Bi as u32,
+        Dim::Cube => VectorSize::Bi as u32,
         other => coordinate_size(dimension(other)?),
     })
 }
@@ -1285,10 +1285,8 @@ impl Builder<'_> {
                         "an array of arrays of textures, samplers or images"
                     )));
                 }
-                if matches!(
-                    element.kind,
-                    TypeKind::Sampler | TypeKind::Texture | TypeKind::Image
-                ) {
+                // A list of images is declared as one where its variable is (`storage_image`).
+                if matches!(element.kind, TypeKind::Sampler | TypeKind::Texture) {
                     let base = self.ty(t.element)?;
                     TypeInner::BindingArray {
                         base,
@@ -1538,13 +1536,9 @@ impl Builder<'_> {
         )
     }
 
-    /// The scalar kind of a flat type's components.
+    /// The scalar kind of a flat type's components: the bridge tells a list's and a matrix's as that of what they hold.
     fn kind_of(&self, index: u32) -> ScalarKind {
-        let mut t = self.types[index as usize];
-        while matches!(t.kind, TypeKind::Array | TypeKind::Matrix) {
-            t = self.types[t.element as usize];
-        }
-        scalar_of(t.scalar).map_or(ScalarKind::Uint, |s| s.kind)
+        scalar_of(self.types[index as usize].scalar).map_or(ScalarKind::Uint, |s| s.kind)
     }
 
     /// An image of a buffer, or with `texels` an image of a texture atomics act on: a storage
@@ -3728,7 +3722,8 @@ impl Builder<'_> {
                 };
                 let min = matches!(op, Atomic::Imin | Atomic::Umin);
                 if kind != want {
-                    if !matches!(kind, ScalarKind::Sint | ScalarKind::Uint) {
+                    // A word is one without a sign only where none of these has one.
+                    if kind != ScalarKind::Sint {
                         return Err(unsupported(format_args!("an atomic {op:?} on a {kind:?}")));
                     }
                     let (value, _) = self.whole(i.src[ATOMIC_COMPARE].def, kind)?;
@@ -4089,11 +4084,7 @@ impl Builder<'_> {
             TexOp::Size | TexOp::Levels => Uint,
             _ => result_kind,
         };
-        let shadow = i.shadow != 0
-            && matches!(
-                op,
-                TexOp::Sample | TexOp::Bias | TexOp::Level | TexOp::Gradient
-            );
+        let shadow = i.shadow != 0 && matches!(op, TexOp::Sample | TexOp::Level);
         let e = if shadow && i.components > 1 {
             // A comparison gives one value; NIR's legacy shadow lookups have it in every component.
             self.add(Expression::Splat {
@@ -4886,11 +4877,8 @@ fn helper_size(helpers: &[HelperSlot]) -> u32 {
         }
         _ => size_of::<[u32; VectorSize::Bi as usize]>() as u32,
     };
-    let end = helpers
-        .iter()
-        .map(|s| s.offset + bytes(s.value))
-        .max()
-        .unwrap_or(0);
+    // Each is after the one before.
+    let end = helpers.last().map_or(0, |s| s.offset + bytes(s.value));
     naga::proc::Alignment::MIN_UNIFORM.round_up(end)
 }
 

@@ -5,6 +5,8 @@
 
 #[path = "support/device.rs"]
 mod device;
+#[path = "written/series.rs"]
+mod series;
 
 use device::{Bound, computed};
 use naga::{AddressSpace, Binding, BuiltIn, Expression, ImageClass, StorageAccess, StorageFormat};
@@ -116,7 +118,8 @@ impl Written {
 
     /// A list of `length` of type `element`, of any length where it is nought.
     fn list(&mut self, element: u32, length: u32) -> u32 {
-        self.ty(c::SCALAR_OTHER, 1, |t| {
+        let scalar = self.0.types[element as usize].scalar;
+        self.ty(scalar, 1, |t| {
             (t.kind, t.element, t.length) = (c::TYPE_ARRAY, element, length);
         })
     }

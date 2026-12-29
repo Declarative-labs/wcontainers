@@ -6,8 +6,8 @@
 use std::cell::RefCell;
 use wcontainers_mesa_compiler::{
     Binding, Flat, FlatGeometry, FlatTessellation, FlatType, GlslName, GlslProgram, MesaCompiler,
-    NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, TextureSwizzle, VariantForm,
-    VariantSettings, constants,
+    NearestSampler, PreparedForm, SlotRange, SpirvCommonForm, Squares, StreamOutput,
+    TextureSwizzle, VariantForm, VariantSettings, constants,
 };
 use wcontainers_nir::ConvertError;
 use wcontainers_nir::mesa::{
@@ -25,6 +25,9 @@ struct Given {
     glsl_names: Vec<GlslName>,
     variant_result: u32,
     squares_kind: u32,
+    streamed: Vec<StreamOutput>,
+    strides: [u32; 4],
+    streams_elsewhere: bool,
 }
 
 impl Default for Given {
@@ -36,6 +39,9 @@ impl Default for Given {
             glsl_names: Vec::new(),
             variant_result: constants::VARIANT_MADE,
             squares_kind: constants::SQUARES_ONE_PIXEL,
+            streamed: Vec::new(),
+            strides: [0; 4],
+            streams_elsewhere: false,
         }
     }
 }
@@ -116,9 +122,9 @@ impl MesaCompiler for Hostile {
         PreparedForm {
             shader: Some(()),
             key: Vec::new(),
-            streamed: Vec::new(),
-            strides: [0; 4],
-            streams_elsewhere: false,
+            streamed: given().streamed,
+            strides: given().strides,
+            streams_elsewhere: given().streams_elsewhere,
             reads_sample_positions: false,
             writes_sample_mask: false,
             fetches_target: false,
@@ -301,6 +307,53 @@ fn routed(flat: Flat) -> Result<(), ConvertError> {
 
 /// Far past any enumeration's last value.
 const BEYOND: u32 = 0x8000_0001;
+
+/// What a program streams is what the compiler says of it, each value and each buffer's stride, one program after another; of one that streams
+/// what has no place in the module nothing is said.
+#[test]
+fn what_a_program_streams_is_what_the_compiler_says() {
+    let output = |n: u32| StreamOutput {
+        buffer: n % 4,
+        offset: 4 * n + 8,
+        location: 30 - n,
+        position: n == 2,
+        first_component: (n % 3) as u8,
+        components: (4 - n % 4) as u8,
+    };
+    for (first, count, strides) in [
+        (0, 4, [16, 32, 48, 64]),
+        (5, 3, [12, 0, 20, 4]),
+        (9, 0, [0; 4]),
+    ] {
+        let streamed: Vec<_> = (first..first + count).map(output).collect();
+        let told = |streams_elsewhere| {
+            GIVEN.with(|g| {
+                *g.borrow_mut() = Given {
+                    streamed: streamed.clone(),
+                    strides,
+                    streams_elsewhere,
+                    ..Given::default()
+                }
+            });
+            prepared().streamed
+        };
+        let own = told(false).expect("what it streams");
+        assert_eq!(own.strides, strides);
+        assert_eq!(own.outputs.len(), streamed.len());
+        for (own, given) in own.outputs.iter().zip(&streamed) {
+            let parts = (own.first_component, own.components);
+            assert_eq!(
+                (own.buffer, own.offset, own.location),
+                (given.buffer, given.offset, given.location)
+            );
+            assert_eq!(
+                (own.position, parts),
+                (given.position, (given.first_component, given.components))
+            );
+        }
+        assert_eq!(told(true), None);
+    }
+}
 
 #[test]
 fn the_empty_program_is_taken() {
