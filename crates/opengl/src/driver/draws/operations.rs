@@ -213,12 +213,21 @@ fn expressions() -> Vec<(&'static str, Gives)> {
             "vec4(unpackUnorm2x16(u.x), unpackUnorm2x16(u.w))",
             Floats([4660.0 / 65535.0, 61680.0 / 65535.0, 0.0, 32768.0 / 65535.0]),
         ),
+        // The word past the least is no less than -1.
+        (
+            "vec4(unpackSnorm2x16(u.x), unpackSnorm2x16(u.w))",
+            Floats([4660.0 / 32767.0, -3856.0 / 32767.0, 0.0, -1.0]),
+        ),
     ];
     let texel = "vec4(a.x, d.x, d.z, d.w)";
     let exact = [
         (
             "uvec4(packHalf2x16(a.xy), packHalf2x16(a.zw), packUnorm2x16(vec2(a.x, d.x)), packUnorm2x16(d.zw))",
             [H[0], H[1], 49151 | (16384 << 16), 65535],
+        ),
+        (
+            "uvec4(packSnorm2x16(a.xy), packSnorm2x16(vec2(a.x, d.x)), packSnorm2x16(-d.xx), packSnorm2x16(a.wy * 0.0))",
+            [24575 | (0x8001 << 16), 24575 | (8192 << 16), 0xe000_e000, 0],
         ),
         ("uvec4(ivec4(a))", signed([0, -2, 3, 8])),
         ("uvec4(abs(a))", [0, 2, 3, 8]),
