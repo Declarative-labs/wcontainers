@@ -718,7 +718,8 @@ enum Made<'a> {
     /// A geometry shader's primitives drawn with flat values from the vertex the API names (the
     /// first) by a final draw taking them from the vertex the second names (`Stages::provoking`).
     Turned(&'a str, ProvokingVertex, ProvokingVertex),
-    /// A geometry shader's primitives streamed where the vertex named provokes, for the API and the final draw alike.
+    /// A geometry shader's primitives streamed where the vertex named provokes, for the API and the final draw alike, by a helper
+    /// that an earlier draw asked for the other vertex.
     Streamed(&'a str, ProvokingVertex, &'a StreamOutput),
     /// `vs_line` for `ps_primitive`, which reads its primitive's number (`Stages::primitive_numbered`).
     Numbered,
@@ -909,7 +910,14 @@ fn run_each(
     let mut stages = own.made(&mut b, |b| {
         let turns: &[(ProvokingVertex, ProvokingVertex)] = match made {
             Made::Turned(_, api, drawn) => &[(api, drawn)],
-            Made::Streamed(_, api, _) => &[(api, api)],
+            Made::Streamed(_, ProvokingVertex::First, _) => &[
+                (ProvokingVertex::Last, ProvokingVertex::Last),
+                (ProvokingVertex::First, ProvokingVertex::First),
+            ],
+            Made::Streamed(_, ProvokingVertex::Last, _) => &[
+                (ProvokingVertex::First, ProvokingVertex::First),
+                (ProvokingVertex::Last, ProvokingVertex::Last),
+            ],
             Made::TurnedBack(_) => &[
                 (ProvokingVertex::Last, ProvokingVertex::First),
                 (ProvokingVertex::First, ProvokingVertex::First),
