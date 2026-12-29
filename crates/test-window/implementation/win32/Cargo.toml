@@ -20,7 +20,14 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graph
 [dev-dependencies]
 wcontainers-test-window-conformance = { path = "../../conformance" }
 
-# A bindings crate: it denies unsafe code, so that each use is marked with its reason.
+# A bindings crate: the workspace's lints line by line, but that unsafe code is denied and not forbidden, so that each use is marked with
+# its reason.
 [lints.rust]
+warnings = { level = "deny", priority = -1 }
+unused_imports = "allow"
 unsafe_code = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(verus_keep_ghost)', 'cfg(kani)'] }
 unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+type_complexity = "allow"
