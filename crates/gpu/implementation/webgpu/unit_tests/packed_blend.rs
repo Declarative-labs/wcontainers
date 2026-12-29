@@ -1040,7 +1040,8 @@ fn a_draw_past_its_buffers_draws_nothing_or_is_refused() {
     }
 }
 
-/// Indirect arguments that number a vertex or an instance past 32 bits draw nothing, though no stream or index ends the draw.
+/// Indirect arguments that number a vertex or an instance past 32 bits draw nothing, though no stream or index ends the draw; a direct
+/// draw that does is refused, whether the device blends into its target or the back end does.
 #[test]
 fn indirect_arguments_past_every_number_draw_nothing() {
     let mut b = device();
@@ -1057,17 +1058,23 @@ fn indirect_arguments_past_every_number_draw_nothing() {
     let raster = b.create_raster(&draw::solid()).unwrap();
     let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
     let far = u32::MAX;
-    for (words, drawn) in [
+    let cases = [
         ([3, 1, far - 3, 0], true),
         ([3, 1, far - 1, 0], false),
         ([3, 1, 0, far - 1], true),
         ([3, 2, 0, far - 1], false),
-    ] {
+    ];
+    let (own, devices) = (Format::B5g6r5Unorm, Format::Rgba8Unorm);
+    let ways = [(false, own), (true, own), (true, devices)];
+    let each = cases.map(|case| ways.map(|way| (case, way))).concat();
+    for ((words, drawn), (direct, format)) in each {
+        if format == devices && drawn {
+            continue;
+        }
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let usage = BufferUsage::INDIRECT | BufferUsage::COPY_SRC;
         let args = draw::buffer(&mut b, &bytes, usage).unwrap();
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-        let format = Format::B5g6r5Unorm;
         let (target, view) = draw::texture_2d(&mut b, format, 2, 2, usage).unwrap();
         let mut pass = PassDesc {
             colors: Default::default(),
@@ -1099,12 +1106,26 @@ fn indirect_arguments_past_every_number_draw_nothing() {
             blend_constant: [0; 4],
             stencil_reference: [0; 2],
             immediates: &[],
-            range: DrawRange::Indirect {
-                args: &args,
-                offset: 0,
+            range: match direct {
+                true => DrawRange::Vertices {
+                    first: words[2],
+                    count: words[0],
+                    first_instance: words[3],
+                    instances: words[1],
+                },
+                false => DrawRange::Indirect {
+                    args: &args,
+                    offset: 0,
+                },
             },
         });
         b.end_pass();
+        if direct && !drawn {
+            let lost = DeviceStatus::Lost(LossReason::Error);
+            assert_eq!(b.status(), lost, "{words:?}");
+            *b.lost.lock().unwrap() = None;
+            continue;
+        }
         let source = ReadSource::Texture {
             region: TextureRegion {
                 texture: &target,
